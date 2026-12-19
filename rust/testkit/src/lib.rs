@@ -9,7 +9,9 @@
 //!   base refuses every write, so a test that writes starts with `checks()` or `session()`. A test process that
 //!   another test starts gets the folders its parent names in AUTOEQSTUDIO_TEST_ROOTS (inside a session's folder).
 //! - `checks()`: plain-words checks; a failed one doesn't stop its test, which fails at its end listing every failed
-//!   check and anything the write guard refused (in a thread it started too).
+//!   check and anything the write guard refused (in a thread it started too). A test without checks has no end to
+//!   fail at: a write of it that the guard refuses stops it there and then, and a refusal no test said makes the
+//!   test binary fail at its end.
 //! - `power_cut` and `saved_under_cut`: a save made to fail just before its rename (base::files::fault).
 //! - `time_factor`, `seconds`, `max_workers`: AUTOEQSTUDIO_TIME_FACTOR (a timed check's limits multiplied, 3 with
 //!   several agents, 4 on GitHub) and AUTOEQSTUDIO_MAX_WORKERS (thread pools' size, 2 by default).

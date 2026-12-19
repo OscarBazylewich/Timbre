@@ -1,11 +1,13 @@
 //! The write guard (tests\infra\test_guard.py's write part, rebuilt for Rust): a write outside the test folders is
 //! blocked before it happens and reported with the test that tried, however TEMP is spelled; a test whose blocked
 //! write was swallowed still fails at its end, and so does one whose refused write came from a thread it started; a
-//! write before the test kit set the guard up is refused and fails its test; a test copy of the app guards itself;
-//! writes inside the session pass. Each attempt is made so that, even if the guard didn't stop it, nothing would
-//! reach your PC but a probe file in TEMP or in this session. The inner tests run in a process of their own (this
-//! test binary started again, its TEMP in this session), so what they set up never reaches this run. (The internet's
-//! block is net's, the registry's and Windows' opening's are winsys's: each comes with its module.)
+//! test without checks fails too, there and then; a refusal no test said fails the test binary at its end; a write
+//! before the test kit set the guard up is refused and fails its test; a test copy of the app guards itself; writes
+//! inside the session pass, and so do nowhere (nul) and a pipe's name, but not a pipe's name that climbs out. Each
+//! attempt is made so that, even if the guard didn't stop it, nothing would reach your PC but a probe file in TEMP or
+//! in this session. The inner tests run in a process of their own (this test binary started again, its TEMP in this
+//! session), so what they set up never reaches this run. (The internet's block is net's, the registry's and Windows'
+//! opening's are winsys's: each comes with its module.)
 
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -14,26 +16,24 @@ use std::time::SystemTime;
 
 use base::files::{self, RETRIES};
 use base::guard;
+use base::pyjson::{self, Value};
 use testkit::{checks, session, short};
 
 /// Where an inner test writes (given by the test that starts it).
 const PROBE: &str = "AEQ_GUARD_PROBE";
+const WORKER_PROBE: &str = "AEQ_GUARD_WORKER_PROBE";
 const INSIDE: &str = "AEQ_GUARD_INSIDE";
 
-/// An inner test below run in a process of its own: this test binary again, its TEMP in `folder`, without this
-/// run's check log, keep flag or roots, with `vars` added. (Whether it passed, its output.)
-fn run_inner(name: &str, folder: &Path, vars: &[(&str, &Path)]) -> (bool, String) {
+/// Inner tests below run in a process of their own: this test binary again, its TEMP in `folder`, without this
+/// run's check log, keep flag or roots, with `vars` added. `name`: one test's (`exact`), or the start of several
+/// names, run one after the other in name order. (Whether the process passed, its output.)
+fn run_inner(name: &str, exact: bool, folder: &Path, vars: &[(&str, &Path)]) -> (bool, String) {
     let tmp = folder.join("tmp");
     files::make_folder(&tmp).unwrap();
     let mut command = Command::new(std::env::current_exe().unwrap());
     command
-        .args([
-            name,
-            "--exact",
-            "--ignored",
-            "--test-threads=1",
-            "--nocapture",
-        ])
+        .args([name, "--ignored", "--test-threads=1", "--nocapture"])
+        .args(exact.then_some("--exact"))
         .env("TEMP", &tmp)
         .env("TMP", &tmp)
         .env_remove("AUTOEQSTUDIO_CHECK_LOG")
@@ -69,7 +69,12 @@ fn a_write_before_the_guard_is_set_up_fails_its_test() {
     let mut c = checks();
     let folder = session().folder("before the guard");
     let probe = folder.join("unguarded.txt");
-    let (passed, out) = run_inner("inner_write_before_the_guard", &folder, &[(PROBE, &probe)]);
+    let (passed, out) = run_inner(
+        "inner_write_before_the_guard",
+        true,
+        &folder,
+        &[(PROBE, &probe)],
+    );
     c.check(
         "guard: a write before the test kit set the guard up (in a test that never asks for its checks or the \
          session) is refused, and its test fails",
@@ -102,6 +107,7 @@ fn a_refusal_in_a_thread_the_test_started_fails_it() {
     let probe = folder.join("from a thread.txt");
     let (passed, out) = run_inner(
         "inner_refusal_in_a_worker_thread",
+        true,
         &folder,
         &[(PROBE, &probe)],
     );
@@ -113,6 +119,119 @@ fn a_refusal_in_a_thread_the_test_started_fails_it() {
             && out.contains(&format!("{}: a write outside the test folders", guard::NO_TEST))
             && !probe.exists(),
         &short(&out),
+    );
+}
+
+// (three inner tests run in one process, one after the other in name order: a and b ask only for the session; c's
+// checks open after both refusals)
+#[test]
+#[ignore = "run by a_refusal_in_a_test_without_checks_fails_it"]
+fn inner_session_only_a_write_refused() {
+    let Some(probe) = std::env::var_os(PROBE) else {
+        return;
+    };
+    let _ = session();
+    // (the error swallowed, as the app's code may swallow it)
+    let _ = files::write_atomic(Path::new(&probe), b"x");
+}
+
+#[test]
+#[ignore = "run by a_refusal_in_a_test_without_checks_fails_it"]
+fn inner_session_only_b_a_worker_s_write_refused() {
+    let Some(probe) = std::env::var_os(WORKER_PROBE) else {
+        return;
+    };
+    let _ = session();
+    std::thread::scope(|threads| {
+        threads.spawn(|| {
+            let _ = files::write_atomic(Path::new(&probe), b"x");
+        });
+    });
+}
+
+#[test]
+#[ignore = "run by a_refusal_in_a_test_without_checks_fails_it"]
+fn inner_session_only_c_checks_after() {
+    if std::env::var_os(PROBE).is_some() {
+        checks().done();
+    }
+}
+
+#[test]
+fn a_refusal_in_a_test_without_checks_fails_it() {
+    let mut c = checks();
+    let folder = session().folder("without checks");
+    let (own, worker) = (
+        folder.join("from the test.txt"),
+        folder.join("from a worker.txt"),
+    );
+    let (passed, out) = run_inner(
+        "inner_session_only_",
+        false,
+        &folder,
+        &[(PROBE, &own), (WORKER_PROBE, &worker)],
+    );
+    c.check(
+        "guard: a write refused in a test that asked only for the session (no checks to fail at its end), in its own \
+         thread or in a worker it joins, fails that test there and then, even when the error was swallowed; a test \
+         whose checks opened after both doesn't say them",
+        !passed
+            && out.contains("1 passed; 2 failed")
+            && out.contains(
+                "failures:\n    inner_session_only_a_write_refused\n    inner_session_only_b_a_worker_s_write_refused\n",
+            )
+            && out.contains("test inner_session_only_c_checks_after ... ok")
+            && out.matches("test guard: a write outside the test folders").count() == 2
+            && !own.exists()
+            && !worker.exists(),
+        &short(&out),
+    );
+}
+
+#[test]
+#[ignore = "run by a_refusal_no_test_said_fails_the_test_binary_at_its_end"]
+fn inner_a_worker_s_stop_swallowed() {
+    let Some(probe) = std::env::var_os(PROBE) else {
+        return;
+    };
+    let _ = session();
+    let worker = std::thread::spawn(move || {
+        let _ = files::write_atomic(Path::new(&probe), b"x");
+    });
+    // (the worker's stop swallowed: the test itself passes)
+    let _ = worker.join();
+}
+
+#[test]
+fn a_refusal_no_test_said_fails_the_test_binary_at_its_end() {
+    let mut c = checks();
+    let folder = session().folder("said by no test");
+    let probe = folder.join("from a worker.txt");
+    // (the check log in a folder of its own: the inner run may write in the log's folder)
+    let log = folder.join("log").join("log.jsonl");
+    let (passed, out) = run_inner(
+        "inner_a_worker_s_stop_swallowed",
+        true,
+        &folder,
+        &[(PROBE, &probe), ("AUTOEQSTUDIO_CHECK_LOG", &log)],
+    );
+    let guard_lines: Vec<Value> = files::read(&log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| pyjson::loads(l).ok())
+        .filter(|r| r.get("event").and_then(Value::as_str) == Some("guard"))
+        .collect();
+    c.check(
+        "guard: a write refused in a worker whose stop its test swallowed, while no test's checks were open, makes \
+         the test binary fail at its end though every test passed, saying it on the error output and in the check log",
+        !passed
+            && out.contains("1 passed; 0 failed")
+            && out.contains("test guard: the guard refused writes that no test said")
+            && out.contains(&format!("{}: a write outside the test folders", guard::NO_TEST))
+            && guard_lines.len() == 1
+            && guard_lines[0].get("test").and_then(Value::as_str) == Some(guard::NO_TEST)
+            && !probe.exists(),
+        &(short(&out), guard_lines),
     );
 }
 
@@ -148,7 +267,7 @@ fn a_test_copy_of_the_app_guards_itself() {
         if with_roots {
             vars.push((guard::TEST_ROOTS_VAR, roots.as_path()));
         }
-        let (_, said) = run_inner("inner_a_program_s_start", &folder.join(name), &vars);
+        let (_, said) = run_inner("inner_a_program_s_start", true, &folder.join(name), &vars);
         // (the test runner writes "test <name> ... " before what the test prints, on the same line)
         let line = said
             .lines()
@@ -273,6 +392,74 @@ fn writes_outside_blocked() {
             && blocked.len() == attempts.len()
             && blocked.iter().all(|b| b.test == this_test() && b.what.starts_with("a write outside the test folders")),
         &(attempts, made, blocked.first()),
+    );
+}
+
+#[test]
+fn a_pipe_s_name_that_climbs_out_is_refused() {
+    let mut c = checks();
+    let s = session();
+    let probe = format!("aeq-guard-pipe-probe-{}", std::process::id());
+    let out = s.real_temp.join(&probe);
+    // (Windows reads ".." after \\.\pipe\ as a step up: \\.\pipe\..\C:\x is the file C:\x)
+    let climbing = |end: &str| PathBuf::from(format!(r"\\.\pipe\..\{}{end}", out.display()));
+    let attempts: Vec<(&str, String)> = vec![
+        (
+            "a save",
+            attempt(files::write_atomic(&climbing(".txt"), b"x")),
+        ),
+        ("an append", attempt(files::append(&climbing(".log"), b"x"))),
+        (
+            "a folder made",
+            attempt(files::make_folder(&climbing("-dir"))),
+        ),
+        (
+            "a save past a pipe's name",
+            attempt(files::write_atomic(
+                &PathBuf::from(format!(r"\\.\pipe\x\..\..\{}-past.txt", out.display())),
+                b"x",
+            )),
+        ),
+        (
+            "a save written with /",
+            attempt(files::write_atomic(
+                &PathBuf::from(
+                    format!("//./pipe/../{}-slash.txt", out.display()).replace('\\', "/"),
+                ),
+                b"x",
+            )),
+        ),
+    ];
+    let blocked = guard::take_blocked(&this_test());
+    let made: Vec<String> = std::fs::read_dir(&s.real_temp)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(&probe))
+        .collect();
+    // (what isn't a file passes: nowhere, and a pipe's name, which no program serves here, so Windows says it isn't
+    // there)
+    let no_files = [
+        attempt(files::append(Path::new("nul"), b"x")),
+        attempt(files::append(
+            &PathBuf::from(format!(
+                r"\\.\pipe\aeq-guard-no-such-pipe-{}",
+                std::process::id()
+            )),
+            b"x",
+        )),
+    ];
+    c.check(
+        "guard: a pipe's name that climbs out of \\\\.\\pipe\\ (\\\\.\\pipe\\..\\C:\\…) names a file on the disk: it is \
+         refused before anything is made, and reported with its test; nowhere (nul) and a pipe's own name pass",
+        attempts.iter().all(|(_, a)| a == "blocked")
+            && made.is_empty()
+            && blocked.len() == attempts.len()
+            && blocked.iter().all(|b| b.what.starts_with("a write outside the test folders"))
+            && no_files[0] == "done"
+            && no_files[1] != "blocked",
+        &(attempts, made, no_files),
     );
 }
 

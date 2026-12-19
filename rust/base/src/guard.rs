@@ -6,7 +6,9 @@
 //!
 //! While the guard is on, a write outside the allowed folders is refused before anything happens, with an error that
 //! starts "test guard:", and a record of it is kept, so the test that tried still fails at its end even when the code
-//! it ran swallowed the error.
+//! it ran swallowed the error. In a test binary the test kit also decides, through the `Stops` it installs, when a
+//! refusal can't wait for a test's end (no test's checks are open to say it): the write then stops its thread too (a
+//! panic), so its test fails there and then.
 //!
 //! Folders are compared spelled the long way (Windows' TEMP is often written short, C:\Users\LONGNA~1\...) and in any
 //! case, as Windows compares them; a file that doesn't exist yet counts by the folder it would go in.
@@ -14,7 +16,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 
 const UNSET: u8 = 0;
 const OFF: u8 = 1;
@@ -23,14 +25,21 @@ const ON: u8 = 2;
 static STATE: AtomicU8 = AtomicU8::new(UNSET);
 static ROOTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static BLOCKED: Mutex<Vec<Blocked>> = Mutex::new(Vec::new());
+static REFUSALS: AtomicU64 = AtomicU64::new(0);
+static STOPS: Mutex<Option<Stops>> = Mutex::new(None);
 
 /// A write the guard refused: the test that tried (its thread's name: cargo's test runner names each test's thread
-/// after the test; a thread the test started has another name, or NO_TEST) and what was refused.
+/// after the test; a thread the test started has another name, or NO_TEST), what was refused, and its number
+/// (refusals are numbered from 1 in the order they happen: see `refusals`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Blocked {
     pub test: String,
     pub what: String,
+    pub number: u64,
 }
+
+/// The test kit's answer for a refusal, asked after it is kept: whether it also stops the thread that tried.
+pub type Stops = fn(&Blocked) -> bool;
 
 /// The name a refusal is kept under when the thread that tried has none (a thread a test or the code it ran started).
 pub const NO_TEST: &str = "(a thread with no test's name)";
@@ -38,10 +47,14 @@ pub const NO_TEST: &str = "(a thread with no test's name)";
 /// The variable a test copy of the app gets: the folders it may write in, separated by ";".
 pub const TEST_ROOTS_VAR: &str = "AUTOEQSTUDIO_TEST_ROOTS";
 
-/// The guard turned on, with these folders allowed (more can be added with `allow`).
-pub fn install(roots: &[&Path]) {
+/// The guard turned on, with these folders allowed (more can be added with `allow`). `stops`: the test kit's (a
+/// program's start gives none: a refused write then only gets its error).
+pub fn install(roots: &[&Path], stops: Option<Stops>) {
     for r in roots {
         allow(r);
+    }
+    if stops.is_some() {
+        *STOPS.lock().unwrap_or_else(|e| e.into_inner()) = stops;
     }
     STATE.store(ON, Ordering::SeqCst);
 }
@@ -57,7 +70,10 @@ pub fn start() -> bool {
                 .filter(|s| !s.trim().is_empty())
                 .map(PathBuf::from)
                 .collect();
-            install(&roots.iter().map(PathBuf::as_path).collect::<Vec<_>>());
+            install(
+                &roots.iter().map(PathBuf::as_path).collect::<Vec<_>>(),
+                None,
+            );
         }
         None => {
             let _ = STATE.compare_exchange(UNSET, OFF, Ordering::SeqCst, Ordering::SeqCst);
@@ -140,28 +156,39 @@ fn allowed(full: &str) -> bool {
         .any(|r| full == r || full.starts_with(&format!("{}\\", r.trim_end_matches('\\'))))
 }
 
-fn record(why: &str) {
-    let test = std::thread::current().name().unwrap_or(NO_TEST).to_owned();
+fn record(why: &str) -> Blocked {
+    let blocked = Blocked {
+        test: std::thread::current().name().unwrap_or(NO_TEST).to_owned(),
+        what: why.to_owned(),
+        number: REFUSALS.fetch_add(1, Ordering::SeqCst) + 1,
+    };
     BLOCKED
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .push(Blocked {
-            test,
-            what: why.to_owned(),
-        });
+        .push(blocked.clone());
+    blocked
+}
+
+/// A path that names no file on a disk: nowhere (nul), the console, or a pipe between processes (\\.\pipe\<name>,
+/// one name: Windows reads a ".." after \\.\pipe\ as a step up, so \\.\pipe\..\C:\x is the file C:\x).
+fn not_a_file(path: &Path) -> bool {
+    let low = path.to_string_lossy().to_lowercase().replace('/', "\\");
+    if matches!(
+        low.as_str(),
+        "nul" | "con" | "conout$" | "conin$" | "\\\\.\\nul"
+    ) {
+        return true;
+    }
+    // (a name of dots and spaces only is no name: Windows drops trailing dots and spaces, and reads ".." as a step up)
+    low.strip_prefix("\\\\.\\pipe\\")
+        .is_some_and(|name| !name.contains('\\') && !name.chars().all(|c| c == '.' || c == ' '))
 }
 
 /// Nothing when the guard is off or the path is in an allowed folder; else the refusal, recorded with its test.
 /// Before the guard is set up at all, the write stops its thread (a panic, so the test fails even when the code it
-/// ran would swallow an error).
+/// ran would swallow an error), and so it does when the test kit's `Stops` says no test's checks will say it.
 pub(crate) fn check(path: &Path, what: &str) -> io::Result<()> {
-    let low = path.to_string_lossy().to_lowercase().replace('/', "\\");
-    // (not files on a disk: nowhere, the console, a pipe between processes)
-    if matches!(
-        low.as_str(),
-        "nul" | "con" | "conout$" | "conin$" | "\\\\.\\nul"
-    ) || low.starts_with("\\\\.\\pipe\\")
-    {
+    if not_a_file(path) {
         return Ok(());
     }
     match STATE.load(Ordering::SeqCst) {
@@ -184,11 +211,22 @@ pub(crate) fn check(path: &Path, what: &str) -> io::Result<()> {
         "a write outside the test folders ({what}: {})",
         path.display()
     );
-    record(&why);
+    let blocked = record(&why);
+    let stops = *STOPS.lock().unwrap_or_else(|e| e.into_inner());
+    if stops.is_some_and(|stops| stops(&blocked)) {
+        panic!(
+            "test guard: {why} (no test's checks are open to say it at their end, so it stops here)"
+        );
+    }
     Err(io::Error::new(
         io::ErrorKind::PermissionDenied,
         format!("test guard: {why}"),
     ))
+}
+
+/// How many refusals there have been so far (the number of the last one).
+pub fn refusals() -> u64 {
+    REFUSALS.load(Ordering::SeqCst)
 }
 
 /// Every refusal so far.

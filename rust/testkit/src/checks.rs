@@ -7,16 +7,22 @@
 //!
 //! Each check keeps its Python check's name, character for character, so acceptance can be traced check by check.
 //!
+//! Every refusal of the write guard is said once (`stops`, `finish`, `say_what_is_left`): by the test whose checks
+//! are open, at its end; by a test without open checks there and then (its write stops its thread); and what no
+//! test said makes the test binary fail at its end.
+//!
 //! The check log: when AUTOEQSTUDIO_CHECK_LOG names a file, every check adds one JSON line to it ({"event":
-//! "check", "test", "name", "ok", "detail"}; a skipped one has "ok": null and "skipped": true), and the session one
-//! line with its process and folder (the runner builds its summary from these).
+//! "check", "test", "name", "ok", "detail"}; a skipped one has "ok": null and "skipped": true), the session one line
+//! with its process and folder, and a refusal no test said one line {"event": "guard", "test", "what"} (the runner
+//! builds its summary from these).
 
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+use base::files;
+use base::guard::{self, Blocked};
 use base::pyjson::{self, Dict, Value};
-use base::{files, guard};
 
 /// How a line break in a detail is shown: each FAIL line stays one line.
 const LINE_BREAK: &str = " ⏎ ";
@@ -80,10 +86,50 @@ pub struct Checks {
     test: String,
     failed: Vec<(String, String)>,
     finished: bool,
+    /// guard::refusals() when the checks began: a refusal numbered above it happened while they were open.
+    since: u64,
 }
 
-/// The tests whose checks haven't finished yet, by name (a refusal kept under another name is theirs to say).
-static OPEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// The open checks: their test's name and their `since` (one entry per open Checks: a test may hold two).
+static OPEN: Mutex<Vec<(String, u64)>> = Mutex::new(Vec::new());
+/// The tests that set the guard up (asked for the session, or for checks, which asks for it), by name.
+static GUARDED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// The test running on this thread noted as one that set the guard up (a thread without a name is no test's own).
+pub(crate) fn note_guarded() {
+    if let Some(name) = std::thread::current().name() {
+        let mut guarded = GUARDED.lock().unwrap_or_else(|e| e.into_inner());
+        if !guarded.iter().any(|g| g == name) {
+            guarded.push(name.to_owned());
+        }
+    }
+}
+
+fn guarded(test: &str) -> bool {
+    GUARDED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|g| g == test)
+}
+
+/// The guard's question after each refusal (kept already): whether it also stops the thread that tried. A test
+/// whose checks are open says it at its end, and the write only gets its error, as Python's guard did. A test without
+/// open checks (it asked only for the session, or its checks are done) has nothing to say it at its end, so its
+/// write stops it there and then. Any other thread (a worker a test started) is said by the first of the checks open
+/// when it happened to finish (as a rule those of the test that started it); while none is open, the worker stops
+/// too, so the test that joins it fails by its panic.
+pub(crate) fn stops(b: &Blocked) -> bool {
+    let open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    if open.iter().any(|(test, _)| *test == b.test) {
+        return false;
+    }
+    if guarded(&b.test) {
+        return true;
+    }
+    // (the same test as `finish`'s: checks that began before the refusal take it)
+    !open.iter().any(|(_, since)| *since < b.number)
+}
 
 /// The checks of the test running on this thread (and the session, so the write guard, made if it isn't yet).
 pub fn checks() -> Checks {
@@ -92,14 +138,58 @@ pub fn checks() -> Checks {
         .name()
         .unwrap_or("(no test)")
         .to_owned();
-    OPEN.lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .push(test.clone());
+    let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+    let since = guard::refusals();
+    open.push((test.clone(), since));
+    drop(open);
     Checks {
         test,
         failed: Vec::new(),
         finished: false,
+        since,
     }
+}
+
+/// The end of a test binary whose tests all passed (the C runtime runs it as the program ends; a binary with a failed
+/// test ends without it): a refusal no test said (a worker's, its error or stop swallowed while no test's checks were
+/// open) is said now, in the check log too, and the binary fails.
+fn say_what_is_left() {
+    let left = guard::take_blocked_if(|_| true);
+    if left.is_empty() {
+        return;
+    }
+    for b in &left {
+        log_line(&record(vec![
+            ("event", Value::from("guard")),
+            ("test", Value::from(b.test.as_str())),
+            ("what", Value::from(b.what.as_str())),
+        ]));
+    }
+    eprintln!(
+        "test guard: the guard refused writes that no test said, so this test binary fails:\n{}",
+        left.iter()
+            .map(|b| format!("{}: {}", b.test, b.what))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+    // SAFETY: _exit ends the process at once (exit's own list is running already: exit can't be called again).
+    unsafe { _exit(101) }
+}
+
+// The C runtime's list of what runs as a program ends (Rust has none of its own), and its quick end.
+unsafe extern "C" {
+    fn atexit(run: extern "C" fn()) -> i32;
+    fn _exit(code: i32) -> !;
+}
+
+extern "C" fn at_the_end() {
+    say_what_is_left();
+}
+
+/// `say_what_is_left` run as the test binary ends (once: the session asks for it as it is made).
+pub(crate) fn say_what_is_left_at_the_end() {
+    // SAFETY: atexit takes a function with no arguments that lives as long as the program, which a fn item does.
+    unsafe { atexit(at_the_end) };
 }
 
 impl Checks {
@@ -148,21 +238,27 @@ impl Checks {
         &self.failed
     }
 
-    /// The test's end: Err with every failed check and everything the write guard refused for this test (the
-    /// refusals are taken, so they are said once). A refusal kept under a name no running test has (a thread a test
-    /// started: no name, or a worker's own) goes to the next test to finish: as a rule the one that started the
-    /// thread, at worst one running beside it, so it never passes unsaid while a test is still to finish.
-    pub fn finish(&mut self) -> Result<(), String> {
-        let others: Vec<String> = {
+    /// These checks no longer open (once): a refusal after this is no longer theirs to say.
+    fn close(&mut self) {
+        if !self.finished {
             let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-            if !self.finished
-                && let Some(i) = open.iter().position(|t| *t == self.test)
+            if let Some(i) = open
+                .iter()
+                .position(|(t, s)| *t == self.test && *s == self.since)
             {
                 open.remove(i);
             }
-            open.clone()
-        };
+        }
         self.finished = true;
+    }
+
+    /// The test's end: Err with every failed check and everything the write guard refused for this test (the
+    /// refusals are taken, so they are said once). A refusal kept under the name of a thread that is no test's (a
+    /// worker a test started: no name, or its own) goes to the first test to finish of those whose checks were open
+    /// when it happened: as a rule the one that started the worker, at worst one running beside it. (A test's own
+    /// refusals are its own to say: by its checks, or by its stop when it had none open.)
+    pub fn finish(&mut self) -> Result<(), String> {
+        self.close();
         let mut said = Vec::new();
         if !self.failed.is_empty() {
             said.push(format!(
@@ -174,7 +270,9 @@ impl Checks {
                     .join("\n")
             ));
         }
-        let blocked = guard::take_blocked_if(|b| b.test == self.test || !others.contains(&b.test));
+        let blocked = guard::take_blocked_if(|b| {
+            b.test == self.test || (!guarded(&b.test) && b.number > self.since)
+        });
         if !blocked.is_empty() {
             said.push(format!(
                 "The test guard blocked what a test must never do:\n{}",
@@ -202,10 +300,13 @@ impl Checks {
 
 impl Drop for Checks {
     fn drop(&mut self) {
-        if !self.finished
-            && !std::thread::panicking()
-            && let Err(text) = self.finish()
-        {
+        if self.finished {
+            return;
+        }
+        if std::thread::panicking() {
+            // (the test fails by its panic: the checks only close, so they no longer count as open)
+            self.close();
+        } else if let Err(text) = self.finish() {
             panic!("{text}");
         }
     }

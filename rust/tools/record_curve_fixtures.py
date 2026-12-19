@@ -122,7 +122,7 @@ def crafted_texts(gate_text):
         "units after numbers": "\n".join(f"{f}Hz {v}dB" for f, v in rows),
         "hex-looking": "0x14 80\n" + lines(rows[:20], " "),
         "unicode spaces": "\n".join(f"{f} {v}" if i % 3 == 0 else f"{f} {v}" if i % 3 == 1 else f"　{f}　{v}　" for i, (f, v) in enumerate(rows)),
-        "byte-order mark in the text": "﻿" + lines(rows, " "),
+        "byte-order mark in the text": "\ufeff" + lines(rows, " "),
         "Infinity value": lines(rows[:30], " ") + "\n12000 Infinity\n" + lines(rows[60:], " "),
         "minus Infinity value": lines(rows[:30], " ") + "\n12000 -Infinity\n" + lines(rows[60:], " "),
         "Infinity frequency": lines(rows, " ") + "\nInfinity 50",

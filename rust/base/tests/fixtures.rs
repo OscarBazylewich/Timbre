@@ -778,7 +778,7 @@ fn inside_as_python_compares_paths() {
     c.check(
         "files: inside a folder compares the paths as os.path.normcase writes them (any case and slash, \"..\" taken \
          out), so two folders whose names only Python's str.lower makes alike stay apart",
-        wrong.is_empty() && cases.len() == 16,
+        wrong.is_empty() && cases.len() == 26,
         &wrong,
     );
 }

@@ -74,6 +74,252 @@ pub fn code_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
         .filter(|(_, l)| !l.trim_start().starts_with("//"))
 }
 
+// ---------------------------------------------------------------- use lines, in every form
+
+/// One name a `use` brings in: its whole path (a group's `self` stands for the group's own path; "*" ends a glob),
+/// the name it takes when renamed (`as`), and the line the name is on (a `use` may run over several lines).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Import {
+    pub line: usize,
+    pub path: Vec<String>,
+    pub alias: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Tok {
+    /// A name or a keyword (a raw one keeps its "r#").
+    Word(String),
+    /// "::" or any other single character of punctuation.
+    Sym(String),
+}
+
+/// Where a string ends: `i` is just after its opening quote; `raw`, a raw string's number of #s (it has no escapes).
+/// Its line breaks are counted into `line`.
+fn string_end(c: &[char], mut i: usize, raw: Option<usize>, line: &mut usize) -> usize {
+    while i < c.len() {
+        match c[i] {
+            '\n' => *line += 1,
+            '\\' if raw.is_none() => {
+                i += 1;
+                if c.get(i) == Some(&'\n') {
+                    *line += 1;
+                }
+            }
+            '"' => {
+                let hashes = raw.unwrap_or(0);
+                if (1..=hashes).all(|k| c.get(i + k) == Some(&'#')) {
+                    return i + 1 + hashes;
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    i
+}
+
+/// Rust code as names and punctuation with their lines: comments, strings and characters left out (what they hold
+/// isn't code), lifetimes and numbers too.
+fn tokens(text: &str) -> Vec<(usize, Tok)> {
+    let c: Vec<char> = text.chars().collect();
+    let at = |i: usize| c.get(i).copied().unwrap_or('\0');
+    let word_char = |ch: char| ch.is_alphanumeric() || ch == '_';
+    let mut out = Vec::new();
+    let (mut i, mut line) = (0, 1);
+    while i < c.len() {
+        let ch = c[i];
+        if ch == '\n' {
+            line += 1;
+            i += 1;
+        } else if ch.is_whitespace() {
+            i += 1;
+        } else if ch == '/' && at(i + 1) == '/' {
+            while i < c.len() && c[i] != '\n' {
+                i += 1;
+            }
+        } else if ch == '/' && at(i + 1) == '*' {
+            let mut depth = 0;
+            while i < c.len() {
+                if c[i] == '/' && at(i + 1) == '*' {
+                    depth += 1;
+                    i += 2;
+                } else if c[i] == '*' && at(i + 1) == '/' {
+                    depth -= 1;
+                    i += 2;
+                    if depth == 0 {
+                        break;
+                    }
+                } else {
+                    if c[i] == '\n' {
+                        line += 1;
+                    }
+                    i += 1;
+                }
+            }
+        } else if ch == '"' {
+            i = string_end(&c, i + 1, None, &mut line);
+        } else if ch == '\'' {
+            i = if at(i + 1) == '\\' {
+                // ('\n', '\'', '\u{2019}': past the escaped character to the closing quote)
+                let mut j = i + 3;
+                while j < c.len() && c[j] != '\'' && c[j] != '\n' {
+                    j += 1;
+                }
+                j + 1
+            } else if at(i + 2) == '\'' {
+                i + 3
+            } else {
+                // (a lifetime or a label)
+                let mut j = i + 1;
+                while j < c.len() && word_char(c[j]) {
+                    j += 1;
+                }
+                j
+            };
+        } else if word_char(ch) && !ch.is_ascii_digit() {
+            // (r"…", r#"…"#, b"…", br"…", c"…", cr"…", b'…' and r#name start like names)
+            let prefix_end = i + c[i..]
+                .iter()
+                .take(2)
+                .take_while(|p| matches!(p, 'r' | 'b' | 'c'))
+                .count();
+            let prefix: String = c[i..prefix_end].iter().collect();
+            let hashes = c[prefix_end..].iter().take_while(|&&h| h == '#').count();
+            if matches!(prefix.as_str(), "b" | "c" | "br" | "cr" | "r") && at(prefix_end) == '"' {
+                i = string_end(
+                    &c,
+                    prefix_end + 1,
+                    prefix.contains('r').then_some(0),
+                    &mut line,
+                );
+            } else if prefix.ends_with('r') && hashes > 0 && at(prefix_end + hashes) == '"' {
+                i = string_end(&c, prefix_end + hashes + 1, Some(hashes), &mut line);
+            } else if prefix == "b" && at(i + 1) == '\'' {
+                i += 1;
+            } else {
+                let raw = prefix.starts_with('r') && hashes == 1 && word_char(at(i + 2));
+                let start = if raw { i + 2 } else { i };
+                let mut j = start;
+                while j < c.len() && word_char(c[j]) {
+                    j += 1;
+                }
+                let name: String = c[start..j].iter().collect();
+                out.push((
+                    line,
+                    Tok::Word(if raw { format!("r#{name}") } else { name }),
+                ));
+                i = j;
+            }
+        } else if ch.is_ascii_digit() {
+            while i < c.len() && word_char(c[i]) {
+                i += 1;
+            }
+        } else if ch == ':' && at(i + 1) == ':' {
+            out.push((line, Tok::Sym("::".to_owned())));
+            i += 2;
+        } else {
+            out.push((line, Tok::Sym(ch.to_string())));
+            i += 1;
+        }
+    }
+    out
+}
+
+/// Every name the `use` lines of Rust code bring in, in any form: one name, a group, groups in groups, over several
+/// lines, renamed with `as`, after `pub` or a leading "::"; comments inside left out.
+pub fn imports(text: &str) -> Vec<Import> {
+    let toks = tokens(text);
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < toks.len() {
+        if toks[i].1 == Tok::Word("use".to_owned()) {
+            i += 1;
+            use_tree(&toks, &mut i, &[], &mut out);
+            // (past what wasn't read: a `use` in a macro's pattern, `$crate::…`)
+            while i < toks.len() && toks[i].1 != Tok::Sym(";".to_owned()) {
+                i += 1;
+            }
+        }
+        i += 1;
+    }
+    out
+}
+
+/// One tree of a `use` from `toks[*i]`: a path, then a glob, a group of trees, or the path's own name (renamed or
+/// not).
+fn use_tree(toks: &[(usize, Tok)], i: &mut usize, prefix: &[String], out: &mut Vec<Import>) {
+    let sym = |i: usize, s: &str| {
+        toks.get(i)
+            .is_some_and(|(_, t)| *t == Tok::Sym(s.to_owned()))
+    };
+    let mut path = prefix.to_vec();
+    let mut line = toks.get(*i).map_or(0, |t| t.0);
+    if sym(*i, "::") {
+        *i += 1;
+    }
+    loop {
+        match toks.get(*i) {
+            Some((l, Tok::Word(w))) if w != "as" => {
+                path.push(w.clone());
+                line = *l;
+                *i += 1;
+                if !sym(*i, "::") {
+                    break;
+                }
+                *i += 1;
+            }
+            Some((l, Tok::Sym(s))) if s == "*" => {
+                path.push("*".to_owned());
+                out.push(Import {
+                    line: *l,
+                    path,
+                    alias: None,
+                });
+                *i += 1;
+                return;
+            }
+            Some((_, Tok::Sym(s))) if s == "{" => {
+                *i += 1;
+                while *i < toks.len() && !sym(*i, "}") {
+                    let before = *i;
+                    use_tree(toks, i, &path, out);
+                    if sym(*i, ",") {
+                        *i += 1;
+                    } else if *i == before {
+                        return;
+                    }
+                }
+                *i += 1;
+                return;
+            }
+            _ => break,
+        }
+    }
+    let mut alias = None;
+    if toks
+        .get(*i)
+        .is_some_and(|(_, t)| *t == Tok::Word("as".to_owned()))
+    {
+        *i += 1;
+        if let Some((l, Tok::Word(a))) = toks.get(*i) {
+            alias = Some(a.clone());
+            line = *l;
+            *i += 1;
+        }
+    }
+    if path.len() > prefix.len() {
+        if path.last().is_some_and(|s| s == "self") {
+            path.pop();
+        }
+        out.push(Import { line, path, alias });
+    }
+}
+
+/// An import's path as text pieces, for matching.
+fn parts(import: &Import) -> Vec<&str> {
+    import.path.iter().map(String::as_str).collect()
+}
+
 fn found_in(text: &str, words: &[&str], lower: bool) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     for (n, line) in code_lines(text) {
@@ -93,32 +339,98 @@ fn found_in(text: &str, words: &[&str], lower: bool) -> Vec<(usize, String)> {
 
 // ---------------------------------------------------------------- no JavaScript engine, none of squig.link's code
 
-/// The packages of a Cargo.lock that are JavaScript engines (boa*, rquickjs, quickjs*, deno*, v8, rusty_v8,
-/// mini_racer, mozjs, duktape*): with one, the old code could run again under another name.
+/// The names of a piece of a Cargo.lock's dependency list, added to the last package's (an entry is "name", "name
+/// version" or "name version (source)", one a line or several).
+fn add_dependencies(entries: &str, packages: &mut [(String, Vec<String>)]) {
+    for entry in entries.split(',') {
+        let dep = entry
+            .trim()
+            .trim_matches('"')
+            .split(' ')
+            .next()
+            .unwrap_or("")
+            .to_lowercase();
+        if let (Some(last), false) = (packages.last_mut(), dep.is_empty()) {
+            last.1.push(dep);
+        }
+    }
+}
+
+/// Each package of a Cargo.lock (lower case) with the packages it depends on, by name.
+pub fn lock_packages(lock: &str) -> Vec<(String, Vec<String>)> {
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    let mut in_list = false;
+    for line in lock.lines().map(str::trim) {
+        if line == "[[package]]" {
+            in_list = false;
+        } else if let Some(name) = line.strip_prefix("name = \"") {
+            out.push((name.trim_end_matches('"').to_lowercase(), Vec::new()));
+        } else if let Some(rest) = line.strip_prefix("dependencies = [") {
+            in_list = !rest.ends_with(']');
+            add_dependencies(rest.trim_end_matches(']'), &mut out);
+        } else if in_list {
+            in_list = line != "]";
+            add_dependencies(line.trim_end_matches(']'), &mut out);
+        }
+    }
+    out
+}
+
+/// The crates of the Linux web view (wry's, WebKitGTK's): the JavaScriptCore packages they use are the page's own
+/// engine on Linux (wry asks for them on Linux only, and Cargo.lock lists every system's packages), never code the
+/// app's Rust calls.
+pub const LINUX_WEB_VIEW: &[&str] = &[
+    "wry",
+    "webkit2gtk",
+    "webkit2gtk-sys",
+    "javascriptcore-rs",
+    "javascriptcore-rs-sys",
+];
+
+/// The packages of a Cargo.lock that are JavaScript engines (js_engine_name): with one, the old code could run again
+/// under another name. A JavaScriptCore package that only the Linux web view uses is the page's, and isn't counted.
 pub fn js_engines(lock: &str) -> Vec<String> {
-    lock.lines()
-        .filter_map(|l| {
-            l.trim()
-                .strip_prefix("name = \"")
-                .map(|n| n.trim_end_matches('"').to_lowercase())
-        })
+    let packages = lock_packages(lock);
+    let users = |name: &str| -> Vec<&str> {
+        packages
+            .iter()
+            .filter(|(_, deps)| deps.iter().any(|d| d == name))
+            .map(|(n, _)| n.as_str())
+            .collect()
+    };
+    packages
+        .iter()
+        .map(|(n, _)| n)
         .filter(|n| js_engine_name(n))
+        .filter(|n| {
+            let users = users(n);
+            !(n.starts_with("javascriptcore")
+                && !users.is_empty()
+                && users.iter().all(|u| LINUX_WEB_VIEW.contains(u)))
+        })
+        .cloned()
         .collect()
 }
 
+/// A JavaScript engine's package, by its family's names: boa*, QuickJS's (rquickjs*, quickjs*, quick-js,
+/// libquickjs*, any name with "quickjs"), deno*, v8 and rusty_v8*, mini_racer*, mozjs*, duktape*, ducc*, rusty_jsc*,
+/// javascriptcore* and chakracore*.
 pub fn js_engine_name(n: &str) -> bool {
-    let n = n.replace('-', "_");
-    n == "boa"
-        || n.starts_with("boa_")
-        || n.starts_with("rquickjs")
-        || n.starts_with("quickjs")
-        || n == "deno"
-        || n.starts_with("deno_")
+    let n = n.to_lowercase().replace('-', "_");
+    let family = |name: &str| n == name || n.starts_with(&format!("{name}_"));
+    family("boa")
+        || n.contains("quickjs")
+        || n.starts_with("quick_js")
+        || family("deno")
         || n == "v8"
-        || n == "rusty_v8"
+        || n.starts_with("rusty_v8")
         || n.starts_with("mini_racer")
         || n.starts_with("mozjs")
         || n.starts_with("duktape")
+        || family("ducc")
+        || n.starts_with("rusty_jsc")
+        || n.starts_with("javascriptcore")
+        || n.starts_with("chakracore")
 }
 
 /// squig.link's own function and variable names (from app\eq\vendor\squiglink: equalizer.js, graphtool_parts.js), in
@@ -372,39 +684,37 @@ pub fn raw_writes(text: &str) -> Vec<(usize, String)> {
         "IFileOperation",
         "windows::Storage",
     ];
+    // (std::fs's functions that write, and its glob: imported, each is called by its bare name)
+    const FS_WRITES: &[&str] = &[
+        "write",
+        "copy",
+        "rename",
+        "remove_file",
+        "remove_dir",
+        "remove_dir_all",
+        "create_dir",
+        "create_dir_all",
+        "hard_link",
+        "set_permissions",
+        "soft_link",
+        "*",
+    ];
     let mut out = found_in(text, WORDS, false);
-    for (n, line) in code_lines(text) {
-        let l = line.trim_start();
-        if l.starts_with("use ")
-            && l.contains("std::fs")
-            && (l.contains(" as ") || l.contains("self as"))
-        {
-            out.push((n, "std::fs under another name".to_owned()));
-        }
-        if let Some(rest) = l.strip_prefix("use std::fs::") {
-            let imported = [
-                "write",
-                "copy",
-                "rename",
-                "remove_file",
-                "remove_dir",
-                "remove_dir_all",
-                "create_dir",
-                "create_dir_all",
-                "hard_link",
-                "set_permissions",
-                "soft_link",
-                "*",
-            ];
-            if imported.iter().any(|w| {
-                rest.split(|c: char| !(c.is_alphanumeric() || c == '_' || c == '*'))
-                    .any(|p| p == *w)
-            }) {
-                out.push((n, "use std::fs:: of a write".to_owned()));
-            }
-        }
+    for import in imports(text) {
+        let renamed = |own: &str| import.alias.as_deref().is_some_and(|a| a != own);
+        let what = match parts(&import).as_slice() {
+            ["std", "fs"] if renamed("fs") => "std::fs under another name",
+            // (File renamed hides File::create)
+            ["std", "fs", "File"] if renamed("File") => "std::fs under another name",
+            ["std", "fs", name] if FS_WRITES.contains(name) => "use std::fs:: of a write",
+            ["tokio", "fs", ..] => "tokio::fs",
+            ["windows", "Storage", ..] => "windows::Storage",
+            _ => continue,
+        };
+        out.push((import.line, what.to_owned()));
     }
     out.sort();
+    out.dedup();
     out
 }
 
@@ -614,40 +924,56 @@ pub fn folder_variables(text: &str) -> Vec<(usize, String)> {
 }
 
 /// What sets the tests' write guard up or widens it (base::guard's start, install, allow, allowed_while, also
-/// imported under their own names, and the guard under another name): (line, what). Only the test kit sets it up,
-/// and a program's start turns it off; a test that did either could write anywhere.
+/// imported, in any form of `use`, under their own names or others; "*" for all of them at once; and the guard under
+/// another name): (line, what). Only the test kit sets it up, and a program's start turns it off; a test that did
+/// either could write anywhere.
 pub fn guard_setups(text: &str) -> Vec<(usize, String)> {
     const CALLS: &[&str] = &["start", "install", "allow", "allowed_while"];
     let mut out = Vec::new();
     for (n, line) in code_lines(text) {
-        let l = line.trim_start();
-        if l.starts_with("use ") && l.contains("guard as ") {
-            out.push((n, "the guard under another name".to_owned()));
-        }
         for call in CALLS {
             if line.contains(&format!("guard::{call}(")) {
                 out.push((n, (*call).to_owned()));
             }
         }
-        if let Some(rest) = line.trim_start().strip_prefix("use base::guard::")
-            && let Some(call) = CALLS.iter().find(|c| {
-                rest.split(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '*'))
-                    .any(|p| p == **c || p == "*")
-            })
-        {
-            out.push((n, (*call).to_owned()));
-        }
     }
+    // (by the module's name, as the calls above: base::guard, or a path to it written otherwise)
+    for import in imports(text) {
+        let what = match parts(&import).as_slice() {
+            [.., "guard"] if import.alias.as_deref().is_some_and(|a| a != "guard") => {
+                "the guard under another name"
+            }
+            [.., "guard", "*"] => "*",
+            [.., "guard", call] if CALLS.contains(call) => *call,
+            _ => continue,
+        };
+        out.push((import.line, what.to_owned()));
+    }
+    out.sort();
+    out.dedup();
     out
 }
 
-/// A test that changes the process's variables or current folder (tests run side by side in threads).
+/// A test that changes the process's variables or current folder (tests run side by side in threads): the calls,
+/// and the functions imported in any form of `use` (renamed, a call by the new name is no longer seen).
 pub fn env_or_cwd_changes(text: &str) -> Vec<(usize, String)> {
-    found_in(
+    let mut out = found_in(
         text,
         &["set_var(", "remove_var(", "set_current_dir("],
         false,
-    )
+    );
+    for import in imports(text) {
+        if let [
+            "std",
+            "env",
+            name @ ("set_var" | "remove_var" | "set_current_dir"),
+        ] = parts(&import).as_slice()
+        {
+            out.push((import.line, format!("use std::env::{name}")));
+        }
+    }
+    out.sort();
+    out
 }
 
 /// The names of the crates a Cargo.toml depends on (every dependencies table, a target's too).

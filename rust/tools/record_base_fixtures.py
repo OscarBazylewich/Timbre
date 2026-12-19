@@ -487,14 +487,20 @@ def record_aside(textfile, folder):
 
 def record_inside(textfile):
     """textfile.inside of paths that are only compared as text (none is looked at on the disk): any case and slash,
-    ".." taken out, and the capitals os.path.normcase keeps apart where str.lower makes them alike."""
+    ".." taken out, and the capitals os.path.normcase keeps apart where str.lower makes them alike; a folder written
+    with a separator at its end and "." parts (abspath runs normpath before it asks Windows), a pair of relative
+    paths, and \\\\?\\ paths, whose trailing dots and spaces Windows' full path takes away all the same."""
     pairs = [("C:\\Users\\A\\Data\\x", "c:/users/a/data"), ("C:\\inputs2\\x", "C:\\inputs"), ("C:\\inputs", "C:\\inputs"),
              ("C:\\inputs\\", "C:\\inputs"), ("C:\\inputs\\x", "C:\\inputs\\"), ("C:\\a\\..\\b\\x", "C:\\b"),
              ("D:\\x\\y", "C:\\x"), ("\\\\server\\share\\x\\y", "\\\\SERVER\\Share\\x"),
              ("C:\\x\\\u00df\\y", "C:\\x\\\u1e9e"), ("C:\\x\\\u0130\\y", "C:\\x\\i\u0307"),
              ("C:\\\u1c90\u1c91\\f", "C:\\\u10d0\u10d1"), ("C:\\\u039f\u0394\u039f\u03a3\\x", "C:\\\u03bf\u03b4\u03bf\u03c3"),
              ("C:\\\u03bf\u03b4\u03bf\u03c2\\x", "C:\\\u039f\u0394\u039f\u03a3"), ("C:\\\u13a0\\x", "C:\\\uab70"),
-             ("C:\\\u00c4RGER\\x", "C:\\\u00e4rger"), ("C:\\\U00010400\\x", "C:\\\U00010428")]
+             ("C:\\\u00c4RGER\\x", "C:\\\u00e4rger"), ("C:\\\U00010400\\x", "C:\\\U00010428"),
+             ("C:\\inputs", "C:\\inputs\\"), ("C:\\inputs", "c:/INPUTS//"), ("C:\\inputs2", "C:\\inputs\\"),
+             ("\\\\server\\share\\x", "\\\\server\\share\\x\\"), ("C:\\a\\.\\b\\..\\inputs", "C:\\a\\inputs\\."),
+             ("C:\\a\\..\\..\\..\\x", "C:\\"), ("C:\\x \\y", "C:\\x"), ("inputs", "inputs\\"),
+             ("\\\\?\\C:\\x.\\y", "\\\\?\\C:\\x\\"), ("\\\\?\\C:\\x \\", "\\\\?\\C:\\x")]
     return [[p, f, textfile.inside(p, f)] for p, f in pairs]
 
 

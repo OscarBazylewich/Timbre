@@ -61,11 +61,15 @@ pub struct Session {
 
 static SESSION: OnceLock<Session> = OnceLock::new();
 
-/// The session of this test binary, made on first ask (with the write guard turned on).
+/// The session of this test binary, made on first ask (with the write guard turned on). The test that asks has set the
+/// guard up: a write of it that the guard refuses fails it (at its end when its checks are open, else there and
+/// then: see checks::stops).
 pub fn session() -> &'static Session {
-    SESSION.get_or_init(|| {
+    let session = SESSION.get_or_init(|| {
         Session::prepare().unwrap_or_else(|e| panic!("the test session couldn't be made: {e}"))
-    })
+    });
+    crate::checks::note_guarded();
+    session
 }
 
 /// What owner.txt holds: this process's id and when it started (seconds since 1970), and "kept" for a folder kept
@@ -427,7 +431,8 @@ fn in_a_session(path: &Path) -> bool {
 /// The guard on: the session folder allowed, and the run's check log and output folder (a log put straight in a
 /// folder that holds much else, TEMP, the home or the project, allows only its own file; such an output folder
 /// allows nothing). A test process that another test started also gets the folders its parent gave it in
-/// AUTOEQSTUDIO_TEST_ROOTS, each only when it is inside a test session's folder.
+/// AUTOEQSTUDIO_TEST_ROOTS, each only when it is inside a test session's folder. A refusal no test said fails the
+/// binary at its end.
 fn install_guard(root: &Path, real_temp: &Path) {
     let broad: Vec<String> = [
         Some(real_temp.to_path_buf()),
@@ -438,7 +443,8 @@ fn install_guard(root: &Path, real_temp: &Path) {
     .flatten()
     .map(|p| guard::long_form(&p))
     .collect();
-    guard::install(&[root]);
+    guard::install(&[root], Some(crate::checks::stops));
+    crate::checks::say_what_is_left_at_the_end();
     if let Some(log) = crate::checks::log_path() {
         let folder = log.parent().map(Path::to_path_buf).unwrap_or_default();
         guard::allow(if broad.contains(&guard::long_form(&folder)) {

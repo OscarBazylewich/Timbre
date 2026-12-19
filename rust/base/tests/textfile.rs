@@ -5,6 +5,7 @@
 //! its own folder of the session.
 
 use std::os::windows::fs::OpenOptionsExt;
+use std::path::PathBuf;
 
 use base::files::{self, Kind, decode, inside, normalize_fr, safe_name};
 use base::words::char_len;
@@ -329,6 +330,25 @@ fn inside_a_folder() {
             && !inside(&top.join("inputs2").join("x"), &top.join("inputs"))
             && inside(&top.join("inputs"), &top.join("inputs")),
         &top,
+    );
+}
+
+#[test]
+fn inside_a_folder_written_with_a_separator_at_its_end() {
+    let mut c = checks();
+    let top = session().folder("inside, a separator at the end"); // (only the paths' text matters here)
+    let (inputs, beside) = (top.join("inputs"), top.join("inputs2"));
+    let ending = |sep: &str| PathBuf::from(format!("{}{sep}", inputs.display()));
+    c.check(
+        "files: a folder written with a separator at its end is the same folder (Python's abspath runs normpath \
+         first): the folder itself and what is in it are inside it, a folder beside it with a longer name isn't",
+        inside(&inputs, &ending("\\"))
+            && inside(&inputs, &PathBuf::from(format!("{}//", inputs.display()).replace('\\', "/")))
+            && inside(&inputs.join("x"), &ending("\\"))
+            && inside(&ending("\\"), &ending("\\\\"))
+            && !inside(&beside, &ending("\\"))
+            && !inside(&beside.join("x"), &ending("/")),
+        &inputs,
     );
 }
 

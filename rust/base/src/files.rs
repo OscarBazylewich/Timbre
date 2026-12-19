@@ -583,10 +583,121 @@ pub fn set_times(path: &Path, accessed: SystemTime, modified: SystemTime) -> io:
 
 // ---------------------------------------------------------------- places and names
 
-/// os.path.normcase(os.path.abspath(p)).
+/// os.path.splitroot on Windows (Python 3.14's, which looks at UTF-16 units): (drive or share, root, the rest) of a
+/// path with "\" only. "\\server\share", "\\?\UNC\server\share" and "\\.\device" are drives; "X:" is one when the
+/// second unit is ":".
+fn splitroot(p: &str) -> (&str, &str, &str) {
+    if let Some(after) = p.strip_prefix('\\') {
+        if !after.starts_with('\\') {
+            return ("", &p[..1], after);
+        }
+        let start = if p
+            .get(..8)
+            .is_some_and(|s| s.eq_ignore_ascii_case("\\\\?\\UNC\\"))
+        {
+            8
+        } else {
+            2
+        };
+        let Some(server_end) = p[start..].find('\\').map(|i| start + i) else {
+            return (p, "", "");
+        };
+        let Some(share_end) = p[server_end + 1..].find('\\').map(|i| server_end + 1 + i) else {
+            return (p, "", "");
+        };
+        return (
+            &p[..share_end],
+            &p[share_end..share_end + 1],
+            &p[share_end + 1..],
+        );
+    }
+    let mut chars = p.chars();
+    if let (Some(first), Some(':')) = (chars.next(), chars.next())
+        && first.len_utf16() == 1
+        && first != '\0'
+    {
+        let drive = first.len_utf8() + 1;
+        return match p[drive..].strip_prefix('\\') {
+            Some(rest) => (&p[..drive], &p[drive..drive + 1], rest),
+            None => (&p[..drive], "", &p[drive..]),
+        };
+    }
+    ("", "", p)
+}
+
+/// os.path.normpath on Windows: "/" made "\", empty and "." parts left out, each ".." taking the part before it
+/// away (a ".." at a root goes; one with nothing before it on a path without a root stays), no "\" at the end (but a
+/// root's), "." for nothing at all.
+fn normpath(path: &str) -> String {
+    let path = path.replace('/', "\\");
+    let (drive, root, rest) = splitroot(&path);
+    let mut parts: Vec<&str> = Vec::new();
+    for part in rest.split('\\') {
+        match part {
+            "" | "." => {}
+            ".." if parts.last().is_some_and(|last| *last != "..") => {
+                parts.pop();
+            }
+            ".." if parts.is_empty() && !root.is_empty() => {}
+            _ => parts.push(part),
+        }
+    }
+    if drive.is_empty() && root.is_empty() && parts.is_empty() {
+        return ".".to_owned();
+    }
+    format!("{drive}{root}{}", parts.join("\\"))
+}
+
+/// Windows' full path of a path (GetFullPathNameW, which Python's abspath asks: it also tidies a \\?\ path, its
+/// trailing dots and spaces, where std::path::absolute leaves such a path as it is). None: Windows can't say (a path
+/// with a NUL character).
+#[cfg(windows)]
+fn full_path_name(path: &str) -> Option<String> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetFullPathNameW(
+            name: *const u16,
+            size: u32,
+            buffer: *mut u16,
+            file_part: *mut *mut u16,
+        ) -> u32;
+    }
+    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    if wide[..wide.len() - 1].contains(&0) {
+        return None;
+    }
+    let mut buffer = vec![0u16; 512];
+    loop {
+        // SAFETY: `wide` ends in a 0, the buffer holds as many units as said, and no file part is asked for.
+        let n = unsafe {
+            GetFullPathNameW(
+                wide.as_ptr(),
+                buffer.len() as u32,
+                buffer.as_mut_ptr(),
+                std::ptr::null_mut(),
+            )
+        } as usize;
+        match n {
+            0 => return None,
+            // (the length without its 0 when it fit; the room needed, with its 0, when it didn't)
+            n if n < buffer.len() => return Some(String::from_utf16_lossy(&buffer[..n])),
+            n => buffer.resize(n, 0),
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn full_path_name(path: &str) -> Option<String> {
+    std::path::absolute(path)
+        .ok()
+        .map(|f| f.to_string_lossy().into_owned())
+}
+
+/// os.path.normcase(os.path.abspath(p)): abspath is Windows' full path of normpath's (so "C:\inputs\" is
+/// "C:\inputs", as Python has it; Windows alone keeps the "\" at the end).
 fn absolute_normcase(p: &Path) -> String {
-    let full = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
-    words::normcase(&full.to_string_lossy())
+    let norm = normpath(&p.to_string_lossy());
+    words::normcase(&full_path_name(&norm).unwrap_or(norm))
 }
 
 /// Whether `path` is this folder or somewhere in it (not a folder beside it whose name starts the same:

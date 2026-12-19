@@ -3,7 +3,9 @@
 
 mod scan;
 
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 use scan::*;
 use testkit::checks;
@@ -60,12 +62,7 @@ const GUARD_START_ALLOWED: &[(&str, &str)] = &[(
 )];
 
 /// Characters that show as nothing, known and left for their owner: (file, line, why).
-const INVISIBLE_ALLOWED: &[(&str, usize, &str)] = &[(
-    "rust/tools/record_curve_fixtures.py",
-    125,
-    "a byte-order mark in a crafted test text, written as itself (the curves unit's; written as \\ufeff, the same \
-     text, this entry can go)",
-)];
+const INVISIBLE_ALLOWED: &[(&str, usize, &str)] = &[];
 
 fn allowed(path: &Path, list: &[(&str, &str)]) -> bool {
     let r = rel(path);
@@ -339,8 +336,13 @@ fn no_test_changes_the_environment_or_the_current_folder() {
     );
 }
 
+/// The page check's name, the same whether it runs or is skipped.
+const NO_REMOTE_CONTENT: &str = "page: no remote content (scripts, styles, pictures, fonts, frames, connections from a \
+                                 web address), and the content-security policy allows none";
+
 #[test]
 fn no_remote_content_in_the_page() {
+    const NAME: &str = NO_REMOTE_CONTENT;
     let mut c = checks();
     let page = page_files();
     let found = findings(&page, |_, t| remote_content(t));
@@ -354,7 +356,7 @@ fn no_remote_content_in_the_page() {
     if page.is_empty() && !conf.exists() {
         c.skipped(
             "the page (web\\) and the app's tauri.conf.json aren't built yet",
-            &["page: no remote content"],
+            &[NAME],
         );
         return;
     }
@@ -363,10 +365,45 @@ fn no_remote_content_in_the_page() {
         .map(csp_problems)
         .unwrap_or_else(|| vec!["no content-security policy".to_owned()]);
     c.check(
-        "page: no remote content (scripts, styles, pictures, fonts, frames, connections from a web address), and the \
-         content-security policy allows none",
+        NAME,
         found.is_empty() && (!conf.exists() || csp_wrong.is_empty()),
         &(found, csp_wrong),
+    );
+}
+
+#[test]
+fn the_page_check_is_logged_under_its_own_name() {
+    let mut c = checks();
+    let folder = testkit::session().folder("the page check's name");
+    let (log, tmp) = (folder.join("log").join("log.jsonl"), folder.join("tmp"));
+    base::files::make_folder(&tmp).unwrap();
+    // (the page check alone, in a process of its own: this test binary again, its TEMP and check log here)
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "no_remote_content_in_the_page",
+            "--exact",
+            "--test-threads=1",
+        ])
+        .env("AUTOEQSTUDIO_CHECK_LOG", &log)
+        .env("TEMP", &tmp)
+        .env("TMP", &tmp)
+        .env_remove("AUTOEQSTUDIO_KEEP_TEST_FOLDER")
+        .env_remove(base::guard::TEST_ROOTS_VAR)
+        .creation_flags(0x0800_0000) // (CREATE_NO_WINDOW)
+        .output()
+        .unwrap();
+    let logged: Vec<String> = base::files::read(&log)
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| base::pyjson::loads(l).ok())
+        .filter(|r| r.get("event").and_then(|e| e.as_str()) == Some("check"))
+        .filter_map(|r| r.get("name").and_then(|n| n.as_str().map(str::to_owned)))
+        .collect();
+    c.check(
+        "rules: the page check is logged under its full name whether it runs or is skipped (the page not built yet), \
+         so the runner can tell the one from the other",
+        logged == [NO_REMOTE_CONTENT],
+        &(logged, String::from_utf8_lossy(&out.stdout).into_owned()),
     );
 }
 
@@ -502,6 +539,58 @@ fn each_rule_catches_a_planted_case() {
                 .iter()
                 .any(|d| js_engine_name(d)),
         &js_engines(lock),
+    );
+    let engines = [
+        "quick-js",
+        "libquickjs-sys",
+        "libquickjs-ng-sys",
+        "hirofa_quickjs_sys",
+        "ducc",
+        "ducc-sys",
+        "rusty_jsc",
+        "rusty_jsc_sys",
+        "javascriptcore-rs",
+        "javascriptcore-rs-sys",
+        "chakracore",
+        "chakracore-sys",
+        "Boa_GC",
+        "mozjs_sys",
+        "duktape-sys",
+        "rusty_v8",
+    ];
+    let fair = [
+        "js-sys",
+        "wasm-bindgen",
+        "quickcheck",
+        "duct",
+        "boards",
+        "serde_v8x",
+        "javascript-lexer",
+    ];
+    // (the Linux web view's own JavaScriptCore is the page's engine there; the same packages used by a crate of the
+    // app's, or another engine, are found)
+    let web_view = "[[package]]\nname = \"wry\"\ndependencies = [\n \"javascriptcore-rs\",\n \"webkit2gtk\",\n]\n\n\
+        [[package]]\nname = \"webkit2gtk\"\ndependencies = [\n \"javascriptcore-rs 2.1.0 (registry+https://github.com/rust-lang/crates.io-index)\",\n \"webkit2gtk-sys\",\n]\n\n\
+        [[package]]\nname = \"webkit2gtk-sys\"\ndependencies = [\"javascriptcore-rs-sys\"]\n\n\
+        [[package]]\nname = \"javascriptcore-rs\"\ndependencies = [\n \"javascriptcore-rs-sys\",\n]\n\n\
+        [[package]]\nname = \"javascriptcore-rs-sys\"\n";
+    let used = format!(
+        "{web_view}\n[[package]]\nname = \"studio\"\ndependencies = [\n \"javascriptcore-rs\",\n \"rusty_jsc\",\n]\n\n\
+         [[package]]\nname = \"rusty_jsc\"\n"
+    );
+    c.check(
+        "rules: the JavaScript engine check knows QuickJS's, Duktape's (ducc), JavaScriptCore's and ChakraCore's \
+         packages too, and the Linux web view's own JavaScriptCore isn't counted",
+        engines.iter().all(|n| js_engine_name(n))
+            && !fair.iter().any(|n| js_engine_name(n))
+            && js_engines(web_view).is_empty()
+            && js_engines(&used) == ["javascriptcore-rs", "rusty_jsc"],
+        &(
+            engines.iter().filter(|n| !js_engine_name(n)).collect::<Vec<_>>(),
+            fair.iter().filter(|n| js_engine_name(n)).collect::<Vec<_>>(),
+            js_engines(web_view),
+            js_engines(&used),
+        ),
     );
 
     // (each planted line with what the check must find in it: names from both of squig.link's files, a copy of its
@@ -639,6 +728,50 @@ fn each_rule_catches_a_planted_case() {
         &found,
     );
 
+    // (use lines in the forms rustfmt and people write them: grouped, nested, over several lines, renamed, after pub
+    // or "::", with comments inside; the reads and the plain module left alone)
+    let uses = "use std::{fs::copy, io};\n\
+        use std::fs::{\n    read,\n    rename,\n    write as save,\n};\n\
+        use std::{\n    fs::{self as disk},\n    io::Write,\n};\n\
+        pub use ::std::fs::remove_file;\n\
+        use std::fs::File as F;\n\
+        use std::fs::{ // the reads\n    read_dir, /* and */ copy,\n};\n\
+        use std::{fs as f2, path};\n\
+        use tokio::{fs, io};\n\
+        use windows::{Storage::FileSystem::GetFileAttributesW, Win32::Foundation::HANDLE};\n\
+        use std::fs::{read_to_string, metadata};\n\
+        use std::{fs, io::Read};\n\
+        let s = \"use std::fs::{copy}\";\n\
+        let t = \"a \\\n    b\"; let r = r#\"use std::fs::{copy};\"#; let q = '\"'; fn f<'a>(x: &'a str) {}\n\
+        use std::fs::hard_link;";
+    let of_a_write = "use std::fs:: of a write";
+    let renamed = "std::fs under another name";
+    let wanted: Vec<(usize, String)> = [
+        (1, "fs::copy"),
+        (1, of_a_write),
+        (4, of_a_write),
+        (5, of_a_write),
+        (8, renamed),
+        (11, "fs::remove_file"),
+        (11, of_a_write),
+        (12, renamed),
+        (14, of_a_write),
+        (16, renamed),
+        (17, "tokio::fs"),
+        (18, "windows::Storage"),
+        (24, "fs::hard_link"),
+        (24, of_a_write),
+    ]
+    .iter()
+    .map(|(n, w)| (*n, (*w).to_owned()))
+    .collect();
+    c.check(
+        "files: the check reads every form of use line (grouped, nested, over several lines, renamed, after pub or \
+         \"::\", comments inside) and finds each write it brings in, but none in a string",
+        raw_writes(uses) == wanted,
+        &raw_writes(uses),
+    );
+
     // (the lines each check must find; the last line of each is a read or a word that is fine)
     let lines = |found: Vec<(usize, String)>| {
         let mut l: Vec<usize> = found.into_iter().map(|(n, _)| n).collect();
@@ -650,7 +783,9 @@ fn each_rule_catches_a_planted_case() {
     let wins = "RegSetValueExW(key)\nwindows_registry::CURRENT_USER.create(\"x\")?;\nShellExecuteW(0, w!(\"open\"))\nopen::that(path)?;\nLauncher::LaunchUriAsync(&uri)?.get()?;\nSHOpenFolderAndSelectItems(pidl, None, 0)?;\nlet ok = read_value(\"x\");";
     let progs = "std::process::Command::new(\"cmd\").spawn()?;\nlet ok = \"Command\";";
     let folders = "SHGetKnownFolderPath(&FOLDERID_Documents, 0, None)\nlet k = r\"SOFTWARE\\EqualizerAPO\";\nSHGetFolderPathW(None, CSIDL_APPDATA as i32, None, 0, &mut buf)\nlet ok = \"Equalizer APO\";";
-    let env = "unsafe { std::env::set_var(\"A\", \"1\") };\nstd::env::set_current_dir(d)?;\nlet ok = std::env::var(\"A\");\nCommand::new(x).env(\"A\", \"1\");";
+    let env = "unsafe { std::env::set_var(\"A\", \"1\") };\nstd::env::set_current_dir(d)?;\nlet ok = std::env::var(\"A\");\nCommand::new(x).env(\"A\", \"1\");\n\
+        use std::env::{set_var as put, var};\nuse std::{env::remove_var};\nuse std::env::{\n    set_current_dir,\n};\n\
+        use std::env::{var_os, args};";
     c.check(
         "rules: the checks of one place each find a web client, a registry write, Windows' opening, a program started, \
          a known folder, APO's key and a test changing the process's variables, and leave reads alone",
@@ -658,7 +793,7 @@ fn each_rule_catches_a_planted_case() {
             && lines(winsys_calls(wins)) == [1, 2, 3, 4, 5, 6]
             && lines(program_starts(progs)) == [1]
             && lines(known_folders_and_apo_key(folders)) == [1, 2, 3]
-            && lines(env_or_cwd_changes(env)) == [1, 2]
+            && lines(env_or_cwd_changes(env)) == [1, 2, 5, 6, 8]
             && manifest_deps("[dependencies]\nureq = \"3\"\n\n[target.'cfg(windows)'.dependencies.winreg]\nversion = \"1\"\n") == ["ureq", "winreg"],
         &(http_clients(http), winsys_calls(wins), program_starts(progs), known_folders_and_apo_key(folders), env_or_cwd_changes(env)),
     );
@@ -677,6 +812,31 @@ fn each_rule_catches_a_planted_case() {
          guard's other functions alone",
         lines(guard_setups(guard)) == [1, 2, 3, 4, 5, 9],
         &guard_setups(guard),
+    );
+    let guard_uses = "use base::{files, guard::allow};\n\
+        use base::guard::{\n    install,\n    long_form,\n};\n\
+        use base::guard::{allow as permit, blocked};\n\
+        use base::{guard::{self as g2}};\n\
+        use base::guard::*;\n\
+        use base::{guard as g3, files};\n\
+        use base::{files, guard};\n\
+        use base::guard::{\n    long_path, // allow, in a comment\n};";
+    let wanted: Vec<(usize, String)> = [
+        (1, "allow"),
+        (3, "install"),
+        (6, "allow"),
+        (7, "the guard under another name"),
+        (8, "*"),
+        (9, "the guard under another name"),
+    ]
+    .iter()
+    .map(|(n, w)| (*n, (*w).to_owned()))
+    .collect();
+    c.check(
+        "rules: the guard check reads every form of use line (grouped, nested, over several lines, renamed, a glob) \
+         and finds each setup it brings in",
+        guard_setups(guard_uses) == wanted,
+        &guard_setups(guard_uses),
     );
 
     let remote = "<script src=\"https://cdn.example/x.js\"></script>\n<link rel=\"stylesheet\" href=\"//fonts.example/f.css\">\n.a { background: url(https://example.invalid/p.png) }\nimport x from \"https://esm.example/x\";\nconst r = await fetch('https://example.invalid/');\nconst w = new WebSocket(\"wss://x\");";
