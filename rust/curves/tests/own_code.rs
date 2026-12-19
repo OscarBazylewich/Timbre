@@ -71,18 +71,84 @@ fn the_library_names_nothing_of_the_code_it_replaces() {
     assert!(!here.join("build.rs").exists());
 }
 
-/// Every library the build uses, from Cargo.lock: serde and serde_json and what they need, nothing else (no
-/// JavaScript engine that could run the old code under another name).
+/// Every library curves uses: serde and serde_json and what they need, nothing else (no JavaScript engine that
+/// could run the old code under another name).
 const ALLOWED_PACKAGES: &[&str] = &["curves", "itoa", "memchr", "proc-macro2", "quote", "serde", "serde_core", "serde_derive",
     "serde_json", "syn", "unicode-ident", "zmij", "ryu"];
 
+/// The packages curves needs, from Cargo.lock's dependency lists, walked from curves. The workspace's other crates
+/// and what only they use are left out: this checks the curves library, not the whole app (the whole Cargo.lock is
+/// still searched for the forbidden words above, JavaScript engines among them).
+fn curves_packages(lock: &str) -> Vec<String> {
+    let mut deps: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
+    let mut name = String::new();
+    let mut in_list = false;
+    for line in lock.lines() {
+        let l = line.trim();
+        if l == "[[package]]" {
+            in_list = false;
+            name.clear();
+        } else if let Some(n) = l.strip_prefix("name = \"") {
+            name = n.trim_end_matches('"').to_owned();
+            deps.entry(name.clone()).or_default();
+        } else if let Some(rest) = l.strip_prefix("dependencies = [") {
+            // (Cargo writes one entry a line; an entry is "name", "name version" or "name version (source)")
+            in_list = !rest.ends_with(']');
+            for entry in rest.trim_end_matches(']').split(',') {
+                let dep = entry.trim().trim_matches('"').split(' ').next().unwrap_or("");
+                if !dep.is_empty() {
+                    deps.entry(name.clone()).or_default().push(dep.to_owned());
+                }
+            }
+        } else if in_list {
+            if l == "]" {
+                in_list = false;
+            } else {
+                let dep = l.trim_end_matches(',').trim_matches('"').split(' ').next().unwrap_or("");
+                deps.entry(name.clone()).or_default().push(dep.to_owned());
+            }
+        }
+    }
+    let mut found = vec!["curves".to_owned()];
+    let mut i = 0;
+    while i < found.len() {
+        for d in deps.get(&found[i]).cloned().unwrap_or_default() {
+            if !found.contains(&d) {
+                found.push(d);
+            }
+        }
+        i += 1;
+    }
+    found.sort();
+    found
+}
+
 #[test]
-fn the_build_uses_only_serde_and_what_it_needs() {
+fn curves_uses_only_serde_and_what_it_needs() {
     let lock = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("Cargo.lock")).expect("Cargo.lock");
-    let names: Vec<&str> = lock.lines().filter_map(|l| l.strip_prefix("name = \"")).map(|l| l.trim_end_matches('"')).collect();
-    assert!(names.contains(&"curves") && names.contains(&"serde"), "{names:?}");
-    let other: Vec<&&str> = names.iter().filter(|n| !ALLOWED_PACKAGES.contains(n)).collect();
-    assert!(other.is_empty(), "libraries the build uses that weren't checked: {other:?}");
+    let names = curves_packages(&lock);
+    assert!(names.contains(&"serde".to_owned()) && names.contains(&"serde_json".to_owned()), "{names:?}");
+    let other: Vec<&String> = names.iter().filter(|n| !ALLOWED_PACKAGES.contains(&n.as_str())).collect();
+    assert!(other.is_empty(), "libraries curves uses that weren't checked: {other:?}");
+}
+
+#[test]
+fn the_walk_follows_curves_only_and_finds_a_planted_library() {
+    let lock = "version = 4\n\n[[package]]\nname = \"curves\"\nversion = \"0.1.0\"\ndependencies = [\n \"serde\",\n \"serde_json\",\n]\n\n\
+        [[package]]\nname = \"serde\"\nversion = \"1.0.0\"\nsource = \"registry+https://github.com/rust-lang/crates.io-index\"\n\
+        dependencies = [\n \"serde_derive 1.0.0\",\n]\n\n[[package]]\nname = \"serde_derive\"\nversion = \"1.0.0\"\n\n\
+        [[package]]\nname = \"serde_json\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"studio\"\nversion = \"0.1.0\"\n\
+        dependencies = [\n \"curves\",\n \"tauri\",\n]\n\n[[package]]\nname = \"tauri\"\nversion = \"2.0.0\"\ndependencies = [\"wry\"]\n";
+    // another crate of the workspace (studio) and what only it uses (tauri) are not curves' business
+    assert_eq!(curves_packages(lock), ["curves", "serde", "serde_derive", "serde_json"]);
+    // a library that curves itself starts to use is found, written with a version and a source
+    let planted = lock.replace(" \"serde_json\",\n]",
+        " \"serde_json\",\n \"boa_engine 0.20.0 (registry+https://github.com/rust-lang/crates.io-index)\",\n]");
+    assert!(curves_packages(&planted).contains(&"boa_engine".to_owned()));
+    // and so is one that a library of curves starts to use
+    let deeper = lock.replace("[[package]]\nname = \"serde_json\"\nversion = \"1.0.0\"\n",
+        "[[package]]\nname = \"serde_json\"\nversion = \"1.0.0\"\ndependencies = [\"rquickjs\"]\n");
+    assert!(curves_packages(&deeper).contains(&"rquickjs".to_owned()));
 }
 
 #[test]
