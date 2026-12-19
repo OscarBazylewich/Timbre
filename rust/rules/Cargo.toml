@@ -1,0 +1,13 @@
+[package]
+name = "rules"
+version = "0.1.0"
+edition = "2024"
+description = "AutoEQ Studio's project rules as tests, across the workspace and the page"
+publish = false
+
+[dev-dependencies]
+base = { workspace = true }
+testkit = { workspace = true }
+
+[lints]
+workspace = true

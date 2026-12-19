@@ -1,0 +1,4 @@
+# The Rust that builds and tests the app, here and on GitHub.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]

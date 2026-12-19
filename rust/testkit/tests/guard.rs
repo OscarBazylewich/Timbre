@@ -1,0 +1,171 @@
+//! The write guard (tests\infra\test_guard.py's write part, rebuilt for Rust): a write outside the test folders is
+//! blocked before it happens and reported with the test that tried, however TEMP is spelled; a test whose blocked
+//! write was swallowed still fails at its end; writes inside the session pass. Each attempt is made so that, even if
+//! the guard didn't stop it, nothing would reach your PC but a probe file in TEMP, which the test then removes. (The
+//! internet's block is net's, the registry's and Windows' opening's are winsys's: each comes with its module.)
+
+use std::os::windows::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::SystemTime;
+
+use base::files::{self, RETRIES};
+use base::guard;
+use testkit::{checks, session};
+
+/// Windows' short (8.3) spelling of a folder that exists, e.g. C:\Users\LONGNA~1\... (the long one where the drive
+/// makes no short names).
+fn short_form(path: &Path) -> PathBuf {
+    let out = Command::new("cmd")
+        .raw_arg(format!(
+            "/d /c for %I in (\"{}\") do @echo %~sI",
+            path.display()
+        ))
+        .creation_flags(0x0800_0000) // (CREATE_NO_WINDOW)
+        .output()
+        .unwrap();
+    PathBuf::from(String::from_utf8_lossy(&out.stdout).trim())
+}
+
+fn this_test() -> String {
+    std::thread::current().name().unwrap_or_default().to_owned()
+}
+
+/// What an attempt gave: "blocked" for the guard's refusal, else the error, or "done".
+fn attempt(r: std::io::Result<()>) -> String {
+    match r {
+        Ok(()) => "done".to_owned(),
+        Err(e) if e.to_string().starts_with("test guard:") => "blocked".to_owned(),
+        Err(e) => e.to_string(),
+    }
+}
+
+#[test]
+fn writes_outside_blocked() {
+    let mut c = checks();
+    let s = session();
+    let probe = format!("aeq-guard-probe-{}", std::process::id());
+    let (real_temp, short_temp) = (s.real_temp.clone(), short_form(&s.real_temp));
+    let src = s.folder("guard").join("src.txt");
+    files::write_atomic(&src, b"x").unwrap();
+    let out = |name: &str| real_temp.join(format!("{probe}{name}"));
+    let attempts: Vec<(&str, String)> = vec![
+        ("a save", attempt(files::write_atomic(&out(".txt"), b"x"))),
+        (
+            "a save, TEMP spelled short",
+            attempt(files::write_atomic(
+                &short_temp.join(format!("{probe}-short.txt")),
+                b"x",
+            )),
+        ),
+        ("an append", attempt(files::append(&out(".log"), b"x"))),
+        (
+            "a file held open",
+            attempt(files::open_exclusive(&out(".lock")).map(drop)),
+        ),
+        ("a folder made", attempt(files::make_folder(&out("-dir")))),
+        (
+            "a copy",
+            attempt(files::copy_atomic(&src, &out(".copy"), RETRIES)),
+        ),
+        (
+            "a rename into",
+            attempt(files::replace(&src, &out(".renamed"))),
+        ),
+        (
+            "a move into",
+            attempt(files::move_file(&src, &out(".moved"))),
+        ),
+        (
+            "a delete",
+            attempt(files::remove_file(&out(".never-there"))),
+        ),
+        (
+            "a folder deleted",
+            attempt(files::remove_tree(&out("-never-there"))),
+        ),
+        (
+            "a read-only mark",
+            attempt(files::set_read_only(&out(".never-there"), true)),
+        ),
+        (
+            "times changed",
+            attempt(files::set_times(
+                &out(".never-there"),
+                SystemTime::now(),
+                SystemTime::now(),
+            )),
+        ),
+        (
+            "the project's folder",
+            attempt(files::write_atomic(
+                &testkit::project().join(format!("{probe}.txt")),
+                b"x",
+            )),
+        ),
+    ];
+    let blocked = guard::take_blocked(&this_test());
+    let made: Vec<String> = [&real_temp, &testkit::project()]
+        .iter()
+        .flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.starts_with(&probe))
+        .collect();
+    c.check(
+        "guard: a write outside the test folders (open, os.open, a folder made, a copy, a rename, a delete; TEMP \
+         spelled either way, the project's folder) is blocked before it happens and reported with its test",
+        attempts.iter().all(|(_, a)| a == "blocked")
+            && made.is_empty()
+            && blocked.len() == attempts.len()
+            && blocked.iter().all(|b| b.test == this_test() && b.what.starts_with("a write outside the test folders")),
+        &(attempts, made, blocked.first()),
+    );
+}
+
+#[test]
+fn a_swallowed_refusal_still_fails_its_test() {
+    let mut outer = checks();
+    let probe = session()
+        .real_temp
+        .join(format!("aeq-inner-probe-{}.txt", std::process::id()));
+    // (the inner test: its own checks, a write the code it runs swallows, as the app's code may swallow an error)
+    let said = {
+        let mut inner = checks();
+        let _ = files::write_atomic(&probe, b"x");
+        inner.check("inner: the test itself goes on", true, &"");
+        inner.finish()
+    };
+    let text = said.as_ref().err().cloned().unwrap_or_default();
+    outer.check(
+        "guard: a test whose blocked action was swallowed still fails, at its end, listing what was blocked",
+        text.contains("The test guard blocked what a test must never do")
+            && text.contains("a write outside the test folders")
+            && !probe.exists(),
+        &said,
+    );
+}
+
+#[test]
+fn writes_in_the_session_pass_the_guard() {
+    let mut c = checks();
+    let s = session();
+    let mine = s.folder("inside");
+    let short_root = short_form(&s.root);
+    let targets = [
+        mine.join("in the test's folder.txt"),
+        s.root.join("tmp").join("in the session.txt"),
+        short_root.join("tmp").join("short spelling.txt"),
+        short_form(&mine).join("short.txt"),
+    ];
+    let written: Vec<String> = targets
+        .iter()
+        .map(|p| attempt(files::write_atomic(p, b"x")))
+        .collect();
+    let blocked = guard::take_blocked(&this_test());
+    c.check(
+        "isolation: a write under tmp_path and one under the session folder both pass the guard, spelled the long or \
+         the short way (TEMP's two spellings)",
+        written.iter().all(|w| w == "done") && blocked.is_empty() && mine.starts_with(&s.root),
+        &(written, blocked, short_root),
+    );
+}

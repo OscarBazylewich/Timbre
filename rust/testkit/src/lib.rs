@@ -1,0 +1,154 @@
+//! AutoEQ Studio's test kit (what tests\conftest.py and tests\helpers did for the Python app), for the tests of every
+//! crate (a dev-dependency only):
+//!
+//! - `session()`: one temporary folder per test binary, %TEMP%\aeq-rust-tests-…, with a stand-in home (Documents,
+//!   Downloads, AppData), a stand-in Equalizer APO folder with the self-test's three files byte for byte, EQ
+//!   Switcher's stand-in settings place, and on first ask the studio (the samples, the sample target and device,
+//!   the small database lists). Its folders reach code as values (`Session::env`, `Session::places`), never as the
+//!   process's own variables: tests run side by side in threads. Making it turns the write guard on.
+//! - `checks()`: plain-words checks; a failed one doesn't stop its test, which fails at its end listing every failed
+//!   check and anything the write guard refused.
+//! - `power_cut` and `saved_under_cut`: a save made to fail just before its rename (base::files::fault).
+//! - `time_factor`, `seconds`, `max_workers`: AUTOEQSTUDIO_TIME_FACTOR (a timed check's limits multiplied, 3 with
+//!   several agents, 4 on GitHub) and AUTOEQSTUDIO_MAX_WORKERS (thread pools' size, 2 by default).
+//! - `fixture`: a crate's recorded fixtures, read once per test binary.
+//! - `clock_at`: a fixed clock; `TruthReader`: a stand-in text reader that knows a picture's true words.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+
+use base::clock::{FixedClock, Moment};
+use base::pyjson::{self, Value};
+use base::text_reader::{ReadError, TextReader, Word};
+
+mod checks;
+mod cut;
+mod session;
+
+pub use checks::{Checks, checks, short};
+pub use cut::{Cut, other_drive, power_cut, saved_under_cut, snapshot};
+pub use session::{
+    KEEP_VAR, KEPT, NO_OWNER_AFTER, PREFIX, Session, StandIns, mark_kept, owner_line, session,
+    sweep_stale,
+};
+
+/// The stand-in Equalizer APO folder's files, byte for byte as tests\helpers\apo.py has them.
+pub mod apo {
+    /// An EQ file: a pre-amp and three filters, one of them off (CRLF, as Notepad saves).
+    pub const EARPODS: &[u8] = b"Preamp: -26.7 dB\r\nFilter 1: ON LSC Fc 105 Hz Gain 9.0 dB Q 0.70\r\nFilter 2: ON PK Fc 2000 Hz Gain -2 dB Q 1\r\nFilter 3: OFF PK Fc 5000 Hz Gain 1 dB Q 2\r\n";
+    /// config.txt (UTF-8 with a byte-order mark, CRLF): Samson.txt's Include turned off, EarPods.txt's on.
+    pub const CONFIG: &[u8] = b"\xef\xbb\xbf# Include: Samson.txt\r\nInclude: EarPods.txt\r\n";
+
+    /// An EQ file saved as Notepad's "Unicode" (UTF-16 with its mark) with a decimal comma.
+    pub fn samson() -> Vec<u8> {
+        let mut out = vec![0xFF, 0xFE];
+        for unit in "Preamp: -3,3 dB\nFilter: ON PK Fc 60 Hz Gain 3 dB Q 0.7\n".encode_utf16() {
+            out.extend_from_slice(&unit.to_le_bytes());
+        }
+        out
+    }
+}
+
+/// The project's own folder (the one holding rust\), in the worktree the tests run from.
+pub fn project() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
+}
+
+/// The samples shipped with the app.
+pub fn samples() -> PathBuf {
+    project().join("samples")
+}
+
+/// The sample target and device the EQ tests use, by name (never "whatever is in Measurements").
+pub const SAMPLE_TARGET: &str = "Diffuse field 5128 -1dB per octave (AutoEq).csv";
+pub const SAMPLE_DEVICE: &str = "Truthear GATe - B&K 5128, 10 seatings";
+
+/// AUTOEQSTUDIO_TIME_FACTOR: what a timed check's limit is multiplied by (1 alone; more on a busy PC or GitHub).
+pub fn time_factor() -> f64 {
+    std::env::var("AUTOEQSTUDIO_TIME_FACTOR")
+        .ok()
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|f| *f >= 1.0)
+        .unwrap_or(1.0)
+}
+
+/// A timed check's limit: these seconds times the time factor.
+pub fn seconds(s: f64) -> Duration {
+    Duration::from_secs_f64(s * time_factor())
+}
+
+/// AUTOEQSTUDIO_MAX_WORKERS: the size of a thread pool in tests (2 unless set), so test threads times pool threads
+/// don't flood the PC.
+pub fn max_workers() -> usize {
+    std::env::var("AUTOEQSTUDIO_MAX_WORKERS")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .filter(|n| *n >= 1)
+        .unwrap_or(2)
+}
+
+/// A clock fixed at this local date and time, for what a test stores (its seconds since 1970 counted as if the
+/// time were UTC: tests compare the stamps, never the time zone).
+pub fn clock_at(
+    year: i32,
+    month: u32,
+    day: u32,
+    hour: u32,
+    minute: u32,
+    second: u32,
+) -> Arc<FixedClock> {
+    // (days from 1970-01-01 to the date, by the proleptic Gregorian calendar's rule)
+    let (y, m) = if month <= 2 {
+        (i64::from(year) - 1, month + 9)
+    } else {
+        (i64::from(year), month - 3)
+    };
+    let era = y.div_euclid(400);
+    let year_of_era = y - era * 400;
+    let day_of_year = (153 * i64::from(m) + 2) / 5 + i64::from(day) - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    let days = era * 146_097 + day_of_era - 719_468;
+    let unix = days * 86_400 + i64::from(hour * 3600 + minute * 60 + second);
+    Arc::new(FixedClock(Moment {
+        unix: unix as f64,
+        year,
+        month,
+        day,
+        hour,
+        minute,
+        second,
+    }))
+}
+
+/// A stand-in for Windows' text reader that knows the true words of a picture (the look-alikes' truth): it answers
+/// them for any picture, or "unavailable" when it has none (as a PC without a text reader language).
+pub struct TruthReader(pub Option<Vec<Word>>);
+
+impl TextReader for TruthReader {
+    fn words(&self, _rgb: &[u8], _width: u32, _height: u32) -> Result<Vec<Word>, ReadError> {
+        self.0.clone().ok_or_else(|| {
+            ReadError::Unavailable("Windows OCR unavailable (a stand-in)".to_owned())
+        })
+    }
+}
+
+/// A recorded fixture file (JSON as the recorders write it), read once per test binary and kept.
+pub fn fixture(path: &Path) -> &'static Value {
+    static READ: OnceLock<Mutex<HashMap<PathBuf, &'static Value>>> = OnceLock::new();
+    let mut read = READ
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    if let Some(v) = read.get(path) {
+        return v;
+    }
+    let text =
+        base::files::read(path).unwrap_or_else(|e| panic!("the fixture {}: {e}", path.display()));
+    let value =
+        pyjson::loads(&text).unwrap_or_else(|e| panic!("the fixture {}: {e}", path.display()));
+    let kept: &'static Value = Box::leak(Box::new(value));
+    read.insert(path.to_path_buf(), kept);
+    kept
+}
