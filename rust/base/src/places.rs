@@ -445,10 +445,10 @@ fn old_app_place(
     }
 }
 
-/// The CRC-32 in a test copy's channel name: of its stand-in folder (or "test build") as Windows compares names
-/// (os.path.normcase: lower case, "/" as "\"), in UTF-8.
+/// The CRC-32 in a test copy's channel name: of its stand-in folder (or "test build") as os.path.normcase writes it
+/// (Windows' lower case, "/" as "\"), in UTF-8.
 pub fn test_channel_crc(key: &str) -> u32 {
-    crc32fast::hash(words::lower(&key.replace('/', "\\")).as_bytes())
+    crc32fast::hash(words::normcase(key).as_bytes())
 }
 
 /// The folder chosen in Settings › Your files, from settings.json, or None (no file, no folder, a folder that is

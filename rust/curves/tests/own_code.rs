@@ -6,12 +6,52 @@ use std::path::{Path, PathBuf};
 
 /// The other code's place, its names, and every way to pull an outside file into a build.
 const FORBIDDEN: &[&str] = &[
-    "squig", "vendor", "graphtool", "equalizer.js", "cringraph", "listener800", "include_str!", "include_bytes!",
-    "include!(", "#[path", "#![path", "boa_engine", "rquickjs", "quickjs", "deno_core", "mini_racer", "\"v8\"", "v8 =",
-    "tsvparse", "f_values", "fr_to_ind", "avgcurves", "smooth_prep", "smooth_eval", "smooth_param", "init_normalize",
-    "find_offset", "normof", "norm_par", "setsiteconfig", "adjusttarget", "loadcurves", "previewcurve", "countpoints",
-    "graphiceqtext", "as_graphic_eq", "calc_gains", "calc_preamp", "filters_to_coeffs", "lowshelf", "highshelf",
-    "peaking", "graphiceqrawfrequences", "graphiceqfrequences", "defaultsamplerate", "runautoeq",
+    "squig",
+    "vendor",
+    "graphtool",
+    "equalizer.js",
+    "cringraph",
+    "listener800",
+    "include_str!",
+    "include_bytes!",
+    "include!(",
+    "#[path",
+    "#![path",
+    "boa_engine",
+    "rquickjs",
+    "quickjs",
+    "deno_core",
+    "mini_racer",
+    "\"v8\"",
+    "v8 =",
+    "tsvparse",
+    "f_values",
+    "fr_to_ind",
+    "avgcurves",
+    "smooth_prep",
+    "smooth_eval",
+    "smooth_param",
+    "init_normalize",
+    "find_offset",
+    "normof",
+    "norm_par",
+    "setsiteconfig",
+    "adjusttarget",
+    "loadcurves",
+    "previewcurve",
+    "countpoints",
+    "graphiceqtext",
+    "as_graphic_eq",
+    "calc_gains",
+    "calc_preamp",
+    "filters_to_coeffs",
+    "lowshelf",
+    "highshelf",
+    "peaking",
+    "graphiceqrawfrequences",
+    "graphiceqfrequences",
+    "defaultsamplerate",
+    "runautoeq",
 ];
 
 /// The words of FORBIDDEN in a file's text (case left out), with their line numbers.
@@ -56,26 +96,43 @@ fn the_library_names_nothing_of_the_code_it_replaces() {
             files.push(f);
         }
     }
-    assert!(files.iter().any(|f| f.ends_with("lib.rs")) && files.iter().any(|f| f.ends_with("curves.json")), "{files:?}");
+    assert!(
+        files.iter().any(|f| f.ends_with("lib.rs"))
+            && files.iter().any(|f| f.ends_with("curves.json")),
+        "{files:?}"
+    );
     let mut problems = Vec::new();
     for f in &files {
         if *f == this_file {
             continue; // (this file lists the words)
         }
         // (read as bytes: a file that isn't UTF-8 is still searched, not taken as empty)
-        let text = String::from_utf8_lossy(&std::fs::read(f).expect("a file of the library")).into_owned();
+        let text =
+            String::from_utf8_lossy(&std::fs::read(f).expect("a file of the library")).into_owned();
         for (line, word) in findings(&text) {
             problems.push(format!("{}:{line}: {word}", f.display()));
         }
     }
-    assert!(problems.is_empty(), "the library names the code it replaces:\n{}", problems.join("\n"));
+    assert!(
+        problems.is_empty(),
+        "the library names the code it replaces:\n{}",
+        problems.join("\n")
+    );
     // (no build script, so nothing is fetched or generated from elsewhere while building)
     assert!(!here.join("build.rs").exists());
 }
 
 /// Every library the curves library uses: serde and what it needs, nothing else (no JavaScript engine that could run
 /// the old code under another name).
-const ALLOWED_PACKAGES: &[&str] = &["proc-macro2", "quote", "serde", "serde_core", "serde_derive", "syn", "unicode-ident"];
+const ALLOWED_PACKAGES: &[&str] = &[
+    "proc-macro2",
+    "quote",
+    "serde",
+    "serde_core",
+    "serde_derive",
+    "syn",
+    "unicode-ident",
+];
 
 /// The names under curves' own [dependencies] (its Cargo.toml): the libraries the shipped library is built with. Its
 /// [dev-dependencies] (serde_json, for reading the fixtures) build only its tests.
@@ -85,7 +142,10 @@ fn own_dependencies(cargo_toml: &str) -> Vec<String> {
     for line in cargo_toml.lines().map(str::trim) {
         if line.starts_with('[') {
             in_deps = line == "[dependencies]";
-        } else if let Some((name, _)) = line.split_once('=').filter(|_| in_deps && !line.starts_with('#')) {
+        } else if let Some((name, _)) = line
+            .split_once('=')
+            .filter(|_| in_deps && !line.starts_with('#'))
+        {
             out.push(name.trim().trim_matches('"').to_owned());
         }
     }
@@ -111,7 +171,12 @@ fn curves_packages(lock: &str, start: &[String]) -> Vec<String> {
             // (Cargo writes one entry a line; an entry is "name", "name version" or "name version (source)")
             in_list = !rest.ends_with(']');
             for entry in rest.trim_end_matches(']').split(',') {
-                let dep = entry.trim().trim_matches('"').split(' ').next().unwrap_or("");
+                let dep = entry
+                    .trim()
+                    .trim_matches('"')
+                    .split(' ')
+                    .next()
+                    .unwrap_or("");
                 if !dep.is_empty() {
                     deps.entry(name.clone()).or_default().push(dep.to_owned());
                 }
@@ -120,7 +185,12 @@ fn curves_packages(lock: &str, start: &[String]) -> Vec<String> {
             if l == "]" {
                 in_list = false;
             } else {
-                let dep = l.trim_end_matches(',').trim_matches('"').split(' ').next().unwrap_or("");
+                let dep = l
+                    .trim_end_matches(',')
+                    .trim_matches('"')
+                    .split(' ')
+                    .next()
+                    .unwrap_or("");
                 deps.entry(name.clone()).or_default().push(dep.to_owned());
             }
         }
@@ -143,11 +213,21 @@ fn curves_packages(lock: &str, start: &[String]) -> Vec<String> {
 fn curves_uses_only_serde_and_what_it_needs() {
     let here = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let lock = std::fs::read_to_string(here.join("..").join("Cargo.lock")).expect("Cargo.lock");
-    let own = own_dependencies(&std::fs::read_to_string(here.join("Cargo.toml")).expect("Cargo.toml"));
+    let own =
+        own_dependencies(&std::fs::read_to_string(here.join("Cargo.toml")).expect("Cargo.toml"));
     let names = curves_packages(&lock, &own);
-    assert!(own == ["serde"] && names.contains(&"serde_derive".to_owned()), "{own:?} {names:?}");
-    let other: Vec<&String> = names.iter().filter(|n| !ALLOWED_PACKAGES.contains(&n.as_str())).collect();
-    assert!(other.is_empty(), "libraries curves uses that weren't checked: {other:?}");
+    assert!(
+        own == ["serde"] && names.contains(&"serde_derive".to_owned()),
+        "{own:?} {names:?}"
+    );
+    let other: Vec<&String> = names
+        .iter()
+        .filter(|n| !ALLOWED_PACKAGES.contains(&n.as_str()))
+        .collect();
+    assert!(
+        other.is_empty(),
+        "libraries curves uses that weren't checked: {other:?}"
+    );
 }
 
 #[test]
@@ -166,7 +246,10 @@ fn the_walk_follows_curves_only_and_finds_a_planted_library() {
     // the workspace's features (indexmap) are not the library's business
     assert_eq!(curves_packages(lock, &own), ["serde", "serde_derive"]);
     // a library that the curves library itself starts to use is found
-    let planted = own_dependencies(&toml.replace("[dev-dependencies]", "boa_engine = \"0.20\"\n\n[dev-dependencies]"));
+    let planted = own_dependencies(&toml.replace(
+        "[dev-dependencies]",
+        "boa_engine = \"0.20\"\n\n[dev-dependencies]",
+    ));
     assert!(curves_packages(lock, &planted).contains(&"boa_engine".to_owned()));
     // and so is one that a library of curves starts to use, written with a version and a source
     let deeper = lock.replace(" \"serde_derive 1.0.0\",\n]",
@@ -176,11 +259,24 @@ fn the_walk_follows_curves_only_and_finds_a_planted_library() {
 
 #[test]
 fn the_check_finds_a_planted_name() {
-    assert_eq!(findings("ok\nlet x = include_str!(\"../../app/eq/vendor/squiglink/equalizer.js\");"),
-               vec![(2, "squig"), (2, "vendor"), (2, "equalizer.js"), (2, "include_str!")]);
-    assert_eq!(findings("fn smooth_prep() {}\nTsvParse"), vec![(1, "smooth_prep"), (2, "tsvparse")]);
+    assert_eq!(
+        findings("ok\nlet x = include_str!(\"../../app/eq/vendor/squiglink/equalizer.js\");"),
+        vec![
+            (2, "squig"),
+            (2, "vendor"),
+            (2, "equalizer.js"),
+            (2, "include_str!")
+        ]
+    );
+    assert_eq!(
+        findings("fn smooth_prep() {}\nTsvParse"),
+        vec![(1, "smooth_prep"), (2, "tsvparse")]
+    );
     assert!(findings("fn read_rows() {} // a low shelf").is_empty());
-    assert_eq!(findings("#[path = \"../x.rs\"] mod x;\ninclude!(\"y.rs\");"), vec![(1, "#[path"), (2, "include!(")]);
+    assert_eq!(
+        findings("#[path = \"../x.rs\"] mod x;\ninclude!(\"y.rs\");"),
+        vec![(1, "#[path"), (2, "include!(")]
+    );
     assert_eq!(findings("boa_engine = \"0.20\""), vec![(1, "boa_engine")]);
 }
 
@@ -189,7 +285,9 @@ fn the_check_finds_a_planted_name() {
 /// the four table names only: no code.
 #[test]
 fn the_copied_loudness_tables_are_numbers_only() {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src").join("loudness_tables.rs");
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("src")
+        .join("loudness_tables.rs");
     let text = std::fs::read_to_string(path).expect("loudness_tables.rs");
     let mut tables = Vec::new();
     for (n, line) in text.lines().enumerate() {
@@ -201,13 +299,33 @@ fn the_copied_loudness_tables_are_numbers_only() {
             // exactly "NAME: [f64; N] = [" or "NAME: [[f64; N]; 4] = [", nothing else on the line
             let (name, ty) = rest.split_once(": ").unwrap_or(("", ""));
             let digits = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_digit());
-            let ok_type = ty.strip_prefix("[f64; ").and_then(|t| t.strip_suffix("] = [")).is_some_and(digits)
-                || ty.strip_prefix("[[f64; ").and_then(|t| t.strip_suffix("]; 4] = [")).is_some_and(digits);
-            assert!(ok_type && name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'), "line {}: {l}", n + 1);
+            let ok_type = ty
+                .strip_prefix("[f64; ")
+                .and_then(|t| t.strip_suffix("] = ["))
+                .is_some_and(digits)
+                || ty
+                    .strip_prefix("[[f64; ")
+                    .and_then(|t| t.strip_suffix("]; 4] = ["))
+                    .is_some_and(digits);
+            assert!(
+                ok_type
+                    && name
+                        .chars()
+                        .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'),
+                "line {}: {l}",
+                n + 1
+            );
             tables.push(name.to_owned());
             continue;
         }
-        assert!(l.chars().all(|c| c.is_ascii_digit() || " ,.-e".contains(c)), "line {} isn't numbers: {l}", n + 1);
+        assert!(
+            l.chars().all(|c| c.is_ascii_digit() || " ,.-e".contains(c)),
+            "line {} isn't numbers: {l}",
+            n + 1
+        );
     }
-    assert_eq!(tables, ["ISO_2023", "FREE_FIELD_2023", "ISO_2003", "FREE_FIELD_2003"]);
+    assert_eq!(
+        tables,
+        ["ISO_2023", "FREE_FIELD_2023", "ISO_2003", "FREE_FIELD_2003"]
+    );
 }

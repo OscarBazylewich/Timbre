@@ -9,7 +9,9 @@
 //! - `log`: app.log, each line with its time.
 //! - `clock`: the local time, and a fixed one for tests.
 //! - `words`: lengths, case folding, natural order and sentences as the Python app counted and joined them.
-//! - `guard`: the tests' write guard: a write outside the test folders is refused and fails its test.
+//! - `guard`: the tests' write guard: a write outside the test folders is refused and fails its test. Every write is
+//!   refused until the program says what it is: a program calls `guard::start()` first thing (the guard is then off,
+//!   or on in a test copy), and testkit turns it on in each test binary.
 //! - `text_reader`: what the tracer asks of Windows' text reader (winsys answers it).
 
 pub mod clock;

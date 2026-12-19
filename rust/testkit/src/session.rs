@@ -133,8 +133,14 @@ fn owner_runs(folder: &Path) -> bool {
 /// ones the tests made), and of those: one whose owner has ended (its owner.lock free); one with no owner.txt that
 /// nobody has touched for a day. Never one kept on purpose ("kept" in its owner.txt), a newer one without owner.txt
 /// (a session being made), nor one whose owner.txt can't be read now. Read-only files inside go too. Returns the
-/// folders deleted.
+/// folders deleted. (The write guard applies: a test sweeps only folders inside its session.)
 pub fn sweep_stale(folder: &Path) -> Vec<PathBuf> {
+    sweep(folder, false)
+}
+
+/// sweep_stale; with `in_temp` (a new session's sweep of TEMP, the one place outside its session a test binary
+/// deletes in), the guard allows each folder only while it is deleted.
+fn sweep(folder: &Path, in_temp: bool) -> Vec<PathBuf> {
     let mut gone = Vec::new();
     let Ok(entries) = std::fs::read_dir(folder) else {
         return gone;
@@ -158,7 +164,12 @@ pub fn sweep_stale(folder: &Path) -> Vec<PathBuf> {
                 continue;
             }
         }
-        if files::remove_tree(&path).is_ok() && !path.exists() {
+        let removed = if in_temp {
+            guard::allowed_while(&path, || files::remove_tree(&path))
+        } else {
+            files::remove_tree(&path)
+        };
+        if removed.is_ok() && !path.exists() {
             gone.push(path);
         }
     }
@@ -198,7 +209,6 @@ fn text(p: &Path) -> String {
 impl Session {
     fn prepare() -> Result<Session, String> {
         let real_temp = guard::long_path(&std::env::temp_dir());
-        sweep_stale(&real_temp);
         let mut n = 0;
         let root = loop {
             let candidate = real_temp.join(format!("{PREFIX}{}-{n}", std::process::id()));
@@ -207,6 +217,9 @@ impl Session {
             }
             n += 1;
         };
+        // (the guard on before anything is written, the session's own files too)
+        install_guard(&root, &real_temp);
+        sweep(&real_temp, true);
         files::make_folder(&root).map_err(say("the session folder"))?;
         // (the lock first, then owner.txt: a sweep that finds owner.txt finds its lock held)
         let lock = files::open_exclusive(&root.join("owner.lock")).map_err(say("owner.lock"))?;
@@ -242,7 +255,6 @@ impl Session {
                 .map_err(say("the stand-in APO files"))?;
         }
         files::make_folder(&root.join("old")).map_err(say("old"))?;
-        install_guard(&root, &real_temp);
         let studio = root.join("AutoEQ Studio");
         let session = Session {
             tmp,
@@ -404,9 +416,18 @@ fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Whether a folder is a test session's folder or inside one (by the name only test sessions have).
+fn in_a_session(path: &Path) -> bool {
+    guard::long_path(path).ancestors().any(|a| {
+        a.file_name()
+            .is_some_and(|n| n.to_string_lossy().starts_with(PREFIX))
+    })
+}
+
 /// The guard on: the session folder allowed, and the run's check log and output folder (a log put straight in a
 /// folder that holds much else, TEMP, the home or the project, allows only its own file; such an output folder
-/// allows nothing).
+/// allows nothing). A test process that another test started also gets the folders its parent gave it in
+/// AUTOEQSTUDIO_TEST_ROOTS, each only when it is inside a test session's folder.
 fn install_guard(root: &Path, real_temp: &Path) {
     let broad: Vec<String> = [
         Some(real_temp.to_path_buf()),
@@ -430,5 +451,13 @@ fn install_guard(root: &Path, real_temp: &Path) {
         && !broad.contains(&guard::long_form(&out))
     {
         guard::allow(&out);
+    }
+    if let Some(given) = std::env::var_os(guard::TEST_ROOTS_VAR) {
+        for r in given.to_string_lossy().split(';') {
+            let r = Path::new(r.trim());
+            if !r.as_os_str().is_empty() && in_a_session(r) {
+                guard::allow(r);
+            }
+        }
     }
 }

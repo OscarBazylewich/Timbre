@@ -31,6 +31,33 @@ const PROGRAMS_ALLOWED: &[(&str, &str)] = &[
         "the runner starts cargo, npm and the e2e tests",
     ),
 ];
+const FOLDER_VARIABLES_ALLOWED: &[(&str, &str)] = &[
+    (
+        "rust/base/src/places.rs",
+        "the one place that turns the variables into folders, from a copy a test gives its stand-ins",
+    ),
+    (
+        "rust/testkit/src/session.rs",
+        "the test kit finds the real TEMP and home, to keep every test out of them",
+    ),
+    (
+        "rust/winsys/",
+        "Windows' own folders, each with a stand-in in tests",
+    ),
+];
+/// Who may set up the write guard: base (the guard itself) and the test kit; a program's start (a src\main.rs or
+/// src\bin\ file, by the rule itself) and the guard's own tests may only call start().
+const GUARD_SETUP_ALLOWED: &[(&str, &str)] = &[
+    ("rust/base/src/", "the guard itself"),
+    (
+        "rust/testkit/src/",
+        "the test kit sets the guard up in every test binary",
+    ),
+];
+const GUARD_START_ALLOWED: &[(&str, &str)] = &[(
+    "rust/testkit/tests/guard.rs",
+    "the guard's own tests of a program's start, each in a process of its own",
+)];
 
 /// Characters that show as nothing, known and left for their owner: (file, line, why).
 const INVISIBLE_ALLOWED: &[(&str, usize, &str)] = &[(
@@ -247,6 +274,55 @@ fn known_folders_and_apo_s_key_only_in_winsys() {
 }
 
 #[test]
+fn folder_variables_read_only_by_places() {
+    let mut c = checks();
+    let files: Vec<PathBuf> = rust_files(&["src"])
+        .into_iter()
+        .filter(|f| !allowed(f, FOLDER_VARIABLES_ALLOWED))
+        .collect();
+    let found = findings(&files, |_, t| folder_variables(t));
+    c.check(
+        "places: no module but base's places reads the process's folder variables (APPDATA, USERPROFILE, TEMP …) or \
+         std's guesses of the home and TEMP (in a test they are your real folders)",
+        found.is_empty() && files.iter().any(|f| rel(f) == "rust/base/src/files.rs"),
+        &found,
+    );
+}
+
+/// A program's start: a crate's src\main.rs or a file in its src\bin\.
+fn a_program_s_start(path: &Path) -> bool {
+    let r = rel(path);
+    let parts: Vec<&str> = r.split('/').collect();
+    matches!(
+        parts.as_slice(),
+        ["rust", _, "src", "main.rs"] | ["rust", _, "src", "bin", ..]
+    )
+}
+
+#[test]
+fn the_write_guard_is_set_up_only_by_the_test_kit() {
+    let mut c = checks();
+    let files = rust_files(&["src", "tests"]);
+    let found: Vec<String> = files
+        .iter()
+        .filter(|f| !allowed(f, GUARD_SETUP_ALLOWED))
+        .flat_map(|f| {
+            let starts_allowed = a_program_s_start(f) || allowed(f, GUARD_START_ALLOWED);
+            guard_setups(&read(f))
+                .into_iter()
+                .filter(move |(_, call)| !(call == "start" && starts_allowed))
+                .map(move |(n, call)| format!("{}:{n}: guard::{call}", rel(f)))
+        })
+        .collect();
+    c.check(
+        "guard: only the test kit sets the write guard up or widens it, and only a program's start turns it off (a \
+         test that did either could write anywhere)",
+        found.is_empty() && files.iter().any(|f| rel(f) == "rust/testkit/tests/guard.rs"),
+        &found,
+    );
+}
+
+#[test]
 fn no_test_changes_the_environment_or_the_current_folder() {
     let mut c = checks();
     let mut files = rust_files(&["tests"]);
@@ -428,15 +504,70 @@ fn each_rule_catches_a_planted_case() {
         &js_engines(lock),
     );
 
-    let squig = "let rows = tsvParse(text);\nfn smooth_prep() {}\nconst F = include_str!(\"../../../app/eq/vendor/squiglink/equalizer.js\");\n// GraphTool's PANEL_GAIN_CAP\nlet x = \"app\\\\eq\\\\vendor\";";
-    let fair = "squig.link's list\nlet peaking = 1; // a low shelf\nsmooth_level, scale_smoothing\nfunction loadCurves() {}\nconst SQUIGLINK_FILTERS = 20;";
-    let words: Vec<String> = squig_findings(squig).into_iter().map(|(_, w)| w).collect();
+    // (each planted line with what the check must find in it: names from both of squig.link's files, a copy of its
+    // filter code among them)
+    let squig: &[(&str, &[&str])] = &[
+        ("let rows = tsvParse(text);", &["tsvparse"]),
+        ("fn smooth_prep() {}", &["smooth_prep"]),
+        (
+            "const F = include_str!(\"../../../app/eq/vendor/squiglink/equalizer.js\");",
+            &["equalizer.js", "eq/vendor", "vendor/squiglink"],
+        ),
+        ("// GraphTool's PANEL_GAIN_CAP", &["panel_gain_cap"]),
+        ("let x = \"app\\\\eq\\\\vendor\";", &["eq/vendor"]),
+        ("function avgCurves(curves) {", &["avgcurves"]),
+        (
+            "let filters_to_coeffs = function(filters) {",
+            &["filters_to_coeffs"],
+        ),
+        (
+            "let calc_gains = function(freqs, coeffs, sampleRate) {",
+            &["calc_gains"],
+        ),
+        ("let calc_preamp = function(fr1, fr2) {", &["calc_preamp"]),
+        ("function graphicEQText(filters) {", &["graphiceqtext"]),
+        ("function find_offset(fr, c) {", &["find_offset"]),
+        (
+            "let search_candidates = function(fr, frTarget, threshold) {",
+            &["search_candidates"],
+        ),
+        (
+            "x += getStep(x); if (c.length !== f_values.length) {}",
+            &["getstep", "f_values"],
+        ),
+        (
+            "fast_apply(a); fast_distance(b); filter_gains(c); filters_gains(d);",
+            &[
+                "fast_apply",
+                "fast_distance",
+                "filter_gains",
+                "filters_gains",
+            ],
+        ),
+        (
+            "as_graphic_eq(e); calc_distance(f); FREQ_UNIT; phoneCH; alphamod",
+            &[
+                "as_graphic_eq",
+                "calc_distance",
+                "freq_unit",
+                "phonech",
+                "alphamod",
+            ],
+        ),
+    ];
+    let planted: Vec<&str> = squig.iter().map(|(line, _)| *line).collect();
+    let wanted: Vec<(usize, String)> = squig
+        .iter()
+        .enumerate()
+        .flat_map(|(i, (_, words))| words.iter().map(move |w| (i + 1, (*w).to_owned())))
+        .collect();
+    let found = squig_findings(&planted.join("\n"));
+    let fair = "squig.link's list\nlet peaking = 1; // a low shelf\nsmooth_level, scale_smoothing\nfunction loadCurves() {}\nconst SQUIGLINK_FILTERS = 20;\nfn recalc_gains_now() {}\nlet diff_values = 1;\nfn get_step() {}\nlet gain_cache = 2;";
     c.check(
         "rules: the squig.link check finds its function and file names and its folder, in any case and slash, and \
          leaves the app's own words alone",
-        words == ["tsvparse", "smooth_prep", "equalizer.js", "eq/vendor", "vendor/squiglink", "panel_gain_cap", "eq/vendor"]
-            && squig_findings(fair).is_empty(),
-        &words,
+        found == wanted && squig_findings(fair).is_empty(),
+        &(found, squig_findings(fair)),
     );
 
     let includes = "const A: &str = include_str!(\"../data/rigdata.json\");\nconst B: &[u8] = include_bytes!(\"../../curves/x.bin\");\n#[path = \"../../other/y.rs\"] mod y;\nconst C: &str = include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/data/z.json\"));\nconst D: &str = include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../w.json\"));\ninclude!(concat!(env!(\"OUT_DIR\"), \"/gen.rs\"));\nconst E: &str = include_str!(MY_PATH);";
@@ -464,52 +595,103 @@ fn each_rule_catches_a_planted_case() {
         &found,
     );
 
-    let writes = "std::fs::write(p, b);\nlet f = File::create(p)?;\nOpenOptions::new().append(true).open(p)?;\nfs::rename(a, b)?;\nfs::remove_dir_all(d)?;\nuse std::fs::{copy, read};\nf.set_len(0)?;\nlet r = std::fs::read(p)?;\nlet o = OpenOptions::new().read(true).open(p)?;\nfor e in fs::read_dir(d)? {}\n// fs::write in a comment\n";
-    let kinds: Vec<String> = raw_writes(writes).into_iter().map(|(_, k)| k).collect();
+    let writes: &[(&str, &[&str])] = &[
+        ("std::fs::write(p, b);", &["fs::write"]),
+        ("let f = File::create(p)?;", &["File::create"]),
+        (
+            "OpenOptions::new().append(true).open(p)?;",
+            &[".append(true)"],
+        ),
+        ("fs::rename(a, b)?;", &["fs::rename"]),
+        ("fs::remove_dir_all(d)?;", &["fs::remove_dir"]),
+        ("use std::fs::{copy, read};", &["use std::fs:: of a write"]),
+        ("f.set_len(0)?;", &[".set_len("]),
+        (
+            "OpenOptions::new().read(true).access_mode(GENERIC_WRITE.0).open(p)?;",
+            &[".access_mode(", "GENERIC_WRITE"],
+        ),
+        ("use std::fs as f;", &["std::fs under another name"]),
+        ("let w = std::fs::write; w(p, b)?;", &["fs::write"]),
+        (
+            "use std::fs::remove_dir_all;",
+            &["fs::remove_dir", "use std::fs:: of a write"],
+        ),
+        (
+            "unsafe { MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING) }?;",
+            &["MoveFile"],
+        ),
+        ("let r = std::fs::read(p)?;", &[]),
+        ("let o = OpenOptions::new().read(true).open(p)?;", &[]),
+        ("for e in fs::read_dir(d)? {}", &[]),
+        ("let m = std::fs::metadata(p)?;", &[]),
+        ("// fs::write in a comment", &[]),
+    ];
+    let planted: Vec<&str> = writes.iter().map(|(line, _)| *line).collect();
+    let wanted: Vec<(usize, String)> = writes
+        .iter()
+        .enumerate()
+        .flat_map(|(i, (_, kinds))| kinds.iter().map(move |k| (i + 1, (*k).to_owned())))
+        .collect();
+    let found = raw_writes(&planted.join("\n"));
     c.check(
         "files: the check finds each kind of write and none of the reads",
-        kinds
-            == [
-                "fs::write(",
-                "File::create(",
-                ".append(true)",
-                "fs::rename(",
-                "fs::remove_dir_all(",
-                "use std::fs:: of a write",
-                ".set_len(",
-            ],
-        &kinds,
+        found == wanted,
+        &found,
     );
 
-    let http = "let r = ureq::get(url).call()?;\nlet s = TcpStream::connect(a)?;\nlet c = reqwest::Client::new();\nlet ok = \"a web address\";";
-    let wins = "RegSetValueExW(key)\nwindows_registry::CURRENT_USER.create(\"x\")?;\nShellExecuteW(0, w!(\"open\"))\nopen::that(path)?;\nlet ok = read_value(\"x\");";
+    // (the lines each check must find; the last line of each is a read or a word that is fine)
+    let lines = |found: Vec<(usize, String)>| {
+        let mut l: Vec<usize> = found.into_iter().map(|(n, _)| n).collect();
+        l.sort();
+        l.dedup();
+        l
+    };
+    let http = "let r = ureq::get(url).call()?;\nlet s = TcpStream::connect(a)?;\nlet c = reqwest::Client::new();\nlet c = windows::Web::Http::HttpClient::new()?;\nlet s = windows::Networking::Sockets::StreamSocket::new()?;\nlet ok = \"a web address\";";
+    let wins = "RegSetValueExW(key)\nwindows_registry::CURRENT_USER.create(\"x\")?;\nShellExecuteW(0, w!(\"open\"))\nopen::that(path)?;\nLauncher::LaunchUriAsync(&uri)?.get()?;\nSHOpenFolderAndSelectItems(pidl, None, 0)?;\nlet ok = read_value(\"x\");";
     let progs = "std::process::Command::new(\"cmd\").spawn()?;\nlet ok = \"Command\";";
-    let folders = "SHGetKnownFolderPath(&FOLDERID_Documents, 0, None)\nlet k = r\"SOFTWARE\\EqualizerAPO\";\nlet ok = \"Equalizer APO\";";
+    let folders = "SHGetKnownFolderPath(&FOLDERID_Documents, 0, None)\nlet k = r\"SOFTWARE\\EqualizerAPO\";\nSHGetFolderPathW(None, CSIDL_APPDATA as i32, None, 0, &mut buf)\nlet ok = \"Equalizer APO\";";
     let env = "unsafe { std::env::set_var(\"A\", \"1\") };\nstd::env::set_current_dir(d)?;\nlet ok = std::env::var(\"A\");\nCommand::new(x).env(\"A\", \"1\");";
     c.check(
         "rules: the checks of one place each find a web client, a registry write, Windows' opening, a program started, \
          a known folder, APO's key and a test changing the process's variables, and leave reads alone",
-        http_clients(http).len() == 3
-            && winsys_calls(wins).len() == 4
-            && program_starts(progs).len() == 2
-            && known_folders_and_apo_key(folders).len() == 3
-            && env_or_cwd_changes(env).len() == 2
+        lines(http_clients(http)) == [1, 2, 3, 4, 5]
+            && lines(winsys_calls(wins)) == [1, 2, 3, 4, 5, 6]
+            && lines(program_starts(progs)) == [1]
+            && lines(known_folders_and_apo_key(folders)) == [1, 2, 3]
+            && lines(env_or_cwd_changes(env)) == [1, 2]
             && manifest_deps("[dependencies]\nureq = \"3\"\n\n[target.'cfg(windows)'.dependencies.winreg]\nversion = \"1\"\n") == ["ureq", "winreg"],
         &(http_clients(http), winsys_calls(wins), program_starts(progs), known_folders_and_apo_key(folders), env_or_cwd_changes(env)),
+    );
+
+    let variables = "let a = std::env::var(\"APPDATA\")?;\nlet h = std::env::var_os(\"USERPROFILE\");\nlet d = std::env::home_dir();\nlet t = env::temp_dir();\nfor (k, v) in std::env::vars() {}\nlet l = var(\"localappdata\");\nlet ok = std::env::var(\"AUTOEQSTUDIO_TIME_FACTOR\");\nlet ok = env.get(\"APPDATA\");";
+    c.check(
+        "rules: the folder variable check finds APPDATA, USERPROFILE and the others read from the process (any case), \
+         every variable read at once, and std's home and TEMP, and leaves other variables and a copy's alone",
+        lines(folder_variables(variables)) == [1, 2, 3, 4, 5, 6],
+        &folder_variables(variables),
+    );
+
+    let guard = "base::guard::start();\nguard::allow(Path::new(\"C:\\\\\"));\nuse base::guard::{install, long_form};\nguard::allowed_while(p, || ());\nguard::install(&[p]);\nlet ok = guard::long_form(p);\nlet ok = guard::is_on();\nuse base::guard::{blocked, long_path};\nuse base::guard as g;";
+    c.check(
+        "rules: the guard check finds the guard started, set up or widened, also under an imported name, and leaves the \
+         guard's other functions alone",
+        lines(guard_setups(guard)) == [1, 2, 3, 4, 5, 9],
+        &guard_setups(guard),
     );
 
     let remote = "<script src=\"https://cdn.example/x.js\"></script>\n<link rel=\"stylesheet\" href=\"//fonts.example/f.css\">\n.a { background: url(https://example.invalid/p.png) }\nimport x from \"https://esm.example/x\";\nconst r = await fetch('https://example.invalid/');\nconst w = new WebSocket(\"wss://x\");";
     let fine = "<a href=\"https://sourceforge.net/projects/equalizerapo/\">Download</a>\n<img src=\"./sample.png\">\nconst text = \"measured from https://squig.link\";\nimport y from \"./y\";";
     let csp_bad = csp_problems(
-        "default-src 'self'; img-src 'self' https://example.invalid; connect-src ipc: http://ipc.localhost *",
+        "default-src 'self'; img-src 'self' https://example.invalid cdn.example.com example.org:443; connect-src ipc: \
+         http://ipc.localhost *; font-src https:; report-uri /csp",
     );
     let csp_good = csp_problems(
-        "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src ipc: http://ipc.localhost",
+        "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src ipc: http://ipc.localhost; sandbox allow-scripts",
     );
     c.check(
         "rules: the page check finds remote scripts, styles, pictures, imports, fetches and sockets, and a policy that \
          allows a web address, and leaves links and the page's own files alone",
-        remote_content(remote).len() == 6 && remote_content(fine).is_empty() && csp_bad.len() == 2 && csp_good.is_empty(),
+        remote_content(remote).len() == 6 && remote_content(fine).is_empty() && csp_bad.len() == 6 && csp_good.is_empty(),
         &(remote_content(remote), remote_content(fine), csp_bad),
     );
 

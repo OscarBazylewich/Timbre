@@ -5,9 +5,11 @@
 //!   Downloads, AppData), a stand-in Equalizer APO folder with the self-test's three files byte for byte, EQ
 //!   Switcher's stand-in settings place, and on first ask the studio (the samples, the sample target and device,
 //!   the small database lists). Its folders reach code as values (`Session::env`, `Session::places`), never as the
-//!   process's own variables: tests run side by side in threads. Making it turns the write guard on.
+//!   process's own variables: tests run side by side in threads. Making it turns the write guard on; until then
+//!   base refuses every write, so a test that writes starts with `checks()` or `session()`. A test process that
+//!   another test starts gets the folders its parent names in AUTOEQSTUDIO_TEST_ROOTS (inside a session's folder).
 //! - `checks()`: plain-words checks; a failed one doesn't stop its test, which fails at its end listing every failed
-//!   check and anything the write guard refused.
+//!   check and anything the write guard refused (in a thread it started too).
 //! - `power_cut` and `saved_under_cut`: a save made to fail just before its rename (base::files::fault).
 //! - `time_factor`, `seconds`, `max_workers`: AUTOEQSTUDIO_TIME_FACTOR (a timed check's limits multiplied, 3 with
 //!   several agents, 4 on GitHub) and AUTOEQSTUDIO_MAX_WORKERS (thread pools' size, 2 by default).

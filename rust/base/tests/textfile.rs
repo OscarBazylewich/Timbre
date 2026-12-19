@@ -1,7 +1,10 @@
 //! Reading and writing the app's files (tests\app\test_textfile.py, ported): text in the encodings Windows programs
 //! write, decimal commas and semicolons in curves, file names Windows accepts (its reserved device names too), a
 //! write that fails leaving no temporary file behind, a damaged file set aside a second time kept beside the first,
-//! and "inside a folder" never meaning a folder beside it. Each works in its own folder of the session.
+//! one another program holds left as it is, and "inside a folder" never meaning a folder beside it. Each works in
+//! its own folder of the session.
+
+use std::os::windows::fs::OpenOptionsExt;
 
 use base::files::{self, Kind, decode, inside, normalize_fr, safe_name};
 use base::words::char_len;
@@ -275,6 +278,44 @@ fn second_damaged_copy_kept_beside_the_first() {
             && said.contains(&"Couldn't read twice.json. Backed up as twice.json.2.bad and created a new file.".to_owned())
             && files::take_set_aside_files_under(&folder).is_empty(),
         &said,
+    );
+}
+
+#[test]
+fn a_data_file_another_program_holds_is_left_as_it_is() {
+    let mut c = checks();
+    // (one held with no sharing at all can't be read; one held as a running program holds its files can be read,
+    // but not renamed to .bad)
+    let folder = session().folder("held");
+    let (alone, shared) = (folder.join("history.json"), folder.join("listen.json"));
+    for p in [&alone, &shared] {
+        files::write_atomic(p, b"{ damaged").unwrap();
+    }
+    let held = files::open_exclusive(&alone).unwrap();
+    let said_alone = files::read_json_kept(&alone, Kind::List);
+    drop(held);
+    let held = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0x1 | 0x2) // (others may read and write it, not rename or delete it)
+        .open(&shared)
+        .unwrap();
+    let said_shared = files::read_json_kept(&shared, Kind::Dict);
+    drop(held);
+    let mut left: Vec<String> = std::fs::read_dir(&folder)
+        .unwrap()
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    c.check(
+        "files: a data file of yours that another program holds open is an error, so nothing is set aside or written \
+         over",
+        said_alone.is_err()
+            && said_shared.is_err()
+            && left == ["history.json", "listen.json"]
+            && [&alone, &shared].iter().all(|p| files::read(p).ok().as_deref() == Some("{ damaged"))
+            && files::take_set_aside_files_under(&folder).is_empty(),
+        &(said_alone, said_shared, left),
     );
 }
 

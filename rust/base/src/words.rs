@@ -3,14 +3,14 @@
 //! - lengths in code points, as Python's len() counts (a name of 80 characters at most); Rust's `len()` counts bytes
 //!   and JavaScript counts most emoji as 2;
 //! - white space as str.isspace, case as str.lower, str.upper and str.casefold (Python 3.14.7's Unicode 16, where
-//!   Rust's own tables are newer: unicode.rs);
+//!   Rust's own tables are newer: unicode.rs), and paths' case as os.path.normcase (Windows' own lower case);
 //! - natural order (ui\search_combo.py's natural_key, and the switcher's device order);
 //! - sentences and names joined (eq_page_result.sentences, trace_core.sentences, switcher\check.py's join,
 //!   eq_page_parts.and_list and first_names).
 
 use std::cmp::Ordering;
 
-use crate::unicode::{CASEFOLD, DIGIT, FORMAT, LOWER_KEPT, SPACE, UPPER_KEPT};
+use crate::unicode::{CASEFOLD, DIGIT, FORMAT, LOWER_KEPT, NORMCASE, SPACE, UPPER_KEPT};
 
 fn in_ranges(c: char, table: &[(u32, u32)]) -> Option<(u32, u32)> {
     let cp = c as u32;
@@ -61,17 +61,65 @@ pub fn cut(s: &str, n: usize) -> &str {
     }
 }
 
-/// Python's str.lower().
+/// Python's str.lower(), a capital sigma that ends a word ("ΑΣ") made "ς" as Python makes it.
 pub fn lower(s: &str) -> String {
+    // (the sigma's form depends on the letters around it: Rust's str::to_lowercase applies the same rule; every
+    // other character's lower case is its own, so the whole text's lower case says what each sigma became)
+    let whole = if s.contains('Σ') {
+        s.to_lowercase()
+    } else {
+        String::new()
+    };
+    let mut lowered = whole.chars();
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
+        let mine = c.to_lowercase();
+        let sigma = if c == 'Σ' {
+            lowered.next()
+        } else {
+            for _ in 0..mine.len() {
+                lowered.next();
+            }
+            None
+        };
         if LOWER_KEPT.binary_search(&(c as u32)).is_ok() {
             out.push(c);
+        } else if let Some(sigma) = sigma {
+            out.push(sigma);
         } else {
-            out.extend(c.to_lowercase());
+            out.extend(mine);
         }
     }
     out
+}
+
+/// Python's os.path.normcase on Windows: "/" made "\" and Windows' own lower case (older than str.lower's: "İ", "ẞ"
+/// and Georgian capitals stay as they are, and a sigma is always "σ"). How the app compares paths, names a test
+/// copy's channel and keeps This PC's ids.
+pub fn normcase(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            if c == '/' {
+                return '\\';
+            }
+            let cp = c as u32;
+            NORMCASE
+                .binary_search_by(|&(first, last, _, _)| {
+                    if last < cp {
+                        Ordering::Less
+                    } else if first > cp {
+                        Ordering::Greater
+                    } else {
+                        Ordering::Equal
+                    }
+                })
+                .ok()
+                .map(|i| NORMCASE[i])
+                .filter(|&(first, _, step, _)| (cp - first).is_multiple_of(step))
+                .and_then(|(_, _, _, add)| char::from_u32(cp.wrapping_add_signed(add)))
+                .unwrap_or(c)
+        })
+        .collect()
 }
 
 /// Python's str.upper().

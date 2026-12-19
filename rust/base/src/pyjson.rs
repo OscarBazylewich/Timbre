@@ -296,18 +296,38 @@ pub fn float_json(x: f64) -> String {
     }
 }
 
-/// Python's repr of a finite float: the shortest digits that read back as the same number, written plainly when
-/// its point falls within 16 digits (100.0, 0.0001) and with an exponent of at least two digits otherwise (1e-05,
-/// 1e+16, 1.5e+300).
+/// Python's repr of a finite float: the shortest digits that read back as the same number (of two such texts
+/// equally near the number, the one ending in an even digit), written plainly when its point falls within 16 digits
+/// (100.0, 0.0001) and with an exponent of at least two digits otherwise (1e-05, 1e+16, 1.5e+300).
 pub fn float_repr(x: f64) -> String {
-    // (Rust's {:e} gives the same shortest digits: "1.2345e-5", "1e16", "-0e0")
-    let sci = format!("{x:e}");
+    // Rust's {:e} gives the shortest digits ("1.2345e-5", "1e16", "-0e0"), but where two texts of that length are
+    // equally near the number it takes the upper one: 9165660643460.0625 gave ...063 where Python writes ...062, so
+    // History's fingerprint or autoset's analysis key over such a float changed. The number rounded exactly to that
+    // many digits ({:.Ne}: halves to the even digit) is Python's text whenever it still reads back as the number.
+    let shortest = format!("{x:e}");
+    let length = shortest
+        .split('e')
+        .next()
+        .map_or(1, |m| m.chars().filter(char::is_ascii_digit).count());
+    let exact = format!("{x:.*e}", length.saturating_sub(1));
+    let sci = if exact != shortest
+        && exact
+            .parse::<f64>()
+            .is_ok_and(|e| e.to_bits() == x.to_bits())
+    {
+        exact
+    } else {
+        shortest
+    };
     let (sign, rest) = match sci.strip_prefix('-') {
         Some(r) => ("-", r),
         None => ("", sci.as_str()),
     };
     let (mantissa, exp) = rest.split_once('e').unwrap_or((rest, "0"));
-    let digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    let mut digits: String = mantissa.chars().filter(|c| *c != '.').collect();
+    while digits.len() > 1 && digits.ends_with('0') {
+        digits.pop();
+    }
     let exp: i32 = exp.parse().unwrap_or(0);
     let point = exp + 1; // (where the decimal point goes, counted from the first digit)
     let n = digits.len() as i32;

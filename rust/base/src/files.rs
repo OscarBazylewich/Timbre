@@ -583,15 +583,16 @@ pub fn set_times(path: &Path, accessed: SystemTime, modified: SystemTime) -> io:
 
 // ---------------------------------------------------------------- places and names
 
-fn normcase(p: &Path) -> String {
+/// os.path.normcase(os.path.abspath(p)).
+fn absolute_normcase(p: &Path) -> String {
     let full = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
-    words::lower(&full.to_string_lossy().replace('/', "\\"))
+    words::normcase(&full.to_string_lossy())
 }
 
 /// Whether `path` is this folder or somewhere in it (not a folder beside it whose name starts the same:
-/// "inputs2"). The paths are compared as text, made absolute, in any case.
+/// "inputs2"). The paths are compared as text, made absolute, in any case as os.path.normcase has it.
 pub fn inside(path: &Path, folder: &Path) -> bool {
-    let (p, f) = (normcase(path), normcase(folder));
+    let (p, f) = (absolute_normcase(path), absolute_normcase(folder));
     p == f || p.starts_with(&format!("{}\\", f.trim_end_matches('\\')))
 }
 

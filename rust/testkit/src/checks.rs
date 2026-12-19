@@ -1,8 +1,9 @@
 //! The plain-words checks (tests\helpers\checks.py's, for Rust). A test makes `let mut c = checks();` and calls
 //! `c.check("what is true, in plain words", condition, &detail)`: each prints "ok   name" or "FAIL name  (detail)",
 //! and a failed one doesn't stop the test: every check of it runs, and the test then fails listing every failed name
-//! (when `c` goes, or at `c.done()`), and anything the write guard refused for this test. A check that can't run
-//! here says so with `c.skipped(reason, &[names])`: its names are logged as skipped, with the reason, never missing.
+//! (when `c` goes, or at `c.done()`), and anything the write guard refused for this test or in a thread it started
+//! (see `finish`). A check that can't run here says so with `c.skipped(reason, &[names])`: its names are logged as
+//! skipped, with the reason, never missing.
 //!
 //! Each check keeps its Python check's name, character for character, so acceptance can be traced check by check.
 //!
@@ -81,14 +82,21 @@ pub struct Checks {
     finished: bool,
 }
 
+/// The tests whose checks haven't finished yet, by name (a refusal kept under another name is theirs to say).
+static OPEN: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
 /// The checks of the test running on this thread (and the session, so the write guard, made if it isn't yet).
 pub fn checks() -> Checks {
     crate::session();
+    let test = std::thread::current()
+        .name()
+        .unwrap_or("(no test)")
+        .to_owned();
+    OPEN.lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .push(test.clone());
     Checks {
-        test: std::thread::current()
-            .name()
-            .unwrap_or("(no test)")
-            .to_owned(),
+        test,
         failed: Vec::new(),
         finished: false,
     }
@@ -141,8 +149,19 @@ impl Checks {
     }
 
     /// The test's end: Err with every failed check and everything the write guard refused for this test (the
-    /// refusals are taken, so they are said once).
+    /// refusals are taken, so they are said once). A refusal kept under a name no running test has (a thread a test
+    /// started: no name, or a worker's own) goes to the next test to finish: as a rule the one that started the
+    /// thread, at worst one running beside it, so it never passes unsaid while a test is still to finish.
     pub fn finish(&mut self) -> Result<(), String> {
+        let others: Vec<String> = {
+            let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
+            if !self.finished
+                && let Some(i) = open.iter().position(|t| *t == self.test)
+            {
+                open.remove(i);
+            }
+            open.clone()
+        };
         self.finished = true;
         let mut said = Vec::new();
         if !self.failed.is_empty() {
@@ -155,7 +174,7 @@ impl Checks {
                     .join("\n")
             ));
         }
-        let blocked = guard::take_blocked(&self.test);
+        let blocked = guard::take_blocked_if(|b| b.test == self.test || !others.contains(&b.test));
         if !blocked.is_empty() {
             said.push(format!(
                 "The test guard blocked what a test must never do:\n{}",

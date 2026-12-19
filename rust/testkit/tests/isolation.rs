@@ -6,13 +6,15 @@
 //! named aeq-rust-tests-*, and a folder's owner is told by its owner.lock (held open while the owner runs) rather
 //! than by a process id.
 
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::{Duration, SystemTime};
 
 use base::files;
 use base::guard::long_form;
 use base::pyjson::Value;
-use testkit::{KEPT, PREFIX, mark_kept, owner_line, session, sweep_stale};
+use testkit::{KEEP_VAR, KEPT, PREFIX, mark_kept, owner_line, session, short, sweep_stale};
 
 fn inside(path: &Path, folder: &Path) -> bool {
     let (p, f) = (long_form(path), long_form(folder));
@@ -206,6 +208,76 @@ fn left_over_and_kept_folders() {
          (session.remove_tree, which cleanup() uses)",
         files::remove_tree(&folder).is_ok() && !folder.exists(),
         &folder,
+    );
+}
+
+/// Set for the inner run below (a test binary started by another test).
+const INNER: &str = "AEQ_INNER_SESSION";
+
+#[test]
+#[ignore = "run by a_kept_run_s_folder_stays_and_an_ended_one_is_swept"]
+fn inner_a_session() {
+    if std::env::var_os(INNER).is_some() {
+        println!("root: {}", session().root.display());
+    }
+}
+
+#[test]
+fn a_kept_run_s_folder_stays_and_an_ended_one_is_swept() {
+    let mut c = testkit::checks();
+    let tmp = session().folder("keep flag");
+    // (each run is this test binary started again with its TEMP here: its session folder is made here, and its
+    // start sweeps here)
+    let run = |keep: bool| {
+        let mut command = Command::new(std::env::current_exe().unwrap());
+        command
+            .args([
+                "inner_a_session",
+                "--exact",
+                "--ignored",
+                "--test-threads=1",
+                "--nocapture",
+            ])
+            .env(INNER, "1")
+            .env("TEMP", &tmp)
+            .env("TMP", &tmp)
+            .env_remove("AUTOEQSTUDIO_CHECK_LOG")
+            .env_remove(base::guard::TEST_ROOTS_VAR)
+            .creation_flags(0x0800_0000); // (CREATE_NO_WINDOW)
+        if keep {
+            command.env(KEEP_VAR, "1");
+        } else {
+            command.env_remove(KEEP_VAR);
+        }
+        let out = command.output().unwrap();
+        let said = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // (the test runner writes "test <name> ... " before what the test prints, on the same line)
+        let root = said
+            .lines()
+            .find_map(|l| l.find("root: ").map(|at| PathBuf::from(&l[at + 6..])))
+            .unwrap_or_default();
+        (root, said)
+    };
+    let (kept, kept_said) = run(true);
+    let (ended, _) = run(false);
+    let ended_after_its_run = ended.is_dir();
+    let (last, _) = run(false);
+    let owner = files::read(&kept.join("owner.txt")).unwrap_or_default();
+    c.check(
+        "isolation: a run with AUTOEQSTUDIO_KEEP_TEST_FOLDER=1 keeps its session folder (\"kept\" in its owner.txt, its \
+         place said on the error output); the next run's start deletes an ended run's folder and leaves the kept one",
+        kept.is_dir()
+            && owner.split_whitespace().skip(2).any(|w| w == KEPT)
+            && kept_said.contains(&format!("The test folder is kept ({KEEP_VAR}=1"))
+            && ended_after_its_run
+            && !ended.exists()
+            && last.is_dir()
+            && [&kept, &ended, &last].iter().all(|r| r.starts_with(&tmp)),
+        &(short(&kept_said), &kept, &ended, &last),
     );
 }
 

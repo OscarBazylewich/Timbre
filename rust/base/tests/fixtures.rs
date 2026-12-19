@@ -337,7 +337,7 @@ fn places_of_each_kind_of_copy() {
         .collect();
     c.check(
         "places: a test copy's channel name has the CRC-32 Python's start.py gives its folder (any case, either slash)",
-        crc.iter().all(|(a, b)| a == b),
+        crc.iter().all(|(a, b)| a == b) && crc.len() == 10,
         &crc,
     );
 }
@@ -612,6 +612,22 @@ fn json_written_as_python_writes_it() {
         wrong_floats.is_empty() && floats.len() > 4000,
         &wrong_floats,
     );
+    let ties = list(part("float_ties"));
+    let wrong_ties: Vec<String> = ties
+        .iter()
+        .filter_map(|f| {
+            let f = list(f);
+            let x = f64::from_le_bytes(bytes_of_hex(text(&f[0])).try_into().ok()?);
+            let got = pyjson::float_json(x);
+            (got != text(&f[1])).then(|| format!("{got}, Python's {}", text(&f[1])))
+        })
+        .collect();
+    c.check(
+        "json: a float halfway between two shortest texts is written as Python's repr writes it (the one ending in an \
+         even digit), so ids and fingerprints over JSON stay the same",
+        wrong_ties.is_empty() && ties.len() == 400,
+        &wrong_ties,
+    );
 }
 
 #[test]
@@ -698,6 +714,71 @@ fn python_s_text_rules_code_point_by_code_point() {
         "words: white space, digits, format characters and case (lower, upper, casefold) are Python 3.14's, code point \
          by code point",
         wrong.is_empty() && values_right,
+        &wrong,
+    );
+    let normcase = mapping("normcase");
+    let mut wrong_paths: Vec<String> = (0..=0x10FFFFu32)
+        .filter_map(char::from_u32)
+        .filter(|&ch| ch != '/')
+        .filter(|&ch| {
+            words::normcase(&ch.to_string())
+                != *normcase.get(&(ch as u32)).unwrap_or(&ch.to_string())
+        })
+        .map(|ch| format!("U+{:04X}", ch as u32))
+        .collect();
+    let pairs = |name: &str| -> Vec<(String, String)> {
+        list(part("unicode").get(name).expect("pairs"))
+            .iter()
+            .map(|p| (text(&list(p)[0]).to_owned(), text(&list(p)[1]).to_owned()))
+            .collect()
+    };
+    let (sigmas, paths) = (pairs("lower_strings"), pairs("normcase_strings"));
+    wrong_paths.extend(
+        paths
+            .iter()
+            .filter(|(s, want)| words::normcase(s) != *want)
+            .map(|(s, want)| {
+                format!(
+                    "normcase {s:?}: {:?}, Python's {want:?}",
+                    words::normcase(s)
+                )
+            }),
+    );
+    let wrong_sigmas: Vec<String> = sigmas
+        .iter()
+        .filter(|(s, want)| words::lower(s) != *want)
+        .map(|(s, want)| format!("{s:?}: {:?}, Python's {want:?}", words::lower(s)))
+        .collect();
+    c.check(
+        "words: paths' case is os.path.normcase's (Windows' own lower case: İ, ẞ, Georgian and Cherokee capitals stay), \
+         code point by code point, and \"/\" is \"\\\"",
+        wrong_paths.is_empty() && normcase.len() == 1013 && words::normcase("C:/X") == r"c:\x",
+        &wrong_paths,
+    );
+    c.check(
+        "words: str.lower makes a capital sigma that ends a word \"ς\", as Python does",
+        wrong_sigmas.is_empty() && sigmas.len() > 20,
+        &wrong_sigmas,
+    );
+}
+
+#[test]
+fn inside_as_python_compares_paths() {
+    let mut c = checks();
+    let cases = list(part("inside"));
+    let wrong: Vec<String> = cases
+        .iter()
+        .filter_map(|case| {
+            let a = list(case);
+            let (path, folder, want) = (text(&a[0]), text(&a[1]), a[2] == Value::Bool(true));
+            let got = files::inside(Path::new(path), Path::new(folder));
+            (got != want).then(|| format!("inside({path:?}, {folder:?}) is {got}, Python's {want}"))
+        })
+        .collect();
+    c.check(
+        "files: inside a folder compares the paths as os.path.normcase writes them (any case and slash, \"..\" taken \
+         out), so two folders whose names only Python's str.lower makes alike stay apart",
+        wrong.is_empty() && cases.len() == 16,
         &wrong,
     );
 }

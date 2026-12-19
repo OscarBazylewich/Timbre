@@ -10,9 +10,10 @@ calls the app's own functions:
   folder, installed and test builds, under each stand-in variable. Each case runs in a Python of its own, as the app
   works its folders out when it starts, with stand-ins for what Windows says (Documents, Equalizer APO's registry
   keys), so nothing of this PC's is read or recorded;
-- textfile: safe_name, write_atomic, write_json, encoding_of, read_json, read_json_kept and set_aside;
-- json.dumps and json.loads as the app calls them, and Python's own text rules the app relies on (white space,
-  digits, format characters, case folding);
+- textfile: safe_name, write_atomic, write_json, encoding_of, read_json, read_json_kept, set_aside and inside;
+- json.dumps and json.loads as the app calls them (floats halfway between two shortest texts among them), and
+  Python's own text rules the app relies on (white space, digits, format characters, case folding, str.lower's
+  final sigma, and os.path.normcase, which asks Windows for its lower case);
 - search_combo.natural_key, the switcher's device order, the joining of sentences and names;
 - start's log (the time stamp of each line, the change to app.log.old);
 - the tests' stand-in Equalizer APO files (tests\\helpers\\apo.py), for the Rust test kit's.
@@ -29,6 +30,7 @@ import subprocess
 import sys
 import unicodedata
 import zlib
+from decimal import Decimal
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -79,14 +81,20 @@ def record(base, top):
     os.makedirs(work)
     return {
         "places": record_places(base, os.path.join(top, "app")),
+        # (the capitals os.path.normcase leaves as they are, where str.lower changes them: İ, ẞ, Georgian, Cherokee;
+        # and a final sigma, which normcase never writes)
         "crc_names": [[t, f"{zlib.crc32(os.path.normcase(t).encode()):08x}"] for t in
-                      ("test build", r"C:\Users\A\Data", "c:/users/a/data", r"D:\Ünïcode\Tëst Ordner", r"\\server\share\x")],
+                      ("test build", r"C:\Users\A\Data", "c:/users/a/data", r"D:\Ünïcode\Tëst Ordner", r"\\server\share\x",
+                       "C:\\\u0130stanbul", "C:\\Users\\STRA\u1e9eE\\data", "C:\\\u1c90\u1c91", "C:/\u039f\u0394\u039f\u03a3/x",
+                       "D:\\\u13a0\\\u01c5")],
         "safe_name": record_safe_names(textfile),
         "writes": record_writes(textfile, os.path.join(work, "writes")),
         "encoding_of": record_encodings(textfile, os.path.join(work, "encodings")),
         "aside": record_aside(textfile, os.path.join(work, "aside")),
+        "inside": record_inside(textfile),
         "dumps": record_dumps(),
         "floats": record_floats(),
+        "float_ties": record_float_ties(),
         "loads": record_loads(),
         "unicode": record_unicode(),
         "words": record_words(),
@@ -477,6 +485,19 @@ def record_aside(textfile, folder):
     return {"steps": steps, "words": words, "taken_after": after.replace(folder, "{dir}")}
 
 
+def record_inside(textfile):
+    """textfile.inside of paths that are only compared as text (none is looked at on the disk): any case and slash,
+    ".." taken out, and the capitals os.path.normcase keeps apart where str.lower makes them alike."""
+    pairs = [("C:\\Users\\A\\Data\\x", "c:/users/a/data"), ("C:\\inputs2\\x", "C:\\inputs"), ("C:\\inputs", "C:\\inputs"),
+             ("C:\\inputs\\", "C:\\inputs"), ("C:\\inputs\\x", "C:\\inputs\\"), ("C:\\a\\..\\b\\x", "C:\\b"),
+             ("D:\\x\\y", "C:\\x"), ("\\\\server\\share\\x\\y", "\\\\SERVER\\Share\\x"),
+             ("C:\\x\\\u00df\\y", "C:\\x\\\u1e9e"), ("C:\\x\\\u0130\\y", "C:\\x\\i\u0307"),
+             ("C:\\\u1c90\u1c91\\f", "C:\\\u10d0\u10d1"), ("C:\\\u039f\u0394\u039f\u03a3\\x", "C:\\\u03bf\u03b4\u03bf\u03c3"),
+             ("C:\\\u03bf\u03b4\u03bf\u03c2\\x", "C:\\\u039f\u0394\u039f\u03a3"), ("C:\\\u13a0\\x", "C:\\\uab70"),
+             ("C:\\\u00c4RGER\\x", "C:\\\u00e4rger"), ("C:\\\U00010400\\x", "C:\\\U00010428")]
+    return [[p, f, textfile.inside(p, f)] for p, f in pairs]
+
+
 # ---------------------------------------------------------------- JSON
 def record_dumps():
     nan, inf = float("nan"), float("inf")
@@ -518,6 +539,32 @@ def record_floats():
             picks.append(x)
     for _ in range(1000):
         picks.append(round(rnd.uniform(-100, 100), rnd.choice([1, 2, 3, 6, 9])))
+    return [[struct.pack("<d", x).hex(), json.dumps(x)] for x in picks]
+
+
+def midway(x):
+    """Whether x lies exactly halfway between two decimals with as many digits as repr(x) has: repr then takes the
+    one ending in an even digit (9165660643460.0625 is written ...062, not ...063)."""
+    mantissa = repr(abs(x)).split("e")[0].replace(".", "").strip("0")
+    exact = format(Decimal(abs(x)), "f").replace(".", "").strip("0")
+    return len(exact) == len(mantissa) + 1 and exact.endswith("5")
+
+
+def record_float_ties():
+    """Floats halfway between two shortest texts, at the sizes the app's numbers have (time stamps, sums, the large
+    and small): about 1 in 30,000 of time.time()'s values is one."""
+    rnd = random.Random(11)
+    picks = [9165660643460.0625, -1400319113049829.25, 81952503575440.625]
+    while len(picks) < 40:
+        x = 1.7e9 + rnd.getrandbits(52) / 2 ** 22
+        if midway(x):
+            picks.append(x)
+    while len(picks) < 400:
+        whole = rnd.randrange(*rnd.choice([(10 ** 11, 9 * 10 ** 11), (10 ** 13, 9 * 10 ** 13), (10 ** 15, 9 * 10 ** 15),
+                                           (2 ** 52, 2 ** 53)]))
+        x = (whole + rnd.choice([0.25, 0.75, 0.0625, 0.3125, 0.5])) * rnd.choice([1, -1, 2.0 ** -40, 2.0 ** 600])
+        if math.isfinite(x) and midway(x):
+            picks.append(x)
     return [[struct.pack("<d", x).hex(), json.dumps(x)] for x in picks]
 
 
@@ -568,11 +615,25 @@ def record_unicode():
             if unicodedata.decimal(chr(cp)) != (cp - lo) % 10:
                 raise SystemExit(f"U+{cp:04X}'s digit isn't its place in its range")
     chars = [chr(cp) for cp in range(0x110000) if not 0xD800 <= cp <= 0xDFFF]
+    # (str.lower's one rule that looks at the letters around: a capital sigma ending a word is ς)
+    sigmas = ["\u03a3", "\u0391\u03a3", "\u0391\u03a3 \u0392", "\u03a3\u0391", "\u0391\u03a3\u0391", "\u0391\u03a3.",
+              "\u0391\u03a3'\u0392", "\u0391'\u03a3", "\u0391\u03a3'", "\u03a3'\u0391", "\u0391\u03a3\u0301",
+              "\u0391\u03a3\u0301\u0392", "1\u03a3", "\u0391\u03a31", "\u039f\u0394\u03a5\u03a3\u03a3\u0395\u03a5\u03a3",
+              "\u0391\u03a3 \u03a3\u0391", "\u0391\u00ad\u03a3", "\u0391\u03a3\u00ad", "\u01c5\u03a3", "\u02b0\u03a3",
+              "A\u03a3", "\u03a3\u03a3", "\u0391\u03a3\u03a3", "\u03a3 \u03a3", "a\u03a3b", "\u0391\u03a3\n",
+              "\u0391\u03a3\u2019", "\u0130\u03a3", "\u0391\u03a3\u0130"]
+    paths = ["C:/Users/STRA\u1e9eE/Data", "C:\\\u0130stanbul", "\u039f\u0394\u039f\u03a3", "\u13a0\u13a1 \u01c5",
+             "D:\\\u1c90\u1c91/\u10d0", "\U00010400\U00010401"]
     return {"version": unicodedata.unidata_version, "space": ranges(str.isspace), "digit": digits,
             "format": ranges(lambda c: unicodedata.category(c) == "Cf"),
             "casefold": {f"{ord(c):X}": c.casefold() for c in chars if c.casefold() != c},
             "upper": {f"{ord(c):X}": c.upper() for c in chars if c.upper() != c},
-            "lower": {f"{ord(c):X}": c.lower() for c in chars if c.lower() != c}}
+            "lower": {f"{ord(c):X}": c.lower() for c in chars if c.lower() != c},
+            "lower_strings": [[s, s.lower()] for s in sigmas],
+            # (os.path.normcase: "/" as "\" and Windows' own lower case, LCMapStringEx's, one character at a time)
+            "normcase": {f"{ord(c):X}": os.path.normcase(c) for c in chars
+                         if c != "/" and os.path.normcase(c) != c},
+            "normcase_strings": [[s, os.path.normcase(s)] for s in paths + sigmas]}
 
 
 # ---------------------------------------------------------------- words

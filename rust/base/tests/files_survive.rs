@@ -1,8 +1,9 @@
 //! The app's files through a crash or a power cut in the middle of a save (tests\app\test_files_survive.py's file
 //! parts, ported): a process killed while it saves leaves the old file or the new one, whole; copies and moves whole
 //! or not at all; the data on the disk before its rename; a copy keeps its read-only mark and its time; a file in use
-//! is never left twice or half; and the app's log. Everything in the test's own folder (testkit's power cut: a save
-//! made to fail just before its rename). Backups, the first start and your files' moves are the backup crate's.
+//! is never left twice or half; and the app's log (set aside past 1 MB, or added to while another program holds
+//! it). Everything in the test's own folder (testkit's power cut: a save made to fail just before its rename).
+//! Backups, the first start and your files' moves are the backup crate's.
 
 use std::fs::OpenOptions;
 use std::os::windows::fs::OpenOptionsExt;
@@ -23,13 +24,15 @@ const READ_WRITE_SHARING: u32 = 0x1 | 0x2;
 
 const WRITER_PATH: &str = "AEQ_WRITER_PATH";
 
-/// The writer another test starts and kills: saves a large JSON file again and again through write_atomic.
+/// The writer another test starts and kills: saves a large JSON file again and again through write_atomic, in the
+/// folder its parent gave it (the guard allows it: AUTOEQSTUDIO_TEST_ROOTS).
 #[test]
 #[ignore = "started by a_process_killed_while_it_saves_leaves_a_whole_file"]
 fn writer_that_is_killed() {
     let Some(path) = std::env::var_os(WRITER_PATH) else {
         return;
     };
+    session();
     let big = "x".repeat(2_000_000);
     let mut n = 0u64;
     loop {
@@ -81,8 +84,11 @@ fn a_process_killed_while_it_saves_leaves_a_whole_file() {
                 "--test-threads=1",
             ])
             .env(WRITER_PATH, &path)
+            .env(base::guard::TEST_ROOTS_VAR, &folder)
             .env("TEMP", &s.tmp)
             .env("TMP", &s.tmp)
+            .env_remove("AUTOEQSTUDIO_CHECK_LOG")
+            .env_remove("AUTOEQSTUDIO_KEEP_TEST_FOLDER")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .creation_flags(0x0800_0000) // (CREATE_NO_WINDOW)
@@ -92,7 +98,10 @@ fn a_process_killed_while_it_saves_leaves_a_whole_file() {
         // its save each time
         let before = saved_n(&path);
         let started = Instant::now();
-        while saved_n(&path) == before && started.elapsed() < seconds(10.0) {
+        while saved_n(&path) == before
+            && started.elapsed() < seconds(10.0)
+            && writer.try_wait().is_ok_and(|ended| ended.is_none())
+        {
             std::thread::sleep(Duration::from_millis(5));
         }
         std::thread::sleep(Duration::from_millis(delay));
@@ -163,6 +172,32 @@ fn the_apps_log() {
         "log: a damaged log is set aside and a new one written",
         folder.join("app.log.old").is_file() && text.contains("a line after"),
         &text,
+    );
+}
+
+#[test]
+fn a_log_over_the_limit_that_another_program_holds_is_added_to() {
+    let mut c = checks();
+    // (1.7.17 left the log as it was when it couldn't rename it, and wrote on at its end)
+    let folder = session().folder("log held");
+    let log = folder.join("app.log");
+    files::write_atomic(&log, &vec![b'x'; 1_000_001]).unwrap();
+    let held = OpenOptions::new()
+        .read(true)
+        .share_mode(READ_WRITE_SHARING)
+        .open(&log)
+        .unwrap();
+    let opened = Log::open(&log, Arc::new(SystemClock)).and_then(|l| l.line("a line while held"));
+    drop(held);
+    let raw = std::fs::read(&log).unwrap_or_default();
+    c.check(
+        "log: a log over the limit that another program holds open is kept as it is and added to (no app.log.old)",
+        opened.is_ok()
+            && !folder.join("app.log.old").exists()
+            && raw.len() > 1_000_001
+            && raw.starts_with(&[b'x'; 1000])
+            && raw.ends_with(b"a line while held\r\n"),
+        &(opened, raw.len()),
     );
 }
 

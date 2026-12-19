@@ -121,32 +121,61 @@ pub fn js_engine_name(n: &str) -> bool {
         || n.starts_with("duktape")
 }
 
-/// squig.link's own function and file names (from app\eq\vendor\squiglink: equalizer.js, graphtool_parts.js) and its
-/// folder's path. Only names no part of this app needs: "peaking", "lowshelf", "squig.link" itself, the settings
-/// smooth_level and scale_smoothing, and names the page would give its own functions (loadCurves, previewCurve,
-/// countPoints, adjustTarget) are fair elsewhere.
-pub const SQUIG_WORDS: &[&str] = &[
+/// squig.link's own function and variable names (from app\eq\vendor\squiglink: equalizer.js, graphtool_parts.js), in
+/// lower case, each found as a whole name in any case ("calc_gains", not "recalc_gains_now"). Only names no part of
+/// this app needs: "peaking", "lowshelf", "squig.link" itself, the settings smooth_level and scale_smoothing, names
+/// the page would give its own functions (loadCurves, previewCurve, countPoints, adjustTarget) and squig.link's
+/// plainest ones (interp, apply, optimize, nextState, gainCache) are fair elsewhere.
+pub const SQUIG_NAMES: &[&str] = &[
+    // graphtool_parts.js
     "tsvparse",
+    "f_values",
+    "fr_to_ind",
+    "avgcurves",
     "smooth_prep",
     "smooth_eval",
-    "setsiteconfig",
-    "runautoeq",
+    "init_normalize",
+    "find_offset",
+    "getstep",
     "normof",
     "norm_sel",
     "norm_par",
-    "init_normalize",
-    "fr_to_ind",
-    "fr_phi",
+    "setsiteconfig",
+    "phonech",
+    "phonechs",
+    "graphiceqtext",
+    "runautoeq",
     "iso223_params",
     "iso2023_params",
     "iso2003_params",
     "iso2023_free_field",
     "iso2003_free_field",
     "panel_gain_cap",
-    "testnewfilter",
     "autoeqfrom",
+    "autoeqto",
     "autoeqqfrom",
+    "autoeqqto",
     "autoeqgainfrom",
+    "autoeqgainto",
+    // equalizer.js
+    "alphamod",
+    "calc_gains",
+    "fr_phi",
+    "filter_gains",
+    "filters_gains",
+    "fast_apply",
+    "fast_distance",
+    "calc_preamp",
+    "calc_distance",
+    "filters_to_coeffs",
+    "as_graphic_eq",
+    "search_candidates",
+    "freq_unit",
+    "testnewfilter",
+];
+
+/// squig.link's file names and its folder's path, found anywhere in a line.
+pub const SQUIG_PLACES: &[&str] = &[
     "equalizer.js",
     "graphtool_parts",
     "eq/vendor",
@@ -159,7 +188,13 @@ pub fn squig_findings(text: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     for (n, line) in text.lines().enumerate() {
         let l = line.to_lowercase().replace("\\\\", "/").replace('\\', "/");
-        for w in SQUIG_WORDS {
+        for name in l
+            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+            .filter(|t| SQUIG_NAMES.contains(t))
+        {
+            out.push((n + 1, name.to_owned()));
+        }
+        for w in SQUIG_PLACES {
             if l.contains(w) {
                 out.push((n + 1, (*w).to_owned()));
             }
@@ -286,29 +321,28 @@ pub fn page_imports_outside(text: &str, file: &Path, web_dir: &Path) -> Vec<(usi
 
 // ---------------------------------------------------------------- the one place for each kind of action
 
-/// Writes that don't go through base::files (std::fs's writes, File::create, OpenOptions that write or make, copies,
-/// renames, removes, marks and times, tokio's files): each would be a file not saved in one step, and a write the
-/// tests' guard never sees.
+/// Writes that don't go through base::files (std::fs's writes, File::create, OpenOptions that write or make or ask
+/// Windows for write access, copies, renames, removes, marks and times, std::fs under another name, Windows' own file
+/// calls, tokio's files): each would be a file not saved in one step, and a write the tests' guard never sees.
 pub fn raw_writes(text: &str) -> Vec<(usize, String)> {
     const WORDS: &[&str] = &[
-        "fs::write(",
-        "fs::copy(",
-        "fs::rename(",
-        "fs::remove_file(",
-        "fs::remove_dir(",
-        "fs::remove_dir_all(",
-        "fs::create_dir(",
-        "fs::create_dir_all(",
-        "fs::hard_link(",
-        "fs::soft_link(",
-        "fs::set_permissions(",
-        "File::create(",
-        "File::create_new(",
+        "fs::write",
+        "fs::copy",
+        "fs::rename",
+        "fs::remove_file",
+        "fs::remove_dir",
+        "fs::create_dir",
+        "fs::hard_link",
+        "fs::soft_link",
+        "fs::set_permissions",
+        "fs::set_times",
+        "File::create",
         ".write(true)",
         ".append(true)",
         ".create(true)",
         ".create_new(true)",
         ".truncate(true)",
+        ".access_mode(",
         ".set_len(",
         ".set_permissions(",
         ".set_times(",
@@ -317,17 +351,46 @@ pub fn raw_writes(text: &str) -> Vec<(usize, String)> {
         "symlink_dir(",
         "DirBuilder",
         "tokio::fs",
+        "GENERIC_WRITE",
+        "GENERIC_ALL",
+        "FILE_WRITE_DATA",
+        "FILE_APPEND_DATA",
+        "WriteFile",
+        "MoveFile",
+        "CopyFile",
+        "DeleteFile",
+        "ReplaceFile",
+        "RemoveDirectory",
+        "CreateDirectory",
+        "CreateHardLink",
+        "CreateSymbolicLink",
+        "SetFileAttributes",
+        "SetFileTime",
+        "SetFileInformationByHandle",
+        "SetEndOfFile",
+        "SHFileOperation",
+        "IFileOperation",
+        "windows::Storage",
     ];
     let mut out = found_in(text, WORDS, false);
     for (n, line) in code_lines(text) {
-        if let Some(rest) = line.trim_start().strip_prefix("use std::fs::") {
+        let l = line.trim_start();
+        if l.starts_with("use ")
+            && l.contains("std::fs")
+            && (l.contains(" as ") || l.contains("self as"))
+        {
+            out.push((n, "std::fs under another name".to_owned()));
+        }
+        if let Some(rest) = l.strip_prefix("use std::fs::") {
             let imported = [
                 "write",
                 "copy",
                 "rename",
                 "remove_file",
                 "remove_dir",
+                "remove_dir_all",
                 "create_dir",
+                "create_dir_all",
                 "hard_link",
                 "set_permissions",
                 "soft_link",
@@ -345,22 +408,41 @@ pub fn raw_writes(text: &str) -> Vec<(usize, String)> {
     out
 }
 
-/// HTTP clients and sockets other than net's.
+/// HTTP clients, sockets and name look-ups other than net's (Rust's crates, Windows' own: WinHTTP, WinINet, Winsock,
+/// the WinRT web client and sockets).
 pub const HTTP_WORDS: &[&str] = &[
     "ureq::",
     "reqwest",
     "hyper::",
     "std::net::",
     "TcpStream",
+    "TcpListener",
     "UdpSocket",
     "isahc",
     "attohttpc",
     "minreq",
     "surf::",
     "curl::",
+    "socket2",
+    "mio::net",
+    "tokio::net",
+    "async_std::net",
     "WinHttp",
     "InternetOpen",
+    "InternetConnect",
+    "HttpOpenRequest",
     "URLDownloadToFile",
+    "URLOpenStream",
+    "WSAStartup",
+    "WSASocket",
+    "getaddrinfo",
+    "GetAddrInfo",
+    "Web::Http",
+    "Networking::Sockets",
+    "StreamSocket",
+    "DatagramSocket",
+    "WebSocket",
+    "BackgroundDownloader",
     "tauri_plugin_http",
     "tungstenite",
 ];
@@ -373,6 +455,9 @@ pub const HTTP_CRATES: &[&str] = &[
     "minreq",
     "surf",
     "curl",
+    "socket2",
+    "async-std",
+    "websocket",
     "tauri-plugin-http",
     "tungstenite",
     "tokio-tungstenite",
@@ -400,6 +485,15 @@ pub const WINSYS_WORDS: &[&str] = &[
     "winreg::",
     "ShellExecute",
     "IShellDispatch",
+    "SHOpenFolderAndSelectItems",
+    "SHOpenWithDialog",
+    "OpenAs_RunDLL",
+    "Launcher::Launch",
+    "LaunchUriAsync",
+    "LaunchFileAsync",
+    "LaunchFolderAsync",
+    "LaunchFolderPathAsync",
+    "IApplicationActivationManager",
     "open::that",
     "opener::",
     "webbrowser::",
@@ -435,7 +529,16 @@ pub fn known_folders_and_apo_key(text: &str) -> Vec<(usize, String)> {
         text,
         &[
             "SHGetKnownFolderPath",
+            "SHGetFolderPath",
+            "SHGetSpecialFolder",
             "FOLDERID_",
+            "CSIDL_",
+            "KnownFolders",
+            "UserDataPaths",
+            "Storage::ApplicationData",
+            "GetUserProfileDirectory",
+            "GetTempPath",
+            "ExpandEnvironmentStrings",
             "dirs::",
             "directories::",
             "known_folders",
@@ -450,6 +553,89 @@ pub fn known_folders_and_apo_key(text: &str) -> Vec<(usize, String)> {
             .contains("software/equalizerapo")
         {
             out.push((n, "Equalizer APO's registry key".to_owned()));
+        }
+    }
+    out
+}
+
+/// The variables that name your folders (and Windows'), as a process gets them.
+pub const FOLDER_VARIABLES: &[&str] = &[
+    "APPDATA",
+    "LOCALAPPDATA",
+    "USERPROFILE",
+    "HOMEDRIVE",
+    "HOMEPATH",
+    "HOME",
+    "TEMP",
+    "TMP",
+    "TMPDIR",
+    "PROGRAMDATA",
+    "ALLUSERSPROFILE",
+    "PUBLIC",
+    "ONEDRIVE",
+    "ONEDRIVECONSUMER",
+    "ONEDRIVECOMMERCIAL",
+    "PROGRAMFILES",
+    "PROGRAMFILES(X86)",
+    "PROGRAMW6432",
+    "SYSTEMROOT",
+    "WINDIR",
+];
+
+/// The process's own folder variables read (APPDATA, USERPROFILE, TEMP …, all of them at once) and std's guesses of
+/// the home and TEMP: only base::places turns them into folders, from a copy a test can give its stand-ins. In a
+/// test the process keeps your real variables, so any other reader would reach your real folders.
+pub fn folder_variables(text: &str) -> Vec<(usize, String)> {
+    let mut out = found_in(
+        text,
+        &[
+            "env::vars(",
+            "env::vars_os(",
+            "env::home_dir",
+            "env::temp_dir",
+        ],
+        false,
+    );
+    for (n, line) in code_lines(text) {
+        for call in ["var(", "var_os("] {
+            let mut from = 0;
+            while let Some(at) = line[from..].find(call) {
+                from += at + call.len();
+                if let Some(name) = literal(&line[from..])
+                    && FOLDER_VARIABLES.contains(&name.to_uppercase().as_str())
+                {
+                    out.push((n, format!("the variable {name}")));
+                }
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// What sets the tests' write guard up or widens it (base::guard's start, install, allow, allowed_while, also
+/// imported under their own names, and the guard under another name): (line, what). Only the test kit sets it up,
+/// and a program's start turns it off; a test that did either could write anywhere.
+pub fn guard_setups(text: &str) -> Vec<(usize, String)> {
+    const CALLS: &[&str] = &["start", "install", "allow", "allowed_while"];
+    let mut out = Vec::new();
+    for (n, line) in code_lines(text) {
+        let l = line.trim_start();
+        if l.starts_with("use ") && l.contains("guard as ") {
+            out.push((n, "the guard under another name".to_owned()));
+        }
+        for call in CALLS {
+            if line.contains(&format!("guard::{call}(")) {
+                out.push((n, (*call).to_owned()));
+            }
+        }
+        if let Some(rest) = line.trim_start().strip_prefix("use base::guard::")
+            && let Some(call) = CALLS.iter().find(|c| {
+                rest.split(|ch: char| !(ch.is_alphanumeric() || ch == '_' || ch == '*'))
+                    .any(|p| p == **c || p == "*")
+            })
+        {
+            out.push((n, (*call).to_owned()));
         }
     }
     out
@@ -560,33 +746,30 @@ pub fn remote_content(text: &str) -> Vec<(usize, String)> {
     out
 }
 
-/// What a content-security policy allows from outside this app: any web address, wildcard or WebSocket but Tauri's
-/// own channel (ipc: and http://ipc.localhost).
+/// What a content-security policy allows from outside this app: every source but the page's own ('self' and the
+/// other quoted words), data: and blob:, and Tauri's own channel and files (ipc:, http://ipc.localhost, asset:,
+/// tauri:). A bare host ("cdn.example.com", "example.org:443"), a scheme ("https:"), a wildcard or a report address
+/// counts.
 pub fn csp_problems(csp: &str) -> Vec<String> {
     let mut out = Vec::new();
     for directive in csp.split(';') {
         let mut parts = directive.split_whitespace();
         let Some(name) = parts.next() else { continue };
+        // (these take words, not sources)
+        if matches!(
+            name.to_lowercase().as_str(),
+            "sandbox" | "trusted-types" | "require-trusted-types-for"
+        ) {
+            continue;
+        }
         for source in parts {
             let s = source.to_lowercase();
-            let ours = matches!(
-                s.as_str(),
-                "http://ipc.localhost"
-                    | "ipc:"
-                    | "'self'"
-                    | "'none'"
-                    | "'unsafe-inline'"
-                    | "data:"
-                    | "blob:"
-                    | "asset:"
-                    | "tauri:"
-            );
-            if !ours
-                && (s.contains("http")
-                    || s.contains("ws:")
-                    || s.contains("wss:")
-                    || s.contains('*'))
-            {
+            let ours = s.starts_with('\'')
+                || matches!(
+                    s.as_str(),
+                    "http://ipc.localhost" | "ipc:" | "data:" | "blob:" | "asset:" | "tauri:"
+                );
+            if !ours {
                 out.push(format!("{name} {source}"));
             }
         }
