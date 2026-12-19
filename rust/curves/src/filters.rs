@@ -83,7 +83,9 @@ pub fn response_db(freqs: &[f64], coeffs: &[Coefficients], rate: f64) -> Vec<f64
         for (g, &f) in out.iter_mut().zip(freqs) {
             let w = 2.0 * std::f64::consts::PI * f / rate;
             let p = 4.0 * (w / 2.0).sin().powi(2);
-            let part = |c0: f64, c1: f64, c2: f64| (c0 + c1 + c2).powi(2) + (c0 * c2 * p - (c1 * (c0 + c2) + 4.0 * c0 * c2)) * p;
+            let part = |c0: f64, c1: f64, c2: f64| {
+                (c0 + c1 + c2).powi(2) + (c0 * c2 * p - (c1 * (c0 + c2) + 4.0 * c0 * c2)) * p
+            };
             *g += 10.0 * part(b0, b1, b2).log10() - 10.0 * part(a0, a1, a2).log10();
         }
     }

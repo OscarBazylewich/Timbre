@@ -38,11 +38,7 @@ fn typed_values_keep_nan_and_their_order() {
         rms: f64::NAN,
         band: None,
         mode: Mode::Manual,
-        filters: vec![Filter {
-            kind: "PK".into(),
-            freq: 1000.0,
-            enabled: true,
-        }],
+        filters: vec![Filter { kind: "PK".into(), freq: 1000.0, enabled: true }],
         count: 3,
     };
     let text = pyjson::to_string(&e, &Style::COMPACT).unwrap();
@@ -55,13 +51,8 @@ fn typed_values_keep_nan_and_their_order() {
             && back.mode == Mode::Manual,
         &text,
     );
-    let band: Entry =
-        pyjson::from_str(&text.replace("\"band\": null", "\"band\": [20.0, 20000]")).unwrap();
-    c.check(
-        "json: a pair and an integer read into floats",
-        band.band == Some((20.0, 20000.0)),
-        &band.band,
-    );
+    let band: Entry = pyjson::from_str(&text.replace("\"band\": null", "\"band\": [20.0, 20000]")).unwrap();
+    c.check("json: a pair and an integer read into floats", band.band == Some((20.0, 20000.0)), &band.band);
 }
 
 #[test]
@@ -70,9 +61,7 @@ fn nesting_up_to_the_limit() {
     let nested = |n: usize| format!("{}{}", "[".repeat(n), "]".repeat(n));
     let deepest = pyjson::loads(&nested(MAX_DEPTH));
     let too_deep = pyjson::loads(&nested(MAX_DEPTH + 1));
-    let written = deepest
-        .as_ref()
-        .map(|v| pyjson::dumps(v, &Style::COMPACT) == nested(MAX_DEPTH));
+    let written = deepest.as_ref().map(|v| pyjson::dumps(v, &Style::COMPACT) == nested(MAX_DEPTH));
     c.check(
         "json: nesting up to the limit is read and written back; deeper is refused as a damaged file, without \
          running out of stack",
@@ -85,14 +74,10 @@ fn nesting_up_to_the_limit() {
 fn odd_numbers_and_escapes() {
     let mut c = checks();
     let big = "123456789012345678901234567890";
-    let v = pyjson::loads(&format!(
-        "[{big}, -9223372036854775808, 9223372036854775808]"
-    ))
-    .unwrap();
+    let v = pyjson::loads(&format!("[{big}, -9223372036854775808, 9223372036854775808]")).unwrap();
     c.check(
         "json: integers past i64 are kept as their digits and written back unchanged",
-        pyjson::dumps(&v, &Style::COMPACT)
-            == format!("[{big}, -9223372036854775808, 9223372036854775808]")
+        pyjson::dumps(&v, &Style::COMPACT) == format!("[{big}, -9223372036854775808, 9223372036854775808]")
             && v.as_list().is_some_and(|l| l[1] == Value::Int(i64::MIN)),
         &v,
     );
@@ -103,18 +88,11 @@ fn odd_numbers_and_escapes() {
         &lone,
     );
     let from_serde: Value =
-        serde_json::from_str::<serde_json::Value>(r#"{"b": [1, 2.5, "é", null], "a": true}"#)
-            .unwrap()
-            .into();
+        serde_json::from_str::<serde_json::Value>(r#"{"b": [1, 2.5, "é", null], "a": true}"#).unwrap().into();
     c.check(
         "json: a value from serde_json keeps its keys' order",
-        pyjson::dumps(
-            &from_serde,
-            &Style {
-                ensure_ascii: false,
-                ..Style::COMPACT
-            },
-        ) == r#"{"b": [1, 2.5, "é", null], "a": true}"#,
+        pyjson::dumps(&from_serde, &Style { ensure_ascii: false, ..Style::COMPACT })
+            == r#"{"b": [1, 2.5, "é", null], "a": true}"#,
         &from_serde,
     );
 }

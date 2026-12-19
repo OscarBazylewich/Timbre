@@ -64,16 +64,9 @@ pub fn install(roots: &[&Path], stops: Option<Stops>) {
 pub fn start() -> bool {
     match std::env::var_os(TEST_ROOTS_VAR) {
         Some(value) => {
-            let roots: Vec<PathBuf> = value
-                .to_string_lossy()
-                .split(';')
-                .filter(|s| !s.trim().is_empty())
-                .map(PathBuf::from)
-                .collect();
-            install(
-                &roots.iter().map(PathBuf::as_path).collect::<Vec<_>>(),
-                None,
-            );
+            let roots: Vec<PathBuf> =
+                value.to_string_lossy().split(';').filter(|s| !s.trim().is_empty()).map(PathBuf::from).collect();
+            install(&roots.iter().map(PathBuf::as_path).collect::<Vec<_>>(), None);
         }
         None => {
             let _ = STATE.compare_exchange(UNSET, OFF, Ordering::SeqCst, Ordering::SeqCst);
@@ -105,10 +98,7 @@ pub fn allowed_while<T>(root: &Path, f: impl FnOnce() -> T) -> T {
     };
     let out = f();
     if added {
-        ROOTS
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|x| *x != r);
+        ROOTS.lock().unwrap_or_else(|e| e.into_inner()).retain(|x| *x != r);
     }
     out
 }
@@ -162,10 +152,7 @@ fn record(why: &str) -> Blocked {
         what: why.to_owned(),
         number: REFUSALS.fetch_add(1, Ordering::SeqCst) + 1,
     };
-    BLOCKED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .push(blocked.clone());
+    BLOCKED.lock().unwrap_or_else(|e| e.into_inner()).push(blocked.clone());
     blocked
 }
 
@@ -173,10 +160,7 @@ fn record(why: &str) -> Blocked {
 /// one name: Windows reads a ".." after \\.\pipe\ as a step up, so \\.\pipe\..\C:\x is the file C:\x).
 fn not_a_file(path: &Path) -> bool {
     let low = path.to_string_lossy().to_lowercase().replace('/', "\\");
-    if matches!(
-        low.as_str(),
-        "nul" | "con" | "conout$" | "conin$" | "\\\\.\\nul"
-    ) {
+    if matches!(low.as_str(), "nul" | "con" | "conout$" | "conin$" | "\\\\.\\nul") {
         return true;
     }
     // (a name of dots and spaces only is no name: Windows drops trailing dots and spaces, and reads ".." as a step up)
@@ -207,21 +191,13 @@ pub(crate) fn check(path: &Path, what: &str) -> io::Result<()> {
     if allowed(&long_form(path)) {
         return Ok(());
     }
-    let why = format!(
-        "a write outside the test folders ({what}: {})",
-        path.display()
-    );
+    let why = format!("a write outside the test folders ({what}: {})", path.display());
     let blocked = record(&why);
     let stops = *STOPS.lock().unwrap_or_else(|e| e.into_inner());
     if stops.is_some_and(|stops| stops(&blocked)) {
-        panic!(
-            "test guard: {why} (no test's checks are open to say it at their end, so it stops here)"
-        );
+        panic!("test guard: {why} (no test's checks are open to say it at their end, so it stops here)");
     }
-    Err(io::Error::new(
-        io::ErrorKind::PermissionDenied,
-        format!("test guard: {why}"),
-    ))
+    Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("test guard: {why}")))
 }
 
 /// How many refusals there have been so far (the number of the last one).

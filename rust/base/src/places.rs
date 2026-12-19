@@ -61,19 +61,11 @@ pub struct Env(BTreeMap<String, String>);
 impl Env {
     /// VARS as this process has them.
     pub fn from_process() -> Env {
-        Env(VARS
-            .iter()
-            .filter_map(|&k| std::env::var(k).ok().map(|v| (k.to_owned(), v)))
-            .collect())
+        Env(VARS.iter().filter_map(|&k| std::env::var(k).ok().map(|v| (k.to_owned(), v))).collect())
     }
 
-    pub fn from_pairs<K: Into<String>, V: Into<String>>(
-        pairs: impl IntoIterator<Item = (K, V)>,
-    ) -> Env {
-        Env(pairs
-            .into_iter()
-            .map(|(k, v)| (k.into(), v.into()))
-            .collect())
+    pub fn from_pairs<K: Into<String>, V: Into<String>>(pairs: impl IntoIterator<Item = (K, V)>) -> Env {
+        Env(pairs.into_iter().map(|(k, v)| (k.into(), v.into())).collect())
     }
 
     pub fn set(&mut self, name: &str, value: &str) {
@@ -86,10 +78,7 @@ impl Env {
 
     /// A variable's value; an empty one counts as not set (as the app's Python tested them).
     pub fn get(&self, name: &str) -> Option<&str> {
-        self.0
-            .get(name)
-            .map(String::as_str)
-            .filter(|v| !v.is_empty())
+        self.0.get(name).map(String::as_str).filter(|v| !v.is_empty())
     }
 
     /// A variable's value when it is there at all, empty or not.
@@ -204,31 +193,15 @@ impl Places {
         let test_build = marks.join(TEST_BUILD_MARK).is_file();
         let program = program.to_string_lossy();
         // (the folder chosen in Settings counts only when no stand-in names your files' folder)
-        let chosen =
-            if env.get("AUTOEQSTUDIO_ROOT").is_none() && env.get("AUTOEQSTUDIO_DATA").is_none() {
-                read_chosen(Path::new(&nt_join(
-                    &data_folder(env, &program, installed, test_build),
-                    "settings.json",
-                )))
-            } else {
-                None
-            };
-        let documents = if env.get("AUTOEQSTUDIO_DOCUMENTS").is_none() {
-            system.documents()
+        let chosen = if env.get("AUTOEQSTUDIO_ROOT").is_none() && env.get("AUTOEQSTUDIO_DATA").is_none() {
+            read_chosen(Path::new(&nt_join(&data_folder(env, &program, installed, test_build), "settings.json")))
         } else {
             None
         };
+        let documents = if env.get("AUTOEQSTUDIO_DOCUMENTS").is_none() { system.documents() } else { None };
         let parent = nt_dirname(&program);
         let beside = |name: &str| Path::new(&nt_join(&parent, name)).is_dir();
-        Places::work_out(&Facts {
-            env,
-            program: &program,
-            installed,
-            test_build,
-            chosen,
-            documents,
-            beside: &beside,
-        })
+        Places::work_out(&Facts { env, program: &program, installed, test_build, chosen, documents, beside: &beside })
     }
 
     /// Every place from the facts (app\paths.py's locate, eq\paths.py and start.py's names, step for step).
@@ -238,21 +211,13 @@ impl Places {
         let (env_root, env_data) = (env.get("AUTOEQSTUDIO_ROOT"), env.get("AUTOEQSTUDIO_DATA"));
         let data = data_folder(env, f.program, f.installed, f.test_build);
         let local = if f.installed && env_root.is_none() && env_data.is_none() {
-            Some(nt_join(
-                &env.get("LOCALAPPDATA")
-                    .map(str::to_owned)
-                    .unwrap_or_else(|| env.home()),
-                name,
-            ))
+            Some(nt_join(&env.get("LOCALAPPDATA").map(str::to_owned).unwrap_or_else(|| env.home()), name))
         } else {
             None
         };
         let documents = match env.get("AUTOEQSTUDIO_DOCUMENTS") {
             Some(d) => d.to_owned(),
-            None => f
-                .documents
-                .clone()
-                .unwrap_or_else(|| nt_join(&env.home(), "Documents")),
+            None => f.documents.clone().unwrap_or_else(|| nt_join(&env.home(), "Documents")),
         };
         let default_files = nt_join(&documents, name);
         let root = match (env_root, env_data) {
@@ -264,34 +229,24 @@ impl Places {
             Some(l) => nt_join(l, "cache"),
             None => nt_join(&nt_join(&data, "eq"), "cache"),
         };
-        let downloads = nt_join(
-            local.as_deref().or(env_root).unwrap_or(f.program),
-            "downloads",
-        );
+        let downloads = nt_join(local.as_deref().or(env_root).unwrap_or(f.program), "downloads");
         let old_app = |app: &str| old_app_place(env, f.program, f.installed, app, (f.beside)(app));
         let eq_switcher_settings = match env.get("AUTOEQSTUDIO_OLD_SETTINGS") {
             Some(s) => s.to_owned(),
             None => nt_join(&nt_join(&old_app("EQ Switcher"), "data"), "settings.json"),
         };
-        let test_key = env
-            .get("AUTOEQSTUDIO_DATA")
-            .or(env.get("AUTOEQSTUDIO_APO_CONFIG"))
-            .or(if f.test_build {
-                Some("test build")
-            } else {
-                None
-            });
+        let test_key = env.get("AUTOEQSTUDIO_DATA").or(env.get("AUTOEQSTUDIO_APO_CONFIG")).or(if f.test_build {
+            Some("test build")
+        } else {
+            None
+        });
         let user = env.raw("USERNAME").unwrap_or("user");
         let channel = match test_key {
             Some(key) => format!("AutoEQStudio-{user}-test{:08x}", test_channel_crc(key)),
             None => format!("AutoEQStudio-{user}"),
         };
-        let mutex = (test_key.is_none() || f.test_build).then(|| {
-            format!(
-                "AutoEQStudioRunning{}",
-                if f.test_build { "-test" } else { "" }
-            )
-        });
+        let mutex = (test_key.is_none() || f.test_build)
+            .then(|| format!("AutoEQStudioRunning{}", if f.test_build { "-test" } else { "" }));
         let temp = ["TMPDIR", "TEMP", "TMP"]
             .iter()
             .find_map(|k| env.get(k))
@@ -332,13 +287,7 @@ impl Places {
     pub fn old_app(&self, app: &str) -> PathBuf {
         let program = self.program.to_string_lossy();
         let beside = Path::new(&nt_join(&nt_dirname(&program), app)).is_dir();
-        PathBuf::from(old_app_place(
-            &self.env,
-            &program,
-            self.installed,
-            app,
-            beside,
-        ))
+        PathBuf::from(old_app_place(&self.env, &program, self.installed, app, beside))
     }
 
     /// AutoEQ Local's folder to bring over from (bring_over.default_source): where old_app finds it, when its
@@ -356,11 +305,8 @@ impl Places {
     /// registry (the config folder can be moved, so it is read, not assumed).
     pub fn apo_folders(&self, system: &dyn System) -> Option<(PathBuf, PathBuf)> {
         if let Some(config) = self.env.get("AUTOEQSTUDIO_APO_CONFIG") {
-            let install = self
-                .env
-                .get("AUTOEQSTUDIO_APO_INSTALL")
-                .map(str::to_owned)
-                .unwrap_or_else(|| nt_dirname(config));
+            let install =
+                self.env.get("AUTOEQSTUDIO_APO_INSTALL").map(str::to_owned).unwrap_or_else(|| nt_dirname(config));
             return Some((PathBuf::from(install), PathBuf::from(config)));
         }
         if self.test_build {
@@ -380,8 +326,7 @@ impl Places {
     /// Whether AutoEQ Local may be brought over at all (bring_over.needed's first rule): never when only the data
     /// folder is moved (AUTOEQSTUDIO_DATA without AUTOEQSTUDIO_ROOT): its files would land in the real main folder.
     pub fn bring_over_allowed(&self) -> bool {
-        !(self.env.get("AUTOEQSTUDIO_DATA").is_some()
-            && self.env.get("AUTOEQSTUDIO_ROOT").is_none())
+        !(self.env.get("AUTOEQSTUDIO_DATA").is_some() && self.env.get("AUTOEQSTUDIO_ROOT").is_none())
     }
 
     /// The folder the picture wait looks at (picture_wait.downloads_folder): AUTOEQSTUDIO_DOWNLOADS first; none for
@@ -393,10 +338,7 @@ impl Places {
         if self.stand_in_folders() {
             return None;
         }
-        system
-            .downloads()
-            .filter(|d| !d.is_empty())
-            .map(PathBuf::from)
+        system.downloads().filter(|d| !d.is_empty()).map(PathBuf::from)
     }
 
     /// Settings' version line: "Version <v> · installed" or "Version <v> · portable (<program folder>)".
@@ -419,24 +361,13 @@ fn data_folder(env: &Env, program: &str, installed: bool, test_build: bool) -> S
         return nt_join(r, "data");
     }
     if installed {
-        nt_join(
-            &env.get("APPDATA")
-                .map(str::to_owned)
-                .unwrap_or_else(|| env.home()),
-            name,
-        )
+        nt_join(&env.get("APPDATA").map(str::to_owned).unwrap_or_else(|| env.home()), name)
     } else {
         nt_join(program, "data")
     }
 }
 
-fn old_app_place(
-    env: &Env,
-    program: &str,
-    installed: bool,
-    app: &str,
-    beside_there: bool,
-) -> String {
+fn old_app_place(env: &Env, program: &str, installed: bool, app: &str, beside_there: bool) -> String {
     let beside = nt_join(&nt_dirname(program), app);
     if beside_there || env.get("AUTOEQSTUDIO_ROOT").is_some() || installed {
         beside
@@ -469,12 +400,7 @@ fn nt_split_root(p: &str) -> (&str, &str, &str) {
     if is_sep(0) {
         if is_sep(1) {
             let normp: String = p.replace('/', "\\");
-            let start =
-                if normp.chars().take(8).collect::<String>().to_uppercase() == "\\\\?\\UNC\\" {
-                    8
-                } else {
-                    2
-                };
+            let start = if normp.chars().take(8).collect::<String>().to_uppercase() == "\\\\?\\UNC\\" { 8 } else { 2 };
             let norm: Vec<char> = normp.chars().collect();
             let find = |from: usize| (from..norm.len()).find(|&i| norm[i] == '\\');
             let Some(index) = find(start) else {
@@ -483,11 +409,7 @@ fn nt_split_root(p: &str) -> (&str, &str, &str) {
             let Some(index2) = find(index + 1) else {
                 return (p, "", "");
             };
-            return (
-                &p[..at(index2)],
-                &p[at(index2)..at(index2 + 1)],
-                &p[at(index2 + 1)..],
-            );
+            return (&p[..at(index2)], &p[at(index2)..at(index2 + 1)], &p[at(index2 + 1)..]);
         }
         return ("", &p[..at(1)], &p[at(1)..]);
     }
@@ -509,11 +431,7 @@ pub fn nt_join(a: &str, b: &str) -> String {
         path.push('\\');
     }
     path.push_str(b);
-    if !path.is_empty()
-        && root.is_empty()
-        && !drive.is_empty()
-        && !drive.ends_with([':', '\\', '/'])
-    {
+    if !path.is_empty() && root.is_empty() && !drive.is_empty() && !drive.ends_with([':', '\\', '/']) {
         return format!("{drive}\\{path}");
     }
     format!("{drive}{root}{path}")

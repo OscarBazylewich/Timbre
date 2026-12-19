@@ -109,12 +109,18 @@ impl std::fmt::Display for CurveError {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let what = match self {
             CurveError::TooLarge { bytes } => {
-                return write!(out, "The file is larger than 20 MB ({} MB), so it isn't a curve file.", bytes / 1_000_000)
+                return write!(
+                    out,
+                    "The file is larger than 20 MB ({} MB), so it isn't a curve file.",
+                    bytes / 1_000_000
+                )
             }
             CurveError::NoMeasurements => "No measurement files were given.",
             CurveError::NoRows { file: Some(_) } => "A measurement file has no frequency/dB pairs.",
             CurveError::NoRows { file: None } => "The target file has no frequency/dB pairs.",
-            CurveError::InvalidMeasurement => "Invalid measurement data. Check that the file contains valid frequency/dB pairs.",
+            CurveError::InvalidMeasurement => {
+                "Invalid measurement data. Check that the file contains valid frequency/dB pairs."
+            }
             CurveError::InvalidTarget => "Invalid target data. Check that the file contains valid frequency/dB pairs.",
         };
         out.write_str(what)
@@ -142,7 +148,12 @@ fn level_of(channels: &[Vec<f64>], site: &Site, smoother: &Smoother) -> f64 {
 }
 
 /// The measurement and target curves for a fit, from the files' texts (BEHAVIOUR.md section 9).
-pub fn load_curves(site: &Site, adjust: &TargetAdjust, measurements: &[&str], target: &str) -> Result<Curves, CurveError> {
+pub fn load_curves(
+    site: &Site,
+    adjust: &TargetAdjust,
+    measurements: &[&str],
+    target: &str,
+) -> Result<Curves, CurveError> {
     let raw = channels_of(measurements, false)?;
     let t = channels_of(&[target], true)?.remove(0);
     if raw.is_empty() {
@@ -219,6 +230,7 @@ pub fn graphic_eq_text(filters: &[Filter], rate: f64) -> String {
         })
         .collect();
     let top = running_max(&band_db);
-    let parts: Vec<String> = bands.iter().zip(&band_db).map(|(f, g)| format!("{} {}", to_fixed(*f, 0), to_fixed(g - top, 1))).collect();
+    let parts: Vec<String> =
+        bands.iter().zip(&band_db).map(|(f, g)| format!("{} {}", to_fixed(*f, 0), to_fixed(g - top, 1))).collect();
     format!("GraphicEQ: {}", parts.join("; "))
 }

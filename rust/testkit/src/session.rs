@@ -65,9 +65,8 @@ static SESSION: OnceLock<Session> = OnceLock::new();
 /// guard up: a write of it that the guard refuses fails it (at its end when its checks are open, else there and
 /// then: see checks::stops).
 pub fn session() -> &'static Session {
-    let session = SESSION.get_or_init(|| {
-        Session::prepare().unwrap_or_else(|e| panic!("the test session couldn't be made: {e}"))
-    });
+    let session =
+        SESSION.get_or_init(|| Session::prepare().unwrap_or_else(|e| panic!("the test session couldn't be made: {e}")));
     crate::checks::note_guarded();
     session
 }
@@ -76,20 +75,8 @@ pub fn session() -> &'static Session {
 /// on purpose.
 pub fn owner_line(kept: bool) -> String {
     static STARTED: OnceLock<u64> = OnceLock::new();
-    let started = STARTED.get_or_init(|| {
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs())
-    });
-    format!(
-        "{} {started}{}\n",
-        std::process::id(),
-        if kept {
-            format!(" {KEPT}")
-        } else {
-            String::new()
-        }
-    )
+    let started = STARTED.get_or_init(|| SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()));
+    format!("{} {started}{}\n", std::process::id(), if kept { format!(" {KEPT}") } else { String::new() })
 }
 
 fn keep_asked() -> bool {
@@ -99,17 +86,13 @@ fn keep_asked() -> bool {
 /// A session folder's owner.txt made to say "kept" (other runs' sweeps leave the folder alone then).
 pub fn mark_kept(root: &Path) -> std::io::Result<()> {
     let owner = root.join("owner.txt");
-    let mut words: Vec<String> = files::read(&owner)
-        .map(|t| t.split_whitespace().map(str::to_owned).collect())
-        .unwrap_or_default();
+    let mut words: Vec<String> =
+        files::read(&owner).map(|t| t.split_whitespace().map(str::to_owned).collect()).unwrap_or_default();
     if words.iter().skip(2).any(|w| w == KEPT) {
         return Ok(());
     }
     if words.len() < 2 {
-        words = owner_line(false)
-            .split_whitespace()
-            .map(str::to_owned)
-            .collect();
+        words = owner_line(false).split_whitespace().map(str::to_owned).collect();
     }
     words.truncate(2);
     words.push(KEPT.to_owned());
@@ -168,11 +151,8 @@ fn sweep(folder: &Path, in_temp: bool) -> Vec<PathBuf> {
                 continue;
             }
         }
-        let removed = if in_temp {
-            guard::allowed_while(&path, || files::remove_tree(&path))
-        } else {
-            files::remove_tree(&path)
-        };
+        let removed =
+            if in_temp { guard::allowed_while(&path, || files::remove_tree(&path)) } else { files::remove_tree(&path) };
         if removed.is_ok() && !path.exists() {
             gone.push(path);
         }
@@ -227,23 +207,12 @@ impl Session {
         files::make_folder(&root).map_err(say("the session folder"))?;
         // (the lock first, then owner.txt: a sweep that finds owner.txt finds its lock held)
         let lock = files::open_exclusive(&root.join("owner.lock")).map_err(say("owner.lock"))?;
-        files::write_atomic(&root.join("owner.txt"), owner_line(keep_asked()).as_bytes())
-            .map_err(say("owner.txt"))?;
+        files::write_atomic(&root.join("owner.txt"), owner_line(keep_asked()).as_bytes()).map_err(say("owner.txt"))?;
         if keep_asked() {
-            eprintln!(
-                "The test folder is kept ({KEEP_VAR}=1; delete it yourself when done): {}",
-                root.display()
-            );
+            eprintln!("The test folder is kept ({KEEP_VAR}=1; delete it yourself when done): {}", root.display());
         }
         let home = root.join("home");
-        for sub in [
-            "Downloads",
-            "Documents",
-            "Desktop",
-            "Music",
-            "AppData\\Roaming",
-            "AppData\\Local",
-        ] {
+        for sub in ["Downloads", "Documents", "Desktop", "Music", "AppData\\Roaming", "AppData\\Local"] {
             files::make_folder(&home.join(sub)).map_err(say("the stand-in home"))?;
         }
         let tmp = root.join("tmp");
@@ -255,8 +224,7 @@ impl Session {
             ("EarPods.txt", apo::EARPODS.to_vec()),
             ("Samson.txt", apo::samson()),
         ] {
-            files::write_atomic(&apo_config.join(name), &bytes)
-                .map_err(say("the stand-in APO files"))?;
+            files::write_atomic(&apo_config.join(name), &bytes).map_err(say("the stand-in APO files"))?;
         }
         files::make_folder(&root.join("old")).map_err(say("old"))?;
         let studio = root.join("AutoEQ Studio");
@@ -313,32 +281,19 @@ impl Session {
 
     /// Windows' answers for the session (StandIns): Documents and Downloads in the stand-in home.
     pub fn system(&self) -> StandIns {
-        StandIns {
-            documents: Some(text(&self.documents)),
-            downloads: Some(text(&self.downloads)),
-            apo: None,
-        }
+        StandIns { documents: Some(text(&self.documents)), downloads: Some(text(&self.downloads)), apo: None }
     }
 
     /// Every place of the studio under the stand-in variables.
     pub fn places(&self) -> Places {
-        Places::locate(
-            &self.env(),
-            &self.studio.join("app"),
-            &self.studio,
-            &self.system(),
-        )
+        Places::locate(&self.env(), &self.studio.join("app"), &self.studio, &self.system())
     }
 
     /// A new empty folder for one test (as pytest's tmp_path): root\t\<n>-<name>.
     pub fn folder(&self, name: &str) -> PathBuf {
         let n = self.folders.fetch_add(1, Ordering::SeqCst);
-        let path = self.root.join("t").join(format!(
-            "{n:03}-{}",
-            files::safe_name(name, "test", 60, false)
-        ));
-        files::make_folder(&path)
-            .unwrap_or_else(|e| panic!("a test's folder {}: {e}", path.display()));
+        let path = self.root.join("t").join(format!("{n:03}-{}", files::safe_name(name, "test", 60, false)));
+        files::make_folder(&path).unwrap_or_else(|e| panic!("a test's folder {}: {e}", path.display()));
         path
     }
 
@@ -346,9 +301,7 @@ impl Session {
     /// in Measurements, the small database lists in data\eq\cache stamped now (so nothing refreshes), and the EQ
     /// part's settings pointing This PC's search at the studio's samples.
     pub fn studio(&self) -> &Path {
-        let made = self
-            .studio_made
-            .get_or_init(|| self.make_studio().map_err(|e| e.to_string()));
+        let made = self.studio_made.get_or_init(|| self.make_studio().map_err(|e| e.to_string()));
         if let Err(e) = made {
             panic!("the studio couldn't be made: {e}");
         }
@@ -360,23 +313,13 @@ impl Session {
         copy_tree(&samples(), &samples_copy)?;
         let targets = self.studio.join("Targets");
         files::make_folder(&targets)?;
-        files::copy_atomic(
-            &samples().join("targets").join(SAMPLE_TARGET),
-            &targets.join(SAMPLE_TARGET),
-            RETRIES,
-        )?;
-        copy_tree(
-            &samples().join("measurements").join(SAMPLE_DEVICE),
-            &self.studio.join("Measurements"),
-        )?;
+        files::copy_atomic(&samples().join("targets").join(SAMPLE_TARGET), &targets.join(SAMPLE_TARGET), RETRIES)?;
+        copy_tree(&samples().join("measurements").join(SAMPLE_DEVICE), &self.studio.join("Measurements"))?;
         let cache = self.data.join("eq").join("cache");
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0.0, |d| d.as_secs_f64());
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64());
         let lists = Path::new(env!("CARGO_MANIFEST_DIR")).join("lists");
         for name in ["databases.json", "squigsites.json"] {
-            let mut value =
-                pyjson::loads(&files::read(&lists.join(name))?).map_err(std::io::Error::other)?;
+            let mut value = pyjson::loads(&files::read(&lists.join(name))?).map_err(std::io::Error::other)?;
             if let Value::Dict(d) = &mut value {
                 if name == "databases.json" {
                     for entry in d.values_mut() {
@@ -391,17 +334,10 @@ impl Session {
             files::write_json(&cache.join(name), &value, Some(1))?;
         }
         let mut library = pyjson::Dict::new();
-        library.insert(
-            "folders".to_owned(),
-            Value::List(vec![Value::from(text(&samples_copy))]),
-        );
+        library.insert("folders".to_owned(), Value::List(vec![Value::from(text(&samples_copy))]));
         let mut settings = pyjson::Dict::new();
         settings.insert("library".to_owned(), Value::Dict(library));
-        files::write_json(
-            &self.data.join("eq").join("settings.json"),
-            &Value::Dict(settings),
-            Some(2),
-        )
+        files::write_json(&self.data.join("eq").join("settings.json"), &Value::Dict(settings), Some(2))
     }
 }
 
@@ -422,10 +358,7 @@ fn copy_tree(src: &Path, dst: &Path) -> std::io::Result<()> {
 
 /// Whether a folder is a test session's folder or inside one (by the name only test sessions have).
 fn in_a_session(path: &Path) -> bool {
-    guard::long_path(path).ancestors().any(|a| {
-        a.file_name()
-            .is_some_and(|n| n.to_string_lossy().starts_with(PREFIX))
-    })
+    guard::long_path(path).ancestors().any(|a| a.file_name().is_some_and(|n| n.to_string_lossy().starts_with(PREFIX)))
 }
 
 /// The guard on: the session folder allowed, and the run's check log and output folder (a log put straight in a
@@ -434,24 +367,17 @@ fn in_a_session(path: &Path) -> bool {
 /// AUTOEQSTUDIO_TEST_ROOTS, each only when it is inside a test session's folder. A refusal no test said fails the
 /// binary at its end.
 fn install_guard(root: &Path, real_temp: &Path) {
-    let broad: Vec<String> = [
-        Some(real_temp.to_path_buf()),
-        std::env::var_os("USERPROFILE").map(PathBuf::from),
-        Some(crate::project()),
-    ]
-    .into_iter()
-    .flatten()
-    .map(|p| guard::long_form(&p))
-    .collect();
+    let broad: Vec<String> =
+        [Some(real_temp.to_path_buf()), std::env::var_os("USERPROFILE").map(PathBuf::from), Some(crate::project())]
+            .into_iter()
+            .flatten()
+            .map(|p| guard::long_form(&p))
+            .collect();
     guard::install(&[root], Some(crate::checks::stops));
     crate::checks::say_what_is_left_at_the_end();
     if let Some(log) = crate::checks::log_path() {
         let folder = log.parent().map(Path::to_path_buf).unwrap_or_default();
-        guard::allow(if broad.contains(&guard::long_form(&folder)) {
-            log
-        } else {
-            &folder
-        });
+        guard::allow(if broad.contains(&guard::long_form(&folder)) { log } else { &folder });
     }
     if let Some(out) = std::env::var_os("AUTOEQSTUDIO_TEST_OUT").map(PathBuf::from)
         && !broad.contains(&guard::long_form(&out))

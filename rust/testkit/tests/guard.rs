@@ -44,14 +44,7 @@ fn run_inner(name: &str, exact: bool, folder: &Path, vars: &[(&str, &Path)]) -> 
         command.env(k, v);
     }
     let out = command.output().unwrap();
-    (
-        out.status.success(),
-        format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        ),
-    )
+    (out.status.success(), format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)))
 }
 
 #[test]
@@ -69,12 +62,7 @@ fn a_write_before_the_guard_is_set_up_fails_its_test() {
     let mut c = checks();
     let folder = session().folder("before the guard");
     let probe = folder.join("unguarded.txt");
-    let (passed, out) = run_inner(
-        "inner_write_before_the_guard",
-        true,
-        &folder,
-        &[(PROBE, &probe)],
-    );
+    let (passed, out) = run_inner("inner_write_before_the_guard", true, &folder, &[(PROBE, &probe)]);
     c.check(
         "guard: a write before the test kit set the guard up (in a test that never asks for its checks or the \
          session) is refused, and its test fails",
@@ -105,12 +93,7 @@ fn a_refusal_in_a_thread_the_test_started_fails_it() {
     let mut c = checks();
     let folder = session().folder("worker");
     let probe = folder.join("from a thread.txt");
-    let (passed, out) = run_inner(
-        "inner_refusal_in_a_worker_thread",
-        true,
-        &folder,
-        &[(PROBE, &probe)],
-    );
+    let (passed, out) = run_inner("inner_refusal_in_a_worker_thread", true, &folder, &[(PROBE, &probe)]);
     c.check(
         "guard: a write refused in a thread the test started fails the test at its end, even when the error was \
          swallowed",
@@ -161,16 +144,8 @@ fn inner_session_only_c_checks_after() {
 fn a_refusal_in_a_test_without_checks_fails_it() {
     let mut c = checks();
     let folder = session().folder("without checks");
-    let (own, worker) = (
-        folder.join("from the test.txt"),
-        folder.join("from a worker.txt"),
-    );
-    let (passed, out) = run_inner(
-        "inner_session_only_",
-        false,
-        &folder,
-        &[(PROBE, &own), (WORKER_PROBE, &worker)],
-    );
+    let (own, worker) = (folder.join("from the test.txt"), folder.join("from a worker.txt"));
+    let (passed, out) = run_inner("inner_session_only_", false, &folder, &[(PROBE, &own), (WORKER_PROBE, &worker)]);
     c.check(
         "guard: a write refused in a test that asked only for the session (no checks to fail at its end), in its own \
          thread or in a worker it joins, fails that test there and then, even when the error was swallowed; a test \
@@ -244,10 +219,7 @@ fn inner_a_program_s_start() {
     let on = guard::start();
     let inside = attempt(files::write_atomic(Path::new(&inside), b"x"));
     let outside = attempt(files::write_atomic(Path::new(&outside), b"x"));
-    println!(
-        "on: {on}; inside: {inside}; outside: {outside}; refused: {}",
-        guard::blocked().len()
-    );
+    println!("on: {on}; inside: {inside}; outside: {outside}; refused: {}", guard::blocked().len());
 }
 
 #[test]
@@ -259,20 +231,14 @@ fn a_test_copy_of_the_app_guards_itself() {
         files::make_folder(f).unwrap();
     }
     let started = |name: &str, with_roots: bool| {
-        let (inside, outside) = (
-            roots.join(format!("{name}.txt")),
-            out.join(format!("{name}.txt")),
-        );
+        let (inside, outside) = (roots.join(format!("{name}.txt")), out.join(format!("{name}.txt")));
         let mut vars = vec![(INSIDE, inside.as_path()), (PROBE, outside.as_path())];
         if with_roots {
             vars.push((guard::TEST_ROOTS_VAR, roots.as_path()));
         }
         let (_, said) = run_inner("inner_a_program_s_start", true, &folder.join(name), &vars);
         // (the test runner writes "test <name> ... " before what the test prints, on the same line)
-        let line = said
-            .lines()
-            .find_map(|l| l.find("on: ").map(|at| l[at..].to_owned()))
-            .unwrap_or_default();
+        let line = said.lines().find_map(|l| l.find("on: ").map(|at| l[at..].to_owned())).unwrap_or_default();
         (line, outside.exists())
     };
     let test_copy = started("test copy", true);
@@ -290,10 +256,7 @@ fn a_test_copy_of_the_app_guards_itself() {
 /// makes no short names).
 fn short_form(path: &Path) -> PathBuf {
     let out = Command::new("cmd")
-        .raw_arg(format!(
-            "/d /c for %I in (\"{}\") do @echo %~sI",
-            path.display()
-        ))
+        .raw_arg(format!("/d /c for %I in (\"{}\") do @echo %~sI", path.display()))
         .creation_flags(0x0800_0000) // (CREATE_NO_WINDOW)
         .output()
         .unwrap();
@@ -326,56 +289,19 @@ fn writes_outside_blocked() {
         ("a save", attempt(files::write_atomic(&out(".txt"), b"x"))),
         (
             "a save, TEMP spelled short",
-            attempt(files::write_atomic(
-                &short_temp.join(format!("{probe}-short.txt")),
-                b"x",
-            )),
+            attempt(files::write_atomic(&short_temp.join(format!("{probe}-short.txt")), b"x")),
         ),
         ("an append", attempt(files::append(&out(".log"), b"x"))),
-        (
-            "a file held open",
-            attempt(files::open_exclusive(&out(".lock")).map(drop)),
-        ),
+        ("a file held open", attempt(files::open_exclusive(&out(".lock")).map(drop))),
         ("a folder made", attempt(files::make_folder(&out("-dir")))),
-        (
-            "a copy",
-            attempt(files::copy_atomic(&src, &out(".copy"), RETRIES)),
-        ),
-        (
-            "a rename into",
-            attempt(files::replace(&src, &out(".renamed"))),
-        ),
-        (
-            "a move into",
-            attempt(files::move_file(&src, &out(".moved"))),
-        ),
-        (
-            "a delete",
-            attempt(files::remove_file(&out(".never-there"))),
-        ),
-        (
-            "a folder deleted",
-            attempt(files::remove_tree(&out("-never-there"))),
-        ),
-        (
-            "a read-only mark",
-            attempt(files::set_read_only(&out(".never-there"), true)),
-        ),
-        (
-            "times changed",
-            attempt(files::set_times(
-                &out(".never-there"),
-                SystemTime::now(),
-                SystemTime::now(),
-            )),
-        ),
-        (
-            "the project's folder",
-            attempt(files::write_atomic(
-                &testkit::project().join(format!("{probe}.txt")),
-                b"x",
-            )),
-        ),
+        ("a copy", attempt(files::copy_atomic(&src, &out(".copy"), RETRIES))),
+        ("a rename into", attempt(files::replace(&src, &out(".renamed")))),
+        ("a move into", attempt(files::move_file(&src, &out(".moved")))),
+        ("a delete", attempt(files::remove_file(&out(".never-there")))),
+        ("a folder deleted", attempt(files::remove_tree(&out("-never-there")))),
+        ("a read-only mark", attempt(files::set_read_only(&out(".never-there"), true))),
+        ("times changed", attempt(files::set_times(&out(".never-there"), SystemTime::now(), SystemTime::now()))),
+        ("the project's folder", attempt(files::write_atomic(&testkit::project().join(format!("{probe}.txt")), b"x"))),
     ];
     let blocked = guard::take_blocked(&this_test());
     let made: Vec<String> = [&real_temp, &testkit::project()]
@@ -404,28 +330,17 @@ fn a_pipe_s_name_that_climbs_out_is_refused() {
     // (Windows reads ".." after \\.\pipe\ as a step up: \\.\pipe\..\C:\x is the file C:\x)
     let climbing = |end: &str| PathBuf::from(format!(r"\\.\pipe\..\{}{end}", out.display()));
     let attempts: Vec<(&str, String)> = vec![
-        (
-            "a save",
-            attempt(files::write_atomic(&climbing(".txt"), b"x")),
-        ),
+        ("a save", attempt(files::write_atomic(&climbing(".txt"), b"x"))),
         ("an append", attempt(files::append(&climbing(".log"), b"x"))),
-        (
-            "a folder made",
-            attempt(files::make_folder(&climbing("-dir"))),
-        ),
+        ("a folder made", attempt(files::make_folder(&climbing("-dir")))),
         (
             "a save past a pipe's name",
-            attempt(files::write_atomic(
-                &PathBuf::from(format!(r"\\.\pipe\x\..\..\{}-past.txt", out.display())),
-                b"x",
-            )),
+            attempt(files::write_atomic(&PathBuf::from(format!(r"\\.\pipe\x\..\..\{}-past.txt", out.display())), b"x")),
         ),
         (
             "a save written with /",
             attempt(files::write_atomic(
-                &PathBuf::from(
-                    format!("//./pipe/../{}-slash.txt", out.display()).replace('\\', "/"),
-                ),
+                &PathBuf::from(format!("//./pipe/../{}-slash.txt", out.display()).replace('\\', "/")),
                 b"x",
             )),
         ),
@@ -443,10 +358,7 @@ fn a_pipe_s_name_that_climbs_out_is_refused() {
     let no_files = [
         attempt(files::append(Path::new("nul"), b"x")),
         attempt(files::append(
-            &PathBuf::from(format!(
-                r"\\.\pipe\aeq-guard-no-such-pipe-{}",
-                std::process::id()
-            )),
+            &PathBuf::from(format!(r"\\.\pipe\aeq-guard-no-such-pipe-{}", std::process::id())),
             b"x",
         )),
     ];
@@ -466,9 +378,7 @@ fn a_pipe_s_name_that_climbs_out_is_refused() {
 #[test]
 fn a_swallowed_refusal_still_fails_its_test() {
     let mut outer = checks();
-    let probe = session()
-        .real_temp
-        .join(format!("aeq-inner-probe-{}.txt", std::process::id()));
+    let probe = session().real_temp.join(format!("aeq-inner-probe-{}.txt", std::process::id()));
     // (the inner test: its own checks, a write the code it runs swallows, as the app's code may swallow an error)
     let said = {
         let mut inner = checks();
@@ -498,10 +408,7 @@ fn writes_in_the_session_pass_the_guard() {
         short_root.join("tmp").join("short spelling.txt"),
         short_form(&mine).join("short.txt"),
     ];
-    let written: Vec<String> = targets
-        .iter()
-        .map(|p| attempt(files::write_atomic(p, b"x")))
-        .collect();
+    let written: Vec<String> = targets.iter().map(|p| attempt(files::write_atomic(p, b"x"))).collect();
     let blocked = guard::take_blocked(&this_test());
     c.check(
         "isolation: a write under tmp_path and one under the session folder both pass the guard, spelled the long or \

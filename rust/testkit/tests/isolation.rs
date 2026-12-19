@@ -55,42 +55,25 @@ fn every_folder_in_the_session() {
         ("ROOT", p.root.clone(), s.studio.clone()),
         ("DATA", p.data.clone(), s.data.clone()),
         ("TARGET_DIR", p.targets.clone(), s.studio.join("Targets")),
-        (
-            "MEAS_DIR",
-            p.measurements.clone(),
-            s.studio.join("Measurements"),
-        ),
+        ("MEAS_DIR", p.measurements.clone(), s.studio.join("Measurements")),
         ("CACHE", p.cache.clone(), s.data.join("eq").join("cache")),
-        (
-            "apo_folders()",
-            apo.map(|a| a.1).unwrap_or_default(),
-            s.apo_config.clone(),
-        ),
+        ("apo_folders()", apo.map(|a| a.1).unwrap_or_default(), s.apo_config.clone()),
     ];
-    let wrong: Vec<_> = wanted
-        .iter()
-        .filter(|(_, got, want)| long_form(got) != long_form(want))
-        .collect();
+    let wrong: Vec<_> = wanted.iter().filter(|(_, got, want)| long_form(got) != long_form(want)).collect();
     c.check(
         "isolation: paths and eq.paths point at the session's studio and stand-in APO folder",
         wrong.is_empty(),
         &wrong,
     );
     let beside = s.studio.parent().unwrap();
-    let there: Vec<&str> = ["AutoEQ Local", "EQ Switcher"]
-        .into_iter()
-        .filter(|n| beside.join(n).exists())
-        .collect();
+    let there: Vec<&str> = ["AutoEQ Local", "EQ Switcher"].into_iter().filter(|n| beside.join(n).exists()).collect();
     let looked = [p.old_app("AutoEQ Local"), p.old_app("EQ Switcher")];
     c.check(
         "isolation: nothing named AutoEQ Local or EQ Switcher beside the copy, and the bring-overs look only there",
         there.is_empty() && looked.iter().all(|l| inside(l, &s.root)) && inside(&p.eq_switcher_settings, &s.root),
         &(there, looked),
     );
-    let users = format!(
-        "AutoEQStudio-{}",
-        std::env::var("USERNAME").unwrap_or_else(|_| "user".to_owned())
-    );
+    let users = format!("AutoEQStudio-{}", std::env::var("USERNAME").unwrap_or_else(|_| "user".to_owned()));
     c.check(
         "isolation: the session's one-copy channel isn't the user's (a test copy's own)",
         p.channel != users && p.channel.starts_with(&format!("{users}-test")) && p.mutex.is_none(),
@@ -110,20 +93,14 @@ fn session_like(top: &Path, name: &str, owner: Option<&str>) -> PathBuf {
 }
 
 fn left(top: &Path) -> Vec<String> {
-    let mut l: Vec<String> = std::fs::read_dir(top)
-        .unwrap()
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
+    let mut l: Vec<String> =
+        std::fs::read_dir(top).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     l.sort();
     l
 }
 
 fn names(paths: &[PathBuf]) -> Vec<String> {
-    let mut n: Vec<String> = paths
-        .iter()
-        .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
-        .collect();
+    let mut n: Vec<String> = paths.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
     n.sort();
     n
 }
@@ -135,11 +112,7 @@ fn stale_folders_cleaned() {
     let ended = "4294967294 1"; // (no process has this id)
     session_like(&top, &format!("{PREFIX}gone"), Some(ended));
     let alive = session_like(&top, &format!("{PREFIX}alive"), Some(&owner_line(false)));
-    session_like(
-        &top,
-        &format!("{PREFIX}reused"),
-        Some(&format!("{} 1", std::process::id())),
-    );
+    session_like(&top, &format!("{PREFIX}reused"), Some(&format!("{} 1", std::process::id())));
     files::make_folder(&top.join(format!("{PREFIX}nobody"))).unwrap();
     session_like(&top, "other-gone", Some(ended));
     let held = files::open_exclusive(&alive.join("owner.lock")).unwrap();
@@ -175,11 +148,7 @@ fn left_over_and_kept_folders() {
     let old_nobody = top.join(format!("{PREFIX}nobody-old"));
     files::make_folder(&old_nobody).unwrap();
     files::make_folder(&top.join(format!("{PREFIX}nobody-new"))).unwrap();
-    let kept = session_like(
-        &top,
-        &format!("{PREFIX}kept"),
-        Some(&format!("{ended} {KEPT}")),
-    );
+    let kept = session_like(&top, &format!("{PREFIX}kept"), Some(&format!("{ended} {KEPT}")));
     let marked = session_like(&top, &format!("{PREFIX}marked"), Some(ended));
     let other = top.join("other-old");
     files::make_folder(&other).unwrap();
@@ -231,13 +200,7 @@ fn a_kept_run_s_folder_stays_and_an_ended_one_is_swept() {
     let run = |keep: bool| {
         let mut command = Command::new(std::env::current_exe().unwrap());
         command
-            .args([
-                "inner_a_session",
-                "--exact",
-                "--ignored",
-                "--test-threads=1",
-                "--nocapture",
-            ])
+            .args(["inner_a_session", "--exact", "--ignored", "--test-threads=1", "--nocapture"])
             .env(INNER, "1")
             .env("TEMP", &tmp)
             .env("TMP", &tmp)
@@ -250,16 +213,10 @@ fn a_kept_run_s_folder_stays_and_an_ended_one_is_swept() {
             command.env_remove(KEEP_VAR);
         }
         let out = command.output().unwrap();
-        let said = format!(
-            "{}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
+        let said = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         // (the test runner writes "test <name> ... " before what the test prints, on the same line)
-        let root = said
-            .lines()
-            .find_map(|l| l.find("root: ").map(|at| PathBuf::from(&l[at + 6..])))
-            .unwrap_or_default();
+        let root =
+            said.lines().find_map(|l| l.find("root: ").map(|at| PathBuf::from(&l[at + 6..]))).unwrap_or_default();
         (root, said)
     };
     let (kept, kept_said) = run(true);
@@ -294,10 +251,7 @@ fn session_root_spelled_the_long_way() {
 }
 
 fn hex(h: &str) -> Vec<u8> {
-    (0..h.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap())
-        .collect()
+    (0..h.len()).step_by(2).map(|i| u8::from_str_radix(&h[i..i + 2], 16).unwrap()).collect()
 }
 
 #[test]
@@ -305,22 +259,12 @@ fn stand_in_apo_files_and_the_studio() {
     let mut c = testkit::checks();
     let s = session();
     let recorded = testkit::fixture(
-        &testkit::project()
-            .join("rust")
-            .join("base")
-            .join("tests")
-            .join("fixtures")
-            .join("base.json"),
+        &testkit::project().join("rust").join("base").join("tests").join("fixtures").join("base.json"),
     );
-    let apo = recorded
-        .get("apo_stand_in")
-        .and_then(Value::as_dict)
-        .unwrap();
+    let apo = recorded.get("apo_stand_in").and_then(Value::as_dict).unwrap();
     let wrong: Vec<&String> = apo
         .iter()
-        .filter(|(name, bytes)| {
-            std::fs::read(s.apo_config.join(name.as_str())).ok() != bytes.as_str().map(hex)
-        })
+        .filter(|(name, bytes)| std::fs::read(s.apo_config.join(name.as_str())).ok() != bytes.as_str().map(hex))
         .map(|(name, _)| name)
         .collect();
     c.check(
@@ -331,24 +275,14 @@ fn stand_in_apo_files_and_the_studio() {
     let studio = s.studio();
     let cache = s.data.join("eq").join("cache");
     let lists = files::read_json(&cache.join("databases.json"));
-    let now = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .unwrap()
-        .as_secs_f64();
+    let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs_f64();
     let fresh = lists.as_ref().and_then(Value::as_dict).is_some_and(|d| {
         !d.is_empty()
-            && d.values().all(|site| {
-                site.get("time")
-                    .and_then(Value::as_f64)
-                    .is_some_and(|t| (now - t).abs() < 3600.0)
-            })
+            && d.values().all(|site| site.get("time").and_then(Value::as_f64).is_some_and(|t| (now - t).abs() < 3600.0))
     });
     let settings = files::read_json(&s.data.join("eq").join("settings.json"));
-    let folders = settings
-        .as_ref()
-        .and_then(|v| v.get("library"))
-        .and_then(|l| l.get("folders"))
-        .and_then(Value::as_list);
+    let folders =
+        settings.as_ref().and_then(|v| v.get("library")).and_then(|l| l.get("folders")).and_then(Value::as_list);
     c.check(
         "isolation: the studio holds the samples, the sample target and device by name, the small database lists \
          stamped now, and This PC's search set to the studio's samples",
@@ -357,7 +291,8 @@ fn stand_in_apo_files_and_the_studio() {
             && std::fs::read_dir(studio.join("Measurements")).map(|d| d.count()).unwrap_or(0) == 10
             && fresh
             && files::read_json(&cache.join("squigsites.json")).is_some()
-            && folders.is_some_and(|f| f.len() == 1 && f[0].as_str().is_some_and(|p| Path::new(p) == studio.join("samples"))),
+            && folders
+                .is_some_and(|f| f.len() == 1 && f[0].as_str().is_some_and(|p| Path::new(p) == studio.join("samples"))),
         &(lists.is_some(), folders),
     );
     // (until the Python app goes, its tests' small lists and the test kit's copy must stay the same)
@@ -369,7 +304,10 @@ fn stand_in_apo_files_and_the_studio() {
             .all(|n| std::fs::read(python.join(n)).ok() == std::fs::read(mine.join(n)).ok());
         c.check("isolation: the test kit's small database lists are tests\\fixtures\\db's, byte for byte", same, &mine);
     } else {
-        c.skipped("the Python app's tests are gone", &["isolation: the test kit's small database lists are tests\\fixtures\\db's, byte for byte"]);
+        c.skipped(
+            "the Python app's tests are gone",
+            &["isolation: the test kit's small database lists are tests\\fixtures\\db's, byte for byte"],
+        );
     }
 }
 
@@ -389,7 +327,9 @@ fn time_factor_and_workers() {
     c.check(
         "timing: a timed check's limit is multiplied by AUTOEQSTUDIO_TIME_FACTOR, and thread pools take \
          AUTOEQSTUDIO_MAX_WORKERS (2 when it isn't set)",
-        testkit::time_factor() == factor && testkit::seconds(2.0) == Duration::from_secs_f64(2.0 * factor) && testkit::max_workers() == workers,
+        testkit::time_factor() == factor
+            && testkit::seconds(2.0) == Duration::from_secs_f64(2.0 * factor)
+            && testkit::max_workers() == workers,
         &(testkit::time_factor(), testkit::max_workers()),
     );
 }
@@ -398,15 +338,11 @@ fn time_factor_and_workers() {
 fn a_fixed_clock_and_a_stand_in_reader() {
     let mut c = testkit::checks();
     use base::clock::Clock;
-    let seconds: Vec<f64> = [
-        (1970, 1, 1, 0, 0, 0),
-        (2000, 1, 1, 0, 0, 0),
-        (2024, 2, 29, 0, 0, 0),
-        (2026, 12, 19, 10, 20, 30),
-    ]
-    .iter()
-    .map(|&(y, mo, d, h, mi, s)| testkit::clock_at(y, mo, d, h, mi, s).now().unix)
-    .collect();
+    let seconds: Vec<f64> =
+        [(1970, 1, 1, 0, 0, 0), (2000, 1, 1, 0, 0, 0), (2024, 2, 29, 0, 0, 0), (2026, 12, 19, 10, 20, 30)]
+            .iter()
+            .map(|&(y, mo, d, h, mi, s)| testkit::clock_at(y, mo, d, h, mi, s).now().unix)
+            .collect();
     let now = testkit::clock_at(2026, 12, 19, 10, 20, 30).now();
     c.check(
         "timing: a fixed clock says its date and time, and its seconds since 1970 (counted as UTC)",
@@ -417,19 +353,12 @@ fn a_fixed_clock_and_a_stand_in_reader() {
         &(seconds, now),
     );
     use base::text_reader::{ReadError, TextReader, Word};
-    let words = vec![Word {
-        text: "-10".to_owned(),
-        x0: 1.0,
-        y0: 2.0,
-        x1: 3.0,
-        y1: 4.0,
-    }];
+    let words = vec![Word { text: "-10".to_owned(), x0: 1.0, y0: 2.0, x1: 3.0, y1: 4.0 }];
     let knows = testkit::TruthReader(Some(words.clone()));
     let none = testkit::TruthReader(None);
     c.check(
         "text reader: the stand-in answers a picture's true words, or says it is unavailable",
-        knows.words(&[0; 3], 1, 1) == Ok(words)
-            && matches!(none.words(&[0; 3], 1, 1), Err(ReadError::Unavailable(_))),
+        knows.words(&[0; 3], 1, 1) == Ok(words) && matches!(none.words(&[0; 3], 1, 1), Err(ReadError::Unavailable(_))),
         &none.words(&[0; 3], 1, 1),
     );
 }

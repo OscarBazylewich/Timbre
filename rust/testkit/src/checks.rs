@@ -29,21 +29,10 @@ const LINE_BREAK: &str = " ⏎ ";
 
 /// Text on one line (each line break shown as " ⏎ ", blank lines left out), cut to 300 characters.
 pub fn short(text: &str) -> String {
-    let lines: Vec<&str> = text
-        .lines()
-        .map(str::trim)
-        .filter(|l| !l.is_empty())
-        .collect();
-    let one = if text.lines().count() > 1 || text.contains(['\n', '\r']) {
-        lines.join(LINE_BREAK)
-    } else {
-        text.to_owned()
-    };
-    if one.chars().count() <= 300 {
-        one
-    } else {
-        format!("{}…", one.chars().take(299).collect::<String>())
-    }
+    let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let one =
+        if text.lines().count() > 1 || text.contains(['\n', '\r']) { lines.join(LINE_BREAK) } else { text.to_owned() };
+    if one.chars().count() <= 300 { one } else { format!("{}…", one.chars().take(299).collect::<String>()) }
 }
 
 /// The check log's file, taken once (a test can't move this run's log).
@@ -60,10 +49,7 @@ pub(crate) fn log_path() -> Option<&'static Path> {
 pub(crate) fn log_line(record: &Value) {
     static WRITING: Mutex<()> = Mutex::new(());
     let Some(path) = log_path() else { return };
-    let style = pyjson::Style {
-        ensure_ascii: false,
-        ..pyjson::Style::COMPACT
-    };
+    let style = pyjson::Style { ensure_ascii: false, ..pyjson::Style::COMPACT };
     let line = format!("{}\n", pyjson::dumps(record, &style));
     let _one_at_a_time = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(folder) = path.parent() {
@@ -73,12 +59,7 @@ pub(crate) fn log_line(record: &Value) {
 }
 
 fn record(pairs: Vec<(&str, Value)>) -> Value {
-    Value::Dict(
-        pairs
-            .into_iter()
-            .map(|(k, v)| (k.to_owned(), v))
-            .collect::<Dict>(),
-    )
+    Value::Dict(pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect::<Dict>())
 }
 
 /// The checks of one test.
@@ -106,11 +87,7 @@ pub(crate) fn note_guarded() {
 }
 
 fn guarded(test: &str) -> bool {
-    GUARDED
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .iter()
-        .any(|g| g == test)
+    GUARDED.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|g| g == test)
 }
 
 /// The guard's question after each refusal (kept already): whether it also stops the thread that tried. A test
@@ -134,20 +111,12 @@ pub(crate) fn stops(b: &Blocked) -> bool {
 /// The checks of the test running on this thread (and the session, so the write guard, made if it isn't yet).
 pub fn checks() -> Checks {
     crate::session();
-    let test = std::thread::current()
-        .name()
-        .unwrap_or("(no test)")
-        .to_owned();
+    let test = std::thread::current().name().unwrap_or("(no test)").to_owned();
     let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
     let since = guard::refusals();
     open.push((test.clone(), since));
     drop(open);
-    Checks {
-        test,
-        failed: Vec::new(),
-        finished: false,
-        since,
-    }
+    Checks { test, failed: Vec::new(), finished: false, since }
 }
 
 /// The end of a test binary whose tests all passed (the C runtime runs it as the program ends; a binary with a failed
@@ -167,10 +136,7 @@ fn say_what_is_left() {
     }
     eprintln!(
         "test guard: the guard refused writes that no test said, so this test binary fails:\n{}",
-        left.iter()
-            .map(|b| format!("{}: {}", b.test, b.what))
-            .collect::<Vec<_>>()
-            .join("\n")
+        left.iter().map(|b| format!("{}: {}", b.test, b.what)).collect::<Vec<_>>().join("\n")
     );
     // SAFETY: _exit ends the process at once (exit's own list is running already: exit can't be called again).
     unsafe { _exit(101) }
@@ -196,11 +162,7 @@ impl Checks {
     /// The self-test's check(): prints "ok   name" or "FAIL name  (detail)", keeps a failed name, and logs it. The
     /// detail is written out only when the check fails.
     pub fn check(&mut self, name: &str, ok: bool, detail: &dyn Debug) -> bool {
-        let detail = if ok {
-            String::new()
-        } else {
-            short(&format!("{detail:?}"))
-        };
+        let detail = if ok { String::new() } else { short(&format!("{detail:?}")) };
         if ok {
             println!("ok   {name}");
         } else {
@@ -242,10 +204,7 @@ impl Checks {
     fn close(&mut self) {
         if !self.finished {
             let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(i) = open
-                .iter()
-                .position(|(t, s)| *t == self.test && *s == self.since)
-            {
+            if let Some(i) = open.iter().position(|(t, s)| *t == self.test && *s == self.since) {
                 open.remove(i);
             }
         }
@@ -263,31 +222,17 @@ impl Checks {
         if !self.failed.is_empty() {
             said.push(format!(
                 "check(s) failed:\n{}",
-                self.failed
-                    .iter()
-                    .map(|(n, d)| format!("FAIL {n}  ({d})"))
-                    .collect::<Vec<_>>()
-                    .join("\n")
+                self.failed.iter().map(|(n, d)| format!("FAIL {n}  ({d})")).collect::<Vec<_>>().join("\n")
             ));
         }
-        let blocked = guard::take_blocked_if(|b| {
-            b.test == self.test || (!guarded(&b.test) && b.number > self.since)
-        });
+        let blocked = guard::take_blocked_if(|b| b.test == self.test || (!guarded(&b.test) && b.number > self.since));
         if !blocked.is_empty() {
             said.push(format!(
                 "The test guard blocked what a test must never do:\n{}",
-                blocked
-                    .iter()
-                    .map(|b| format!("{}: {}", b.test, b.what))
-                    .collect::<Vec<_>>()
-                    .join("\n")
+                blocked.iter().map(|b| format!("{}: {}", b.test, b.what)).collect::<Vec<_>>().join("\n")
             ));
         }
-        if said.is_empty() {
-            Ok(())
-        } else {
-            Err(said.join("\n"))
-        }
+        if said.is_empty() { Ok(()) } else { Err(said.join("\n")) }
     }
 
     /// The test's end: it fails here, listing every failed check and every refusal of the guard.

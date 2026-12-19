@@ -117,6 +117,8 @@ pub fn phon_offset(curve: &[f64], phon: f64, table: LoudnessTable) -> f64 {
     for _ in 0..MOST_STEPS {
         let dx = step_at(offset);
         offset -= dx;
+        // (NaN must count as not greater: a step that is no number ends the search, with the offset NaN by then)
+        #[allow(clippy::neg_cmp_op_on_partial_ord)]
         if !(dx.abs() > 0.01) {
             return offset;
         }
@@ -132,7 +134,8 @@ mod tests {
     fn a_louder_curve_needs_less_offset() {
         let quiet = vec![60.0; grid().len()];
         let loud = vec![80.0; grid().len()];
-        let (q, l) = (phon_offset(&quiet, 60.0, LoudnessTable::Iso2023), phon_offset(&loud, 60.0, LoudnessTable::Iso2023));
+        let (q, l) =
+            (phon_offset(&quiet, 60.0, LoudnessTable::Iso2023), phon_offset(&loud, 60.0, LoudnessTable::Iso2023));
         assert!(q.is_finite() && l.is_finite() && (q - l - 20.0).abs() < 0.05, "{q} {l}");
     }
 

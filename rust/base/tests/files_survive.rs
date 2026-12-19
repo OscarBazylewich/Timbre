@@ -36,10 +36,7 @@ fn writer_that_is_killed() {
     let big = "x".repeat(2_000_000);
     let mut n = 0u64;
     loop {
-        let _ = files::write_atomic(
-            Path::new(&path),
-            format!("{{\"n\": {n}, \"pad\": \"{big}\"}}").as_bytes(),
-        );
+        let _ = files::write_atomic(Path::new(&path), format!("{{\"n\": {n}, \"pad\": \"{big}\"}}").as_bytes());
         n += 1;
     }
 }
@@ -52,14 +49,9 @@ fn saved_n(path: &Path) -> Result<i64, String> {
             Ok(raw) => {
                 let text = String::from_utf8(raw).map_err(|e| e.to_string())?;
                 let v = base::pyjson::loads(&text).map_err(|e| format!("cut off: {e}"))?;
-                return v
-                    .get("n")
-                    .and_then(base::pyjson::Value::as_i64)
-                    .ok_or_else(|| "no n".to_owned());
+                return v.get("n").and_then(base::pyjson::Value::as_i64).ok_or_else(|| "no n".to_owned());
             }
-            Err(_) if start.elapsed() < seconds(2.0) => {
-                std::thread::sleep(Duration::from_millis(25))
-            }
+            Err(_) if start.elapsed() < seconds(2.0) => std::thread::sleep(Duration::from_millis(25)),
             Err(e) => return Err(e.to_string()),
         }
     }
@@ -77,12 +69,7 @@ fn a_process_killed_while_it_saves_leaves_a_whole_file() {
     let mut seen = Vec::new();
     for delay in [20, 45, 70, 95, 120] {
         let mut writer = Command::new(&exe)
-            .args([
-                "writer_that_is_killed",
-                "--exact",
-                "--ignored",
-                "--test-threads=1",
-            ])
+            .args(["writer_that_is_killed", "--exact", "--ignored", "--test-threads=1"])
             .env(WRITER_PATH, &path)
             .env(base::guard::TEST_ROOTS_VAR, &folder)
             .env("TEMP", &s.tmp)
@@ -131,9 +118,7 @@ fn copies_and_moves() {
     let folder = session().folder("copies");
     let src = folder.join("a.txt");
     files::write_atomic(&src, b"the file").unwrap();
-    let cut = saved_under_cut(&folder, || {
-        files::copy_atomic(&src, &folder.join("b.txt"), RETRIES)
-    });
+    let cut = saved_under_cut(&folder, || files::copy_atomic(&src, &folder.join("b.txt"), RETRIES));
     c.check(
         "files: a copy cut off leaves no copy and no temporary file",
         cut.changed.is_empty() && cut.left.is_empty(),
@@ -141,9 +126,7 @@ fn copies_and_moves() {
     );
     let other = folder.join("other drive"); // (a move to another drive: copied, then the source removed)
     files::make_folder(&other).unwrap();
-    let cut = other_drive(&folder, || {
-        saved_under_cut(&folder, || files::move_file(&src, &other.join("a.txt")))
-    });
+    let cut = other_drive(&folder, || saved_under_cut(&folder, || files::move_file(&src, &other.join("a.txt"))));
     c.check(
         "files: a move to another drive cut off leaves the file where it was, whole, and no copy",
         cut.error.is_some() && cut.changed.is_empty() && cut.left.is_empty() && src.is_file(),
@@ -182,11 +165,7 @@ fn a_log_over_the_limit_that_another_program_holds_is_added_to() {
     let folder = session().folder("log held");
     let log = folder.join("app.log");
     files::write_atomic(&log, &vec![b'x'; 1_000_001]).unwrap();
-    let held = OpenOptions::new()
-        .read(true)
-        .share_mode(READ_WRITE_SHARING)
-        .open(&log)
-        .unwrap();
+    let held = OpenOptions::new().read(true).share_mode(READ_WRITE_SHARING).open(&log).unwrap();
     let opened = Log::open(&log, Arc::new(SystemClock)).and_then(|l| l.line("a line while held"));
     drop(held);
     let raw = std::fs::read(&log).unwrap_or_default();
@@ -209,12 +188,8 @@ fn the_data_is_on_the_disk_before_its_rename() {
     let folder = session().folder("on the disk");
     let src = folder.join("src.bin");
     files::write_atomic(&src, &vec![b'y'; 2_500_000]).unwrap();
-    let saver = saved_under_cut(&folder, || {
-        files::write_atomic(&folder.join("big.json"), &vec![b'x'; 3_000_000])
-    });
-    let copy = saved_under_cut(&folder, || {
-        files::copy_atomic(&src, &folder.join("copy.bin"), RETRIES)
-    });
+    let saver = saved_under_cut(&folder, || files::write_atomic(&folder.join("big.json"), &vec![b'x'; 3_000_000]));
+    let copy = saved_under_cut(&folder, || files::copy_atomic(&src, &folder.join("copy.bin"), RETRIES));
     let sizes = [saver.sizes, copy.sizes].concat();
     c.check(
         "files: when the data is forced to the disk, the temporary file holds all of it (the saver and the copy)",
@@ -235,20 +210,14 @@ fn a_copy_keeps_its_read_only_mark_and_its_time() {
     let dst = folder.join("copy.txt");
     let copied = files::copy_atomic(&src, &dst, RETRIES);
     let meta = std::fs::metadata(&dst);
-    let seen = meta
-        .as_ref()
-        .map(|m| (m.permissions().readonly(), m.modified().ok()))
-        .ok();
+    let seen = meta.as_ref().map(|m| (m.permissions().readonly(), m.modified().ok())).ok();
     for p in [&src, &dst] {
         let _ = files::set_read_only(p, false);
     }
     c.check(
         "files: a copy keeps the read-only mark and the time, as shutil.copy2 kept them",
         copied.is_ok() && seen == Some((true, Some(when))),
-        &(
-            copied,
-            seen.map(|(r, t)| (r, t.map(|t| t.duration_since(UNIX_EPOCH).ok()))),
-        ),
+        &(copied, seen.map(|(r, t)| (r, t.map(|t| t.duration_since(UNIX_EPOCH).ok())))),
     );
 }
 
@@ -260,11 +229,7 @@ fn a_copy_onto_a_file_in_use_gives_up_at_once_when_asked() {
     let (src, dst) = (folder.join("new.exe"), folder.join("AutoEQ Studio.exe"));
     files::write_atomic(&src, b"new").unwrap();
     files::write_atomic(&dst, b"old").unwrap();
-    let held = OpenOptions::new()
-        .read(true)
-        .share_mode(READ_WRITE_SHARING)
-        .open(&dst)
-        .unwrap();
+    let held = OpenOptions::new().read(true).share_mode(READ_WRITE_SHARING).open(&dst).unwrap();
     let started = Instant::now();
     let said = files::copy_atomic(&src, &dst, 0);
     let took = started.elapsed();
@@ -291,18 +256,10 @@ fn a_move_to_another_drive_of_a_file_in_use_leaves_no_duplicate() {
     files::write_atomic(&src, b"the file").unwrap();
     let dst = folder.join("other").join("a.txt");
     files::make_folder(dst.parent().unwrap()).unwrap();
-    let held = OpenOptions::new()
-        .read(true)
-        .share_mode(READ_WRITE_SHARING)
-        .open(&src)
-        .unwrap();
+    let held = OpenOptions::new().read(true).share_mode(READ_WRITE_SHARING).open(&src).unwrap();
     let said = files::move_file(&src, &dst);
     drop(held);
-    let in_use = said
-        .as_ref()
-        .err()
-        .and_then(std::io::Error::raw_os_error)
-        .is_some_and(|code| code == 32 || code == 5);
+    let in_use = said.as_ref().err().and_then(std::io::Error::raw_os_error).is_some_and(|code| code == 32 || code == 5);
     c.check(
         "files: a move whose source is in use leaves the file once, where it was",
         in_use && src.is_file() && !dst.exists(),

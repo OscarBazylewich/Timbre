@@ -33,11 +33,7 @@ impl Log {
             let _ = files::replace(path, &old);
         }
         let file = files::open_append(path)?;
-        Ok(Log {
-            path: path.to_path_buf(),
-            open: Mutex::new((file, true)),
-            clock,
-        })
+        Ok(Log { path: path.to_path_buf(), open: Mutex::new((file, true)), clock })
     }
 
     pub fn path(&self) -> &Path {

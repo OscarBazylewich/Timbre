@@ -1,0 +1,3 @@
+# The workspace's Rust is written at 120 characters a line, as the project's Python and the curves library are.
+max_width = 120
+use_small_heuristics = "Max"

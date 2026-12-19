@@ -56,12 +56,8 @@ pub fn saved_under_cut(folder: &Path, save: impl FnOnce() -> io::Result<()>) -> 
     let sizes = cut.sizes();
     drop(cut);
     let after = snapshot(folder);
-    let mut changed: Vec<PathBuf> = before
-        .keys()
-        .chain(after.keys())
-        .filter(|p| before.get(*p) != after.get(*p))
-        .cloned()
-        .collect();
+    let mut changed: Vec<PathBuf> =
+        before.keys().chain(after.keys()).filter(|p| before.get(*p) != after.get(*p)).cloned().collect();
     changed.sort();
     changed.dedup();
     let left = after
@@ -72,10 +68,5 @@ pub fn saved_under_cut(folder: &Path, save: impl FnOnce() -> io::Result<()>) -> 
         })
         .cloned()
         .collect();
-    Cut {
-        error,
-        changed,
-        left,
-        sizes,
-    }
+    Cut { error, changed, left, sizes }
 }

@@ -65,11 +65,7 @@ pub fn cut(s: &str, n: usize) -> &str {
 pub fn lower(s: &str) -> String {
     // (the sigma's form depends on the letters around it: Rust's str::to_lowercase applies the same rule; every
     // other character's lower case is its own, so the whole text's lower case says what each sigma became)
-    let whole = if s.contains('Σ') {
-        s.to_lowercase()
-    } else {
-        String::new()
-    };
+    let whole = if s.contains('Σ') { s.to_lowercase() } else { String::new() };
     let mut lowered = whole.chars();
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
@@ -219,13 +215,7 @@ impl NaturalKey {
 fn number_of(run: &[char]) -> f64 {
     let ascii: String = run
         .iter()
-        .map(|&c| {
-            if c == '.' {
-                '.'
-            } else {
-                char::from_digit(digit_value(c).unwrap_or(0), 10).unwrap_or('0')
-            }
-        })
+        .map(|&c| if c == '.' { '.' } else { char::from_digit(digit_value(c).unwrap_or(0), 10).unwrap_or('0') })
         .collect();
     ascii.parse().unwrap_or(f64::INFINITY)
 }
@@ -265,13 +255,7 @@ fn joined(parts: &[&str], ends: &[char]) -> String {
     let pieces: Vec<String> = parts
         .iter()
         .enumerate()
-        .map(|(i, p)| {
-            if i == last || ends_a_sentence(p, ends) {
-                (*p).to_owned()
-            } else {
-                format!("{p}.")
-            }
-        })
+        .map(|(i, p)| if i == last || ends_a_sentence(p, ends) { (*p).to_owned() } else { format!("{p}.") })
         .collect();
     pieces.join(" ")
 }

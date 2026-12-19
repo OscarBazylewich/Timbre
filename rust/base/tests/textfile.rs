@@ -18,10 +18,7 @@ fn safe(name: &str) -> String {
 #[test]
 fn utf16_and_cp1252_decoded() {
     let mut c = checks();
-    let utf16: Vec<u8> = [0xFF, 0xFE]
-        .into_iter()
-        .chain("20 1\n".encode_utf16().flat_map(u16::to_le_bytes))
-        .collect();
+    let utf16: Vec<u8> = [0xFF, 0xFE].into_iter().chain("20 1\n".encode_utf16().flat_map(u16::to_le_bytes)).collect();
     c.check(
         "files: UTF-16 and cp1252 text decoded",
         decode(&utf16) == "20 1\n" && decode(b"20\xb05") == "20\u{b0}5",
@@ -33,25 +30,14 @@ fn utf16_and_cp1252_decoded() {
 fn decimal_commas_and_semicolons() {
     let mut c = checks();
     let got = normalize_fr("20,5;85,3\n30,1;86\n");
-    c.check(
-        "files: decimal commas and semicolons read",
-        got == "20.5\t85.3\n30.1\t86\n",
-        &got,
-    );
+    c.check("files: decimal commas and semicolons read", got == "20.5\t85.3\n30.1\t86\n", &got);
 }
 
 #[test]
 fn windows_safe_names() {
     let mut c = checks();
-    let got: Vec<String> = ["CON", "a:b*c?.txt", "...."]
-        .iter()
-        .map(|n| safe(n))
-        .collect();
-    c.check(
-        "files: Windows-safe names",
-        got == ["_CON", "a_b_c_.txt", "file"],
-        &got,
-    );
+    let got: Vec<String> = ["CON", "a:b*c?.txt", "...."].iter().map(|n| safe(n)).collect();
+    c.check("files: Windows-safe names", got == ["_CON", "a_b_c_.txt", "file"], &got);
 }
 
 #[test]
@@ -69,20 +55,13 @@ fn failed_write_leaves_no_temporary_file() {
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|n| n.starts_with("a folder") && n.ends_with(".tmp"))
         .collect();
-    c.check(
-        "files: a write that fails leaves no temporary file behind",
-        refused && left.is_empty(),
-        &left,
-    );
+    c.check("files: a write that fails leaves no temporary file behind", refused && left.is_empty(), &left);
 }
 
 #[test]
 fn reserved_names_with_spaces() {
     let mut c = checks();
-    let got: Vec<String> = ["CON .txt", "conin$", "aux  .json"]
-        .iter()
-        .map(|n| safe(n))
-        .collect();
+    let got: Vec<String> = ["CON .txt", "conin$", "aux  .json"].iter().map(|n| safe(n)).collect();
     c.check(
         "files: reserved names with spaces or CONIN$ are made safe",
         got == ["_CON .txt", "_conin$", "_aux  .json"],
@@ -106,28 +85,15 @@ fn long_names_with_a_period_obey_the_limit() {
         with_period(10, 100),
         with_period(40, 120),
         format!("CON.{}", &PAD.repeat(10)[..90]),
-        "Sennheiser HD 600 Harman in-ear v2.1 - best fit 10 filters and more words for the length"
-            .to_owned(),
+        "Sennheiser HD 600 Harman in-ear v2.1 - best fit 10 filters and more words for the length".to_owned(),
     ];
     let got: Vec<(String, [String; 3])> = names
         .iter()
         .map(|n| {
-            (
-                n.clone(),
-                [
-                    safe_name(n, "EQ", 80, true),
-                    safe_name(n, "EQ", 78, true),
-                    safe_name(n, "EQ", 80, false),
-                ],
-            )
+            (n.clone(), [safe_name(n, "EQ", 80, true), safe_name(n, "EQ", 78, true), safe_name(n, "EQ", 80, false)])
         })
         .collect();
-    let starts = |r: &str, n: &str| {
-        r.trim_start_matches('_')
-            .chars()
-            .take(60)
-            .eq(n.chars().take(60))
-    };
+    let starts = |r: &str, n: &str| r.trim_start_matches('_').chars().take(60).eq(n.chars().take(60));
     c.check(
         "files: a long name with a period gives a file name within the limit that keeps the start of the name",
         got.iter().all(|(n, rs)| rs.iter().zip([80, 78, 80]).all(|(r, m)| char_len(r) <= m && starts(r, n))),
@@ -143,54 +109,31 @@ fn long_names_with_a_period_obey_the_limit() {
 #[test]
 fn a_cut_name_keeps_its_extension_and_ends_correctly() {
     let mut c = checks();
-    let long = format!(
-        "Truthear GATe (Wide Bore Tips) (L800 IEM) L1 {}",
-        "x".repeat(120)
-    );
+    let long = format!("Truthear GATe (Wide Bore Tips) (L800 IEM) L1 {}", "x".repeat(120));
     let cut = safe_name(&format!("{long}.txt"), "file", 100, true);
     c.check(
         "files: a cut file name keeps its extension and has the limit's length",
         cut.ends_with("x.txt") && char_len(&cut) == 100 && cut.starts_with("Truthear GATe"),
         &cut,
     );
-    let numbered: Vec<String> = ['A', 'B']
-        .iter()
-        .map(|ch| safe_name(&format!("{}{ch} (2)", "W".repeat(77)), "EQ", 80, false))
-        .collect();
+    let numbered: Vec<String> =
+        ['A', 'B'].iter().map(|ch| safe_name(&format!("{}{ch} (2)", "W".repeat(77)), "EQ", 80, false)).collect();
     c.check(
         "files: a name cut in \" (2)\" does not end in \" (\", and two names that differ at character 78 stay different",
         numbered == [format!("{}A", "W".repeat(77)), format!("{}B", "W".repeat(77))],
         &numbered,
     );
-    let mk = safe_name(
-        &format!("HD 600 Mk.II {}", "y".repeat(100)),
-        "EQ",
-        80,
-        false,
-    );
+    let mk = safe_name(&format!("HD 600 Mk.II {}", "y".repeat(100)), "EQ", 80, false);
     c.check(
         "files: keep_ext=False cuts the whole name (no \".II\" kept at the end)",
         mk == format!("HD 600 Mk.II {}", "y".repeat(100))[..80],
         &mk,
     );
     let spaces = safe_name(&format!("CON{}x", " ".repeat(200)), "file", 150, true);
-    c.check(
-        "files: a cut that leaves a reserved name gives a safe name",
-        spaces == "_CON",
-        &spaces,
-    );
+    c.check("files: a cut that leaves a reserved name gives a safe name", spaces == "_CON", &spaces);
     // ("HD 600 Mk.II" at the start had no period near the end, so keep_ext had no effect in the check above)
-    let mk2 = safe_name(
-        &format!("{} HD 600 Mk.II", "y".repeat(100)),
-        "EQ",
-        80,
-        false,
-    );
-    c.check(
-        "files: keep_ext=False keeps no short text after a period at the end",
-        mk2 == "y".repeat(80),
-        &mk2,
-    );
+    let mk2 = safe_name(&format!("{} HD 600 Mk.II", "y".repeat(100)), "EQ", 80, false);
+    c.check("files: keep_ext=False keeps no short text after a period at the end", mk2 == "y".repeat(80), &mk2);
     let mk3 = safe_name(&format!("{} HD 600 Mk.II", "y".repeat(100)), "EQ", 80, true);
     c.check(
         "files: keep_ext=True keeps a short extension of letters",
@@ -213,24 +156,15 @@ fn a_cut_name_keeps_its_extension_and_ends_correctly() {
 fn a_name_of_only_brackets_or_dashes_gets_the_fallback() {
     let mut c = checks();
     // (a fault: a name of only "(" or "-" characters, longer than the limit, with ".txt", gave ".txt": no name)
-    let got: Vec<String> = ["(", "-"]
-        .iter()
-        .map(|ch| safe_name(&format!("{}.txt", ch.repeat(200)), "EQ", 80, true))
-        .collect();
+    let got: Vec<String> =
+        ["(", "-"].iter().map(|ch| safe_name(&format!("{}.txt", ch.repeat(200)), "EQ", 80, true)).collect();
     c.check(
         "files: a cut name of only \"(\" or \"-\" characters keeps its extension after the fallback name",
         got == ["EQ.txt", "EQ.txt"],
         &got,
     );
-    let plain: Vec<String> = ["(", "-"]
-        .iter()
-        .map(|ch| safe_name(&ch.repeat(200), "EQ", 80, false))
-        .collect();
-    c.check(
-        "files: the same with no extension gives the fallback name",
-        plain == ["EQ", "EQ"],
-        &plain,
-    );
+    let plain: Vec<String> = ["(", "-"].iter().map(|ch| safe_name(&ch.repeat(200), "EQ", 80, false)).collect();
+    c.check("files: the same with no extension gives the fallback name", plain == ["EQ", "EQ"], &plain);
 }
 
 #[test]
@@ -249,9 +183,7 @@ fn short_names_are_as_before() {
     ];
     c.check(
         "files: names that fit the limit are as before",
-        names
-            .iter()
-            .all(|n| safe(n) == *n && safe_name(n, "EQ", 80, false) == *n),
+        names.iter().all(|n| safe(n) == *n && safe_name(n, "EQ", 80, false) == *n),
         &names.iter().map(|n| safe(n)).collect::<Vec<_>>(),
     );
 }
@@ -266,17 +198,18 @@ fn second_damaged_copy_kept_beside_the_first() {
         files::write_atomic(&bad, text.as_bytes()).unwrap();
         files::read_json_kept(&bad, Kind::List).unwrap();
     }
-    let said: Vec<String> = files::take_set_aside_files_under(&folder)
-        .iter()
-        .map(|(p, b)| files::set_aside_words(p, b))
-        .collect();
+    let said: Vec<String> =
+        files::take_set_aside_files_under(&folder).iter().map(|(p, b)| files::set_aside_words(p, b)).collect();
     let first_bad = std::fs::read_to_string(folder.join("twice.json.bad")).unwrap_or_default();
     c.check(
         "files: a second damaged copy is kept beside the first (twice.json.2.bad), and the page is told",
         first_bad == "{ first"
             && folder.join("twice.json.2.bad").exists()
-            && said.contains(&"Couldn't read twice.json. Backed up as twice.json.bad and created a new file.".to_owned())
-            && said.contains(&"Couldn't read twice.json. Backed up as twice.json.2.bad and created a new file.".to_owned())
+            && said
+                .contains(&"Couldn't read twice.json. Backed up as twice.json.bad and created a new file.".to_owned())
+            && said.contains(
+                &"Couldn't read twice.json. Backed up as twice.json.2.bad and created a new file.".to_owned(),
+            )
             && files::take_set_aside_files_under(&folder).is_empty(),
         &said,
     );
@@ -302,11 +235,8 @@ fn a_data_file_another_program_holds_is_left_as_it_is() {
         .unwrap();
     let said_shared = files::read_json_kept(&shared, Kind::Dict);
     drop(held);
-    let mut left: Vec<String> = std::fs::read_dir(&folder)
-        .unwrap()
-        .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
-        .collect();
+    let mut left: Vec<String> =
+        std::fs::read_dir(&folder).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
     left.sort();
     c.check(
         "files: a data file of yours that another program holds open is an error, so nothing is set aside or written \
@@ -376,7 +306,9 @@ fn a_file_over_20_mb_is_refused_with_its_words() {
     let refused = files::read_limited(&big, files::TEXT_LIMIT).map(|t| t.len());
     c.check(
         "files: a file you choose that is over 20 MB is refused with its words, before it is read whole",
-        refused.as_ref().is_err_and(|e| e.to_string() == "the file is larger than 20 MB, so it isn't a curve or an EQ file")
+        refused
+            .as_ref()
+            .is_err_and(|e| e.to_string() == "the file is larger than 20 MB, so it isn't a curve or an EQ file")
             && files::read_fr(&fits).ok().as_deref() == Some("20.5\t85.3\n"),
         &refused,
     );

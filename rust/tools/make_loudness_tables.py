@@ -6,14 +6,30 @@ For each of the two ISO 226 versions the engine knows: the parameter table (freq
 free-field correction (480 values on a 1/48-octave grid from 19.4806 Hz), with the engine's own offset already
 taken off (13 dB for the 2023 table, 7 dB for the 2003 one, as the engine does when it loads them).
 
+The file is written as `cargo fmt` writes it (rustfmt runs on it), so the workspace's format check passes after a
+fresh run.
+
     ".venv\\Scripts\\python.exe" rust\\tools\\make_loudness_tables.py
 """
 import os
 import re
+import subprocess
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 SOURCE = os.path.join(ROOT, "app", "eq", "vendor", "squiglink", "graphtool_parts.js")
 OUT = os.path.join(ROOT, "rust", "curves", "src", "loudness_tables.rs")
+RUST = os.path.join(ROOT, "rust")
+
+
+def rustfmt(text):
+    """Rust text as `cargo fmt` writes it in curves: rustfmt with the workspace's rustfmt.toml and curves' edition,
+    run in rust\\ so that the Rust it pins is the one used."""
+    edition = re.search(r'^edition = "(\d+)"', open(os.path.join(RUST, "curves", "Cargo.toml")).read(), re.M).group(1)
+    p = subprocess.run(["rustfmt", "--edition", edition, "--config-path", os.path.join(RUST, "rustfmt.toml")],
+                       input=text.encode("utf-8"), capture_output=True, cwd=RUST)
+    if p.returncode != 0:
+        raise SystemExit("rustfmt failed, nothing written:\n" + p.stderr.decode("utf-8", "replace"))
+    return p.stdout.decode("utf-8")
 
 
 def numbers(text):
@@ -56,8 +72,9 @@ def main():
         parts.append("];\n")
         parts.append(f"\n/// The free-field correction for ISO 226:{year} (dB, {offset:g} dB taken off), one value per 1/48 octave.\n")
         parts.append(f"pub const FREE_FIELD_{year}: [f64; {len(ff)}] = {rust_list(ff)};\n")
+    text = rustfmt("".join(parts))
     with open(OUT, "w", encoding="utf-8", newline="\n") as fh:
-        fh.write("".join(parts))
+        fh.write(text)
     print(OUT)
 
 

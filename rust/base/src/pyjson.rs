@@ -165,27 +165,18 @@ impl std::error::Error for JsonError {}
 
 impl ser::Error for JsonError {
     fn custom<T: fmt::Display>(msg: T) -> JsonError {
-        JsonError {
-            words: msg.to_string(),
-            at: 0,
-        }
+        JsonError { words: msg.to_string(), at: 0 }
     }
 }
 
 impl de::Error for JsonError {
     fn custom<T: fmt::Display>(msg: T) -> JsonError {
-        JsonError {
-            words: msg.to_string(),
-            at: 0,
-        }
+        JsonError { words: msg.to_string(), at: 0 }
     }
 }
 
 fn error(words: &str, at: usize) -> JsonError {
-    JsonError {
-        words: words.to_owned(),
-        at,
-    }
+    JsonError { words: words.to_owned(), at }
 }
 
 // ---------------------------------------------------------------- writing
@@ -201,19 +192,11 @@ pub struct Style {
 
 impl Style {
     /// json.dumps(x): one line, \u escapes, keys in their order.
-    pub const COMPACT: Style = Style {
-        indent: None,
-        sort_keys: false,
-        ensure_ascii: true,
-    };
+    pub const COMPACT: Style = Style { indent: None, sort_keys: false, ensure_ascii: true };
 
     /// json.dumps(x, indent=n).
     pub const fn indent(n: usize) -> Style {
-        Style {
-            indent: Some(n),
-            sort_keys: false,
-            ensure_ascii: true,
-        }
+        Style { indent: Some(n), sort_keys: false, ensure_ascii: true }
     }
 }
 
@@ -286,11 +269,7 @@ pub fn float_json(x: f64) -> String {
     if x.is_nan() {
         "NaN".to_owned()
     } else if x.is_infinite() {
-        if x > 0.0 {
-            "Infinity".to_owned()
-        } else {
-            "-Infinity".to_owned()
-        }
+        if x > 0.0 { "Infinity".to_owned() } else { "-Infinity".to_owned() }
     } else {
         float_repr(x)
     }
@@ -305,16 +284,9 @@ pub fn float_repr(x: f64) -> String {
     // History's fingerprint or autoset's analysis key over such a float changed. The number rounded exactly to that
     // many digits ({:.Ne}: halves to the even digit) is Python's text whenever it still reads back as the number.
     let shortest = format!("{x:e}");
-    let length = shortest
-        .split('e')
-        .next()
-        .map_or(1, |m| m.chars().filter(char::is_ascii_digit).count());
+    let length = shortest.split('e').next().map_or(1, |m| m.chars().filter(char::is_ascii_digit).count());
     let exact = format!("{x:.*e}", length.saturating_sub(1));
-    let sci = if exact != shortest
-        && exact
-            .parse::<f64>()
-            .is_ok_and(|e| e.to_bits() == x.to_bits())
-    {
+    let sci = if exact != shortest && exact.parse::<f64>().is_ok_and(|e| e.to_bits() == x.to_bits()) {
         exact
     } else {
         shortest
@@ -345,11 +317,7 @@ pub fn float_repr(x: f64) -> String {
     } else if point >= n {
         format!("{sign}{digits}{}.0", "0".repeat((point - n) as usize))
     } else {
-        format!(
-            "{sign}{}.{}",
-            &digits[..point as usize],
-            &digits[point as usize..]
-        )
+        format!("{sign}{}.{}", &digits[..point as usize], &digits[point as usize..])
     }
 }
 
@@ -385,11 +353,7 @@ pub fn loads(text: &str) -> Result<Value, JsonError> {
     if text.starts_with('\u{FEFF}') {
         return Err(error("Unexpected UTF-8 BOM (decode using utf-8-sig)", 0));
     }
-    let mut p = Reader {
-        s: text,
-        b: text.as_bytes(),
-        i: 0,
-    };
+    let mut p = Reader { s: text, b: text.as_bytes(), i: 0 };
     p.space();
     let v = p.value()?;
     p.space();
@@ -472,18 +436,13 @@ impl Reader<'_> {
                                 self.i += 1;
                                 self.space();
                                 if self.peek() == Some(b']') {
-                                    return Err(error(
-                                        "Illegal trailing comma before end of array",
-                                        self.i,
-                                    ));
+                                    return Err(error("Illegal trailing comma before end of array", self.i));
                                 }
                                 break;
                             }
                             Some(b']') => {
                                 self.i += 1;
-                                let Some(Open::List(items)) = open.pop() else {
-                                    unreachable!()
-                                };
+                                let Some(Open::List(items)) = open.pop() else { unreachable!() };
                                 v = Value::List(items);
                             }
                             _ => return Err(error("Expecting ',' delimiter", self.i)),
@@ -497,10 +456,7 @@ impl Reader<'_> {
                                 self.i += 1;
                                 self.space();
                                 if self.peek() == Some(b'}') {
-                                    return Err(error(
-                                        "Illegal trailing comma before end of object",
-                                        self.i,
-                                    ));
+                                    return Err(error("Illegal trailing comma before end of object", self.i));
                                 }
                                 let next = self.key()?;
                                 if let Some(Open::Dict(_, key)) = open.last_mut() {
@@ -510,9 +466,7 @@ impl Reader<'_> {
                             }
                             Some(b'}') => {
                                 self.i += 1;
-                                let Some(Open::Dict(d, _)) = open.pop() else {
-                                    unreachable!()
-                                };
+                                let Some(Open::Dict(d, _)) = open.pop() else { unreachable!() };
                                 v = Value::Dict(d);
                             }
                             _ => return Err(error("Expecting ',' delimiter", self.i)),
@@ -526,10 +480,7 @@ impl Reader<'_> {
     /// An object's key and its ':' (at the key's '"').
     fn key(&mut self) -> Result<String, JsonError> {
         if self.peek() != Some(b'"') {
-            return Err(error(
-                "Expecting property name enclosed in double quotes",
-                self.i,
-            ));
+            return Err(error("Expecting property name enclosed in double quotes", self.i));
         }
         let k = self.string()?;
         self.space();
@@ -604,10 +555,7 @@ impl Reader<'_> {
             return Ok(Value::Float(text.parse().unwrap_or(f64::NAN)));
         }
         if text.trim_start_matches('-').len() > MAX_INT_DIGITS {
-            return Err(error(
-                "Exceeds the limit (4300 digits) for integer string conversion",
-                at,
-            ));
+            return Err(error("Exceeds the limit (4300 digits) for integer string conversion", at));
         }
         Ok(match text.parse::<i64>() {
             Ok(n) => Value::Int(n),
@@ -670,9 +618,7 @@ impl Reader<'_> {
                     let pair = self.b.get(self.i..self.i + 2) == Some(b"\\u");
                     if (0xD800..=0xDBFF).contains(&unit)
                         && pair
-                        && let Some(low) = self
-                            .hex4(self.i + 2)
-                            .filter(|l| (0xDC00..=0xDFFF).contains(l))
+                        && let Some(low) = self.hex4(self.i + 2).filter(|l| (0xDC00..=0xDFFF).contains(l))
                     {
                         code = 0x10000 + ((unit - 0xD800) << 10) + (low - 0xDC00);
                         self.i += 6;
@@ -756,19 +702,13 @@ impl<'de> Deserialize<'de> for Value {
                 Ok(Value::Int(i))
             }
             fn visit_u64<E>(self, u: u64) -> Result<Value, E> {
-                Ok(i64::try_from(u)
-                    .map(Value::Int)
-                    .unwrap_or_else(|_| Value::BigInt(u.to_string())))
+                Ok(i64::try_from(u).map(Value::Int).unwrap_or_else(|_| Value::BigInt(u.to_string())))
             }
             fn visit_i128<E>(self, i: i128) -> Result<Value, E> {
-                Ok(i64::try_from(i)
-                    .map(Value::Int)
-                    .unwrap_or_else(|_| Value::BigInt(i.to_string())))
+                Ok(i64::try_from(i).map(Value::Int).unwrap_or_else(|_| Value::BigInt(i.to_string())))
             }
             fn visit_u128<E>(self, u: u128) -> Result<Value, E> {
-                Ok(i64::try_from(u)
-                    .map(Value::Int)
-                    .unwrap_or_else(|_| Value::BigInt(u.to_string())))
+                Ok(i64::try_from(u).map(Value::Int).unwrap_or_else(|_| Value::BigInt(u.to_string())))
             }
             fn visit_f64<E>(self, x: f64) -> Result<Value, E> {
                 Ok(Value::Float(x))
@@ -810,9 +750,7 @@ impl From<serde_json::Value> for Value {
             },
             serde_json::Value::String(s) => Value::Str(s),
             serde_json::Value::Array(a) => Value::List(a.into_iter().map(Value::from).collect()),
-            serde_json::Value::Object(o) => {
-                Value::Dict(o.into_iter().map(|(k, v)| (k, Value::from(v))).collect())
-            }
+            serde_json::Value::Object(o) => Value::Dict(o.into_iter().map(|(k, v)| (k, Value::from(v))).collect()),
         }
     }
 }
@@ -858,9 +796,7 @@ impl ser::Serializer for ToValue {
         Ok(Value::Int(v))
     }
     fn serialize_i128(self, v: i128) -> Result<Value, JsonError> {
-        Ok(i64::try_from(v)
-            .map(Value::Int)
-            .unwrap_or_else(|_| Value::BigInt(v.to_string())))
+        Ok(i64::try_from(v).map(Value::Int).unwrap_or_else(|_| Value::BigInt(v.to_string())))
     }
     fn serialize_u8(self, v: u8) -> Result<Value, JsonError> {
         Ok(Value::Int(v.into()))
@@ -872,14 +808,10 @@ impl ser::Serializer for ToValue {
         Ok(Value::Int(v.into()))
     }
     fn serialize_u64(self, v: u64) -> Result<Value, JsonError> {
-        Ok(i64::try_from(v)
-            .map(Value::Int)
-            .unwrap_or_else(|_| Value::BigInt(v.to_string())))
+        Ok(i64::try_from(v).map(Value::Int).unwrap_or_else(|_| Value::BigInt(v.to_string())))
     }
     fn serialize_u128(self, v: u128) -> Result<Value, JsonError> {
-        Ok(i64::try_from(v)
-            .map(Value::Int)
-            .unwrap_or_else(|_| Value::BigInt(v.to_string())))
+        Ok(i64::try_from(v).map(Value::Int).unwrap_or_else(|_| Value::BigInt(v.to_string())))
     }
     fn serialize_f32(self, v: f32) -> Result<Value, JsonError> {
         Ok(Value::Float(v.into()))
@@ -894,9 +826,7 @@ impl ser::Serializer for ToValue {
         Ok(Value::Str(v.to_owned()))
     }
     fn serialize_bytes(self, v: &[u8]) -> Result<Value, JsonError> {
-        Ok(Value::List(
-            v.iter().map(|b| Value::Int((*b).into())).collect(),
-        ))
+        Ok(Value::List(v.iter().map(|b| Value::Int((*b).into())).collect()))
     }
     fn serialize_none(self) -> Result<Value, JsonError> {
         Ok(Value::Null)
@@ -910,19 +840,10 @@ impl ser::Serializer for ToValue {
     fn serialize_unit_struct(self, _: &'static str) -> Result<Value, JsonError> {
         Ok(Value::Null)
     }
-    fn serialize_unit_variant(
-        self,
-        _: &'static str,
-        _: u32,
-        name: &'static str,
-    ) -> Result<Value, JsonError> {
+    fn serialize_unit_variant(self, _: &'static str, _: u32, name: &'static str) -> Result<Value, JsonError> {
         Ok(Value::Str(name.to_owned()))
     }
-    fn serialize_newtype_struct<T: Serialize + ?Sized>(
-        self,
-        _: &'static str,
-        v: &T,
-    ) -> Result<Value, JsonError> {
+    fn serialize_newtype_struct<T: Serialize + ?Sized>(self, _: &'static str, v: &T) -> Result<Value, JsonError> {
         v.serialize(self)
     }
     fn serialize_newtype_variant<T: Serialize + ?Sized>(
@@ -1023,10 +944,7 @@ impl ser::SerializeMap for MapOut {
         Ok(())
     }
     fn serialize_value<T: Serialize + ?Sized>(&mut self, v: &T) -> Result<(), JsonError> {
-        let k = self
-            .1
-            .take()
-            .ok_or_else(|| error("a value without its key", 0))?;
+        let k = self.1.take().ok_or_else(|| error("a value without its key", 0))?;
         self.0.insert(k, v.serialize(ToValue)?);
         Ok(())
     }
@@ -1038,11 +956,7 @@ impl ser::SerializeMap for MapOut {
 impl ser::SerializeStruct for MapOut {
     type Ok = Value;
     type Error = JsonError;
-    fn serialize_field<T: Serialize + ?Sized>(
-        &mut self,
-        k: &'static str,
-        v: &T,
-    ) -> Result<(), JsonError> {
+    fn serialize_field<T: Serialize + ?Sized>(&mut self, k: &'static str, v: &T) -> Result<(), JsonError> {
         self.0.insert(k.to_owned(), v.serialize(ToValue)?);
         Ok(())
     }
@@ -1054,11 +968,7 @@ impl ser::SerializeStruct for MapOut {
 impl ser::SerializeStructVariant for VariantMapOut {
     type Ok = Value;
     type Error = JsonError;
-    fn serialize_field<T: Serialize + ?Sized>(
-        &mut self,
-        k: &'static str,
-        v: &T,
-    ) -> Result<(), JsonError> {
+    fn serialize_field<T: Serialize + ?Sized>(&mut self, k: &'static str, v: &T) -> Result<(), JsonError> {
         self.1.insert(k.to_owned(), v.serialize(ToValue)?);
         Ok(())
     }
@@ -1139,19 +1049,10 @@ impl ser::Serializer for KeyOut {
     fn serialize_unit_struct(self, _: &'static str) -> Result<String, JsonError> {
         Ok("null".to_owned())
     }
-    fn serialize_unit_variant(
-        self,
-        _: &'static str,
-        _: u32,
-        name: &'static str,
-    ) -> Result<String, JsonError> {
+    fn serialize_unit_variant(self, _: &'static str, _: u32, name: &'static str) -> Result<String, JsonError> {
         Ok(name.to_owned())
     }
-    fn serialize_newtype_struct<T: Serialize + ?Sized>(
-        self,
-        _: &'static str,
-        v: &T,
-    ) -> Result<String, JsonError> {
+    fn serialize_newtype_struct<T: Serialize + ?Sized>(self, _: &'static str, v: &T) -> Result<String, JsonError> {
         v.serialize(self)
     }
     fn serialize_newtype_variant<T: Serialize + ?Sized>(
@@ -1169,11 +1070,7 @@ impl ser::Serializer for KeyOut {
     fn serialize_tuple(self, _: usize) -> Result<Self::SerializeTuple, JsonError> {
         Err(key_refused())
     }
-    fn serialize_tuple_struct(
-        self,
-        _: &'static str,
-        _: usize,
-    ) -> Result<Self::SerializeTupleStruct, JsonError> {
+    fn serialize_tuple_struct(self, _: &'static str, _: usize) -> Result<Self::SerializeTupleStruct, JsonError> {
         Err(key_refused())
     }
     fn serialize_tuple_variant(
@@ -1188,11 +1085,7 @@ impl ser::Serializer for KeyOut {
     fn serialize_map(self, _: Option<usize>) -> Result<Self::SerializeMap, JsonError> {
         Err(key_refused())
     }
-    fn serialize_struct(
-        self,
-        _: &'static str,
-        _: usize,
-    ) -> Result<Self::SerializeStruct, JsonError> {
+    fn serialize_struct(self, _: &'static str, _: usize) -> Result<Self::SerializeStruct, JsonError> {
         Err(key_refused())
     }
     fn serialize_struct_variant(
@@ -1234,11 +1127,7 @@ impl<'de> de::Deserializer<'de> for Value {
         }
     }
 
-    fn deserialize_newtype_struct<V: Visitor<'de>>(
-        self,
-        _: &'static str,
-        visitor: V,
-    ) -> Result<V::Value, JsonError> {
+    fn deserialize_newtype_struct<V: Visitor<'de>>(self, _: &'static str, visitor: V) -> Result<V::Value, JsonError> {
         visitor.visit_newtype_struct(self)
     }
 
@@ -1268,10 +1157,7 @@ struct SeqIn(std::vec::IntoIter<Value>);
 
 impl<'de> de::SeqAccess<'de> for SeqIn {
     type Error = JsonError;
-    fn next_element_seed<T: de::DeserializeSeed<'de>>(
-        &mut self,
-        seed: T,
-    ) -> Result<Option<T::Value>, JsonError> {
+    fn next_element_seed<T: de::DeserializeSeed<'de>>(&mut self, seed: T) -> Result<Option<T::Value>, JsonError> {
         self.0.next().map(|v| seed.deserialize(v)).transpose()
     }
     fn size_hint(&self) -> Option<usize> {
@@ -1283,10 +1169,7 @@ struct MapIn(indexmap::map::IntoIter<String, Value>, Option<Value>);
 
 impl<'de> de::MapAccess<'de> for MapIn {
     type Error = JsonError;
-    fn next_key_seed<K: de::DeserializeSeed<'de>>(
-        &mut self,
-        seed: K,
-    ) -> Result<Option<K::Value>, JsonError> {
+    fn next_key_seed<K: de::DeserializeSeed<'de>>(&mut self, seed: K) -> Result<Option<K::Value>, JsonError> {
         match self.0.next() {
             Some((k, v)) => {
                 self.1 = Some(v);
@@ -1295,10 +1178,7 @@ impl<'de> de::MapAccess<'de> for MapIn {
             None => Ok(None),
         }
     }
-    fn next_value_seed<V: de::DeserializeSeed<'de>>(
-        &mut self,
-        seed: V,
-    ) -> Result<V::Value, JsonError> {
+    fn next_value_seed<V: de::DeserializeSeed<'de>>(&mut self, seed: V) -> Result<V::Value, JsonError> {
         seed.deserialize(self.1.take().unwrap_or_default())
     }
 }
@@ -1308,10 +1188,7 @@ struct EnumIn(String, Option<Value>);
 impl<'de> de::EnumAccess<'de> for EnumIn {
     type Error = JsonError;
     type Variant = VariantIn;
-    fn variant_seed<V: de::DeserializeSeed<'de>>(
-        self,
-        seed: V,
-    ) -> Result<(V::Value, VariantIn), JsonError> {
+    fn variant_seed<V: de::DeserializeSeed<'de>>(self, seed: V) -> Result<(V::Value, VariantIn), JsonError> {
         let name: de::value::StringDeserializer<JsonError> = self.0.into_deserializer();
         Ok((seed.deserialize(name)?, VariantIn(self.1)))
     }
@@ -1327,20 +1204,13 @@ impl<'de> de::VariantAccess<'de> for VariantIn {
             Some(_) => Err(error("a variant without a value was given one", 0)),
         }
     }
-    fn newtype_variant_seed<T: de::DeserializeSeed<'de>>(
-        self,
-        seed: T,
-    ) -> Result<T::Value, JsonError> {
+    fn newtype_variant_seed<T: de::DeserializeSeed<'de>>(self, seed: T) -> Result<T::Value, JsonError> {
         seed.deserialize(self.0.unwrap_or_default())
     }
     fn tuple_variant<V: Visitor<'de>>(self, _: usize, visitor: V) -> Result<V::Value, JsonError> {
         de::Deserializer::deserialize_any(self.0.unwrap_or_default(), visitor)
     }
-    fn struct_variant<V: Visitor<'de>>(
-        self,
-        _: &'static [&'static str],
-        visitor: V,
-    ) -> Result<V::Value, JsonError> {
+    fn struct_variant<V: Visitor<'de>>(self, _: &'static [&'static str], visitor: V) -> Result<V::Value, JsonError> {
         de::Deserializer::deserialize_any(self.0.unwrap_or_default(), visitor)
     }
 }

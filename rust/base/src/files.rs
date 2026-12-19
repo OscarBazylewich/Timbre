@@ -44,9 +44,7 @@ pub fn read(path: &Path) -> io::Result<String> {
 /// A file's text for a file you chose: one over `most` bytes is refused with its words.
 pub fn read_limited(path: &Path, most: usize) -> io::Result<String> {
     let mut raw = Vec::new();
-    File::open(path)?
-        .take(most as u64 + 1)
-        .read_to_end(&mut raw)?;
+    File::open(path)?.take(most as u64 + 1).read_to_end(&mut raw)?;
     if raw.len() > most {
         return Err(io::Error::other(format!(
             "the file is larger than {} MB, so it isn't a curve or an EQ file",
@@ -149,19 +147,14 @@ pub struct TextOptions {
 impl Default for TextOptions {
     /// textfile.write_atomic's defaults: UTF-8, CRLF line ends, refuse what can't be written.
     fn default() -> TextOptions {
-        TextOptions {
-            encoding: Encoding::Utf8,
-            newline: Newline::Crlf,
-            errors: Errors::Strict,
-        }
+        TextOptions { encoding: Encoding::Utf8, newline: Newline::Crlf, errors: Errors::Strict }
     }
 }
 
 /// Windows-1252's characters for the bytes 0x80 to 0x9F (0 where it has none).
 const CP1252_80_9F: [u32; 32] = [
-    0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039,
-    0x0152, 0, 0x017D, 0, 0, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC,
-    0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178,
+    0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0, 0,
+    0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0, 0x017E, 0x0178,
 ];
 
 fn single_byte(c: char, encoding: Encoding) -> Option<u8> {
@@ -173,10 +166,7 @@ fn single_byte(c: char, encoding: Encoding) -> Option<u8> {
             if cp < 0x80 || (0xA0..0x100).contains(&cp) {
                 Some(cp as u8)
             } else {
-                CP1252_80_9F
-                    .iter()
-                    .position(|&m| m == cp && m != 0)
-                    .map(|i| 0x80 + i as u8)
+                CP1252_80_9F.iter().position(|&m| m == cp && m != 0).map(|i| 0x80 + i as u8)
             }
         }
     }
@@ -205,16 +195,11 @@ pub fn encode(text: &str, opts: &TextOptions) -> io::Result<Vec<u8>> {
                 match (single_byte(c, enc), opts.errors) {
                     (Some(b), _) => out.push(b),
                     (None, Errors::Replace) => out.push(b'?'),
-                    (None, Errors::XmlCharRefReplace) => {
-                        out.extend_from_slice(format!("&#{};", c as u32).as_bytes())
-                    }
+                    (None, Errors::XmlCharRefReplace) => out.extend_from_slice(format!("&#{};", c as u32).as_bytes()),
                     (None, Errors::Strict) => {
                         return Err(io::Error::new(
                             io::ErrorKind::InvalidData,
-                            format!(
-                                "'{}' codec can't encode character {c:?} in position {at}",
-                                enc.name()
-                            ),
+                            format!("'{}' codec can't encode character {c:?} in position {at}", enc.name()),
                         ));
                     }
                 }
@@ -257,18 +242,13 @@ pub mod fault {
 
     pub fn cut(folder: &Path) -> Cut {
         let sizes = Sizes::default();
-        CUT.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push((folder.to_path_buf(), sizes.clone()));
+        CUT.lock().unwrap_or_else(|e| e.into_inner()).push((folder.to_path_buf(), sizes.clone()));
         ACTIVE.fetch_add(1, Ordering::SeqCst);
         Cut(folder.to_path_buf(), sizes)
     }
 
     pub fn other_drive(folder: &Path) -> OtherDrive {
-        OTHER_DRIVE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(folder.to_path_buf());
+        OTHER_DRIVE.lock().unwrap_or_else(|e| e.into_inner()).push(folder.to_path_buf());
         ACTIVE.fetch_add(1, Ordering::SeqCst);
         OtherDrive(folder.to_path_buf())
     }
@@ -276,10 +256,7 @@ pub mod fault {
     impl Drop for Cut {
         fn drop(&mut self) {
             let mut l = CUT.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(i) = l
-                .iter()
-                .position(|(f, s)| *f == self.0 && Arc::ptr_eq(s, &self.1))
-            {
+            if let Some(i) = l.iter().position(|(f, s)| *f == self.0 && Arc::ptr_eq(s, &self.1)) {
                 l.remove(i);
             }
             ACTIVE.fetch_sub(1, Ordering::SeqCst);
@@ -301,10 +278,7 @@ pub mod fault {
         let cuts = CUT.lock().unwrap_or_else(|e| e.into_inner());
         match cuts.iter().find(|(f, _)| super::inside(path, f)) {
             Some((_, sizes)) => {
-                sizes
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .push(written);
+                sizes.lock().unwrap_or_else(|e| e.into_inner()).push(written);
                 Err(io::Error::other("power cut (test)"))
             }
             None => Ok(()),
@@ -312,11 +286,7 @@ pub mod fault {
     }
 
     pub(super) fn across_drives(path: &Path) -> bool {
-        OTHER_DRIVE
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .any(|f| super::inside(path, f))
+        OTHER_DRIVE.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|f| super::inside(path, f))
     }
 }
 
@@ -378,11 +348,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
     guard::check(path, "write")?;
     let tmp = temporary(path);
     let done = (|| {
-        let mut f = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&tmp)?;
+        let mut f = OpenOptions::new().write(true).create(true).truncate(true).open(&tmp)?;
         f.write_all(bytes)?;
         if fault::ACTIVE.load(Ordering::SeqCst) > 0 {
             fault::power_cut(path, f.metadata()?.len())?;
@@ -409,10 +375,7 @@ pub fn write_json(path: &Path, value: &Value, indent: Option<usize>) -> io::Resu
     if let Some(folder) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
         make_folder(folder)?;
     }
-    let style = Style {
-        indent,
-        ..Style::COMPACT
-    };
+    let style = Style { indent, ..Style::COMPACT };
     write_text(path, &pyjson::dumps(value, &style), &TextOptions::default())
 }
 
@@ -425,11 +388,7 @@ pub fn copy_atomic(src: &Path, dst: &Path, tries: usize) -> io::Result<()> {
     let done = (|| {
         let mut from = File::open(src)?;
         let meta = from.metadata()?;
-        let mut to = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&tmp)?;
+        let mut to = OpenOptions::new().write(true).create(true).truncate(true).open(&tmp)?;
         let mut buf = vec![0u8; 1 << 20];
         loop {
             let n = from.read(&mut buf)?;
@@ -442,11 +401,7 @@ pub fn copy_atomic(src: &Path, dst: &Path, tries: usize) -> io::Result<()> {
             fault::power_cut(dst, to.metadata()?.len())?;
         }
         to.sync_all()?;
-        to.set_times(
-            fs::FileTimes::new()
-                .set_accessed(meta.accessed()?)
-                .set_modified(meta.modified()?),
-        )?;
+        to.set_times(fs::FileTimes::new().set_accessed(meta.accessed()?).set_modified(meta.modified()?))?;
         drop(to);
         if meta.permissions().readonly() {
             let mut perms = fs::metadata(&tmp)?.permissions();
@@ -574,11 +529,7 @@ pub fn set_times(path: &Path, accessed: SystemTime, modified: SystemTime) -> io:
     // (FILE_FLAG_BACKUP_SEMANTICS: Windows opens a folder only with it)
     #[cfg(windows)]
     std::os::windows::fs::OpenOptionsExt::custom_flags(&mut opts, 0x0200_0000);
-    opts.open(path)?.set_times(
-        fs::FileTimes::new()
-            .set_accessed(accessed)
-            .set_modified(modified),
-    )
+    opts.open(path)?.set_times(fs::FileTimes::new().set_accessed(accessed).set_modified(modified))
 }
 
 // ---------------------------------------------------------------- places and names
@@ -591,25 +542,14 @@ fn splitroot(p: &str) -> (&str, &str, &str) {
         if !after.starts_with('\\') {
             return ("", &p[..1], after);
         }
-        let start = if p
-            .get(..8)
-            .is_some_and(|s| s.eq_ignore_ascii_case("\\\\?\\UNC\\"))
-        {
-            8
-        } else {
-            2
-        };
+        let start = if p.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("\\\\?\\UNC\\")) { 8 } else { 2 };
         let Some(server_end) = p[start..].find('\\').map(|i| start + i) else {
             return (p, "", "");
         };
         let Some(share_end) = p[server_end + 1..].find('\\').map(|i| server_end + 1 + i) else {
             return (p, "", "");
         };
-        return (
-            &p[..share_end],
-            &p[share_end..share_end + 1],
-            &p[share_end + 1..],
-        );
+        return (&p[..share_end], &p[share_end..share_end + 1], &p[share_end + 1..]);
     }
     let mut chars = p.chars();
     if let (Some(first), Some(':')) = (chars.next(), chars.next())
@@ -655,12 +595,7 @@ fn normpath(path: &str) -> String {
 fn full_path_name(path: &str) -> Option<String> {
     #[link(name = "kernel32")]
     unsafe extern "system" {
-        fn GetFullPathNameW(
-            name: *const u16,
-            size: u32,
-            buffer: *mut u16,
-            file_part: *mut *mut u16,
-        ) -> u32;
+        fn GetFullPathNameW(name: *const u16, size: u32, buffer: *mut u16, file_part: *mut *mut u16) -> u32;
     }
     let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
     if wide[..wide.len() - 1].contains(&0) {
@@ -669,14 +604,9 @@ fn full_path_name(path: &str) -> Option<String> {
     let mut buffer = vec![0u16; 512];
     loop {
         // SAFETY: `wide` ends in a 0, the buffer holds as many units as said, and no file part is asked for.
-        let n = unsafe {
-            GetFullPathNameW(
-                wide.as_ptr(),
-                buffer.len() as u32,
-                buffer.as_mut_ptr(),
-                std::ptr::null_mut(),
-            )
-        } as usize;
+        let n =
+            unsafe { GetFullPathNameW(wide.as_ptr(), buffer.len() as u32, buffer.as_mut_ptr(), std::ptr::null_mut()) }
+                as usize;
         match n {
             0 => return None,
             // (the length without its 0 when it fit; the room needed, with its 0, when it didn't)
@@ -688,9 +618,7 @@ fn full_path_name(path: &str) -> Option<String> {
 
 #[cfg(not(windows))]
 fn full_path_name(path: &str) -> Option<String> {
-    std::path::absolute(path)
-        .ok()
-        .map(|f| f.to_string_lossy().into_owned())
+    std::path::absolute(path).ok().map(|f| f.to_string_lossy().into_owned())
 }
 
 /// os.path.normcase(os.path.abspath(p)): abspath is Windows' full path of normpath's (so "C:\inputs\" is
@@ -708,9 +636,9 @@ pub fn inside(path: &Path, folder: &Path) -> bool {
 }
 
 const RESERVED: &[&str] = &[
-    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM1", "COM2", "COM3", "COM4", "COM5",
-    "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8",
-    "LPT9", "COM¹", "COM²", "COM³", "LPT¹", "LPT²", "LPT³",
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "COM¹", "COM²", "COM³", "LPT¹",
+    "LPT²", "LPT³",
 ];
 
 /// What a cut name may not end in: "…A (" of "…A (2)", a dash or a comma left alone.
@@ -747,17 +675,9 @@ pub fn safe_name(name: &str, fallback: &str, max_len: usize, keep_ext: bool) -> 
     let cleaned: String = name
         .chars()
         .filter(|&c| !words::is_format(c))
-        .map(|c| {
-            if "<>:\"/\\|?*".contains(c) || (c as u32) < 0x20 {
-                '_'
-            } else {
-                c
-            }
-        })
+        .map(|c| if "<>:\"/\\|?*".contains(c) || (c as u32) < 0x20 { '_' } else { c })
         .collect();
-    let mut name = words::strip(&cleaned)
-        .trim_end_matches(['.', ' '])
-        .to_owned();
+    let mut name = words::strip(&cleaned).trim_end_matches(['.', ' ']).to_owned();
     if reserved(&name) {
         name.insert(0, '_');
     }
@@ -770,13 +690,7 @@ pub fn safe_name(name: &str, fallback: &str, max_len: usize, keep_ext: bool) -> 
         let room = max_len - ext.chars().count();
         let mut cut = cut_to(&chars, room);
         if cut.is_empty() {
-            let fb: Vec<char> = if fallback.is_empty() {
-                "file"
-            } else {
-                fallback
-            }
-            .chars()
-            .collect();
+            let fb: Vec<char> = if fallback.is_empty() { "file" } else { fallback }.chars().collect();
             cut = cut_to(&fb, room);
         }
         if reserved(&format!("{cut}{ext}")) {
@@ -785,11 +699,7 @@ pub fn safe_name(name: &str, fallback: &str, max_len: usize, keep_ext: bool) -> 
         }
         name = format!("{cut}{ext}");
     }
-    if name.is_empty() {
-        fallback.to_owned()
-    } else {
-        name
-    }
+    if name.is_empty() { fallback.to_owned() } else { name }
 }
 
 // ---------------------------------------------------------------- JSON files of yours
@@ -815,10 +725,7 @@ impl Kind {
     }
 
     fn holds(self, v: &Value) -> bool {
-        matches!(
-            (self, v),
-            (Kind::List, Value::List(_)) | (Kind::Dict, Value::Dict(_))
-        )
+        matches!((self, v), (Kind::List, Value::List(_)) | (Kind::Dict, Value::Dict(_)))
     }
 }
 
@@ -854,34 +761,19 @@ pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
     }
     replace(path, &bad)?;
     log::say(&set_aside_log_line(path, &bad));
-    SET_ASIDE
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .push((path.to_path_buf(), bad.clone()));
+    SET_ASIDE.lock().unwrap_or_else(|e| e.into_inner()).push((path.to_path_buf(), bad.clone()));
     Ok(bad)
 }
 
 /// The log's line of one set_aside.
 pub fn set_aside_log_line(path: &Path, bad: &Path) -> String {
-    format!(
-        "{} couldn't be read: it is kept as {} and a new one is started.",
-        path.display(),
-        bad.display()
-    )
+    format!("{} couldn't be read: it is kept as {} and a new one is started.", path.display(), bad.display())
 }
 
 /// The words of one set_aside for the person (the EQ part's files; the switcher's settings have their own).
 pub fn set_aside_words(path: &Path, bad: &Path) -> String {
-    let name = |p: &Path| {
-        p.file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default()
-    };
-    format!(
-        "Couldn't read {}. Backed up as {} and created a new file.",
-        name(path),
-        name(bad)
-    )
+    let name = |p: &Path| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    format!("Couldn't read {}. Backed up as {} and created a new file.", name(path), name(bad))
 }
 
 /// The (file, copy) pairs set aside since they were last taken.
@@ -900,9 +792,6 @@ pub fn take_set_aside_files_under(folder: &Path) -> Vec<(PathBuf, PathBuf)> {
 
 /// What set_aside said since it was last asked, as one text ("" when nothing).
 pub fn take_set_aside() -> String {
-    let words: Vec<String> = take_set_aside_files()
-        .iter()
-        .map(|(p, b)| set_aside_words(p, b))
-        .collect();
+    let words: Vec<String> = take_set_aside_files().iter().map(|(p, b)| set_aside_words(p, b)).collect();
     words.join(" ")
 }

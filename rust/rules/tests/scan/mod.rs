@@ -37,9 +37,7 @@ pub fn files_under(dir: &Path, exts: &[&str], skip: &[&str]) -> Vec<PathBuf> {
                     todo.push(path);
                 }
             } else if exts.contains(&"")
-                || path
-                    .extension()
-                    .is_some_and(|e| exts.contains(&e.to_string_lossy().to_lowercase().as_str()))
+                || path.extension().is_some_and(|e| exts.contains(&e.to_string_lossy().to_lowercase().as_str()))
             {
                 out.push(path);
             }
@@ -68,10 +66,7 @@ pub fn rel(path: &Path) -> String {
 
 /// The lines of Rust or TypeScript code with their numbers, comment lines (//, ///, //!) left out.
 pub fn code_lines(text: &str) -> impl Iterator<Item = (usize, &str)> {
-    text.lines()
-        .enumerate()
-        .map(|(n, l)| (n + 1, l))
-        .filter(|(_, l)| !l.trim_start().starts_with("//"))
+    text.lines().enumerate().map(|(n, l)| (n + 1, l)).filter(|(_, l)| !l.trim_start().starts_with("//"))
 }
 
 // ---------------------------------------------------------------- use lines, in every form
@@ -178,20 +173,11 @@ fn tokens(text: &str) -> Vec<(usize, Tok)> {
             };
         } else if word_char(ch) && !ch.is_ascii_digit() {
             // (r"…", r#"…"#, b"…", br"…", c"…", cr"…", b'…' and r#name start like names)
-            let prefix_end = i + c[i..]
-                .iter()
-                .take(2)
-                .take_while(|p| matches!(p, 'r' | 'b' | 'c'))
-                .count();
+            let prefix_end = i + c[i..].iter().take(2).take_while(|p| matches!(p, 'r' | 'b' | 'c')).count();
             let prefix: String = c[i..prefix_end].iter().collect();
             let hashes = c[prefix_end..].iter().take_while(|&&h| h == '#').count();
             if matches!(prefix.as_str(), "b" | "c" | "br" | "cr" | "r") && at(prefix_end) == '"' {
-                i = string_end(
-                    &c,
-                    prefix_end + 1,
-                    prefix.contains('r').then_some(0),
-                    &mut line,
-                );
+                i = string_end(&c, prefix_end + 1, prefix.contains('r').then_some(0), &mut line);
             } else if prefix.ends_with('r') && hashes > 0 && at(prefix_end + hashes) == '"' {
                 i = string_end(&c, prefix_end + hashes + 1, Some(hashes), &mut line);
             } else if prefix == "b" && at(i + 1) == '\'' {
@@ -204,10 +190,7 @@ fn tokens(text: &str) -> Vec<(usize, Tok)> {
                     j += 1;
                 }
                 let name: String = c[start..j].iter().collect();
-                out.push((
-                    line,
-                    Tok::Word(if raw { format!("r#{name}") } else { name }),
-                ));
+                out.push((line, Tok::Word(if raw { format!("r#{name}") } else { name })));
                 i = j;
             }
         } else if ch.is_ascii_digit() {
@@ -248,10 +231,7 @@ pub fn imports(text: &str) -> Vec<Import> {
 /// One tree of a `use` from `toks[*i]`: a path, then a glob, a group of trees, or the path's own name (renamed or
 /// not).
 fn use_tree(toks: &[(usize, Tok)], i: &mut usize, prefix: &[String], out: &mut Vec<Import>) {
-    let sym = |i: usize, s: &str| {
-        toks.get(i)
-            .is_some_and(|(_, t)| *t == Tok::Sym(s.to_owned()))
-    };
+    let sym = |i: usize, s: &str| toks.get(i).is_some_and(|(_, t)| *t == Tok::Sym(s.to_owned()));
     let mut path = prefix.to_vec();
     let mut line = toks.get(*i).map_or(0, |t| t.0);
     if sym(*i, "::") {
@@ -270,11 +250,7 @@ fn use_tree(toks: &[(usize, Tok)], i: &mut usize, prefix: &[String], out: &mut V
             }
             Some((l, Tok::Sym(s))) if s == "*" => {
                 path.push("*".to_owned());
-                out.push(Import {
-                    line: *l,
-                    path,
-                    alias: None,
-                });
+                out.push(Import { line: *l, path, alias: None });
                 *i += 1;
                 return;
             }
@@ -296,10 +272,7 @@ fn use_tree(toks: &[(usize, Tok)], i: &mut usize, prefix: &[String], out: &mut V
         }
     }
     let mut alias = None;
-    if toks
-        .get(*i)
-        .is_some_and(|(_, t)| *t == Tok::Word("as".to_owned()))
-    {
+    if toks.get(*i).is_some_and(|(_, t)| *t == Tok::Word("as".to_owned())) {
         *i += 1;
         if let Some((l, Tok::Word(a))) = toks.get(*i) {
             alias = Some(a.clone());
@@ -323,11 +296,7 @@ fn parts(import: &Import) -> Vec<&str> {
 fn found_in(text: &str, words: &[&str], lower: bool) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     for (n, line) in code_lines(text) {
-        let line = if lower {
-            line.to_lowercase()
-        } else {
-            line.to_owned()
-        };
+        let line = if lower { line.to_lowercase() } else { line.to_owned() };
         for w in words {
             if line.contains(w) {
                 out.push((n, (*w).to_owned()));
@@ -343,13 +312,7 @@ fn found_in(text: &str, words: &[&str], lower: bool) -> Vec<(usize, String)> {
 /// version" or "name version (source)", one a line or several).
 fn add_dependencies(entries: &str, packages: &mut [(String, Vec<String>)]) {
     for entry in entries.split(',') {
-        let dep = entry
-            .trim()
-            .trim_matches('"')
-            .split(' ')
-            .next()
-            .unwrap_or("")
-            .to_lowercase();
+        let dep = entry.trim().trim_matches('"').split(' ').next().unwrap_or("").to_lowercase();
         if let (Some(last), false) = (packages.last_mut(), dep.is_empty()) {
             last.1.push(dep);
         }
@@ -379,24 +342,15 @@ pub fn lock_packages(lock: &str) -> Vec<(String, Vec<String>)> {
 /// The crates of the Linux web view (wry's, WebKitGTK's): the JavaScriptCore packages they use are the page's own
 /// engine on Linux (wry asks for them on Linux only, and Cargo.lock lists every system's packages), never code the
 /// app's Rust calls.
-pub const LINUX_WEB_VIEW: &[&str] = &[
-    "wry",
-    "webkit2gtk",
-    "webkit2gtk-sys",
-    "javascriptcore-rs",
-    "javascriptcore-rs-sys",
-];
+pub const LINUX_WEB_VIEW: &[&str] =
+    &["wry", "webkit2gtk", "webkit2gtk-sys", "javascriptcore-rs", "javascriptcore-rs-sys"];
 
 /// The packages of a Cargo.lock that are JavaScript engines (js_engine_name): with one, the old code could run again
 /// under another name. A JavaScriptCore package that only the Linux web view uses is the page's, and isn't counted.
 pub fn js_engines(lock: &str) -> Vec<String> {
     let packages = lock_packages(lock);
     let users = |name: &str| -> Vec<&str> {
-        packages
-            .iter()
-            .filter(|(_, deps)| deps.iter().any(|d| d == name))
-            .map(|(n, _)| n.as_str())
-            .collect()
+        packages.iter().filter(|(_, deps)| deps.iter().any(|d| d == name)).map(|(n, _)| n.as_str()).collect()
     };
     packages
         .iter()
@@ -404,9 +358,7 @@ pub fn js_engines(lock: &str) -> Vec<String> {
         .filter(|n| js_engine_name(n))
         .filter(|n| {
             let users = users(n);
-            !(n.starts_with("javascriptcore")
-                && !users.is_empty()
-                && users.iter().all(|u| LINUX_WEB_VIEW.contains(u)))
+            !(n.starts_with("javascriptcore") && !users.is_empty() && users.iter().all(|u| LINUX_WEB_VIEW.contains(u)))
         })
         .cloned()
         .collect()
@@ -487,12 +439,7 @@ pub const SQUIG_NAMES: &[&str] = &[
 ];
 
 /// squig.link's file names and its folder's path, found anywhere in a line.
-pub const SQUIG_PLACES: &[&str] = &[
-    "equalizer.js",
-    "graphtool_parts",
-    "eq/vendor",
-    "vendor/squiglink",
-];
+pub const SQUIG_PLACES: &[&str] = &["equalizer.js", "graphtool_parts", "eq/vendor", "vendor/squiglink"];
 
 /// The lines of a file (any kind: Rust, the page, the built page) that hold squig.link's names or path (any case;
 /// "\" and "\\" read as "/", as a path is written in Rust text).
@@ -500,10 +447,7 @@ pub fn squig_findings(text: &str) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     for (n, line) in text.lines().enumerate() {
         let l = line.to_lowercase().replace("\\\\", "/").replace('\\', "/");
-        for name in l
-            .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .filter(|t| SQUIG_NAMES.contains(t))
-        {
+        for name in l.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).filter(|t| SQUIG_NAMES.contains(t)) {
             out.push((n + 1, name.to_owned()));
         }
         for w in SQUIG_PLACES {
@@ -548,25 +492,15 @@ pub fn outside_includes(text: &str, file: &Path, crate_dir: &Path) -> Vec<(usize
     let mut out = Vec::new();
     let folder = file.parent().unwrap_or(crate_dir);
     for (n, line) in code_lines(text) {
-        for mac in [
-            "include_str!(",
-            "include_bytes!(",
-            "include!(",
-            "#[path =",
-            "#![path =",
-        ] {
+        for mac in ["include_str!(", "include_bytes!(", "include!(", "#[path =", "#![path ="] {
             let mut from = 0;
             while let Some(at) = line[from..].find(mac) {
                 let arg = &line[from + at + mac.len()..];
                 from += at + mac.len();
                 let target = if let Some(p) = literal(arg) {
                     Some(normalize(&folder.join(p)))
-                } else if let Some(rest) = arg
-                    .trim_start()
-                    .strip_prefix("concat!(env!(\"CARGO_MANIFEST_DIR\"),")
-                {
-                    literal(rest)
-                        .map(|p| normalize(&crate_dir.join(p.trim_start_matches(['/', '\\']))))
+                } else if let Some(rest) = arg.trim_start().strip_prefix("concat!(env!(\"CARGO_MANIFEST_DIR\"),") {
+                    literal(rest).map(|p| normalize(&crate_dir.join(p.trim_start_matches(['/', '\\']))))
                 } else if arg.trim_start().starts_with("concat!(env!(\"OUT_DIR\")") {
                     continue;
                 } else {
@@ -609,20 +543,14 @@ pub fn page_imports_outside(text: &str, file: &Path, web_dir: &Path) -> Vec<(usi
             while let Some(at) = line[from..].find(key) {
                 let rest = line[from + at + key.len()..].trim_start();
                 from += at + key.len();
-                let Some(q) = rest
-                    .chars()
-                    .next()
-                    .filter(|c| matches!(c, '"' | '\'' | '`'))
-                else {
+                let Some(q) = rest.chars().next().filter(|c| matches!(c, '"' | '\'' | '`')) else {
                     continue;
                 };
                 let Some(end) = rest[1..].find(q) else {
                     continue;
                 };
                 let spec = &rest[1..1 + end];
-                if spec.starts_with('.')
-                    && !normalize(&folder.join(spec)).starts_with(normalize(web_dir))
-                {
+                if spec.starts_with('.') && !normalize(&folder.join(spec)).starts_with(normalize(web_dir)) {
                     out.push((n, format!("{spec} is outside web\\")));
                 }
             }
@@ -814,15 +742,8 @@ pub const WINSYS_WORDS: &[&str] = &[
 ];
 /// Starting a program: winsys's (and the runner's: it runs cargo, npm and the e2e tests).
 pub const PROGRAM_WORDS: &[&str] = &["Command::new(", "process::Command"];
-pub const WINSYS_CRATES: &[&str] = &[
-    "windows-registry",
-    "winreg",
-    "open",
-    "opener",
-    "webbrowser",
-    "tauri-plugin-shell",
-    "tauri-plugin-opener",
-];
+pub const WINSYS_CRATES: &[&str] =
+    &["windows-registry", "winreg", "open", "opener", "webbrowser", "tauri-plugin-shell", "tauri-plugin-opener"];
 
 pub fn winsys_calls(text: &str) -> Vec<(usize, String)> {
     found_in(text, WINSYS_WORDS, false)
@@ -856,12 +777,7 @@ pub fn known_folders_and_apo_key(text: &str) -> Vec<(usize, String)> {
         false,
     );
     for (n, line) in code_lines(text) {
-        if line
-            .to_lowercase()
-            .replace("\\\\", "/")
-            .replace('\\', "/")
-            .contains("software/equalizerapo")
-        {
+        if line.to_lowercase().replace("\\\\", "/").replace('\\', "/").contains("software/equalizerapo") {
             out.push((n, "Equalizer APO's registry key".to_owned()));
         }
     }
@@ -896,16 +812,7 @@ pub const FOLDER_VARIABLES: &[&str] = &[
 /// the home and TEMP: only base::places turns them into folders, from a copy a test can give its stand-ins. In a
 /// test the process keeps your real variables, so any other reader would reach your real folders.
 pub fn folder_variables(text: &str) -> Vec<(usize, String)> {
-    let mut out = found_in(
-        text,
-        &[
-            "env::vars(",
-            "env::vars_os(",
-            "env::home_dir",
-            "env::temp_dir",
-        ],
-        false,
-    );
+    let mut out = found_in(text, &["env::vars(", "env::vars_os(", "env::home_dir", "env::temp_dir"], false);
     for (n, line) in code_lines(text) {
         for call in ["var(", "var_os("] {
             let mut from = 0;
@@ -940,9 +847,7 @@ pub fn guard_setups(text: &str) -> Vec<(usize, String)> {
     // (by the module's name, as the calls above: base::guard, or a path to it written otherwise)
     for import in imports(text) {
         let what = match parts(&import).as_slice() {
-            [.., "guard"] if import.alias.as_deref().is_some_and(|a| a != "guard") => {
-                "the guard under another name"
-            }
+            [.., "guard"] if import.alias.as_deref().is_some_and(|a| a != "guard") => "the guard under another name",
             [.., "guard", "*"] => "*",
             [.., "guard", call] if CALLS.contains(call) => *call,
             _ => continue,
@@ -957,18 +862,9 @@ pub fn guard_setups(text: &str) -> Vec<(usize, String)> {
 /// A test that changes the process's variables or current folder (tests run side by side in threads): the calls,
 /// and the functions imported in any form of `use` (renamed, a call by the new name is no longer seen).
 pub fn env_or_cwd_changes(text: &str) -> Vec<(usize, String)> {
-    let mut out = found_in(
-        text,
-        &["set_var(", "remove_var(", "set_current_dir("],
-        false,
-    );
+    let mut out = found_in(text, &["set_var(", "remove_var(", "set_current_dir("], false);
     for import in imports(text) {
-        if let [
-            "std",
-            "env",
-            name @ ("set_var" | "remove_var" | "set_current_dir"),
-        ] = parts(&import).as_slice()
-        {
+        if let ["std", "env", name @ ("set_var" | "remove_var" | "set_current_dir")] = parts(&import).as_slice() {
             out.push((import.line, format!("use std::env::{name}")));
         }
     }
@@ -1016,19 +912,13 @@ pub fn remote_content(text: &str) -> Vec<(usize, String)> {
     };
     for (n, line) in code_lines(text) {
         let l = line.to_lowercase();
-        for w in [
-            "xmlhttprequest",
-            "new websocket(",
-            "sendbeacon(",
-            "new eventsource(",
-        ] {
+        for w in ["xmlhttprequest", "new websocket(", "sendbeacon(", "new eventsource("] {
             if l.contains(w) {
                 out.push((n, w.to_owned()));
             }
         }
         // ("from " only in an import or export line: words such as "measured from https://…" are a link's text)
-        let module_line =
-            l.trim_start().starts_with("import") || l.trim_start().starts_with("export");
+        let module_line = l.trim_start().starts_with("import") || l.trim_start().starts_with("export");
         for key in ["url(", "@import ", "fetch(", "import(", "from "] {
             if key == "from " && !module_line {
                 continue;
@@ -1050,11 +940,8 @@ pub fn remote_content(text: &str) -> Vec<(usize, String)> {
             let tag = &l[tag_start..end];
             from = end.min(l.len());
             let name = tag.split_whitespace().next().unwrap_or("");
-            if [
-                "script", "link", "img", "iframe", "video", "audio", "source", "object", "embed",
-                "image",
-            ]
-            .contains(&name)
+            if ["script", "link", "img", "iframe", "video", "audio", "source", "object", "embed", "image"]
+                .contains(&name)
             {
                 for attr in ["src=", "href=", "data=", "srcset="] {
                     if let Some(i) = tag.find(attr)
@@ -1082,19 +969,13 @@ pub fn csp_problems(csp: &str) -> Vec<String> {
         let mut parts = directive.split_whitespace();
         let Some(name) = parts.next() else { continue };
         // (these take words, not sources)
-        if matches!(
-            name.to_lowercase().as_str(),
-            "sandbox" | "trusted-types" | "require-trusted-types-for"
-        ) {
+        if matches!(name.to_lowercase().as_str(), "sandbox" | "trusted-types" | "require-trusted-types-for") {
             continue;
         }
         for source in parts {
             let s = source.to_lowercase();
             let ours = s.starts_with('\'')
-                || matches!(
-                    s.as_str(),
-                    "http://ipc.localhost" | "ipc:" | "data:" | "blob:" | "asset:" | "tauri:"
-                );
+                || matches!(s.as_str(), "http://ipc.localhost" | "ipc:" | "data:" | "blob:" | "asset:" | "tauri:");
             if !ours {
                 out.push(format!("{name} {source}"));
             }
@@ -1108,11 +989,7 @@ pub fn csp_problems(csp: &str) -> Vec<String> {
 /// Lines with the typographic apostrophe (U+2019): the app's texts write a plain one (Couldn't, isn't), so the same
 /// word looks the same in every message.
 pub fn typographic_apostrophes(text: &str) -> Vec<usize> {
-    text.lines()
-        .enumerate()
-        .filter(|(_, l)| l.contains('\u{2019}'))
-        .map(|(n, _)| n + 1)
-        .collect()
+    text.lines().enumerate().filter(|(_, l)| l.contains('\u{2019}')).map(|(n, _)| n + 1).collect()
 }
 
 /// A control character (a \b or \f a shell wrote as one): any byte below 32 but tab, line feed and carriage return.
@@ -1134,10 +1011,7 @@ pub fn invisible_characters(text: &str) -> Vec<(usize, &'static str)> {
         ('\u{2028}', "a line separator"),
         ('\u{2029}', "a paragraph separator"),
         ('\u{200B}', "a zero-width space"),
-        (
-            '\u{FEFF}',
-            "a byte-order mark (at the start of a .bat file, cmd reads it as part of the first command)",
-        ),
+        ('\u{FEFF}', "a byte-order mark (at the start of a .bat file, cmd reads it as part of the first command)"),
     ];
     let mut out = Vec::new();
     for (n, line) in text.split('\n').enumerate() {

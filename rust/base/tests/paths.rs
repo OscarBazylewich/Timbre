@@ -33,10 +33,7 @@ fn your_files_documents_or_chosen_folder() {
     let mut c = checks();
     let top = session().folder("your files");
     let prog = copy_of_the_program(&top);
-    let env = Env::from_pairs([(
-        "AUTOEQSTUDIO_DOCUMENTS",
-        top.join("docs").to_string_lossy().into_owned(),
-    )]);
+    let env = Env::from_pairs([("AUTOEQSTUDIO_DOCUMENTS", top.join("docs").to_string_lossy().into_owned())]);
     let first = Places::locate(&env, &prog.join("app"), &prog, &StandIns::default());
     files::make_folder(&prog.join("data")).unwrap();
     let settings = format!(
@@ -46,11 +43,7 @@ fn your_files_documents_or_chosen_folder() {
             &Default::default()
         )
     );
-    files::write_atomic(
-        &prog.join("data").join("settings.json"),
-        settings.as_bytes(),
-    )
-    .unwrap();
+    files::write_atomic(&prog.join("data").join("settings.json"), settings.as_bytes()).unwrap();
     let chosen = Places::locate(&env, &prog.join("app"), &prog, &StandIns::default());
     let docs = top.join("docs").join("AutoEQ Studio");
     c.check(
@@ -92,31 +85,11 @@ fn installed_copy_places() {
     let wrong: Vec<(&str, PathBuf, PathBuf)> = [
         ("root", p.root.clone(), docs.join("AutoEQ Studio")),
         ("data", p.data.clone(), roam.join("AutoEQ Studio")),
-        (
-            "log",
-            p.log.clone(),
-            roam.join("AutoEQ Studio").join("app.log"),
-        ),
-        (
-            "cache",
-            p.cache.clone(),
-            local.join("AutoEQ Studio").join("cache"),
-        ),
-        (
-            "downloads",
-            p.downloads.clone(),
-            local.join("AutoEQ Studio").join("downloads"),
-        ),
-        (
-            "targets",
-            p.targets.clone(),
-            docs.join("AutoEQ Studio").join("Targets"),
-        ),
-        (
-            "eqdata",
-            p.eq_data.clone(),
-            roam.join("AutoEQ Studio").join("eq"),
-        ),
+        ("log", p.log.clone(), roam.join("AutoEQ Studio").join("app.log")),
+        ("cache", p.cache.clone(), local.join("AutoEQ Studio").join("cache")),
+        ("downloads", p.downloads.clone(), local.join("AutoEQ Studio").join("downloads")),
+        ("targets", p.targets.clone(), docs.join("AutoEQ Studio").join("Targets")),
+        ("eqdata", p.eq_data.clone(), roam.join("AutoEQ Studio").join("eq")),
         ("old", p.old_app("EQ Switcher"), top.join("EQ Switcher")),
         ("seed", p.seed.clone(), prog.join("first-start")),
     ]
@@ -140,10 +113,7 @@ fn test_build_own_folders_channel_and_mutex() {
     let top = session().folder("test build");
     let (prog, env) = installed(&top);
     files::write_atomic(&prog.join("app").join("test-build.txt"), b"test").unwrap();
-    let apo_in_registry = StandIns {
-        apo: Some((r"Q:\APO".to_owned(), None)),
-        ..Default::default()
-    };
+    let apo_in_registry = StandIns { apo: Some((r"Q:\APO".to_owned(), None)), ..Default::default() };
     let p = Places::locate(&env, &prog.join("app"), &prog, &apo_in_registry);
     c.check(
         "installed: a test build has its own folders, running channel and mutex, and no Equalizer APO unless a test \
@@ -183,10 +153,7 @@ fn folders_fixed_at_start() {
     // (a folder for your files chosen while the app runs counts after the restart that Settings makes)
     let top = session().folder("fixed at start");
     let prog = copy_of_the_program(&top);
-    let env = Env::from_pairs([(
-        "AUTOEQSTUDIO_DOCUMENTS",
-        top.join("docs").to_string_lossy().into_owned(),
-    )]);
+    let env = Env::from_pairs([("AUTOEQSTUDIO_DOCUMENTS", top.join("docs").to_string_lossy().into_owned())]);
     let at_start = Places::locate(&env, &prog.join("app"), &prog, &StandIns::default());
     let kept = at_start.clone();
     let chosen = base::pyjson::dumps(
@@ -202,7 +169,9 @@ fn folders_fixed_at_start() {
     let restarted = Places::locate(&env, &prog.join("app"), &prog, &StandIns::default());
     c.check(
         "places: the folders are fixed when the app starts; a folder chosen later counts after the restart",
-        at_start == kept && same(&at_start.root, &top.join("docs").join("AutoEQ Studio")) && same(&restarted.root, &top.join("new")),
+        at_start == kept
+            && same(&at_start.root, &top.join("docs").join("AutoEQ Studio"))
+            && same(&restarted.root, &top.join("new")),
         &(at_start.root, restarted.root),
     );
 }
@@ -212,28 +181,20 @@ fn version_line_and_older_apps() {
     let mut c = checks();
     let top = session().folder("version");
     let prog = copy_of_the_program(&top);
-    let env = Env::from_pairs([(
-        "USERPROFILE",
-        top.join("home").to_string_lossy().into_owned(),
-    )]);
+    let env = Env::from_pairs([("USERPROFILE", top.join("home").to_string_lossy().into_owned())]);
     let portable = Places::locate(&env, &prog.join("app"), &prog, &StandIns::default());
     files::write_atomic(&prog.join("app").join("installed.txt"), b"installed").unwrap();
     let inst = Places::locate(&env, &prog.join("app"), &prog, &StandIns::default());
     c.check(
         "settings: the version line says installed, or portable with the program's folder",
         inst.version_line("2.0.0") == "Version 2.0.0 · installed"
-            && portable.version_line("2.0.0")
-                == format!("Version 2.0.0 · portable ({})", prog.display()),
+            && portable.version_line("2.0.0") == format!("Version 2.0.0 · portable ({})", prog.display()),
         &(inst.version_line("2.0.0"), portable.version_line("2.0.0")),
     );
     // (paths.old_app looks now: an older app's folder beside the program counts once it is there)
     let before = portable.old_app("AutoEQ Local");
     files::make_folder(&top.join("AutoEQ Local").join("data")).unwrap();
-    files::write_atomic(
-        &top.join("AutoEQ Local").join("data").join("settings.json"),
-        b"{}",
-    )
-    .unwrap();
+    files::write_atomic(&top.join("AutoEQ Local").join("data").join("settings.json"), b"{}").unwrap();
     let after = portable.old_app("AutoEQ Local");
     c.check(
         "places: an older app is looked for beside the program when its folder is there, else in your Downloads; AutoEQ \
@@ -267,15 +228,15 @@ fn stand_in_folders_keep_tests_off_the_real_ones() {
             .bring_over_allowed(),
         &p,
     );
-    let no_downloads_var =
-        Env::from_pairs([("AUTOEQSTUDIO_ROOT", s.studio.to_string_lossy().into_owned())]);
+    let no_downloads_var = Env::from_pairs([("AUTOEQSTUDIO_ROOT", s.studio.to_string_lossy().into_owned())]);
     let plain = Env::from_pairs([("USERPROFILE", s.home.to_string_lossy().into_owned())]);
     let as_test_copy = Places::locate(&no_downloads_var, &s.studio.join("app"), &s.studio, &sys);
     let as_installed_app = Places::locate(&plain, &s.studio.join("app"), &s.studio, &sys);
     c.check(
         "places: the picture wait looks at AUTOEQSTUDIO_DOWNLOADS, at nothing for a test copy without it, else at the \
          Downloads folder Windows gives",
-        as_test_copy.wait_downloads(&sys).is_none() && as_installed_app.wait_downloads(&sys).is_some_and(|d| same(&d, &s.downloads)),
+        as_test_copy.wait_downloads(&sys).is_none()
+            && as_installed_app.wait_downloads(&sys).is_some_and(|d| same(&d, &s.downloads)),
         &(as_test_copy.wait_downloads(&sys), as_installed_app.wait_downloads(&sys)),
     );
 }

@@ -34,8 +34,7 @@ mod session;
 pub use checks::{Checks, checks, short};
 pub use cut::{Cut, other_drive, power_cut, saved_under_cut, snapshot};
 pub use session::{
-    KEEP_VAR, KEPT, NO_OWNER_AFTER, PREFIX, Session, StandIns, mark_kept, owner_line, session,
-    sweep_stale,
+    KEEP_VAR, KEPT, NO_OWNER_AFTER, PREFIX, Session, StandIns, mark_kept, owner_line, session, sweep_stale,
 };
 
 /// The stand-in Equalizer APO folder's files, byte for byte as tests\helpers\apo.py has them.
@@ -95,35 +94,16 @@ pub fn max_workers() -> usize {
 
 /// A clock fixed at this local date and time, for what a test stores (its seconds since 1970 counted as if the
 /// time were UTC: tests compare the stamps, never the time zone).
-pub fn clock_at(
-    year: i32,
-    month: u32,
-    day: u32,
-    hour: u32,
-    minute: u32,
-    second: u32,
-) -> Arc<FixedClock> {
+pub fn clock_at(year: i32, month: u32, day: u32, hour: u32, minute: u32, second: u32) -> Arc<FixedClock> {
     // (days from 1970-01-01 to the date, by the proleptic Gregorian calendar's rule)
-    let (y, m) = if month <= 2 {
-        (i64::from(year) - 1, month + 9)
-    } else {
-        (i64::from(year), month - 3)
-    };
+    let (y, m) = if month <= 2 { (i64::from(year) - 1, month + 9) } else { (i64::from(year), month - 3) };
     let era = y.div_euclid(400);
     let year_of_era = y - era * 400;
     let day_of_year = (153 * i64::from(m) + 2) / 5 + i64::from(day) - 1;
     let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
     let days = era * 146_097 + day_of_era - 719_468;
     let unix = days * 86_400 + i64::from(hour * 3600 + minute * 60 + second);
-    Arc::new(FixedClock(Moment {
-        unix: unix as f64,
-        year,
-        month,
-        day,
-        hour,
-        minute,
-        second,
-    }))
+    Arc::new(FixedClock(Moment { unix: unix as f64, year, month, day, hour, minute, second }))
 }
 
 /// A stand-in for Windows' text reader that knows the true words of a picture (the look-alikes' truth): it answers
@@ -132,26 +112,19 @@ pub struct TruthReader(pub Option<Vec<Word>>);
 
 impl TextReader for TruthReader {
     fn words(&self, _rgb: &[u8], _width: u32, _height: u32) -> Result<Vec<Word>, ReadError> {
-        self.0.clone().ok_or_else(|| {
-            ReadError::Unavailable("Windows OCR unavailable (a stand-in)".to_owned())
-        })
+        self.0.clone().ok_or_else(|| ReadError::Unavailable("Windows OCR unavailable (a stand-in)".to_owned()))
     }
 }
 
 /// A recorded fixture file (JSON as the recorders write it), read once per test binary and kept.
 pub fn fixture(path: &Path) -> &'static Value {
     static READ: OnceLock<Mutex<HashMap<PathBuf, &'static Value>>> = OnceLock::new();
-    let mut read = READ
-        .get_or_init(Default::default)
-        .lock()
-        .unwrap_or_else(|e| e.into_inner());
+    let mut read = READ.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
     if let Some(v) = read.get(path) {
         return v;
     }
-    let text =
-        base::files::read(path).unwrap_or_else(|e| panic!("the fixture {}: {e}", path.display()));
-    let value =
-        pyjson::loads(&text).unwrap_or_else(|e| panic!("the fixture {}: {e}", path.display()));
+    let text = base::files::read(path).unwrap_or_else(|e| panic!("the fixture {}: {e}", path.display()));
+    let value = pyjson::loads(&text).unwrap_or_else(|e| panic!("the fixture {}: {e}", path.display()));
     let kept: &'static Value = Box::leak(Box::new(value));
     read.insert(path.to_path_buf(), kept);
     kept

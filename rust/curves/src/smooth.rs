@@ -6,9 +6,12 @@
 
 use std::sync::{Arc, Mutex};
 
+/// The smoothings kept, each under its (level, scale) as bits.
+type Kept = Vec<((u64, u64), Arc<Smoother>)>;
+
 /// The smoothing over the grid for a level and scale, made once and kept (the few last ones used).
 pub fn for_grid(level: f64, scale: f64) -> Arc<Smoother> {
-    static KEPT: Mutex<Vec<((u64, u64), Arc<Smoother>)>> = Mutex::new(Vec::new());
+    static KEPT: Mutex<Kept> = Mutex::new(Vec::new());
     let key = (level.to_bits(), scale.to_bits());
     let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some((_, s)) = kept.iter().find(|(k, _)| *k == key) {
@@ -39,7 +42,14 @@ impl Smoother {
     pub fn new(freqs: &[f64], level: f64, scale: f64) -> Smoother {
         let n = freqs.len();
         if level == 0.0 || n < 3 {
-            return Smoother { off: true, inv_h: vec![], weight_sq: vec![], diag: vec![], below1: vec![], below2: vec![] };
+            return Smoother {
+                off: true,
+                inv_h: vec![],
+                weight_sq: vec![],
+                diag: vec![],
+                below1: vec![],
+                below2: vec![],
+            };
         }
         let x: Vec<f64> = freqs.iter().map(|f| f.ln()).collect();
         let h: Vec<f64> = x.windows(2).map(|p| p[1] - p[0]).collect();
@@ -105,7 +115,8 @@ impl Smoother {
         let m = self.diag.len();
         let ih = &self.inv_h;
         // b = Q'y
-        let mut c: Vec<f64> = (0..m).map(|r| ih[r] * y[r] - (ih[r + 1] + ih[r]) * y[r + 1] + ih[r + 1] * y[r + 2]).collect();
+        let mut c: Vec<f64> =
+            (0..m).map(|r| ih[r] * y[r] - (ih[r + 1] + ih[r]) * y[r + 1] + ih[r + 1] * y[r + 2]).collect();
         // L z = b, then D, then L' c = z
         for j in 0..m {
             if j >= 1 {

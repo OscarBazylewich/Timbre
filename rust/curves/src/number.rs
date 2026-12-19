@@ -116,7 +116,11 @@ pub fn to_fixed(x: f64, places: usize) -> String {
     let a = x.abs();
     // At an exact tie Rust's own rounding makes the last digit even; a browser goes away from zero. A tie's exact
     // value has one decimal more than asked, so it is written with that one and rounded up as text.
-    let body = if is_exact_tie(a, places) { round_last_five_up(format!("{:.*}", places + 1, a)) } else { format!("{:.*}", places, a) };
+    let body = if is_exact_tie(a, places) {
+        round_last_five_up(format!("{:.*}", places + 1, a))
+    } else {
+        format!("{:.*}", places, a)
+    };
     format!("{sign}{body}")
 }
 
@@ -194,7 +198,11 @@ mod tests {
         assert_eq!(to_fixed(1234.0, 0), "1234");
         assert_eq!(to_fixed(f64::NAN, 1), "NaN");
         assert_eq!(to_fixed(1e21, 1), "1e+21");
-        assert_eq!(to_fixed(950000000000000.25, 1), "950000000000000.3");
+        // (every digit kept: the value is exactly ...0.25, halfway at one decimal, which the shortest form ...0.2,
+        // the same number, wouldn't show)
+        #[allow(clippy::excessive_precision)]
+        let halfway = 950000000000000.25;
+        assert_eq!(to_fixed(halfway, 1), "950000000000000.3");
         assert_eq!(to_fixed(0.125, 2), "0.13");
         assert_eq!(to_fixed(99.5, 0), "100");
         assert_eq!(to_fixed(-9.75, 1), "-9.8");

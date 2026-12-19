@@ -30,27 +30,13 @@ impl Moment {
                 minute: t.minute(),
                 second: t.second(),
             },
-            None => Moment {
-                unix,
-                year: 1970,
-                month: 1,
-                day: 1,
-                hour: 0,
-                minute: 0,
-                second: 0,
-            },
+            None => Moment { unix, year: 1970, month: 1, day: 1, hour: 0, minute: 0, second: 0 },
         }
     }
 
     /// "YYYY-MM-DD HH:MM:SS" (the log's stamp).
     pub fn stamp(&self) -> String {
-        format!(
-            "{} {:02}:{:02}:{:02}",
-            self.date(),
-            self.hour,
-            self.minute,
-            self.second
-        )
+        format!("{} {:02}:{:02}:{:02}", self.date(), self.hour, self.minute, self.second)
     }
 
     /// "YYYY-MM-DD HH:MM" (a profile's "added" and "changed").
@@ -60,13 +46,7 @@ impl Moment {
 
     /// "YYYY-MM-DD HHMMSS" (a file name: "before restore 2026-12-19 102030.zip").
     pub fn file_stamp(&self) -> String {
-        format!(
-            "{} {:02}{:02}{:02}",
-            self.date(),
-            self.hour,
-            self.minute,
-            self.second
-        )
+        format!("{} {:02}{:02}{:02}", self.date(), self.hour, self.minute, self.second)
     }
 
     /// "YYYY-MM-DD".

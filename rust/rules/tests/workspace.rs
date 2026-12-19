@@ -15,75 +15,42 @@ const WRITES_ALLOWED: &[(&str, &str)] = &[(
     "rust/base/src/files.rs",
     "the writer itself: every save, copy, move and delete of the app, each guarded in tests",
 )];
-const HTTP_ALLOWED: &[(&str, &str)] = &[(
-    "rust/net/",
-    "the one web client: web addresses only, time limits, offline",
-)];
-const WINSYS_ALLOWED: &[(&str, &str)] = &[(
-    "rust/winsys/",
-    "Windows' own calls, each with a stand-in in tests",
-)];
+const HTTP_ALLOWED: &[(&str, &str)] = &[("rust/net/", "the one web client: web addresses only, time limits, offline")];
+const WINSYS_ALLOWED: &[(&str, &str)] = &[("rust/winsys/", "Windows' own calls, each with a stand-in in tests")];
 const PROGRAMS_ALLOWED: &[(&str, &str)] = &[
-    (
-        "rust/winsys/",
-        "starting the Configurator, Benchmark and the restart, recorded in tests",
-    ),
-    (
-        "rust/check/",
-        "the runner starts cargo, npm and the e2e tests",
-    ),
+    ("rust/winsys/", "starting the Configurator, Benchmark and the restart, recorded in tests"),
+    ("rust/check/", "the runner starts cargo, npm and the e2e tests"),
 ];
 const FOLDER_VARIABLES_ALLOWED: &[(&str, &str)] = &[
     (
         "rust/base/src/places.rs",
         "the one place that turns the variables into folders, from a copy a test gives its stand-ins",
     ),
-    (
-        "rust/testkit/src/session.rs",
-        "the test kit finds the real TEMP and home, to keep every test out of them",
-    ),
-    (
-        "rust/winsys/",
-        "Windows' own folders, each with a stand-in in tests",
-    ),
+    ("rust/testkit/src/session.rs", "the test kit finds the real TEMP and home, to keep every test out of them"),
+    ("rust/winsys/", "Windows' own folders, each with a stand-in in tests"),
 ];
 /// Who may set up the write guard: base (the guard itself) and the test kit; a program's start (a src\main.rs or
 /// src\bin\ file, by the rule itself) and the guard's own tests may only call start().
 const GUARD_SETUP_ALLOWED: &[(&str, &str)] = &[
     ("rust/base/src/", "the guard itself"),
-    (
-        "rust/testkit/src/",
-        "the test kit sets the guard up in every test binary",
-    ),
+    ("rust/testkit/src/", "the test kit sets the guard up in every test binary"),
 ];
-const GUARD_START_ALLOWED: &[(&str, &str)] = &[(
-    "rust/testkit/tests/guard.rs",
-    "the guard's own tests of a program's start, each in a process of its own",
-)];
+const GUARD_START_ALLOWED: &[(&str, &str)] =
+    &[("rust/testkit/tests/guard.rs", "the guard's own tests of a program's start, each in a process of its own")];
 
 /// Characters that show as nothing, known and left for their owner: (file, line, why).
 const INVISIBLE_ALLOWED: &[(&str, usize, &str)] = &[];
 
 fn allowed(path: &Path, list: &[(&str, &str)]) -> bool {
     let r = rel(path);
-    list.iter().any(|(p, _)| {
-        if p.ends_with('/') {
-            r.starts_with(p)
-        } else {
-            r == *p
-        }
-    })
+    list.iter().any(|(p, _)| if p.ends_with('/') { r.starts_with(p) } else { r == *p })
 }
 
 /// The .rs files of every crate's folders named (src, tests…).
 fn rust_files(folders: &[&str]) -> Vec<PathBuf> {
     crates()
         .iter()
-        .flat_map(|(_, dir)| {
-            folders
-                .iter()
-                .flat_map(move |f| files_under(&dir.join(f), &["rs"], &[]))
-        })
+        .flat_map(|(_, dir)| folders.iter().flat_map(move |f| files_under(&dir.join(f), &["rs"], &[])))
         .collect()
 }
 
@@ -96,23 +63,12 @@ fn page_files() -> Vec<PathBuf> {
     let exts = ["svelte", "ts", "js", "mjs", "css", "html", "json"];
     let mut out = files_under(&web().join("src"), &exts, &[]);
     out.extend(files_under(&web().join("dist"), &exts, &[]));
-    out.extend(
-        [web().join("index.html")]
-            .into_iter()
-            .filter(|p| p.is_file()),
-    );
+    out.extend([web().join("index.html")].into_iter().filter(|p| p.is_file()));
     out
 }
 
 fn findings(files: &[PathBuf], scan: impl Fn(&Path, &str) -> Vec<(usize, String)>) -> Vec<String> {
-    files
-        .iter()
-        .flat_map(|f| {
-            scan(f, &read(f))
-                .into_iter()
-                .map(move |(n, w)| format!("{}:{n}: {w}", rel(f)))
-        })
-        .collect()
+    files.iter().flat_map(|f| scan(f, &read(f)).into_iter().map(move |(n, w)| format!("{}:{n}: {w}", rel(f)))).collect()
 }
 
 #[test]
@@ -142,25 +98,15 @@ fn none_of_squig_link_s_code() {
     let mut c = checks();
     let code = rust_files(&["src"]);
     let page = page_files();
-    let words: Vec<String> = findings(&[code.clone(), page.clone()].concat(), |_, t| {
-        squig_findings(t)
-    });
+    let words: Vec<String> = findings(&[code.clone(), page.clone()].concat(), |_, t| squig_findings(t));
     let includes = findings(&code, |f, t| {
-        let crate_dir = crates()
-            .into_iter()
-            .map(|(_, d)| d)
-            .find(|d| f.starts_with(d))
-            .unwrap_or_default();
+        let crate_dir = crates().into_iter().map(|(_, d)| d).find(|d| f.starts_with(d)).unwrap_or_default();
         outside_includes(t, f, &crate_dir)
     });
-    let imports = findings(
-        &page
-            .iter()
-            .filter(|p| p.starts_with(web().join("src")))
-            .cloned()
-            .collect::<Vec<_>>(),
-        |f, t| page_imports_outside(t, f, &web()),
-    );
+    let imports =
+        findings(&page.iter().filter(|p| p.starts_with(web().join("src"))).cloned().collect::<Vec<_>>(), |f, t| {
+            page_imports_outside(t, f, &web())
+        });
     c.check(
         "own code: no file of rust\\*\\src, web\\src or the built page holds squig.link's code (its function and file names, \
          its folder app\\eq\\vendor) or includes a file from outside its own crate or page",
@@ -172,10 +118,8 @@ fn none_of_squig_link_s_code() {
 #[test]
 fn every_file_written_through_base() {
     let mut c = checks();
-    let files: Vec<PathBuf> = rust_files(&["src", "tests"])
-        .into_iter()
-        .filter(|f| !allowed(f, WRITES_ALLOWED))
-        .collect();
+    let files: Vec<PathBuf> =
+        rust_files(&["src", "tests"]).into_iter().filter(|f| !allowed(f, WRITES_ALLOWED)).collect();
     let found = findings(&files, |_, t| raw_writes(t));
     c.check(
         "files: every file the app writes goes through textfile's savers (whole, on the disk before its rename), but \
@@ -188,10 +132,7 @@ fn every_file_written_through_base() {
 #[test]
 fn web_addresses_fetched_only_through_net() {
     let mut c = checks();
-    let files: Vec<PathBuf> = rust_files(&["src"])
-        .into_iter()
-        .filter(|f| !allowed(f, HTTP_ALLOWED))
-        .collect();
+    let files: Vec<PathBuf> = rust_files(&["src"]).into_iter().filter(|f| !allowed(f, HTTP_ALLOWED)).collect();
     let found = findings(&files, |_, t| http_clients(t));
     let in_manifests: Vec<String> = crates()
         .iter()
@@ -214,22 +155,13 @@ fn web_addresses_fetched_only_through_net() {
 fn registry_shell_and_programs_only_in_winsys() {
     let mut c = checks();
     let code = rust_files(&["src"]);
-    let calls = findings(
-        &code
-            .iter()
-            .filter(|f| !allowed(f, WINSYS_ALLOWED))
-            .cloned()
-            .collect::<Vec<_>>(),
-        |_, t| winsys_calls(t),
-    );
-    let starts = findings(
-        &code
-            .iter()
-            .filter(|f| !allowed(f, PROGRAMS_ALLOWED))
-            .cloned()
-            .collect::<Vec<_>>(),
-        |_, t| program_starts(t),
-    );
+    let calls = findings(&code.iter().filter(|f| !allowed(f, WINSYS_ALLOWED)).cloned().collect::<Vec<_>>(), |_, t| {
+        winsys_calls(t)
+    });
+    let starts =
+        findings(&code.iter().filter(|f| !allowed(f, PROGRAMS_ALLOWED)).cloned().collect::<Vec<_>>(), |_, t| {
+            program_starts(t)
+        });
     let in_manifests: Vec<String> = crates()
         .iter()
         .filter(|(name, _)| name != "winsys")
@@ -257,10 +189,7 @@ fn registry_shell_and_programs_only_in_winsys() {
 #[test]
 fn known_folders_and_apo_s_key_only_in_winsys() {
     let mut c = checks();
-    let files: Vec<PathBuf> = rust_files(&["src"])
-        .into_iter()
-        .filter(|f| !allowed(f, WINSYS_ALLOWED))
-        .collect();
+    let files: Vec<PathBuf> = rust_files(&["src"]).into_iter().filter(|f| !allowed(f, WINSYS_ALLOWED)).collect();
     let found = findings(&files, |_, t| known_folders_and_apo_key(t));
     c.check(
         "places: no module but winsys asks Windows for its known folders or reads Equalizer APO's registry key (the \
@@ -273,10 +202,8 @@ fn known_folders_and_apo_s_key_only_in_winsys() {
 #[test]
 fn folder_variables_read_only_by_places() {
     let mut c = checks();
-    let files: Vec<PathBuf> = rust_files(&["src"])
-        .into_iter()
-        .filter(|f| !allowed(f, FOLDER_VARIABLES_ALLOWED))
-        .collect();
+    let files: Vec<PathBuf> =
+        rust_files(&["src"]).into_iter().filter(|f| !allowed(f, FOLDER_VARIABLES_ALLOWED)).collect();
     let found = findings(&files, |_, t| folder_variables(t));
     c.check(
         "places: no module but base's places reads the process's folder variables (APPDATA, USERPROFILE, TEMP …) or \
@@ -290,10 +217,7 @@ fn folder_variables_read_only_by_places() {
 fn a_program_s_start(path: &Path) -> bool {
     let r = rel(path);
     let parts: Vec<&str> = r.split('/').collect();
-    matches!(
-        parts.as_slice(),
-        ["rust", _, "src", "main.rs"] | ["rust", _, "src", "bin", ..]
-    )
+    matches!(parts.as_slice(), ["rust", _, "src", "main.rs"] | ["rust", _, "src", "bin", ..])
 }
 
 #[test]
@@ -323,11 +247,7 @@ fn the_write_guard_is_set_up_only_by_the_test_kit() {
 fn no_test_changes_the_environment_or_the_current_folder() {
     let mut c = checks();
     let mut files = rust_files(&["tests"]);
-    files.extend(files_under(
-        &project().join("rust").join("testkit").join("src"),
-        &["rs"],
-        &[],
-    ));
+    files.extend(files_under(&project().join("rust").join("testkit").join("src"), &["rs"], &[]));
     let found = findings(&files, |_, t| env_or_cwd_changes(t));
     c.check(
         "tests: no test changes the process's variables or its current folder (tests run side by side in threads)",
@@ -354,21 +274,11 @@ fn no_remote_content_in_the_page() {
             .and_then(|c| c.as_str().map(str::to_owned))
     });
     if page.is_empty() && !conf.exists() {
-        c.skipped(
-            "the page (web\\) and the app's tauri.conf.json aren't built yet",
-            &[NAME],
-        );
+        c.skipped("the page (web\\) and the app's tauri.conf.json aren't built yet", &[NAME]);
         return;
     }
-    let csp_wrong = csp
-        .as_deref()
-        .map(csp_problems)
-        .unwrap_or_else(|| vec!["no content-security policy".to_owned()]);
-    c.check(
-        NAME,
-        found.is_empty() && (!conf.exists() || csp_wrong.is_empty()),
-        &(found, csp_wrong),
-    );
+    let csp_wrong = csp.as_deref().map(csp_problems).unwrap_or_else(|| vec!["no content-security policy".to_owned()]);
+    c.check(NAME, found.is_empty() && (!conf.exists() || csp_wrong.is_empty()), &(found, csp_wrong));
 }
 
 #[test]
@@ -379,11 +289,7 @@ fn the_page_check_is_logged_under_its_own_name() {
     base::files::make_folder(&tmp).unwrap();
     // (the page check alone, in a process of its own: this test binary again, its TEMP and check log here)
     let out = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "no_remote_content_in_the_page",
-            "--exact",
-            "--test-threads=1",
-        ])
+        .args(["no_remote_content_in_the_page", "--exact", "--test-threads=1"])
         .env("AUTOEQSTUDIO_CHECK_LOG", &log)
         .env("TEMP", &tmp)
         .env("TMP", &tmp)
@@ -411,37 +317,26 @@ fn the_page_check_is_logged_under_its_own_name() {
 fn the_app_s_texts_use_a_plain_apostrophe() {
     let mut c = checks();
     let mut files = rust_files(&["src"]);
-    files.extend(files_under(
-        &web().join("src"),
-        &["svelte", "ts", "js", "json", "html"],
-        &[],
-    ));
+    files.extend(files_under(&web().join("src"), &["svelte", "ts", "js", "json", "html"], &[]));
     let found: Vec<String> = files
         .iter()
-        .flat_map(|f| {
-            typographic_apostrophes(&read(f))
-                .into_iter()
-                .map(move |n| format!("{}:{n}", rel(f)))
-        })
+        .flat_map(|f| typographic_apostrophes(&read(f)).into_iter().map(move |n| format!("{}:{n}", rel(f))))
         .collect();
-    c.check("texts: no typographic apostrophe in the app's files (a plain one, as in every other message)", found.is_empty(), &found);
+    c.check(
+        "texts: no typographic apostrophe in the app's files (a plain one, as in every other message)",
+        found.is_empty(),
+        &found,
+    );
 }
 
 /// The project's own text files: the main folder's, and those of rust\, web\ and installer\ (not build output, not
 /// node_modules, not test data: a test file may hold any bytes).
 fn project_text_files() -> Vec<PathBuf> {
     let exts = [
-        "rs", "toml", "md", "txt", "bat", "json", "py", "svelte", "ts", "js", "css", "html", "iss",
-        "yml", "yaml", "lock",
+        "rs", "toml", "md", "txt", "bat", "json", "py", "svelte", "ts", "js", "css", "html", "iss", "yml", "yaml",
+        "lock",
     ];
-    let skip = [
-        "target",
-        "node_modules",
-        "dist",
-        "fixtures",
-        "inputs",
-        ".git",
-    ];
+    let skip = ["target", "node_modules", "dist", "fixtures", "inputs", ".git"];
     let top = project();
     let mut out: Vec<PathBuf> = std::fs::read_dir(&top)
         .into_iter()
@@ -449,9 +344,7 @@ fn project_text_files() -> Vec<PathBuf> {
         .flatten()
         .map(|e| e.path())
         .filter(|p| {
-            p.is_file()
-                && p.extension()
-                    .is_some_and(|e| exts.contains(&e.to_string_lossy().to_lowercase().as_str()))
+            p.is_file() && p.extension().is_some_and(|e| exts.contains(&e.to_string_lossy().to_lowercase().as_str()))
         })
         .collect();
     for folder in ["rust", "web", "installer"] {
@@ -469,19 +362,13 @@ fn the_project_s_files_hold_no_control_characters() {
     for f in &files {
         let raw = std::fs::read(f).unwrap_or_default();
         if has_control_character(&raw) {
-            bad.push(format!(
-                "{}: a control character (a \\b or \\f written as one?)",
-                rel(f)
-            ));
+            bad.push(format!("{}: a control character (a \\b or \\f written as one?)", rel(f)));
         }
         if f.extension().is_some_and(|e| e.eq_ignore_ascii_case("bat")) && bat_not_crlf(&raw) {
             bad.push(format!("{}: not CRLF", rel(f)));
         }
         for (line, what) in invisible_characters(&String::from_utf8_lossy(&raw)) {
-            if !INVISIBLE_ALLOWED
-                .iter()
-                .any(|(p, l, _)| rel(f) == *p && line == *l)
-            {
+            if !INVISIBLE_ALLOWED.iter().any(|(p, l, _)| rel(f) == *p && line == *l) {
                 invisible.push(format!("{}, line {line}: {what}", rel(f)));
             }
         }
@@ -500,26 +387,16 @@ fn the_project_s_files_hold_no_control_characters() {
     // (the deepest file of the build's output and of node_modules must fit under Windows' 260-character limit below
     // a main folder up to 80 characters long, as setup.bat's rule for the Python environment)
     let top = project();
-    let places: Vec<PathBuf> = [
-        top.join("rust").join("target"),
-        top.join("web").join("node_modules"),
-    ]
-    .into_iter()
-    .filter(|p| p.is_dir())
-    .collect();
-    let deepest = places
-        .iter()
-        .map(|p| deepest_below(&top, p))
-        .max()
-        .unwrap_or(0);
+    let places: Vec<PathBuf> = [top.join("rust").join("target"), top.join("web").join("node_modules")]
+        .into_iter()
+        .filter(|p| p.is_dir())
+        .collect();
+    let deepest = places.iter().map(|p| deepest_below(&top, p)).max().unwrap_or(0);
     let name = format!(
         "setup: the deepest package file ({deepest} characters below the main folder) fits below an 80-character main folder"
     );
     if places.is_empty() {
-        c.skipped(
-            "nothing is built here yet (no rust\\target, no web\\node_modules)",
-            &[&name],
-        );
+        c.skipped("nothing is built here yet (no rust\\target, no web\\node_modules)", &[&name]);
     } else {
         c.check(&name, 81 + deepest <= 259, &deepest);
     }
@@ -535,9 +412,7 @@ fn each_rule_catches_a_planted_case() {
     c.check(
         "rules: the JavaScript engine check finds one in a Cargo.lock (and not js-sys)",
         js_engines(lock) == ["boa_engine", "rquickjs-core", "v8"]
-            && manifest_deps("[dependencies]\ndeno_core = \"1\"\n")
-                .iter()
-                .any(|d| js_engine_name(d)),
+            && manifest_deps("[dependencies]\ndeno_core = \"1\"\n").iter().any(|d| js_engine_name(d)),
         &js_engines(lock),
     );
     let engines = [
@@ -558,15 +433,7 @@ fn each_rule_catches_a_planted_case() {
         "duktape-sys",
         "rusty_v8",
     ];
-    let fair = [
-        "js-sys",
-        "wasm-bindgen",
-        "quickcheck",
-        "duct",
-        "boards",
-        "serde_v8x",
-        "javascript-lexer",
-    ];
+    let fair = ["js-sys", "wasm-bindgen", "quickcheck", "duct", "boards", "serde_v8x", "javascript-lexer"];
     // (the Linux web view's own JavaScriptCore is the page's engine there; the same packages used by a crate of the
     // app's, or another engine, are found)
     let web_view = "[[package]]\nname = \"wry\"\ndependencies = [\n \"javascriptcore-rs\",\n \"webkit2gtk\",\n]\n\n\
@@ -605,43 +472,20 @@ fn each_rule_catches_a_planted_case() {
         ("// GraphTool's PANEL_GAIN_CAP", &["panel_gain_cap"]),
         ("let x = \"app\\\\eq\\\\vendor\";", &["eq/vendor"]),
         ("function avgCurves(curves) {", &["avgcurves"]),
-        (
-            "let filters_to_coeffs = function(filters) {",
-            &["filters_to_coeffs"],
-        ),
-        (
-            "let calc_gains = function(freqs, coeffs, sampleRate) {",
-            &["calc_gains"],
-        ),
+        ("let filters_to_coeffs = function(filters) {", &["filters_to_coeffs"]),
+        ("let calc_gains = function(freqs, coeffs, sampleRate) {", &["calc_gains"]),
         ("let calc_preamp = function(fr1, fr2) {", &["calc_preamp"]),
         ("function graphicEQText(filters) {", &["graphiceqtext"]),
         ("function find_offset(fr, c) {", &["find_offset"]),
-        (
-            "let search_candidates = function(fr, frTarget, threshold) {",
-            &["search_candidates"],
-        ),
-        (
-            "x += getStep(x); if (c.length !== f_values.length) {}",
-            &["getstep", "f_values"],
-        ),
+        ("let search_candidates = function(fr, frTarget, threshold) {", &["search_candidates"]),
+        ("x += getStep(x); if (c.length !== f_values.length) {}", &["getstep", "f_values"]),
         (
             "fast_apply(a); fast_distance(b); filter_gains(c); filters_gains(d);",
-            &[
-                "fast_apply",
-                "fast_distance",
-                "filter_gains",
-                "filters_gains",
-            ],
+            &["fast_apply", "fast_distance", "filter_gains", "filters_gains"],
         ),
         (
             "as_graphic_eq(e); calc_distance(f); FREQ_UNIT; phoneCH; alphamod",
-            &[
-                "as_graphic_eq",
-                "calc_distance",
-                "freq_unit",
-                "phonech",
-                "alphamod",
-            ],
+            &["as_graphic_eq", "calc_distance", "freq_unit", "phonech", "alphamod"],
         ),
     ];
     let planted: Vec<&str> = squig.iter().map(|(line, _)| *line).collect();
@@ -660,10 +504,7 @@ fn each_rule_catches_a_planted_case() {
     );
 
     let includes = "const A: &str = include_str!(\"../data/rigdata.json\");\nconst B: &[u8] = include_bytes!(\"../../curves/x.bin\");\n#[path = \"../../other/y.rs\"] mod y;\nconst C: &str = include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/data/z.json\"));\nconst D: &str = include_str!(concat!(env!(\"CARGO_MANIFEST_DIR\"), \"/../w.json\"));\ninclude!(concat!(env!(\"OUT_DIR\"), \"/gen.rs\"));\nconst E: &str = include_str!(MY_PATH);";
-    let found: Vec<usize> = outside_includes(includes, &file, crate_dir)
-        .into_iter()
-        .map(|(n, _)| n)
-        .collect();
+    let found: Vec<usize> = outside_includes(includes, &file, crate_dir).into_iter().map(|(n, _)| n).collect();
     c.check(
         "rules: the include check finds a file from outside the crate (a path up and out, #[path], the crate's folder \
          and up) and a path it can't check, and leaves the crate's own data and the build's output alone",
@@ -674,41 +515,22 @@ fn each_rule_catches_a_planted_case() {
     let web_dir = Path::new(r"C:\p\web");
     let page = "import a from \"./lib/a\";\nimport b from '../../app/eq/vendor/x.js';\nconst c = await import(\"../../../outside.js\");\nimport \"./theme/base.css\";";
     let found: Vec<usize> =
-        page_imports_outside(page, &web_dir.join("src").join("main.ts"), web_dir)
-            .into_iter()
-            .map(|(n, _)| n)
-            .collect();
-    c.check(
-        "rules: the page's import check finds a file from outside web\\",
-        found == [2, 3],
-        &found,
-    );
+        page_imports_outside(page, &web_dir.join("src").join("main.ts"), web_dir).into_iter().map(|(n, _)| n).collect();
+    c.check("rules: the page's import check finds a file from outside web\\", found == [2, 3], &found);
 
     let writes: &[(&str, &[&str])] = &[
         ("std::fs::write(p, b);", &["fs::write"]),
         ("let f = File::create(p)?;", &["File::create"]),
-        (
-            "OpenOptions::new().append(true).open(p)?;",
-            &[".append(true)"],
-        ),
+        ("OpenOptions::new().append(true).open(p)?;", &[".append(true)"]),
         ("fs::rename(a, b)?;", &["fs::rename"]),
         ("fs::remove_dir_all(d)?;", &["fs::remove_dir"]),
         ("use std::fs::{copy, read};", &["use std::fs:: of a write"]),
         ("f.set_len(0)?;", &[".set_len("]),
-        (
-            "OpenOptions::new().read(true).access_mode(GENERIC_WRITE.0).open(p)?;",
-            &[".access_mode(", "GENERIC_WRITE"],
-        ),
+        ("OpenOptions::new().read(true).access_mode(GENERIC_WRITE.0).open(p)?;", &[".access_mode(", "GENERIC_WRITE"]),
         ("use std::fs as f;", &["std::fs under another name"]),
         ("let w = std::fs::write; w(p, b)?;", &["fs::write"]),
-        (
-            "use std::fs::remove_dir_all;",
-            &["fs::remove_dir", "use std::fs:: of a write"],
-        ),
-        (
-            "unsafe { MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING) }?;",
-            &["MoveFile"],
-        ),
+        ("use std::fs::remove_dir_all;", &["fs::remove_dir", "use std::fs:: of a write"]),
+        ("unsafe { MoveFileExW(a, b, MOVEFILE_REPLACE_EXISTING) }?;", &["MoveFile"]),
         ("let r = std::fs::read(p)?;", &[]),
         ("let o = OpenOptions::new().read(true).open(p)?;", &[]),
         ("for e in fs::read_dir(d)? {}", &[]),
@@ -722,11 +544,7 @@ fn each_rule_catches_a_planted_case() {
         .flat_map(|(i, (_, kinds))| kinds.iter().map(move |k| (i + 1, (*k).to_owned())))
         .collect();
     let found = raw_writes(&planted.join("\n"));
-    c.check(
-        "files: the check finds each kind of write and none of the reads",
-        found == wanted,
-        &found,
-    );
+    c.check("files: the check finds each kind of write and none of the reads", found == wanted, &found);
 
     // (use lines in the forms rustfmt and people write them: grouped, nested, over several lines, renamed, after pub
     // or "::", with comments inside; the reads and the plain module left alone)
@@ -794,8 +612,16 @@ fn each_rule_catches_a_planted_case() {
             && lines(program_starts(progs)) == [1]
             && lines(known_folders_and_apo_key(folders)) == [1, 2, 3]
             && lines(env_or_cwd_changes(env)) == [1, 2, 5, 6, 8]
-            && manifest_deps("[dependencies]\nureq = \"3\"\n\n[target.'cfg(windows)'.dependencies.winreg]\nversion = \"1\"\n") == ["ureq", "winreg"],
-        &(http_clients(http), winsys_calls(wins), program_starts(progs), known_folders_and_apo_key(folders), env_or_cwd_changes(env)),
+            && manifest_deps(
+                "[dependencies]\nureq = \"3\"\n\n[target.'cfg(windows)'.dependencies.winreg]\nversion = \"1\"\n",
+            ) == ["ureq", "winreg"],
+        &(
+            http_clients(http),
+            winsys_calls(wins),
+            program_starts(progs),
+            known_folders_and_apo_key(folders),
+            env_or_cwd_changes(env),
+        ),
     );
 
     let variables = "let a = std::env::var(\"APPDATA\")?;\nlet h = std::env::var_os(\"USERPROFILE\");\nlet d = std::env::home_dir();\nlet t = env::temp_dir();\nfor (k, v) in std::env::vars() {}\nlet l = var(\"localappdata\");\nlet ok = std::env::var(\"AUTOEQSTUDIO_TIME_FACTOR\");\nlet ok = env.get(\"APPDATA\");";
@@ -851,7 +677,10 @@ fn each_rule_catches_a_planted_case() {
     c.check(
         "rules: the page check finds remote scripts, styles, pictures, imports, fetches and sockets, and a policy that \
          allows a web address, and leaves links and the page's own files alone",
-        remote_content(remote).len() == 6 && remote_content(fine).is_empty() && csp_bad.len() == 6 && csp_good.is_empty(),
+        remote_content(remote).len() == 6
+            && remote_content(fine).is_empty()
+            && csp_bad.len() == 6
+            && csp_good.is_empty(),
         &(remote_content(remote), remote_content(fine), csp_bad),
     );
 
@@ -863,7 +692,11 @@ fn each_rule_catches_a_planted_case() {
             && !has_control_character(b"a\tb\r\n")
             && bat_not_crlf(b"@echo off\necho\r\n")
             && !bat_not_crlf(b"@echo off\r\n")
-            && invisible_characters("a\nb\u{2028}c\n\u{FEFF}") == [(2, "a line separator"), (3, "a byte-order mark (at the start of a .bat file, cmd reads it as part of the first command)")],
+            && invisible_characters("a\nb\u{2028}c\n\u{FEFF}")
+                == [
+                    (2, "a line separator"),
+                    (3, "a byte-order mark (at the start of a .bat file, cmd reads it as part of the first command)"),
+                ],
         &invisible_characters("a\nb\u{2028}c\n\u{FEFF}"),
     );
 }

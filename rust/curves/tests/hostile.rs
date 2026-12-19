@@ -8,7 +8,10 @@ use std::time::{Duration, Instant};
 
 use curves::filters::{coefficients, filters_db, Filter};
 use curves::grid::grid;
-use curves::{count_points, graphic_eq_text, load_curves, preview_curve, read_curve_file, rows, CurveError, Leveling, Site, TargetAdjust};
+use curves::{
+    count_points, graphic_eq_text, load_curves, preview_curve, read_curve_file, rows, CurveError, Leveling, Site,
+    TargetAdjust,
+};
 
 struct Counting;
 
@@ -51,6 +54,42 @@ fn measured<T>(work: impl FnOnce() -> T) -> (T, usize, Duration) {
     (out, PEAK.with(Cell::get) - before, took)
 }
 
+/// The time factor a value of AUTOEQSTUDIO_TIME_FACTOR gives, by testkit's rule (more time on a busy PC or on
+/// GitHub): a missing value, one that isn't a number, or one below 1 gives 1. (curves can't use testkit: testkit
+/// builds on base, which builds on curves.)
+fn factor_from(value: Option<&str>) -> f64 {
+    value.and_then(|v| v.trim().parse::<f64>().ok()).filter(|f| f.is_finite() && *f >= 1.0).unwrap_or(1.0)
+}
+
+/// A time limit: these seconds times AUTOEQSTUDIO_TIME_FACTOR.
+fn seconds(s: f64) -> Duration {
+    Duration::from_secs_f64(s * factor_from(std::env::var("AUTOEQSTUDIO_TIME_FACTOR").ok().as_deref()))
+}
+
+#[test]
+fn the_time_limits_follow_the_time_factor() {
+    let cases = [
+        (None, 1.0),
+        (Some("4"), 4.0),
+        (Some(" 3 "), 3.0),
+        (Some("2.5"), 2.5),
+        (Some("1"), 1.0),
+        (Some("0.5"), 1.0),
+        (Some("-3"), 1.0),
+        (Some("x"), 1.0),
+        (Some(""), 1.0),
+        (Some("inf"), 1.0),
+        (Some("NaN"), 1.0),
+    ];
+    let wrong: Vec<_> = cases.iter().filter(|(v, want)| factor_from(*v) != *want).collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
+    let factor = factor_from(std::env::var("AUTOEQSTUDIO_TIME_FACTOR").ok().as_deref());
+    assert_eq!(
+        (seconds(5.0), seconds(3.0)),
+        (Duration::from_secs_f64(5.0 * factor), Duration::from_secs_f64(3.0 * factor))
+    );
+}
+
 /// A small, fixed random number source (the same files every run).
 struct Rng(u64);
 
@@ -85,7 +124,10 @@ fn everything(bytes: &[u8], other: &str) {
     if let Ok(v) = preview_curve(&site, &[&text]) {
         assert_eq!(v.len(), grid().len());
     }
-    for c in [load_curves(&site, &adjust, &[&text], other), load_curves(&site, &adjust, &[other], &text)].into_iter().flatten() {
+    for c in [load_curves(&site, &adjust, &[&text], other), load_curves(&site, &adjust, &[other], &text)]
+        .into_iter()
+        .flatten()
+    {
         assert_eq!((c.meas.len(), c.target.len(), c.channels.len()), (grid().len(), grid().len(), 1));
         assert!(c.meas.iter().chain(&c.target).all(|v| v.is_finite()));
     }
@@ -94,16 +136,27 @@ fn everything(bytes: &[u8], other: &str) {
 #[test]
 fn empty_and_blank_files_are_refused_politely() {
     let target = read_curve_file(&sample(TARGET)).unwrap();
-    for bytes in [&b""[..], b" ", b"\n\n\r\r", b"\t \x0b\x0c", b"*", b"Frequency dB", b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff"] {
+    for bytes in
+        [&b""[..], b" ", b"\n\n\r\r", b"\t \x0b\x0c", b"*", b"Frequency dB", b"\xef\xbb\xbf", b"\xff\xfe", b"\xfe\xff"]
+    {
         let text = read_curve_file(bytes).unwrap();
         assert!(rows(&text).is_empty(), "{bytes:?}");
         assert_eq!(count_points(&text), 0);
         assert_eq!(preview_curve(&Site::default(), &[&text]), Err(CurveError::NoRows { file: Some(0) }));
-        assert_eq!(load_curves(&Site::default(), &TargetAdjust::default(), &[&text], &target).unwrap_err(), CurveError::NoRows { file: Some(0) });
-        assert_eq!(load_curves(&Site::default(), &TargetAdjust::default(), &[&target], &text).unwrap_err(), CurveError::NoRows { file: None });
+        assert_eq!(
+            load_curves(&Site::default(), &TargetAdjust::default(), &[&text], &target).unwrap_err(),
+            CurveError::NoRows { file: Some(0) }
+        );
+        assert_eq!(
+            load_curves(&Site::default(), &TargetAdjust::default(), &[&target], &text).unwrap_err(),
+            CurveError::NoRows { file: None }
+        );
     }
     assert_eq!(preview_curve(&Site::default(), &[]), Err(CurveError::NoMeasurements));
-    assert_eq!(load_curves(&Site::default(), &TargetAdjust::default(), &[], &target).unwrap_err(), CurveError::NoMeasurements);
+    assert_eq!(
+        load_curves(&Site::default(), &TargetAdjust::default(), &[], &target).unwrap_err(),
+        CurveError::NoMeasurements
+    );
 }
 
 #[test]
@@ -118,7 +171,10 @@ fn a_file_over_20_mb_is_refused_before_it_is_read() {
 fn huge_files_take_memory_in_step_with_their_size_and_finish_quickly() {
     let target = read_curve_file(&sample(TARGET)).unwrap();
     let mut rng = Rng(99);
-    let many_rows: Vec<u8> = (0..1_600_000).flat_map(|i| format!("{} {}\n", 20 + i % 20000, rng.below(100)).into_bytes()).take(20_000_000).collect();
+    let many_rows: Vec<u8> = (0..1_600_000)
+        .flat_map(|i| format!("{} {}\n", 20 + i % 20000, rng.below(100)).into_bytes())
+        .take(20_000_000)
+        .collect();
     let cases: Vec<(&str, Vec<u8>)> = vec![
         ("5 million tiny rows", b"1 1\n".repeat(5_000_000)),
         ("1.6 million real-looking rows", many_rows),
@@ -143,7 +199,7 @@ fn huge_files_take_memory_in_step_with_their_size_and_finish_quickly() {
         let limit = 12 * bytes.len() + (64 << 20);
         println!("{name}: {} MB at most, {:.2} s", peak >> 20, took.as_secs_f64());
         assert!(peak <= limit, "{name}: {peak} bytes at once, the limit is {limit}");
-        assert!(took < Duration::from_secs(5), "{name}: {took:?}");
+        assert!(took < seconds(5.0), "{name}: {took:?}");
     }
 }
 
@@ -153,7 +209,8 @@ fn hostile_numbers_and_encodings_do_not_crash_it() {
     let texts: Vec<Vec<u8>> = vec![
         b"NaN NaN\nnan 1\n1 nan\nInfinity -Infinity\n-Infinity Infinity\ninf 1\n".to_vec(),
         b"1e308 1e308\n2e308 -1e308\n4.9e-324 1\n1e-99999999999999999999 2\n1e99999999999999999999 3\n".to_vec(),
-        format!("{} {}\n{} 1\n", "9".repeat(400), "1".repeat(400), "0.".to_owned() + &"0".repeat(5000) + "1").into_bytes(),
+        format!("{} {}\n{} 1\n", "9".repeat(400), "1".repeat(400), "0.".to_owned() + &"0".repeat(5000) + "1")
+            .into_bytes(),
         b"20 80\n20 81\n20 82\n20 83\n".to_vec(),
         b"-1 5\n-2 6\n0 7\n".to_vec(),
         b"1000 Infinity\n2000 -Infinity\n".to_vec(),
@@ -174,8 +231,14 @@ fn hostile_numbers_and_encodings_do_not_crash_it() {
     }
     // infinite values come back as a refusal, never as curves with infinities in them
     let inf = read_curve_file(b"20 80\n1000 Infinity\n20000 70\n").unwrap();
-    assert_eq!(load_curves(&Site::default(), &TargetAdjust::default(), &[&inf], &target).unwrap_err(), CurveError::InvalidMeasurement);
-    assert_eq!(load_curves(&Site::default(), &TargetAdjust::default(), &[&target], &inf).unwrap_err(), CurveError::InvalidTarget);
+    assert_eq!(
+        load_curves(&Site::default(), &TargetAdjust::default(), &[&inf], &target).unwrap_err(),
+        CurveError::InvalidMeasurement
+    );
+    assert_eq!(
+        load_curves(&Site::default(), &TargetAdjust::default(), &[&target], &inf).unwrap_err(),
+        CurveError::InvalidTarget
+    );
 }
 
 #[test]
@@ -191,7 +254,12 @@ fn absurd_settings_and_filters_do_not_crash_it() {
             Site { norm_hz: x, normalization: Leveling::Hz, ..Site::default() },
             Site { sample_rate: x, ..Site::default() },
             Site { normalization: Leveling::Phon, norm_db: x, ..Site::default() },
-            Site { normalization: Leveling::Phon, smooth_level: x, phon_table: curves::LoudnessTable::Iso2003, ..Site::default() },
+            Site {
+                normalization: Leveling::Phon,
+                smooth_level: x,
+                phon_table: curves::LoudnessTable::Iso2003,
+                ..Site::default()
+            },
         ];
         for s in &sites {
             let _ = preview_curve(s, &[&meas]);
@@ -207,7 +275,9 @@ fn absurd_settings_and_filters_do_not_crash_it() {
             let _ = load_curves(&Site::default(), a, &[&meas], &target);
         }
         for kind in ["PK", "LSQ", "HSQ", "", "PK\0"] {
-            for f in [Filter::new(kind, x, 3.0, 1.0), Filter::new(kind, 1000.0, x, 1.0), Filter::new(kind, 1000.0, 3.0, x)] {
+            for f in
+                [Filter::new(kind, x, 3.0, 1.0), Filter::new(kind, 1000.0, x, 1.0), Filter::new(kind, 1000.0, 3.0, x)]
+            {
                 for rate in odd {
                     let _ = coefficients(&f, rate);
                     let _ = filters_db(grid(), std::slice::from_ref(&f), rate);
@@ -218,9 +288,11 @@ fn absurd_settings_and_filters_do_not_crash_it() {
     }
     // many filters, many files
     let mut rng = Rng(5);
-    let lots: Vec<Filter> = (0..10_000).map(|_| Filter::new("PK", rng.below(30000) as f64, rng.below(80) as f64 - 40.0, rng.below(100) as f64 / 10.0)).collect();
+    let lots: Vec<Filter> = (0..10_000)
+        .map(|_| Filter::new("PK", rng.below(30000) as f64, rng.below(80) as f64 - 40.0, rng.below(100) as f64 / 10.0))
+        .collect();
     let (text, _, took) = measured(|| graphic_eq_text(&lots, 48000.0));
-    assert!(text.starts_with("GraphicEQ: 20 ") && took < Duration::from_secs(3), "{took:?}");
+    assert!(text.starts_with("GraphicEQ: 20 ") && took < seconds(3.0), "{took:?}");
     let files: Vec<&str> = std::iter::repeat_n(meas.as_str(), 2000).collect();
     let (c, peak, _) = measured(|| load_curves(&Site::default(), &TargetAdjust::default(), &files, &target).unwrap());
     assert_eq!(c.n_files, 2000);
@@ -231,8 +303,32 @@ fn absurd_settings_and_filters_do_not_crash_it() {
 fn ten_thousand_random_files_do_not_crash_it() {
     let real = sample(MEAS);
     let target = read_curve_file(&sample(TARGET)).unwrap();
-    let pieces: [&[u8]; 24] = [b"0", b"1", b"5", b"9", b"20", b"1000", b".", b"-", b"+", b"e", b"E", b",", b";", b" ", b"\t", b"\n",
-        b"\r", b"*", b"\0", b"Infinity", b"NaN", "\u{3000}".as_bytes(), b"\xff\xfe", b"\xc3"];
+    let pieces: [&[u8]; 24] = [
+        b"0",
+        b"1",
+        b"5",
+        b"9",
+        b"20",
+        b"1000",
+        b".",
+        b"-",
+        b"+",
+        b"e",
+        b"E",
+        b",",
+        b";",
+        b" ",
+        b"\t",
+        b"\n",
+        b"\r",
+        b"*",
+        b"\0",
+        b"Infinity",
+        b"NaN",
+        "\u{3000}".as_bytes(),
+        b"\xff\xfe",
+        b"\xc3",
+    ];
     let mut rng = Rng(0x5eed);
     let t = Instant::now();
     for i in 0..10_000 {
@@ -274,9 +370,15 @@ fn results_go_out_as_json_with_null_for_what_is_not_a_number() {
     assert!(json.contains("null") && !json.contains("inf") && !json.contains("NaN"), "{}", &json[..80]);
     let site: Site = serde_json::from_str(r#"{"scale_smoothing":0.2,"smooth_level":3,"normalization":"Hz~","norm_hz":500,"norm_db":60,"phon_table":"ISO 226:2023","sample_rate":48000}"#).unwrap();
     assert_eq!(site, Site::default());
-    let phon: Site = serde_json::from_str(r#"{"scale_smoothing":0.2,"smooth_level":3,"normalization":"dB","norm_hz":500,"sample_rate":48000}"#).unwrap();
+    let phon: Site = serde_json::from_str(
+        r#"{"scale_smoothing":0.2,"smooth_level":3,"normalization":"dB","norm_hz":500,"sample_rate":48000}"#,
+    )
+    .unwrap();
     assert_eq!((phon.normalization, phon.norm_db), (Leveling::Phon, 60.0));
     let odd: Site = serde_json::from_str(r#"{"scale_smoothing":0.2,"smooth_level":3,"normalization":"dB","norm_hz":500,"phon_table":"ISO 226:1987","sample_rate":48000}"#).unwrap();
     assert_eq!(odd.phon_table, curves::LoudnessTable::Iso2023);
-    assert!(serde_json::from_str::<Site>(r#"{"scale_smoothing":0.2,"smooth_level":3,"normalization":"phon","norm_hz":500,"sample_rate":48000}"#).is_err());
+    assert!(serde_json::from_str::<Site>(
+        r#"{"scale_smoothing":0.2,"smooth_level":3,"normalization":"phon","norm_hz":500,"sample_rate":48000}"#
+    )
+    .is_err());
 }
