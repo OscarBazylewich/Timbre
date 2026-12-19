@@ -7,7 +7,7 @@
 //! - S2_REPORT: the report's file (JSON); S2_WORK: a folder for the web view's data (never the owner's AppData);
 //! - S2_CASE: which measurements: "main" (all), "browser_keys_off" (F1 and F5 with Tauri's
 //!   browser_accelerator_keys(false)), any other name: the media features as the page starts (tests\probe.rs);
-//! - S2_BROWSER_ARGS: extra options for the web view's browser (Chromium switches), for the media cases;
+//! - S2_BROWSER_ARGS: more options for the web view's browser (Chromium switches), for the media cases;
 //! - S2_PICTURES (any value): pictures of the focus ring in S2_WORK, for a person to look at.
 // (no console window either: a console program would open one, maybe on the owner's desktop)
 #![windows_subsystem = "windows"]
@@ -22,6 +22,11 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+
+/// The web view's browser options: Tauri's own (wry 0.58.2 webview2\mod.rs: kept when a program gives its own), and
+/// no graphics card (software drawing): with it, the graphics driver kept shaders of the test build in
+/// %LOCALAPPDATA%\AMD\DxCache (seen 2026-12-19), outside the run's folder.
+const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --disable-gpu";
 
 pub struct Config {
     pub report: PathBuf,
@@ -68,9 +73,11 @@ fn main() {
                 // (set here, Tauri would make %LOCALAPPDATA%\<identifier> for it otherwise: tauri 2.13.1
                 // manager\webview.rs)
                 .data_directory(webview_data.clone());
-            if let Some(args) = &browser_args {
-                builder = builder.additional_browser_args(args);
-            }
+            let args = match &browser_args {
+                Some(more) => format!("{BROWSER_ARGS} {more}"),
+                None => BROWSER_ARGS.to_string(),
+            };
+            builder = builder.additional_browser_args(&args);
             if case == "browser_keys_off" {
                 builder = builder.browser_accelerator_keys(false);
             }

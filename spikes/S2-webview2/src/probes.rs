@@ -206,8 +206,20 @@ pub fn run(app: &AppHandle, cfg: &Config) -> Value {
         r["failed"] = json!("no Chrome_RenderWidgetHostHWND under the window");
         return r;
     };
-    let widget = tree.iter().find(|w| w.class == "Chrome_WidgetWin_1" && w.pid != me).map(|w| w.hwnd);
-    let keys = win::focus_window(legacy.tid).or(widget).unwrap_or(legacy.hwnd);
+    // Input only once the page has the focus and the browser thread has a window with the keyboard (where Windows
+    // sends a key).
+    let t0 = Instant::now();
+    cdp::wait_for(app, "document.hasFocus()", Duration::from_secs(5));
+    let mut keyboard = win::focus_window(legacy.tid);
+    while keyboard.is_none() && t0.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(2));
+        keyboard = win::focus_window(legacy.tid);
+    }
+    r["focus_ready_ms"] = json!(t0.elapsed().as_millis() as u64);
+    let Some(keys) = keyboard else {
+        r["failed"] = json!("the web view never got the keyboard");
+        return r;
+    };
     let ctx = Ctx { app, top, keys, mouse: legacy.hwnd, browser_thread: legacy.tid, private, work: cfg.work.clone() };
     let inner: Vec<isize> = tree.iter().filter(|w| w.pid == me).map(|w| w.hwnd.0 as isize).collect();
     let top_raw = top.0 as isize;
@@ -220,6 +232,7 @@ pub fn run(app: &AppHandle, cfg: &Config) -> Value {
     });
     r["watching_keys"] = json!(rx.recv_timeout(Duration::from_secs(10)).unwrap_or(false));
     r["style"] = win::style(top);
+    r["keys_ready"] = keys_ready(&ctx);
     r["at_load"] = ctx.page("__s2.at_load");
     r["input_state"] = json!({"browser_thread": win::focus_of(ctx.browser_thread), "page": ctx.state()});
     let mut times = json!({});
@@ -240,6 +253,31 @@ pub fn run(app: &AppHandle, cfg: &Config) -> Value {
     r["slow_calls"] = json!(std::mem::take(&mut *cdp::SLOW.lock().unwrap()));
     r["waits_timed_out"] = json!(std::mem::take(&mut *TIMED_OUT.lock().unwrap()));
     r
+}
+
+/// Waits until a posted key reaches the page: F24 (no key of the app), sent again every 50 ms until the page logs it.
+/// The first key after the window showed was lost now and then (3 runs in about 100, with the page focused and the
+/// program seeing the key in AcceleratorKeyPressed), so every run starts with this.
+fn keys_ready(ctx: &Ctx) -> Value {
+    const VK_F24: u16 = 0x87;
+    let t0 = Instant::now();
+    let mut tries = 0;
+    let mut came = false;
+    while !came && t0.elapsed() < Duration::from_secs(5) {
+        tries += 1;
+        ctx.post_key(VK_F24, false, false);
+        ctx.post_key(VK_F24, true, false);
+        came = cdp::wait_for(
+            ctx.app,
+            "__s2.log.some(e => e.type === 'keyup' && e.code === 'F24')",
+            Duration::from_millis(50),
+        )
+        .is_some();
+    }
+    // (F24 is a key: it turned the page's keyboard flag on, which the measurements start without)
+    ctx.page("delete document.documentElement.dataset.keys, __s2.take(), 0");
+    hooks::take();
+    json!({"came": came, "tries": tries, "ms": t0.elapsed().as_millis() as u64})
 }
 
 /// The page's events and the program's own log since the last look.

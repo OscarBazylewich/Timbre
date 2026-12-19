@@ -18,8 +18,10 @@ UTF-16 and keeps emoji whole, and the app must cut names by code points itself.
   never switched to), in a job object that ends it and its web view processes. The test build refuses to send any
   input unless it runs on such a desktop. There the window shows and can be active, so the page gets input as a
   real window would; nothing reaches the owner's screen, keyboard or mouse, and no focus is taken. The web view's
-  data folder is the run's own (Tauri would otherwise make `%LOCALAPPDATA%\<identifier>`). No Windows setting was
-  changed; the media features were emulated.
+  data folder is the run's own (Tauri would otherwise make `%LOCALAPPDATA%\<identifier>`). The browser draws
+  without the graphics card (`--disable-gpu`): in the first runs, before that option, the graphics driver kept
+  shaders of the test build in `%LOCALAPPDATA%\AMD\DxCache` (seen; nothing else outside the run's folder changed,
+  checked). No Windows setting was changed; the media features were emulated.
 - **Two kinds of input**, kept apart; each answer below says which one it came from:
   - *real*: Windows key and mouse messages posted to the web view's own windows, as Windows delivers them: a key to
     the window that has the keyboard in the browser's input thread (Chrome_WidgetWin_1, read with
@@ -36,7 +38,7 @@ UTF-16 and keeps emoji whole, and the app must cut names by code points itself.
 
 | Question (plan 3.3, S2) | Answer | From |
 |---|---|---|
-| Does F1 reach the page? | Yes: one keydown and one keyup, `key` and `code` "F1", 9 to 11 ms after the press. Before the page, WebView2 shows it to the program (AcceleratorKeyPressed, not handled by Tauri or wry), so the program could keep it from the page | real and synthetic |
+| Does F1 reach the page? | Yes: one keydown and one keyup, `key` and `code` "F1", 9 to 14 ms after the press. Before the page, WebView2 shows it to the program (AcceleratorKeyPressed, not handled by Tauri or wry), so the program could keep it from the page | real and synthetic |
 | A held F1's repeats told apart? | Yes: the repeats' keydowns have `event.repeat` true (Windows' bit 30); the program sees them as WasKeyDown. The page's rule (below) opened Help once for a press and three repeats | real and synthetic |
 | Ctrl+F1? | It reaches the page with `ctrlKey` true; WebView2 does nothing with it; the page's rule ignores it (Help opened 0 times) | real and synthetic |
 | F1 in a text box, in a hotkey box | Text box: Help opens, the text is untouched. A hotkey box that takes keys in its own keydown (stopPropagation) records "F1" and Help doesn't open (GH-F05) | real and synthetic |
@@ -159,7 +161,12 @@ The candidate is in `page\probe.css` and `page\probe.js`; the pictures were look
 ### For the e2e driver and harness (S1, G5)
 
 - A desktop of its own works for WebView2 and Tauri: the page loads, input is handled, the DevTools protocol works,
-  `Page.captureScreenshot` gives pictures (0.1 to 1 s each), the window can be shown and activated there.
+  `Page.captureScreenshot` gives pictures, the window can be shown and activated there.
+- `--disable-gpu` for every test build: the graphics driver then writes no shader cache in `%LOCALAPPDATA%`
+  (with the card, the AMD driver did); the pictures looked the same.
+- Before testing keys, send a harmless key (F24) until the page logs it: the first key posted after the window
+  showed was lost in 3 runs of about 100, though the page had the focus and the program saw the key in
+  AcceleratorKeyPressed. With that warm-up, 40 runs in a row passed (the first try always came through).
 - Keys posted to Chrome_RenderWidgetHostHWND reach the page but skip AcceleratorKeyPressed; post them to the
   browser thread's focus window (GetGUIThreadInfo) for Windows' real path. Ctrl, Alt and Shift need the key state.
 - A DevTools answer holding a lone UTF-16 half never comes back (measured: no answer in 1 s, while the next call
@@ -171,11 +178,11 @@ The candidate is in `page\probe.css` and `page\probe.js`; the pictures were look
 
 | What | Measured |
 |---|---|
-| Program start to the page ready, warm and with a new web view data folder | 0.30 to 0.47 s (the very first start of the day: 2.1 s) |
-| A posted F1 to the page's keyup | 9 to 11 ms |
+| Program start to the page ready, warm and with a new web view data folder | 0.30 to 0.47 s (the very first start of the day: 2.1 s); 0.35 to 0.37 s without the graphics card |
+| A posted F1 to the page's keyup | 9 to 14 ms |
 | Tauri's set_theme to the page's new colour scheme | 0 to 2 ms |
 | 300 moves of the focus with the ring worked out | median under 0.1 ms, worst 0.5 to 1.1 ms |
-| The 20 checks (four test builds at once) | 2.7 to 3.2 s; 20 runs in a row all passed; 3.1 s with new data folders |
+| The 20 checks (four test builds at once) | 2.6 to 3.0 s; 40 runs in a row all passed with the key warm-up; 3.1 s with new data folders |
 | The web view's data folder per run | 5.7 MB (the run's folder, reused) |
 
 ## Owner checks (not done: they need the real screen and Windows' own settings; asked first)
@@ -211,7 +218,8 @@ The candidate is in `page\probe.css` and `page\probe.js`; the pictures were look
   dark follow Windows through Tauri.
 - 2.7: `app_motion` stays unbuilt unless owner check 2 fails; GH-M02 becomes the driver's emulation.
 - 4.2 (the guard): the e2e harness can use a desktop of its own for every test build (nothing on the owner's
-  screen, no focus taken) as this spike does.
+  screen, no focus taken) as this spike does, and start the test build's browser with `--disable-gpu` (no shader
+  cache of the graphics driver in `%LOCALAPPDATA%`).
 - `.gitignore`: tauri-build writes `gen\schemas\` (317 KB, made again at each build) beside each Tauri crate:
   `/spikes/**/gen/` (and later `rust/app/gen/`) want ignoring.
 

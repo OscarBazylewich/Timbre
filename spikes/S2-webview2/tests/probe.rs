@@ -10,9 +10,6 @@ use std::sync::OnceLock;
 
 use serde_json::{Value, json};
 
-// (Tauri's own options for the web view, kept when the spike adds its own: wry 0.58.2 webview2\mod.rs)
-const TAURI_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection";
-
 fn run(case: &'static str) -> &'static launch::Run {
     static MAIN: OnceLock<launch::Run> = OnceLock::new();
     static KEYS_OFF: OnceLock<launch::Run> = OnceLock::new();
@@ -26,8 +23,7 @@ fn run(case: &'static str) -> &'static launch::Run {
         _ => unreachable!("no case {case}"),
     };
     cell.get_or_init(|| {
-        let args = option.map(|o| format!("{TAURI_ARGS} {o}"));
-        let r = launch::run(case, args.as_deref());
+        let r = launch::run(case, option);
         assert!(
             r.report.is_object() && r.report.get("failed").is_none(),
             "the test build's {case} run gave no report (exit code {}): {}",
@@ -83,6 +79,14 @@ fn the_test_build_runs_on_a_desktop_of_its_own_and_ends_cleanly() {
     assert_eq!(r["menus_left_showing"], json!(0), "no menu left showing at the end");
     assert_eq!(r["slow_calls"], json!([]), "no call to the page took over half a second: {}", r["slow_calls"]);
     assert_eq!(r["watching_keys"], json!(true), "the program watches WebView2's AcceleratorKeyPressed");
+    for case in ["main", "browser_keys_off"] {
+        let ready = &run(case).report["keys_ready"];
+        assert_eq!(
+            ready["came"],
+            json!(true),
+            "{case}: a posted key reached the page before the measurements: {ready}"
+        );
+    }
 }
 
 #[test]
