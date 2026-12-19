@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>S2 spike</title>
+<link rel="stylesheet" href="probe.css">
+<script src="probe.js" defer></script>
+</head>
+<body>
+<!-- A page for the spike's measurements only: its words are never shown to anyone (the window stays on a desktop
+     of its own). The top bar is a drag region, as the app's title bar will be. -->
+<header class="topbar" id="topbar">
+  <span class="brand" id="brand">S2 spike</span>
+  <nav class="tabs" id="tabs">
+    <button class="tab flush" id="tab1">First tab</button><button class="tab flush" id="tab2">Second tab</button>
+  </nav>
+  <span class="grow" id="grow"></span>
+  <button id="tb-help">Help</button>
+</header>
+<main>
+  <div class="row">
+    <button id="b1">First</button>
+    <button id="b2">Second</button>
+    <button id="x" class="quiet" aria-label="Remove">X</button>
+    <button id="pill" class="pill">Tag</button>
+  </div>
+  <div class="row">
+    <label><input type="checkbox" id="cb"> Tick</label>
+    <label><input type="radio" name="r" id="r1" checked> One</label>
+    <label><input type="radio" name="r" id="r2"> Two</label>
+    <select id="sel"><option>A</option><option>B</option><option>C</option></select>
+    <input type="range" id="slider" min="0" max="10" value="5" aria-label="Slider">
+  </div>
+  <div class="row">
+    <input type="text" id="name" aria-label="Name">
+    <input type="text" id="short" maxlength="3" aria-label="Short">
+    <input type="text" id="hotkey" aria-label="Hotkey" readonly>
+  </div>
+  <!-- Two scrolling areas: the first with no room at its edges, the second with the room for the ring that the
+       rule asks for. In each, a button at the top-left edge and one half out of sight at the bottom. -->
+  <div class="areas">
+    <div class="scroller" id="scroller"><button id="edge">Edge</button><div class="gap"></div><button id="below">Below</button><div class="tall"></div></div>
+    <div class="scroller room" id="roomy"><button id="edge2">Edge</button><div class="gap"></div><button id="below2">Below</button><div class="tall"></div></div>
+  </div>
+  <!-- A part that floats over a control (as the graph over Make an EQ's page, a bubble, the Guide's layers) -->
+  <div class="row covered"><button id="under">Under</button><div class="cover" id="cover"></div></div>
+  <!-- A button with a menu in the page (the demos' menus) -->
+  <div class="row menus">
+    <button id="menu-btn" aria-haspopup="menu">Use on device</button>
+    <div class="menu" id="menu" role="menu" tabindex="-1" hidden>
+      <button id="item1" role="menuitem">An item</button>
+      <button id="item2" role="menuitem">Another item</button>
+    </div>
+  </div>
+  <p id="plain">Not a control.</p>
+  <div id="anim" class="anim"></div>
+  <div id="colours" class="colours">Colours</div>
+</main>
+</body>
+</html>
