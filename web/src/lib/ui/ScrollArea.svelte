@@ -1,6 +1,7 @@
 <!-- A part that scrolls up and down only (the Settings screen, a device's card). Its scroll bar goes in its right
-     margin (`side` px: the bar and 2 px beside it), so its cards stay where they are when the bar comes; and its
-     smallest width is what its content needs, so the window's smallest width never cuts a card. -->
+     margin (`side` px: the bar and the rest beside it, at least 2 px; the demos' thin bar is 10 px in Edge, so 4 px),
+     so its cards stay where they are when the bar comes; and its smallest width is what its content needs, so the
+     window's smallest width never cuts a card. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { DataAttributes } from "./attrs";

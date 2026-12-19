@@ -1,8 +1,11 @@
 // The controls' look in Edge (theme\controls.css, base.css, focus.css): shapes and the kinds of button, the symbols'
-// colours, tick boxes and round buttons, the text roles, boxes, links, chosen text and tooltips, table headings, the
-// progress line and sliders, pop-ups' corners, the empty list's line, the first focus ring. The demos decide each
-// value (demo G's controls, demo J's pop-ups: T11); inventory 3's theme lines say what each part must do (SH-TH-06
-// to 13, SH-IC-02, SH-WP-07).
+// colours, tick boxes and round buttons, the text roles, boxes, links, chosen text and tooltips, table headings, rows
+// chosen and pointed at, the top bar's tabs, the progress line and sliders, pop-ups' corners, the empty list's line,
+// the first focus ring. The demos decide each value (demo G's controls, demo J's pop-ups: T11); inventory 3's theme
+// lines say what each part must do (SH-TH-06 to 13, SH-IC-02, SH-WP-07). Ported from tests\ui\test_theme.py.
+// Renamed because the demos' look changed what it checks (a checked button in the accent's tint and words, not
+// filled with the accent; now "theme: the kinds of button…", dark, then light again):
+//   "review: checked buttons are drawn as checked (the tracer's tools, Listen's versions)"
 
 import { afterEach, expect, test, vi } from "vitest";
 import { createRawSnippet, flushSync } from "svelte";
@@ -37,6 +40,34 @@ function host() {
 const shown = (css: string) => hexOf(drawn(css, hexOf(drawn(windowColour()))));
 const token = (name: string) => shown(computed(`var(${name})`));
 
+/** Chosen text as Edge draws it: some words in `h` chosen (as a drag over them chooses them), then their picture's
+ * commonest colour (the fill) and the next (the words). Is the fill the accent, and are the words on-accent? */
+async function chosenText(h: HTMLElement): Promise<{ fill: boolean; words: boolean }> {
+  const p = document.createElement("p");
+  p.id = "chosen-text-under-test";
+  p.style.cssText = "display: inline-block; font-size: 22px; line-height: 30px";
+  p.textContent = "Lowest error";
+  h.append(p);
+  const range = document.createRange();
+  range.selectNodeContents(p);
+  getSelection()!.removeAllRanges();
+  getSelection()!.addRange(range);
+  await nextFrame();
+  const at = await pixelsOf(await commands.picture("#chosen-text-under-test"));
+  getSelection()!.removeAllRanges();
+  const { width, height } = p.getBoundingClientRect();
+  p.remove();
+  const counts = new Map<string, number>();
+  for (let y = 0; y < Math.floor(height); y++) {
+    for (let x = 0; x < Math.floor(width); x++) {
+      const c = hexOf(at(x, y));
+      counts.set(c, (counts.get(c) ?? 0) + 1);
+    }
+  }
+  const [fill, words] = [...counts].sort((a, b) => b[1] - a[1]).map(([c]) => drawn(c));
+  return { fill: apart(fill, drawn(token("--accent"))) <= 2, words: apart(words, drawn(token("--on-accent"))) <= 2 };
+}
+
 test(
   "theme: controls 32 px tall with 8 px corners (the main action a pill), on a faint fill with no line round " +
     "them and a stronger fill under the pointer; pop-ups with 10 px corners",
@@ -69,12 +100,13 @@ test(
 test(
   "theme: the kinds of button: plain, the main action in the accent (its words and symbol on-accent), quiet with " +
     "no fill, a pressed one in the accent's tint and words, Delete's words in red, gray when off; a button's " +
-    "symbol in its words' colour",
+    "symbol in its words' colour; dark, then light again",
   async () => {
     const h = host();
     const make = (props: Record<string, unknown>, text: string) =>
       render(Button, { target: h, props: { icon: "add", children: words(text), ...props } }).getByRole("button", { name: text });
     const kinds = {
+      plain: make({}, "Sources"),
       accent: make({ kind: "accent" }, "Calculate"),
       quiet: make({ kind: "quiet" }, "Revert to defaults"),
       pressed: make({ pressed: true }, "2 Selected EQ"),
@@ -84,13 +116,27 @@ test(
     const fill = (el: HTMLElement) => shown(getComputedStyle(el).backgroundColor);
     const ink = (el: HTMLElement) => shown(getComputedStyle(el).color);
     const symbol = (el: HTMLElement) => shown(getComputedStyle(el.querySelector("svg")!).stroke);
-    expect({
-      accent: [fill(kinds.accent) === token("--accent"), ink(kinds.accent) === token("--on-accent"), symbol(kinds.accent) === token("--on-accent")],
-      quiet: fill(kinds.quiet) === shown(windowColour()),
-      pressed: [apart(drawn(fill(kinds.pressed)), drawn(token("--tint"))) <= 1, ink(kinds.pressed) === token("--accent-text"), kinds.pressed.getAttribute("aria-pressed")],
-      danger: ink(kinds.danger) === token("--danger"),
-      off: [ink(kinds.off) === token("--disabled"), symbol(kinds.off) === token("--disabled")],
-    }).toEqual({ accent: [true, true, true], quiet: true, pressed: [true, true, "true"], danger: true, off: [true, true] });
+    const seen: Record<string, unknown> = {};
+    // (dark, then light: light as it is after the page went dark and back, as test_theme.py's checked buttons were)
+    for (const scheme of ["dark", "light"] as const) {
+      await commands.colorScheme(scheme);
+      await nextFrame();
+      seen[scheme] = {
+        plain: [fill(kinds.plain) === token("--field"), ink(kinds.plain) === token("--ink"), symbol(kinds.plain) === token("--ink")],
+        accent: [fill(kinds.accent) === token("--accent"), ink(kinds.accent) === token("--on-accent"), symbol(kinds.accent) === token("--on-accent")],
+        quiet: fill(kinds.quiet) === shown(windowColour()),
+        pressed: [
+          apart(drawn(fill(kinds.pressed)), drawn(token("--tint"))) <= 1,
+          fill(kinds.pressed) !== fill(kinds.plain),
+          ink(kinds.pressed) === token("--accent-text"),
+          kinds.pressed.getAttribute("aria-pressed"),
+        ],
+        danger: ink(kinds.danger) === token("--danger"),
+        off: [ink(kinds.off) === token("--disabled"), symbol(kinds.off) === token("--disabled")],
+      };
+    }
+    const want = { plain: [true, true, true], accent: [true, true, true], quiet: true, pressed: [true, true, true, "true"], danger: true, off: [true, true] };
+    expect(seen).toEqual({ dark: want, light: want });
   },
 );
 
@@ -134,7 +180,7 @@ test(
       link: colour("a") === token("--accent-text"),
       typing: ring(typing).includes("1.5px") && ring(typing).includes(hexToRgb(token("--accent"))),
       wrong: ring(wrong).includes(hexToRgb(token("--err"))),
-      selection: getComputedStyle(h, "::selection").backgroundColor !== "",
+      selection: await chosenText(h),
     }).toEqual({
       roles: [
         ["22px", "600"],
@@ -145,7 +191,7 @@ test(
       link: true,
       typing: true,
       wrong: true,
-      selection: true,
+      selection: { fill: true, words: true },
     });
   },
 );
@@ -190,6 +236,88 @@ test(
       };
     }
     const want = { heading: [true, "11.5px", "500", true], line: ["solid", "1px", true], progress: [3, true, true] };
+    expect(seen).toEqual({ light: want, dark: want });
+  },
+);
+
+test(
+  "theme: a table's chosen row in the accent's soft tint; a list's row, a table's row and a drop-down list's row " +
+    "filled when pointed at, and not at rest; chosen text on the accent with on-accent words; light and dark",
+  async () => {
+    const h = host();
+    h.style.width = "520px";
+    h.insertAdjacentHTML("beforeend", '<div class="list-row" style="width: 300px"><span></span><span class="name">KZ ZS10 Pro</span></div>');
+    const listRow = h.querySelector<HTMLElement>(".list-row")!;
+    const t = render(Table<{ name: string }>, {
+      target: h,
+      props: { columns: [{ key: "name", title: "Name" }], rows: [{ name: "KZ ZS10 Pro" }, { name: "Truthear GATe" }], chosen: 0 },
+    });
+    const [chosenRow, otherRow] = [...t.container.querySelectorAll<HTMLElement>("tbody tr")];
+    const drop = render(Select<string>, {
+      target: h,
+      props: { items: [{ value: "a", text: "Lowest error" }, { value: "b", text: "Fewest filters" }], value: "a", name: "Best result" },
+    }).getByRole("combobox");
+    const cell = (row: HTMLElement) => getComputedStyle(row.querySelector("td")!).backgroundColor;
+    /** Is `css` drawn as the token `name` is, both laid over `under` (the window unless given)? */
+    const as = (css: string, name: string, under = hexOf(drawn(windowColour()))) =>
+      apart(drawn(css, under), drawn(computed(`var(${name})`), under)) <= 1;
+    const none = "rgba(0, 0, 0, 0)";
+    const seen: Record<string, unknown> = {};
+    for (const scheme of ["light", "dark"] as const) {
+      await commands.colorScheme(scheme);
+      await nextFrame();
+      await commands.pointerAway();
+      const rest = { chosen: as(cell(chosenRow), "--tint"), table: cell(otherRow) === none, list: getComputedStyle(listRow).backgroundColor === none };
+      await userEvent.hover(otherRow);
+      const table = as(cell(otherRow), "--subtle") && cell(otherRow) !== none;
+      await userEvent.hover(listRow);
+      const list = as(getComputedStyle(listRow).backgroundColor, "--subtle") && getComputedStyle(listRow).backgroundColor !== none;
+      await userEvent.click(drop);
+      flushSync();
+      const pop = document.querySelector<HTMLElement>(".select-list")!;
+      const row = [...pop.querySelectorAll<HTMLElement>(".mi")].find((r) => r.textContent?.includes("Fewest filters"))!;
+      const before = getComputedStyle(row).backgroundColor === none;
+      await userEvent.hover(row);
+      const menu = hexOf(drawn(getComputedStyle(pop).backgroundColor, hexOf(drawn(windowColour()))));
+      const dropRow = before && as(getComputedStyle(row).backgroundColor, "--subtle-hover", menu) && getComputedStyle(row).backgroundColor !== none;
+      await userEvent.keyboard("{Escape}");
+      seen[scheme] = { rest, pointed: { table, list, dropRow }, chosenText: await chosenText(h) };
+    }
+    const want = { rest: { chosen: true, table: true, list: true }, pointed: { table: true, list: true, dropRow: true }, chosenText: { fill: true, words: true } };
+    expect(seen).toEqual({ light: want, dark: want });
+  },
+);
+
+test(
+  "theme: the top bar's tabs have no fill, the chosen one's words in the text colour with the accent's bar under " +
+    "it, the others' words gray with no bar; light and dark",
+  async () => {
+    const h = host();
+    h.insertAdjacentHTML(
+      "beforeend",
+      '<nav class="nav" id="nav-under-test" style="padding-bottom: 10px">' +
+        '<button type="button" class="nav-item selected">Make an EQ</button><button type="button" class="nav-item">Devices</button></nav>',
+    );
+    const nav = h.querySelector<HTMLElement>("#nav-under-test")!;
+    const [chosen, other] = [...nav.querySelectorAll<HTMLElement>(".nav-item")];
+    const seen: Record<string, unknown> = {};
+    for (const scheme of ["light", "dark"] as const) {
+      await commands.colorScheme(scheme);
+      await nextFrame();
+      const at = await pixelsOf(await commands.picture("#nav-under-test"));
+      const box = nav.getBoundingClientRect();
+      // (where the bar is drawn: 4 to 6 px under the tab, from 16 px in at its sides; its middle)
+      const under = (tab: HTMLElement) => {
+        const r = tab.getBoundingClientRect();
+        return at(Math.round((r.left + r.right) / 2 - box.left), Math.round(r.bottom - box.top + 5));
+      };
+      seen[scheme] = {
+        fill: [getComputedStyle(chosen).backgroundColor, getComputedStyle(other).backgroundColor],
+        words: [shown(getComputedStyle(chosen).color) === token("--ink"), shown(getComputedStyle(other).color) === token("--ink2")],
+        bar: [apart(under(chosen), drawn(token("--accent"))) <= 2, apart(under(other), drawn(windowColour())) <= 2],
+      };
+    }
+    const want = { fill: ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"], words: [true, true], bar: [true, true] };
     expect(seen).toEqual({ light: want, dark: want });
   },
 );

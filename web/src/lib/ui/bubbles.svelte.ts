@@ -215,6 +215,9 @@ function isZ(e: KeyboardEvent): boolean {
 let undoKeys = false;
 function ctrlZ(e: KeyboardEvent): void {
   if (!(e.ctrlKey && !e.altKey && !e.shiftKey && isZ(e))) return;
+  // (a dialog, a menu or a list open over the window is a window of its own in 1.7.17, and the message's Ctrl+Z works
+  // only while the main window is the active one: here it undid the change behind an open Delete question)
+  if (anyPopupOpen()) return;
   if (isTyping(document.activeElement)) return; // (a box being typed in undoes its own typing)
   if (undoMessage()) e.preventDefault();
 }

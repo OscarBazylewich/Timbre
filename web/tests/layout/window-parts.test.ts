@@ -1,11 +1,22 @@
 // The parts every window shares, as Edge lays them out and presses them (window_parts.py): the message line, a
-// window's last row, Enter on a focused button, the dialogs and their band, a part that scrolls. Ported from
-// tests\ui\test_window_parts.py. Renamed because the owner's choice for the demos changed what they check (the
-// title bar's X is Close: a window's last row has no Close of its own):
+// window's last row, Enter on a focused button and on the other controls with an Enter of their own, the dialogs
+// and their band, a part that scrolls. Ported from tests\ui\test_window_parts.py. Renamed because the owner's choice
+// for the demos changed what they check (the title bar's X is Close: a window's last row has no Close of its own):
 //   "window parts: a window's footer: its extras at the left, then its message line, its main action, and Close at
 //    the right end (plain: no accent, no symbol), which closes it"
 //   "window parts: Enter on a focused button presses that button (a footer's Close, a dialog's Cancel), not the
 //    window's main one; the keypad's Enter in a box being typed in is the box's too (never a button Qt chose)"
+// Ported from tests\ui\test_window_rules.py, test_window.py and test_screens_fit.py. Renamed because the demos' look
+// changed what they check (demo J's dialogs: Cancel first and the verb at the right, 18 px from the window's edges,
+// buttons as wide as their words with no smallest width; the demos' thin scroll bar, 10 px in Edge, so the 14 px
+// margin keeps 4 px beside it; and the page has no Python objects to let go of). Now "window parts: a name asked for
+// in a dialog…", "window parts: a dialog's band…" and "window parts: a part that scrolls…":
+//   "dialogs: a name asked for (Rename the device, Save as a target) ends with Windows 11's band, its verb first in
+//    the accent, then Cancel, its words 24 px from the edges, as Paste filters' and Set up's"
+//   "message boxes: the answer Enter gives in the accent (as Windows 11's dialogs), every button wide enough for its
+//    words and none narrower than 64 px"
+//   "screens: a scrolling screen's right space follows its scroll bar (2 px beside a bar), and a change of the bar's
+//    range after Python let go of the bar is no error"
 
 import { afterEach, expect, test, vi } from "vitest";
 import { createRawSnippet, flushSync, type Snippet } from "svelte";
@@ -18,6 +29,8 @@ import ScrollArea from "../../src/lib/ui/ScrollArea.svelte";
 import { askText } from "../../src/lib/ui/dialog";
 import { enterPresses } from "../../src/lib/ui/enter";
 import { READ_MS, SAID_MS, UNDO_MS } from "../../src/lib/ui/message";
+import { shownTip, TIP_DELAY_MS } from "../../src/lib/ui/tooltip";
+import EnterWindow from "./EnterWindow.svelte";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -77,6 +90,30 @@ test(
       plain: [false, "Saved.", SAID_MS],
       longer: READ_MS * 200,
     });
+  },
+);
+
+test(
+  "window parts: a message longer than its line is cut at the line's edge, in one line ending in \"…\", and its " +
+    "tooltip has the whole message",
+  async () => {
+    const area = host(260);
+    const { component: line, container } = render(MessageLine, { target: area });
+    const long = "Removed “Truthear GATe (Wide Bore Tips) (L800 IEM)” from your EQs to compare.";
+    line.say(long);
+    await settle();
+    const words = container.querySelector<HTMLElement>(".message-line .words")!;
+    const s = getComputedStyle(words);
+    const box = words.getBoundingClientRect();
+    const cut = {
+      cut: words.scrollWidth > words.clientWidth && s.overflowX === "hidden",
+      ending: s.textOverflow,
+      oneLine: box.height <= parseFloat(s.lineHeight) + 1,
+      inside: box.right <= area.getBoundingClientRect().right,
+    };
+    await userEvent.hover(words);
+    await expect.poll(() => shownTip(), { timeout: TIP_DELAY_MS + 1500 }).toBe(long);
+    expect(cut).toEqual({ cut: true, ending: "ellipsis", oneLine: true, inside: true });
   },
 );
 
@@ -147,10 +184,127 @@ test(
 );
 
 test(
+  "window parts: Enter on a fold's title opens or closes the fold and presses nothing else; a click on the title " +
+    "leaves the focus where it was (1.7.17's fold button takes none from a click), so Enter after it is still the " +
+    "box's; a button in the fold's head takes the focus and its Enter as any button",
+  async () => {
+    const done: string[] = [];
+    const w = render(EnterWindow, { target: host(900), props: { done } });
+    await settle();
+    const title = w.container.querySelector("summary")!;
+    const fold = title.parentElement as HTMLDetailsElement;
+    title.focus();
+    await userEvent.keyboard("{Enter}");
+    await settle();
+    const opened = fold.open;
+    await userEvent.keyboard("{Enter}");
+    await settle();
+    const keys = { opened, closed: !fold.open, pressed: [...done] };
+    done.length = 0;
+    const box = w.getByRole("textbox", { name: "File name" });
+    box.focus();
+    await userEvent.click(title.querySelector(".strong")!);
+    await settle();
+    const clicked = { open: fold.open, focus: document.activeElement === box };
+    await userEvent.keyboard("{Enter}");
+    await settle();
+    const after = { open: fold.open, pressed: [...done] };
+    // (in the head while the fold is open)
+    const revert = w.queryByRole("button", { name: "Revert to defaults" });
+    let head: unknown = "the fold is closed";
+    if (revert) {
+      await userEvent.click(revert);
+      done.length = 0;
+      const focused = document.activeElement === revert;
+      await userEvent.keyboard("{Enter}");
+      await settle();
+      head = { focused, pressed: [...done], open: fold.open };
+    }
+    expect({ keys, clicked, after, head }).toEqual({
+      keys: { opened: true, closed: true, pressed: [] },
+      clicked: { open: true, focus: true },
+      after: { open: true, pressed: [] },
+      head: { focused: true, pressed: ["Revert to defaults"], open: true },
+    });
+  },
+);
+
+test(
+  "window parts: a control with an Enter of its own keeps it, and the window's accent button stays unpressed: a " +
+    "button (an input's too), a link, a text area's new line, an open drop-down list's choice (by its search box in " +
+    "a dialog too), an open menu's choice, a table's chosen row opened; a tick box leaves Enter to the window; a menu " +
+    "closed by Enter or Esc gives the focus back to its button",
+  async () => {
+    const done: string[] = [];
+    const w = render(EnterWindow, { target: host(900), props: { done } });
+    await settle();
+    /** What `keys` did with the focus on `el` (none: where it is). */
+    const press = async (el: HTMLElement | null, keys = "{Enter}") => {
+      done.length = 0;
+      el?.focus();
+      await userEvent.keyboard(keys);
+      await settle();
+      return [...done];
+    };
+    const open = async (name: string) => {
+      await userEvent.click(w.getByRole(name === "Files" ? "button" : "combobox", { name }));
+      await settle();
+    };
+    const notes = w.getByRole("textbox", { name: "Notes" }) as HTMLTextAreaElement;
+    const files = w.getByRole("button", { name: "Files" });
+    const seen: Record<string, unknown> = {
+      button: await press(w.getByRole("button", { name: "Sources" })),
+      inputButton: await press(w.getByRole("button", { name: "Copy filters" })),
+      link: await press(w.getByRole("link", { name: "Source" })),
+      textArea: [await press(notes), notes.value],
+      table: await press(w.getByRole("grid", { name: "EQs" })),
+      tickBox: await press(w.getByRole("checkbox", { name: "Low shelf" })),
+    };
+    await open("Best result");
+    seen.shortList = await press(null, "{ArrowDown}{Enter}");
+    await open("Rig");
+    seen.longList = await press(null, "12{Enter}");
+    await open("Files");
+    seen.menu = [await press(null, "{ArrowDown}{Enter}"), document.activeElement === files];
+    // (the focused button's own Enter opens its menu again; Esc closes it)
+    seen.menuEsc = [await press(files), document.querySelector("[role='menu']") !== null];
+    seen.menuEscBack = [await press(null, "{Escape}"), document.querySelector("[role='menu']") === null, document.activeElement === files];
+    w.unmount();
+    const d = render(EnterWindow, { target: host(900), props: { done, dialog: true } });
+    await settle();
+    await userEvent.click(d.getByRole("combobox", { name: "Rig of the target" }));
+    await settle();
+    seen.dialogList = [await press(null, "12{Enter}"), document.querySelector("dialog[open]") !== null];
+    const note = d.queryByRole("textbox", { name: "Note of the target" }) as HTMLTextAreaElement | null;
+    seen.dialogTextArea = note ? [await press(note), note.value] : "the dialog is gone";
+    const box = d.queryByRole("textbox", { name: "Name of your target" });
+    seen.dialogBox = box ? await press(box) : "the dialog is gone";
+    expect(seen).toEqual({
+      button: ["Sources"],
+      inputButton: ["Copy filters"],
+      link: ["link"],
+      textArea: [[], "\n"],
+      table: ["opened row 0"],
+      tickBox: ["Calculate"],
+      shortList: ["chose Fewest filters"],
+      longList: ["chose Rig 12"],
+      menu: [["Import EQ files"], true],
+      menuEsc: [[], true],
+      menuEscBack: [[], true, true],
+      dialogList: [["chose Rig 12"], true],
+      dialogTextArea: [[], "\n"],
+      dialogBox: ["Save"],
+    });
+  },
+);
+
+test(
   "window parts: a dialog's band (a line above it): Cancel, then the verb at the right in the accent, Enter's from " +
     "its box too; a question whose verb can't be undone (Delete) has the verb in red first and Cancel at the right, " +
-    "the safe default; Esc and the title bar's ✕ cancel",
+    "the safe default; every button shows its words whole; Esc and the title bar's ✕ cancel",
   async () => {
+    /** Does each of the band's buttons show its words whole (none cut by a width of its own)? */
+    const whole = () => [...document.querySelectorAll<HTMLElement>("dialog[open] .win-foot button")].map((b) => b.scrollWidth <= b.clientWidth);
     const answers: string[] = [];
     let value = "Headphones (FiiO KA17)";
     const body = createRawSnippet(() => ({
@@ -183,6 +337,7 @@ test(
     const band = getComputedStyle(dialog.querySelector(".win-foot")!).borderTopWidth;
     const box = dialog.querySelector("input")!;
     const chosen = [document.activeElement === box, box.selectionStart, box.selectionEnd];
+    const words = whole();
     await userEvent.keyboard("{Enter}");
     await settle();
     d.unmount();
@@ -198,8 +353,9 @@ test(
     await settle();
     const deleteBand = [...document.querySelectorAll("dialog .win-foot button")].map((b) => [b.textContent, b.className.includes("danger"), b.classList.contains("accent")]);
     const focused = document.activeElement?.textContent;
+    const questionWords = whole();
     await userEvent.keyboard("{Enter}");
-    expect({ order, band, chosen, answers, question: deleteBand, focused }).toEqual({
+    expect({ order, band, chosen, answers, question: deleteBand, focused, whole: [words, questionWords] }).toEqual({
       order: [
         ["Cancel", false],
         ["Rename", true],
@@ -212,6 +368,10 @@ test(
         ["Cancel", false, true],
       ],
       focused: "Cancel",
+      whole: [
+        [true, true],
+        [true, true],
+      ],
     });
   },
 );

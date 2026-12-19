@@ -3,10 +3,13 @@
 // (the scrolled-out-of-view check); the rest are the bubble lines of inventory 4 (GH-B10 to B13).
 
 import { afterEach, expect, test, vi } from "vitest";
-import { flushSync } from "svelte";
+import { createRawSnippet, flushSync } from "svelte";
 import { render } from "@testing-library/svelte";
 import { userEvent } from "vitest/browser";
+import Button from "../../src/lib/ui/Button.svelte";
+import Dialog from "../../src/lib/ui/Dialog.svelte";
 import InfoMark from "../../src/lib/ui/InfoMark.svelte";
+import Select from "../../src/lib/ui/Select.svelte";
 import { closeBubble, say, tell } from "../../src/lib/ui/bubbles.svelte";
 import { ARROW } from "../../src/lib/ui/bubble-place";
 import { apart, computed, drawn, hexOf, windowColour } from "./drawn";
@@ -18,6 +21,7 @@ afterEach(() => {
 });
 
 const bubble = (kind: string) => document.querySelector<HTMLElement>(`[data-bubble="${kind}"]`);
+const words = (text: string) => createRawSnippet(() => ({ render: () => `<span>${text}</span>` }));
 
 /** A part of the window that scrolls (as the Settings screen), with a row of controls at its top and room under
  * them, at `top` px from the window's top. */
@@ -186,3 +190,51 @@ test("bubble: an ⓘ is at least 28 × 24 px with a pointing hand, and Enter or 
   });
   vi.useRealTimers();
 });
+
+test(
+  "message: Ctrl+Z does nothing while a dialog, a menu or a drop-down's list is open over the window (in 1.7.17 " +
+    "each is a window of its own, and the shortcut works only while the main window is the active one); it " +
+    "undoes again once that closes",
+  async () => {
+    const { row } = screen();
+    const ctrlZ = async () => {
+      await userEvent.keyboard("{Control>}z{/Control}");
+      await settle();
+    };
+    /** What Ctrl+Z undid while `open`'s pop-up was open (and where the focus was), and after it closed. */
+    async function undoneWith(open: () => Promise<{ unmount: () => void }>) {
+      const undone: string[] = [];
+      say("Removed “KZ” from EQs to compare", { undo: () => undone.push("undo") });
+      const popup = await open();
+      await settle();
+      const focus = document.activeElement?.getAttribute("role") ?? document.activeElement?.textContent?.trim();
+      await ctrlZ();
+      const whileOpen = [...undone];
+      popup.unmount();
+      await settle();
+      await ctrlZ();
+      return { focus, whileOpen, after: [...undone] };
+    }
+    const seen = {
+      // (a Delete question: its safe default, Cancel, has the focus)
+      dialog: await undoneWith(async () =>
+        render(Dialog, { target: row, props: { open: true, danger: true, title: "Delete the profile", verb: "Delete", onverb: () => {} } }),
+      ),
+      menu: await undoneWith(async () => {
+        const r = render(Button, { target: row, props: { children: words("Files"), menu: [{ text: "Copy filters", onclick: () => {} }] } });
+        await userEvent.click(r.getByRole("button", { name: "Files" }));
+        return r;
+      }),
+      list: await undoneWith(async () => {
+        const r = render(Select<string>, { target: row, props: { items: [{ value: "a", text: "Lowest error" }], value: "a", name: "Best result" } });
+        await userEvent.click(r.getByRole("combobox", { name: "Best result" }));
+        return r;
+      }),
+    };
+    expect(seen).toEqual({
+      dialog: { focus: "Cancel", whileOpen: [], after: ["undo"] },
+      menu: { focus: "menu", whileOpen: [], after: ["undo"] },
+      list: { focus: "listbox", whileOpen: [], after: ["undo"] },
+    });
+  },
+);

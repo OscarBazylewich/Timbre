@@ -1,5 +1,11 @@
 // The base components' logic and keys (lib\ui): screen-reader names, tooltips, tabs, menus, a button's menu, the
-// number box's arrows, tables, tick boxes, folds, symbols. Their look is tested in Edge (tests\layout).
+// number box's arrows, tables, tick boxes, folds, symbols. Their look is tested in Edge (tests\layout). Ported from
+// tests\ui\test_theme.py. Renamed because the demos' look changed what it checks (the demos' own symbols, drawn by
+// the page in their words' colour, so there is nothing to draw again or keep; now "icons: every symbol the app
+// names…" here, and their colours through a change of look in tests\layout\look.test.ts, "theme: the kinds of
+// button…"):
+//   "icons: Windows 11's symbol beside a button's words (the words unchanged), in the theme's text colour and drawn
+//    again when the theme changes; it never keeps its button"
 
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createRawSnippet } from "svelte";

@@ -27,7 +27,16 @@
   const id = newId("menu");
   const root = $derived(closeAll === undefined);
   const chain = $derived(chainId ?? id);
-  const done = () => (closeAll ?? onclose)();
+  // (what had the focus as the menu opened: its button)
+  let before: Element | null = null;
+  /** The whole menu closes: a choice, Esc or Tab in it, a press elsewhere, the window's blur or size. The focus goes
+   * back where it was (the menu's button) while the menu is still in the page: Svelte takes the menu away before its
+   * cleanup runs, so a focus given back there came too late and stayed on the page's body. */
+  function closeWhole() {
+    if (el?.contains(document.activeElement) && before instanceof HTMLElement && before.isConnected) before.focus();
+    onclose();
+  }
+  const done = () => (closeAll ?? closeWhole)();
   let el = $state<HTMLDivElement>();
   let active = $state(-1);
   let sub = $state(-1);
@@ -47,7 +56,7 @@
 
   onMount(() => {
     const m = el!;
-    const before = document.activeElement;
+    before = document.activeElement;
     showOnTop(m);
     const win = { w: document.documentElement.clientWidth, h: document.documentElement.clientHeight };
     const p = placeMenu(rectOf(anchor), m.offsetWidth, m.offsetHeight, win, side);
@@ -75,8 +84,6 @@
         document.removeEventListener("pointerdown", outside, true);
         window.removeEventListener("blur", done);
         window.removeEventListener("resize", done);
-        // (closed by a key or a choice: the focus back where it was, the menu's button)
-        if (m.contains(document.activeElement) && before instanceof HTMLElement && before.isConnected) before.focus();
       }
     };
   });
@@ -146,7 +153,9 @@
         onclose();
         break;
       case "Escape":
-        onclose();
+        // (a submenu: only it closes, its row's menu takes the focus back)
+        if (root) done();
+        else onclose();
         break;
       case "Tab":
         done();
