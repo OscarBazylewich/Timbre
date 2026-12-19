@@ -291,9 +291,7 @@ fn stand_in_apo_files_and_the_studio() {
     // (until the Python app goes, its tests' small lists and the test kit's copy must stay the same)
     let python = testkit::project().join("tests").join("fixtures").join("db");
     if python.is_dir() {
-        let mine = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("data")
-            .join("db");
+        let mine = Path::new(env!("CARGO_MANIFEST_DIR")).join("lists");
         let same = ["databases.json", "squigsites.json"]
             .iter()
             .all(|n| std::fs::read(python.join(n)).ok() == std::fs::read(mine.join(n)).ok());

@@ -357,9 +357,7 @@ impl Session {
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0.0, |d| d.as_secs_f64());
-        let lists = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("data")
-            .join("db");
+        let lists = Path::new(env!("CARGO_MANIFEST_DIR")).join("lists");
         for name in ["databases.json", "squigsites.json"] {
             let mut value =
                 pyjson::loads(&files::read(&lists.join(name))?).map_err(std::io::Error::other)?;
