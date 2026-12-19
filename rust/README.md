@@ -1,17 +1,28 @@
 # AutoEQ Studio's Rust code
 
-The app is moving to Rust in steps. Each part here is a library with its own tests; the Python app keeps working as
-it is until the new app uses them.
+The app is moving to Rust, with its screens in Svelte and TypeScript (`..\web\`, when it exists). Each part here is a
+library with its own tests; the Python app keeps working as it is until the new app replaces it. The Rust version
+is pinned in `rust-toolchain.toml`.
 
 - `curves\`: measurement and target files read onto the app's frequency grid, levelled, smoothed and averaged, the
   target adjustments, the filter formulas and the GraphicEQ text. `curves\BEHAVIOUR.md` says what each step does.
-- `tools\`: `record_curve_fixtures.py` records what the Python app does today (`curves\tests\fixtures\curves.json`,
-  the results the library is checked against); `make_char_tables.py` writes `curves\src\char_tables.rs` from Python;
-  `make_loudness_tables.py` writes `curves\src\loudness_tables.rs` (the loudness levelling's numbers).
+- `base\`: what every other part builds on: the app's folders (installed, portable, test build and the stand-ins),
+  one-step file writes that survive a power cut, files set aside as `.bad`, safe names, JSON written and read as the
+  Python app does, the log, the clock, and the write guard that keeps tests inside their own folders.
+- `testkit\`: for tests only: each test binary gets its own stand-in folders (Equalizer APO's files byte for byte,
+  the sample curves, small database lists), plain-words checks and a fixed clock.
+- `rules\`: the project's rules as tests: no JavaScript engine and none of squig.link's code anywhere, files written
+  only through `base`, web access only in `net`, Windows' registry and shell only in `winsys`, no remote content in
+  the page, and the text rules.
+- `tools\`: the recorders, which run the Python app's own functions on a temporary copy of it and save what they
+  give as the fixtures the Rust parts are checked against (`record_curve_fixtures.py`, `record_base_fixtures.py`);
+  `make_char_tables.py` and `make_loudness_tables.py` write two generated tables of `curves\src`.
 
 Commands (from this folder; Rust from https://rustup.rs):
 
-    cargo test                                  every test, about 3 seconds once built
+    cargo test --workspace                      every test, about 10 seconds once built
+    cargo fmt --check                           the code's layout (rustfmt.toml: 120 columns)
+    cargo clippy --workspace --all-targets -- -D warnings
     cargo run --release --example speed         times the curves library on the sample files
     cargo run --release --example whole_run     one whole run of the fixtures' jobs (rust\tools\time_whole_run.py: the app's time)
 
