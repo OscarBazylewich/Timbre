@@ -303,3 +303,20 @@ fn names_counted_as_python_counts_them() {
         &(char_len(&emoji), char_len(&cut)),
     );
 }
+
+#[test]
+fn a_file_over_20_mb_is_refused_with_its_words() {
+    let mut c = checks();
+    // (a file of gigabytes chosen under "All files" was read whole on the window's thread, and the app froze)
+    let folder = session().folder("20 MB");
+    let (big, fits) = (folder.join("big.txt"), folder.join("fits.txt"));
+    files::write_atomic(&big, &vec![b'1'; files::TEXT_LIMIT + 1]).unwrap();
+    files::write_atomic(&fits, b"20,5;85,3\n").unwrap();
+    let refused = files::read_limited(&big, files::TEXT_LIMIT).map(|t| t.len());
+    c.check(
+        "files: a file you choose that is over 20 MB is refused with its words, before it is read whole",
+        refused.as_ref().is_err_and(|e| e.to_string() == "the file is larger than 20 MB, so it isn't a curve or an EQ file")
+            && files::read_fr(&fits).ok().as_deref() == Some("20.5\t85.3\n"),
+        &refused,
+    );
+}
