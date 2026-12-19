@@ -58,6 +58,8 @@ and waits for its process. R16 takes `src\` into winsys as it is, with the rules
 
 ## Numbers (this PC, 2026-12-19, debug build)
 
+The checks give some; `python\measure.py` measures the rest again (about 8 s; Qt alone, test names only).
+
 - **Qt 6.11.2's pipe with UserAccessOption**, read back through a client's handle: GetNamedPipeInfo flags 8 (remote
   clients refused; byte mode), buffers 0 and 0, any number of instances (255); rights in SDDL
   `O:<you>G:<your primary group>D:(A;;FA;;;<you>)`, no integrity label. **The Rust pipe reads back the same.**
@@ -66,14 +68,16 @@ and waits for its process. R16 takes `src\` into winsys as it is, with the rules
 - **Instances:** Qt keeps 50 waiting (with its event loop stopped, 50 clients connected and the 51st found the
   channel busy); the Rust server keeps one waiting at all times, besides the one whose client it reads.
 - **Qt's client on a busy channel waits** (Windows' WaitNamedPipe, up to 5 s): with both Rust instances held by
-  clients that said nothing, 1.7.17's client blocked 4.4 s and then connected, when the server let one go.
+  clients that said nothing, Qt's client blocked 4.4 s and 4.8 s (two runs) and then connected, when the server let
+  one go.
 - **Case:** Windows compares pipe names without case (a test pipe opened by its name in lower case) and mutex names
   with it (OpenMutex of a test mutex's name in lower case: not found). So the channel doesn't depend on how
   USERNAME's letters are written, and the mutex must be written exactly "AutoEQStudioRunning".
-- **Times**, whole processes, 20 runs each, median (largest): `s5-instance start` to listening 35 ms (53); a second
-  start that shows the running copy 34 ms (46); `--quit` until the copy has ended 37 ms (60); `--quit` with nothing
-  running 31 ms (38). Against 1.7.17's server: the Rust `--quit` 35 ms; 1.7.17's `--quit` closing the Rust copy
-  about 300 ms, Python's own start included.
+- **Times**, whole processes, 20 runs each, median (largest): `s5-instance start` to listening 25 ms (28); a second
+  start that shows the running copy 26 ms (29); `--quit` until the copy has ended 27 ms (32); `--quit` with nothing
+  running 24 ms (27). With a cargo build running beside them, about 10 ms more each. Against 1.7.17's server
+  (prove.py): the Rust `--quit` 35 ms; 1.7.17's `--quit` closing the Rust copy about 300 ms, Python's own start
+  included.
 
 ## What was found
 
@@ -95,7 +99,7 @@ and waits for its process. R16 takes `src\` into winsys as it is, with the rules
 6. **Two starts at the same instant** can both find no copy and both start: 1.7.17 has the same gap (ask, then
    listen). Kept: it needs two starts within milliseconds.
 7. **A program of the user's that connects and stays silent** holds the Rust server for up to 5 s (then it is let
-   go). A second start that comes meanwhile waits (Qt's client up to 5 s, measured 4.4 s); with several such
+   go). A second start that comes meanwhile waits (Qt's client up to 5 s, measured 4.4 and 4.8 s); with several such
    programs one could give up and start a copy of its own. Qt's server reads each client on its own and makes a new
    instance for each one taken, so silent clients never hold it up. Only the user's own programs can open the
    channel, so the Rust server was kept simple; R16 may read clients side by side if it wants Qt's behaviour here.
@@ -195,3 +199,4 @@ steps (SH-ST-08), `--tray`, the AppUserModelID, Qt's command line (SH-ST-14): G5
 - `src\main.rs`: `s5-instance`, the stand-in for the checks and for trying by hand (its commands at its top).
 - `tests\protocol.rs`: the Rust checks. `tests\python_final.rs` and `python\prove.py`: the checks against 1.7.17's
   code. Run: `cargo test` here (about 8 s; needs the main folder's `.venv`, git and PowerShell for prove.py).
+- `python\measure.py`: the numbers above that the checks don't give (run by hand, after `cargo build`).
