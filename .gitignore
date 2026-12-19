@@ -7,16 +7,17 @@ __pycache__/
 *.pyc
 .ruff_cache/
 
-# your settings, the app's log and setup's log; your files and what the app writes
-data/
-inputs/
-output/
-presets/
-downloads/
+# your settings, the app's log and setup's log; your files and what the app writes (in the main folder only:
+# a folder of the same name inside rust\ or web\ is code or test data and is kept)
+/data/
+/inputs/
+/output/
+/presets/
+/downloads/
 # installers made by "Make installer.bat"
-releases/
+/releases/
 # the tests' logs, when kept in the main folder (selftest.py --out test-output, as GitHub's test run does)
-test-output/
+/test-output/
 
 # Claude Code's files (its notes, settings and skills) and the git guide: on this PC only
 .claude/
@@ -25,5 +26,8 @@ GIT-GUIDE.md
 .backups/
 reports/
 
-# Rust's build output, made by cargo
+# Rust's build output, made by cargo, and the page's packages and build, made by npm
 rust/target/
+/spikes/**/target/
+node_modules/
+/web/dist/
