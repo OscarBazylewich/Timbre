@@ -3,9 +3,10 @@
 
     ".venv\\Scripts\\python.exe" rust\\tools\\record_curve_fixtures.py [--times]
 
-It works on a temporary copy of the app (app_copy.py: never your files, settings or Equalizer APO) and calls the
-app's own functions: eq.engines (load_curves, preview_curve, count_points, graphic_eq_text, the engine they run in)
-and textfile (how a file's bytes become text). The copy goes to the Recycle Bin at the end.
+It works on a temporary copy of the app as the tag python-final has it (fixtures_common.py: never your files,
+settings or Equalizer APO) and calls the app's own functions: eq.engines (load_curves, preview_curve, count_points,
+graphic_eq_text, the engine they run in) and textfile (how a file's bytes become text). The copy goes to the Recycle
+Bin at the end.
 
 --times also times the app's functions on the sample files and writes reports\\curves-speed-python.json.
 """
@@ -14,20 +15,16 @@ import copy
 import json
 import os
 import random
-import subprocess
 import sys
 import time
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(HERE))
+from fixtures_common import PLACES, ROOT, app_copy, from_copy, num, nums, write_fixture
+
 OUT = os.path.join(ROOT, "rust", "curves", "tests", "fixtures", "curves.json")
-SAMPLES = os.path.join(ROOT, "samples")
 # files written the way other PCs and programs write them (decimal commas, UTF-16, not a curve):
 # test inputs only, so they are not shipped with the samples
 INPUTS = os.path.join(ROOT, "rust", "curves", "tests", "inputs")
-DB_PLACES = 7  # curve values are kept to 1e-7 dB (the check allows 0.001 dB)
-
-sys.path.insert(0, os.path.join(ROOT, "app", "tools"))
+DB_PLACES = PLACES  # curve values are kept to 1e-7 dB (the check allows 0.001 dB)
 
 
 def fnv1a64(text):
@@ -35,22 +32,6 @@ def fnv1a64(text):
     for b in text.encode("utf-8"):
         h = ((h ^ b) * 0x100000001B3) & 0xFFFFFFFFFFFFFFFF
     return f"{h:016x}"
-
-
-def num(x, places=None):
-    """A number for the fixtures: non-finite ones as text, finite ones (optionally rounded) as they are."""
-    if x is None:
-        return None
-    x = float(x)
-    if x != x:
-        return "NaN"
-    if x in (float("inf"), float("-inf")):
-        return "Infinity" if x > 0 else "-Infinity"
-    return round(x, places) if places is not None else x
-
-
-def nums(xs, places=DB_PLACES):
-    return [num(x, places) for x in xs]
 
 
 def js_literal(value):
@@ -75,16 +56,19 @@ def js_literal(value):
 
 
 def enc_filters(fl):
-    return [dict(f, freq=num(f["freq"]), gain=num(f["gain"]), q=num(f["q"])) for f in fl]
+    return [dict(f, freq=num(f["freq"], None), gain=num(f["gain"], None), q=num(f["q"], None)) for f in fl]
 
 
-def sample_files():
-    out = []
-    for folder, _, names in [w for top in (SAMPLES, INPUTS) for w in os.walk(top)]:
-        for n in sorted(names):
-            if n.lower().endswith((".txt", ".csv")) and n != "README.txt":
-                out.append(os.path.relpath(os.path.join(folder, n), ROOT).replace("\\", "/"))
-    return sorted(out)
+def sample_files(app):
+    """{the name it is recorded by: where it is}: the samples (python-final's, in the copy: "samples/…") and the
+    test inputs ("rust/curves/tests/inputs/…")."""
+    out = {}
+    for top, folder in ((app.top, app.samples), (ROOT, INPUTS)):
+        for at, _, names in os.walk(folder):
+            for n in names:
+                if n.lower().endswith((".txt", ".csv")) and n != "README.txt":
+                    out[os.path.relpath(os.path.join(at, n), top).replace("\\", "/")] = os.path.join(at, n)
+    return out
 
 
 def crafted_texts(gate_text):
@@ -217,32 +201,16 @@ RATES = [44100, 48000, 88200, 96000]
 
 
 def main():
-    import app_copy
-    base, top = app_copy.make_copy()
-    try:
-        app_copy.use_copy(top)
+    with app_copy() as app:
         t0 = time.perf_counter()
-        record(top, "--times" in sys.argv)
+        record(app, "--times" in sys.argv)
         print(f"all the fixtures' cases made by the app (with writing the file): {time.perf_counter() - t0:.2f} s")
-    finally:
-        os.chdir(ROOT)
-        recycle(base)
 
 
-def recycle(path):
-    quoted = path.replace("'", "''")  # (PowerShell's single quotes)
-    ps = ("Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory("
-          f"'{quoted}', 'OnlyErrorDialogs', 'SendToRecycleBin')")
-    subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True)
-    print("the copy went to the Recycle Bin:" if not os.path.exists(path) else "the copy is still at", path)
-
-
-def record(top, times):
+def record(app, times):
     from eq import engines, settings
     import textfile
-    for m in (engines, settings, textfile):  # (the copy's modules, never the project's own)
-        if not os.path.realpath(m.__file__).startswith(os.path.realpath(top) + os.sep):
-            raise SystemExit(f"{m.__name__} was imported from {m.__file__}, not from the copy {top}: nothing recorded")
+    from_copy(app, engines, settings, textfile)
 
     def cfg_with(site=None, adjust=None):
         cfg = copy.deepcopy(settings.DEFAULTS)
@@ -278,8 +246,9 @@ def record(top, times):
     fx["graphic_bands"] = js("Equalizer.config.GraphicEQFrequences")
 
     # -- texts: the sample files (read the app's way) and crafted ones
-    paths = sample_files()
-    file_text = {p: textfile.read_fr(os.path.join(ROOT, p)) for p in paths}
+    where = sample_files(app)
+    paths = sorted(where)
+    file_text = {p: textfile.read_fr(where[p]) for p in paths}
     gate = next(p for p in paths if p.endswith("L1.txt"))
     crafted = crafted_texts(file_text[gate])
     fx["files"] = [{"path": p, "text_fnv": fnv1a64(t), "text_chars": len(t)} for p, t in file_text.items()]
@@ -385,8 +354,8 @@ def record(top, times):
         if refused == "no curve":
             item["refused_file"] = refused_file(refs, target)
         if res is not None:
-            item.update(meas=nums(res["meas"]), target_db=nums(res["target"]), p_norm=num(res["p_norm"]),
-                        t_norm=num(res["t_norm"]), n_files=res["n_files"])
+            item.update(meas=nums(res["meas"]), target_db=nums(res["target"]), p_norm=num(res["p_norm"], None),
+                        t_norm=num(res["t_norm"], None), n_files=res["n_files"])
             if keep_channels:
                 item["channels"] = [nums(ch.tolist()) for ch in res["channels"]]
         loads.append(item)
@@ -451,7 +420,7 @@ def record(top, times):
                 if fn and f["freq"] and f["gain"] and f["q"]:
                     k = json.loads(c.eval(f"JSON.stringify(enc(Equalizer.{fn}({js_literal(float(f['freq']))}, "
                                           f"{js_literal(float(f['q']))}, {js_literal(float(f['gain']))})))"))
-                    coeffs.append({"filter": f, "rate": rate, "coefficients": [num(v) for v in k[1:]]})
+                    coeffs.append({"filter": f, "rate": rate, "coefficients": [num(v, None) for v in k[1:]]})
     fx["responses"], fx["coefficients"], fx["graphic"] = responses, coeffs, graphic
 
     # -- the GraphicEQ text's rounding (toFixed) on numbers chosen for its edge cases: exact ties, -0, large
@@ -462,11 +431,7 @@ def record(top, times):
     fx["to_fixed"] = [{"x": x, "places": p, "text": ctx.eval(f"({js_literal(float(x))}).toFixed({p})")}
                       for x in picks for p in (0, 1)]
 
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
-        json.dump(fx, fh, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
-    os.replace(OUT + ".tmp", OUT)
-    print(OUT, os.path.getsize(OUT) // 1024, "KB:", {k: len(v) for k, v in fx.items() if isinstance(v, list)})
+    write_fixture(OUT, fx)
 
     if times:
         time_it(engines, cfg_with, text_of, sets, target_df)

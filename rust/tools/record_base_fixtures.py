@@ -4,8 +4,8 @@ paths.py, textfile.py, start.py's names or log, or the words helpers:
 
     ".venv\\Scripts\\python.exe" rust\\tools\\record_base_fixtures.py
 
-It works on a temporary copy of the app (app_copy.py: never your files, settings, Equalizer APO or registry) and
-calls the app's own functions:
+It works on a temporary copy of the app as the tag python-final has it (fixtures_common.py: never your files,
+settings, Equalizer APO or registry) and calls the app's own functions:
 - paths, start, eq.paths and eq.bring_over: every folder, the one-copy channel and mutex, for copies run from their
   folder, installed and test builds, under each stand-in variable. Each case runs in a Python of its own, as the app
   works its folders out when it starts, with stand-ins for what Windows says (Documents, Equalizer APO's registry
@@ -32,10 +32,9 @@ import unicodedata
 import zlib
 from decimal import Decimal
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(HERE))
+from fixtures_common import ROOT, app_copy, from_copy, write_fixture
+
 OUT = os.path.join(ROOT, "rust", "base", "tests", "fixtures", "base.json")
-sys.path.insert(0, os.path.join(ROOT, "app", "tools"))
 
 # what the stand-ins for Windows answer: places that can't be on any PC (no drive Q: is asked for)
 DOCS = r"Q:\Stand-in Documents"
@@ -46,41 +45,19 @@ PROGRAM_FILES = ("paths.py", "start.py", "textfile.py", os.path.join("eq", "__in
 
 
 def main():
-    import app_copy
-    base, top = app_copy.make_copy()
-    try:
-        app_copy.use_copy(top)
-        fx = record(base, top)
-        os.makedirs(os.path.dirname(OUT), exist_ok=True)
-        with open(OUT + ".tmp", "w", encoding="utf-8", newline="\n") as fh:
-            json.dump(fx, fh, ensure_ascii=True, indent=None, separators=(",", ":"), allow_nan=False)
-        os.replace(OUT + ".tmp", OUT)
-        print(OUT, os.path.getsize(OUT) // 1024, "KB:",
-              {k: len(v) for k, v in fx.items() if isinstance(v, (list, dict))})
-    finally:
-        os.chdir(ROOT)
-        recycle(base)
+    with app_copy() as app:
+        write_fixture(OUT, record(app), ensure_ascii=True)
 
 
-def recycle(path):
-    quoted = path.replace("'", "''")  # (PowerShell's single quotes)
-    ps = ("Add-Type -AssemblyName Microsoft.VisualBasic; [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory("
-          f"'{quoted}', 'OnlyErrorDialogs', 'SendToRecycleBin')")
-    subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True)
-    print("the copy went to the Recycle Bin:" if not os.path.exists(path) else "the copy is still at", path)
-
-
-def record(base, top):
+def record(app):
     import textfile
     import paths
-    if not os.path.realpath(textfile.__file__).startswith(os.path.realpath(top) + os.sep):
-        raise SystemExit(f"textfile was imported from {textfile.__file__}, not from the copy {top}: nothing recorded")
-    if not os.path.realpath(paths.__file__).startswith(os.path.realpath(top) + os.sep):
-        raise SystemExit(f"paths was imported from {paths.__file__}, not from the copy {top}: nothing recorded")
+    from_copy(app, textfile, paths)
+    base = app.base
     work = os.path.join(base, "work")
     os.makedirs(work)
     return {
-        "places": record_places(base, os.path.join(top, "app")),
+        "places": record_places(base, os.path.join(app.top, "app")),
         # (the capitals os.path.normcase leaves as they are, where str.lower changes them: İ, ẞ, Georgian, Cherokee;
         # and a final sigma, which normcase never writes)
         "crc_names": [[t, f"{zlib.crc32(os.path.normcase(t).encode()):08x}"] for t in
@@ -99,13 +76,13 @@ def record(base, top):
         "unicode": record_unicode(),
         "words": record_words(),
         "log": record_log(paths, os.path.join(work, "log")),
-        "apo_stand_in": record_apo_stand_in(),
+        "apo_stand_in": record_apo_stand_in(app),
     }
 
 
-def record_apo_stand_in():
+def record_apo_stand_in(app):
     """The tests' stand-in Equalizer APO files (tests\\helpers\\apo.py), byte for byte, for the Rust test kit's."""
-    sys.path.append(os.path.join(ROOT, "tests"))  # (last: nothing of the app's is found there first)
+    sys.path.append(os.path.join(app.source, "tests"))  # (last: nothing of the app's is found there first)
     from helpers import apo
     return {"EarPods.txt": apo.EARPODS.hex(), "Samson.txt": apo.SAMSON.hex(), "config.txt": apo.CONFIG.hex()}
 
