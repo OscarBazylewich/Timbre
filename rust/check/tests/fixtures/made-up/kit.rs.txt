@@ -1,0 +1,49 @@
+//! The made-up crates' check log: one JSON line per check, as testkit writes them (the runner reads them).
+
+use std::io::Write;
+
+/// A check: ok, or failed with its detail.
+pub fn check(test: &str, name: &str, ok: bool, detail: &str) {
+    line(&format!(
+        "{{\"event\": \"check\", \"test\": {}, \"name\": {}, \"ok\": {ok}, \"detail\": {}}}",
+        quoted(test),
+        quoted(name),
+        quoted(detail)
+    ));
+}
+
+/// A check that can't run here, with the reason.
+pub fn skipped(test: &str, name: &str, reason: &str) {
+    line(&format!(
+        "{{\"event\": \"check\", \"test\": {}, \"name\": {}, \"ok\": null, \"skipped\": true, \"detail\": {}}}",
+        quoted(test),
+        quoted(name),
+        quoted(reason)
+    ));
+}
+
+/// The runner's folder for its logs (a test writes the ids of the processes it started there).
+pub fn out_folder() -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::var("AUTOEQSTUDIO_TEST_OUT").expect("the runner names its folder"))
+}
+
+fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn line(text: &str) {
+    let log = std::env::var("AUTOEQSTUDIO_CHECK_LOG").expect("the runner names the check log");
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(log).expect("the check log");
+    // (one write for the whole line: tests run side by side)
+    file.write_all(format!("{text}\n").as_bytes()).expect("a line of the check log");
+}

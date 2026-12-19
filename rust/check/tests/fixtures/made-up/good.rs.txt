@@ -1,0 +1,30 @@
+//! A made-up crate whose tests pass.
+
+#[cfg(test)]
+mod tests {
+    use kit::{check, skipped};
+
+    #[test]
+    fn one() {
+        check("tests::one", "made-up: one", true, "");
+    }
+
+    #[test]
+    fn two() {
+        check("tests::two", "made-up: two", 1 + 1 == 2, "");
+        skipped("tests::two", "made-up: needs what isn't here", "no such thing here");
+    }
+
+    #[test]
+    #[ignore = "slow: a long run, left out by --quick"]
+    fn slow_one() {
+        check("tests::slow_one", "made-up: slow one", true, "");
+    }
+
+    #[test]
+    #[ignore = "started by another test, never by the runner"]
+    fn inner() {
+        check("tests::inner", "made-up: an inner test", false, "it fails on purpose");
+        panic!("an inner test fails on purpose: its own test starts it");
+    }
+}

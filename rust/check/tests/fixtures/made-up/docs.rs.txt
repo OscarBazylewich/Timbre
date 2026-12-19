@@ -1,0 +1,23 @@
+//! A made-up crate with doc examples: one passes, one fails on purpose.
+
+/// Two.
+///
+/// ```
+/// assert_eq!(docs::two(), 2);
+/// ```
+pub fn two() -> u32 {
+    2
+}
+
+/// Three, wrongly.
+///
+/// ```
+/// assert_eq!(docs::three(), 3, "three is three");
+/// ```
+///
+/// ```text
+/// not an example: rustdoc leaves it alone
+/// ```
+pub fn three() -> u32 {
+    4
+}

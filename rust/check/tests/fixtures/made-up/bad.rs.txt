@@ -1,0 +1,29 @@
+//! A made-up crate whose tests fail on purpose.
+
+#[cfg(test)]
+mod tests {
+    use kit::check;
+
+    #[test]
+    fn fine() {
+        check("tests::fine", "made-up: fine", true, "");
+    }
+
+    #[test]
+    fn broken() {
+        check("tests::broken", "made-up: deliberately failing", false, "on purpose");
+        check(
+            "tests::broken",
+            "made-up: a report over several lines",
+            false,
+            "first line\n    second line\n\nFound 1 error.",
+        );
+        check("tests::broken", "made-up: still checked after", true, "");
+        panic!("check(s) failed:\nFAIL made-up: deliberately failing  (on purpose)");
+    }
+
+    #[test]
+    fn plain() {
+        assert_eq!(1 + 1, 3, "one and one");
+    }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "check"
+version = "0.1.0"
+edition = "2024"
+description = "AutoEQ Studio's checks in one command: rustfmt, clippy, every crate's tests and the page's checks and tests, with a summary in plain words"
+publish = false
+
+[dependencies]
+base = { workspace = true }
+serde_json = { workspace = true }
+# (its sweep of the test folders that ended runs left in TEMP, at the end of each run; and the checks of the tests)
+testkit = { workspace = true }
+
+[lints]
+workspace = true
+
+# Files outside this crate that its tests read: a change to one of them chooses this crate's tests (the chooser reads
+# this list from every crate, as globs from the project's folder).
+[package.metadata.check]
+covers = [".github/workflows/new-app.yml", ".github/workflows/tests.yml"]

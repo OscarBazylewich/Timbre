@@ -1,0 +1,25 @@
+// A stand-in for the page's tools, run by npm as web\package.json's scripts ("node stand-in.js <script>"): it keeps
+// the arguments the runner added (<script>.args.json) and adds a line for each start (<script>.starts.txt), then does
+// what the real tool would, from the outputs recorded beside it: svelte-check's machine output; Vitest's JSON report,
+// written where --outputFile.json says, its files named in this folder; the e2e tests' plain-words checks, added to
+// the check log the runner names.
+const fs = require("fs");
+
+const [script, ...args] = process.argv.slice(2);
+fs.writeFileSync(`${script}.args.json`, JSON.stringify(args));
+fs.appendFileSync(`${script}.starts.txt`, "started\n");
+
+if (script === "check") {
+  process.stdout.write(fs.readFileSync("svelte-check-machine.txt"));
+  process.exitCode = 1;
+} else if (script === "test") {
+  const option = "--outputFile.json=";
+  const report = args.find((a) => a.startsWith(option)).slice(option.length);
+  const here = process.cwd().replace(/\\/g, "/");
+  fs.writeFileSync(report, fs.readFileSync("vitest-report.json", "utf8").split("C:/project/web").join(here));
+  process.exitCode = 1;
+} else if (script === "e2e") {
+  const check = (test, name) => JSON.stringify({ event: "check", test, name, ok: true, detail: "" }) + "\n";
+  fs.appendFileSync(process.env.AUTOEQSTUDIO_CHECK_LOG, check("opens the main window", "e2e: the main window opens"));
+  fs.appendFileSync(process.env.AUTOEQSTUDIO_CHECK_LOG, check("opens Find", "e2e: Find opens over the main window"));
+}

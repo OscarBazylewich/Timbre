@@ -1,0 +1,6 @@
+//! A made-up crate that clippy warns about.
+
+/// A length, the long way round.
+pub fn length(items: &Vec<u32>) -> usize {
+    items.len()
+}

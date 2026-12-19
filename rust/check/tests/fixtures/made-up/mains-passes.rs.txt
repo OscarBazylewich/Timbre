@@ -1,0 +1,7 @@
+//! A test program with its own main that passes: it logs whether it was given no options (cargo test gives such a
+//! program none), and ends with exit code 0.
+
+fn main() {
+    let options: Vec<String> = std::env::args().skip(1).collect();
+    kit::check("main", "made-up: its own main ran with no options", options.is_empty(), &format!("{options:?}"));
+}
