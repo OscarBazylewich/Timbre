@@ -1,0 +1,51 @@
+/* The page's base: the font, the body, the text roles and what every element shares (demos I and J, "Demo G"). */
+
+/* Poppins (SIL Open Font License 1.1: fonts\OFL.txt), the demos' own files: the page carries its font, so it looks
+   the same on every PC. Symbols it lacks (arrows, ✓, ✕) come from Segoe UI. */
+@font-face { font-family: Poppins; font-weight: 400; font-display: block; src: url("./fonts/Poppins-Regular.woff2") format("woff2"); }
+@font-face { font-family: Poppins; font-weight: 500; font-display: block; src: url("./fonts/Poppins-Medium.woff2") format("woff2"); }
+@font-face { font-family: Poppins; font-weight: 600; font-display: block; src: url("./fonts/Poppins-SemiBold.woff2") format("woff2"); }
+
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { font: 400 13px/1.5 var(--font); color: var(--ink); background: var(--bg); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, p { margin: 0; font-size: inherit; font-weight: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
+::selection { background: var(--accent); color: var(--on-accent); }
+::placeholder { color: var(--muted); opacity: 1; }
+a { color: var(--accent-text); }
+
+/* a symbol (lib\ui\Icon.svelte): drawn in the colour of the words beside it */
+svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.1;
+  stroke-linecap: round; stroke-linejoin: round; }
+
+/* the text roles */
+.brand { font-size: 15px; font-weight: 600; letter-spacing: 0; white-space: nowrap; }
+.sect-title { font-size: 22px; line-height: 30px; letter-spacing: -0.2px; font-weight: 600; margin-bottom: var(--s4); }
+.card-title { font-size: 15px; line-height: 20px; font-weight: 600; margin-bottom: var(--s4); }
+.w-head { font-size: 13px; font-weight: 600; margin: 12px 0 2px; }
+.strong { font-weight: 600; }
+.muted { color: var(--muted); }
+.ink2 { color: var(--ink2); }
+.warn { color: var(--warn); }
+.good { color: var(--good); }
+.err { color: var(--err); }
+.acc { color: var(--accent-text); }
+.small { font-size: 12px; line-height: 18px; }
+.caption { font-size: 11.5px; line-height: 16px; }
+
+/* rows and spacing */
+.row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.row.gap { gap: 10px; }
+.row.between { justify-content: space-between; gap: 12px; }
+.grow { flex: 1; min-width: 0; }
+.stack > * + * { margin-top: var(--s2); }
+.form-row { display: grid; grid-template-columns: var(--label-w) minmax(0, 1fr); align-items: center;
+  min-height: var(--ctl-h); }
+.form-row > .label { white-space: nowrap; color: var(--ink2); }
+.sect { margin-top: 28px; border-top: 1px solid var(--line); padding-top: 28px; }
+.part { margin-top: var(--part-gap); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition: none !important; animation: none !important; }
+}
