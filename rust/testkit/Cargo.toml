@@ -1,0 +1,12 @@
+[package]
+name = "testkit"
+version = "0.1.0"
+edition = "2024"
+description = "AutoEQ Studio's test kit: a session of stand-in folders per test binary, the write guard on, plain-words checks, the power cut"
+publish = false
+
+[dependencies]
+base = { workspace = true }
+
+[lints]
+workspace = true

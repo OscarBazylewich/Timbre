@@ -8,6 +8,9 @@ use std::time::Instant;
 
 use curves::{count_points, graphic_eq_text, load_curves, preview_curve, read_curve_file, Filter, Site, TargetAdjust};
 
+/// One timed job: its name and its work.
+type Job<'a> = (&'a str, Box<dyn Fn() + 'a>);
+
 fn main() {
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("samples");
     let dev = root.join("measurements").join("Truthear GATe - B&K 5128, 10 seatings");
@@ -15,15 +18,49 @@ fn main() {
     names.sort();
     let texts: Vec<String> = names.iter().map(|p| read_curve_file(&std::fs::read(p).unwrap()).unwrap()).collect();
     let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
-    let target = read_curve_file(&std::fs::read(root.join("targets").join("Diffuse field 5128 -1dB per octave (AutoEq).csv")).unwrap()).unwrap();
-    let fit: Vec<Filter> = [(32.0, 2.1, 0.8), (180.0, -1.4, 1.1), (900.0, 0.8, 2.3), (2600.0, 3.9, 1.7), (5400.0, -5.2, 3.1),
-        (8100.0, 2.2, 4.4), (11500.0, -3.3, 2.0), (15800.0, 4.0, 1.0)].iter().map(|&(f, g, q)| Filter::new("PK", f, g, q)).collect();
+    let target = read_curve_file(
+        &std::fs::read(root.join("targets").join("Diffuse field 5128 -1dB per octave (AutoEq).csv")).unwrap(),
+    )
+    .unwrap();
+    let fit: Vec<Filter> = [
+        (32.0, 2.1, 0.8),
+        (180.0, -1.4, 1.1),
+        (900.0, 0.8, 2.3),
+        (2600.0, 3.9, 1.7),
+        (5400.0, -5.2, 3.1),
+        (8100.0, 2.2, 4.4),
+        (11500.0, -3.3, 2.0),
+        (15800.0, 4.0, 1.0),
+    ]
+    .iter()
+    .map(|&(f, g, q)| Filter::new("PK", f, g, q))
+    .collect();
     let (site, adjust) = (Site::default(), TargetAdjust::default());
-    let jobs: [(&str, Box<dyn Fn()>); 4] = [
-        ("load_curves, 10 files and a target", Box::new(|| { load_curves(&site, &adjust, &refs, &target).unwrap(); })),
-        ("preview_curve, 10 files", Box::new(|| { preview_curve(&site, &refs).unwrap(); })),
-        ("count_points, one file", Box::new(|| { count_points(refs[0]); })),
-        ("graphic_eq_text, 8 filters", Box::new(|| { graphic_eq_text(&fit, 48000.0); })),
+    let jobs: [Job<'_>; 4] = [
+        (
+            "load_curves, 10 files and a target",
+            Box::new(|| {
+                load_curves(&site, &adjust, &refs, &target).unwrap();
+            }),
+        ),
+        (
+            "preview_curve, 10 files",
+            Box::new(|| {
+                preview_curve(&site, &refs).unwrap();
+            }),
+        ),
+        (
+            "count_points, one file",
+            Box::new(|| {
+                count_points(refs[0]);
+            }),
+        ),
+        (
+            "graphic_eq_text, 8 filters",
+            Box::new(|| {
+                graphic_eq_text(&fit, 48000.0);
+            }),
+        ),
     ];
     let mut times = Vec::new();
     for (name, job) in &jobs {

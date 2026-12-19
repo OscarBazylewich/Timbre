@@ -1,9 +1,58 @@
-# AutoEQ Studio's Rust code. Each part is a library of its own (see each one's README or BEHAVIOUR.md).
+# AutoEQ Studio's Rust code: one crate per folder. A folder with a Cargo.toml becomes a member by itself, so a new
+# crate needs no change here.
 [workspace]
-members = ["curves"]
-resolver = "2"
+members = ["*"]
+# (target: cargo's build output; tools: the fixture recorders, in Python; .cargo: ts-rs's settings. Any other folder
+# here must have a Cargo.toml: one without stops every cargo command with "failed to load manifest for workspace
+# member")
+exclude = ["target", "tools", ".cargo"]
+resolver = "3"
 
-# The tests run optimised: the hostile-file tests read 20 MB files and 10,000 random ones.
+# Every crate from crates.io, at the versions of 2026-12-19. A crate writes `x = { workspace = true }`
+# and may add features of its own. Any crate not listed here needs the main session's yes.
+[workspace.dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+# (preserve_order keeps settings.json's key order and unknown keys; float_roundtrip reads numbers exactly)
+serde_json = { version = "1.0.157", features = ["preserve_order", "float_roundtrip"] }
+indexmap = "2.15.0"
+ts-rs = { version = "12.0.1", features = ["serde-json-impl", "indexmap-impl"] }
+sha1 = "0.11.0"
+crc32fast = "1.5.6"
+adler2 = "2.0.1"
+regex = "1.13.2"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
+zip = { version = "9.10.0", default-features = false, features = ["deflate"] }
+image = { version = "0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff"] }
+rayon = "1.12.0"
+nalgebra = "0.35.0"
+faer = "0.24.4"
+mimalloc = "0.1.52"
+# (pcm: WAV and AIFF files hold PCM samples, which only the pcm decoder reads; the audio trial settles the list)
+symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "flac", "wav", "ogg", "vorbis", "aiff", "pcm"] }
+opus-decoder = "0.1.1"
+cpal = "0.18.2"
+rubato = "5.1.1"
+rustfft = "6.4.1"
+fontdue = "0.9.5"
+chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
+dunce = "1.0.5"
+windows = "0.101.0"
+windows-registry = "0.101.0"
+tauri = "2.13.1"
+tauri-build = "2.8.1"
+tauri-plugin-dialog = "2.9.0"
+
+# The workspace's own crates, for the crates that use them.
+curves = { path = "curves" }
+base = { path = "base" }
+testkit = { path = "testkit" }
+
+# Every crate the plan names is listed before the crates that use it exist: not a fault to warn of. (Each crate's
+# Cargo.toml says [lints] workspace = true, or cargo warns that it doesn't take these.)
+[workspace.lints.cargo]
+unused_workspace_dependencies = "allow"
+
+# The tests run optimised: the hostile-file tests read 20 MB files and 10,000 random ones, and the fits are long.
 [profile.test]
 opt-level = 3
 

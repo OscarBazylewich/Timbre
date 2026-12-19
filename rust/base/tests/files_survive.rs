@@ -1,0 +1,268 @@
+//! The app's files through a crash or a power cut in the middle of a save (tests\app\test_files_survive.py's file
+//! parts, ported): a process killed while it saves leaves the old file or the new one, whole; copies and moves whole
+//! or not at all; the data on the disk before its rename; a copy keeps its read-only mark and its time; a file in use
+//! is never left twice or half; and the app's log (set aside past 1 MB, or added to while another program holds
+//! it). Everything in the test's own folder (testkit's power cut: a save made to fail just before its rename).
+//! Backups, the first start and your files' moves are the backup crate's.
+
+use std::fs::OpenOptions;
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::process::CommandExt;
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::time::{Duration, Instant, UNIX_EPOCH};
+
+use base::clock::SystemClock;
+use base::files::{self, RETRIES};
+use base::log::Log;
+use testkit::{checks, other_drive, saved_under_cut, seconds, session};
+
+/// Windows' share modes: others may read and write the file, but not rename or delete it (FILE_SHARE_DELETE left
+/// out), as a running program holds its files.
+const READ_WRITE_SHARING: u32 = 0x1 | 0x2;
+
+const WRITER_PATH: &str = "AEQ_WRITER_PATH";
+
+/// The writer another test starts and kills: saves a large JSON file again and again through write_atomic, in the
+/// folder its parent gave it (the guard allows it: AUTOEQSTUDIO_TEST_ROOTS).
+#[test]
+#[ignore = "started by a_process_killed_while_it_saves_leaves_a_whole_file"]
+fn writer_that_is_killed() {
+    let Some(path) = std::env::var_os(WRITER_PATH) else {
+        return;
+    };
+    session();
+    let big = "x".repeat(2_000_000);
+    let mut n = 0u64;
+    loop {
+        let _ = files::write_atomic(Path::new(&path), format!("{{\"n\": {n}, \"pad\": \"{big}\"}}").as_bytes());
+        n += 1;
+    }
+}
+
+/// The saved file's "n", or what's wrong with it; a file Windows still holds for a killed writer is read again.
+fn saved_n(path: &Path) -> Result<i64, String> {
+    let start = Instant::now();
+    loop {
+        match std::fs::read(path) {
+            Ok(raw) => {
+                let text = String::from_utf8(raw).map_err(|e| e.to_string())?;
+                let v = base::pyjson::loads(&text).map_err(|e| format!("cut off: {e}"))?;
+                return v.get("n").and_then(base::pyjson::Value::as_i64).ok_or_else(|| "no n".to_owned());
+            }
+            Err(_) if start.elapsed() < seconds(2.0) => std::thread::sleep(Duration::from_millis(25)),
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+}
+
+#[test]
+fn a_process_killed_while_it_saves_leaves_a_whole_file() {
+    let mut c = checks();
+    // (a crash in the middle of a save: the file is the one before or the one after, never cut off)
+    let s = session();
+    let folder = s.folder("killed");
+    let path = folder.join("settings.json");
+    files::write_atomic(&path, b"{\"n\": -1, \"pad\": \"\"}").unwrap();
+    let exe = std::env::current_exe().unwrap();
+    let mut seen = Vec::new();
+    for delay in [20, 45, 70, 95, 120] {
+        let mut writer = Command::new(&exe)
+            .args(["writer_that_is_killed", "--exact", "--ignored", "--test-threads=1"])
+            .env(WRITER_PATH, &path)
+            .env(base::guard::TEST_ROOTS_VAR, &folder)
+            .env("TEMP", &s.tmp)
+            .env("TMP", &s.tmp)
+            .env_remove("AUTOEQSTUDIO_CHECK_LOG")
+            .env_remove("AUTOEQSTUDIO_KEEP_TEST_FOLDER")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(0x0800_0000) // (CREATE_NO_WINDOW)
+            .spawn()
+            .unwrap();
+        // the writer is saving once the file has changed; it is killed a while after that, at a different point of
+        // its save each time
+        let before = saved_n(&path);
+        let started = Instant::now();
+        while saved_n(&path) == before
+            && started.elapsed() < seconds(10.0)
+            && writer.try_wait().is_ok_and(|ended| ended.is_none())
+        {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        std::thread::sleep(Duration::from_millis(delay));
+        writer.kill().unwrap();
+        writer.wait().unwrap();
+        seen.push(saved_n(&path));
+    }
+    // (the killed writer's own temporary files: it had no chance to remove them; Windows lets go a moment later)
+    for entry in std::fs::read_dir(&folder).unwrap().flatten() {
+        if entry.file_name().to_string_lossy().ends_with(".tmp") {
+            let started = Instant::now();
+            while files::remove_file(&entry.path()).is_err() && started.elapsed() < seconds(2.0) {
+                std::thread::sleep(Duration::from_millis(25));
+            }
+        }
+    }
+    c.check(
+        "files: a process killed while it saves leaves the file whole each time (the one before or after)",
+        seen.iter().all(Result::is_ok) && seen.iter().any(|n| matches!(n, Ok(x) if *x >= 0)),
+        &seen,
+    );
+}
+
+#[test]
+fn copies_and_moves() {
+    let mut c = checks();
+    let folder = session().folder("copies");
+    let src = folder.join("a.txt");
+    files::write_atomic(&src, b"the file").unwrap();
+    let cut = saved_under_cut(&folder, || files::copy_atomic(&src, &folder.join("b.txt"), RETRIES));
+    c.check(
+        "files: a copy cut off leaves no copy and no temporary file",
+        cut.changed.is_empty() && cut.left.is_empty(),
+        &cut,
+    );
+    let other = folder.join("other drive"); // (a move to another drive: copied, then the source removed)
+    files::make_folder(&other).unwrap();
+    let cut = other_drive(&folder, || saved_under_cut(&folder, || files::move_file(&src, &other.join("a.txt"))));
+    c.check(
+        "files: a move to another drive cut off leaves the file where it was, whole, and no copy",
+        cut.error.is_some() && cut.changed.is_empty() && cut.left.is_empty() && src.is_file(),
+        &cut,
+    );
+    other_drive(&folder, || files::move_file(&src, &other.join("a.txt"))).unwrap();
+    c.check(
+        "files: the move then goes whole",
+        !src.exists() && files::read(&other.join("a.txt")).ok().as_deref() == Some("the file"),
+        &std::fs::read_dir(&other).map(|d| d.count()).ok(),
+    );
+}
+
+#[test]
+fn the_apps_log() {
+    let mut c = checks();
+    // (the log is only added to: a crash leaves its last line cut; a damaged log is added to, or set aside past 1 MB)
+    let folder = session().folder("log");
+    let log = folder.join("app.log");
+    files::write_atomic(&log, &b"\x00\xff cut off line".repeat(100_000)).unwrap();
+    let l = Log::open(&log, Arc::new(SystemClock)).unwrap();
+    l.line("a line after the damaged log").unwrap();
+    drop(l);
+    let text = String::from_utf8_lossy(&std::fs::read(&log).unwrap()).into_owned();
+    c.check(
+        "log: a damaged log is set aside and a new one written",
+        folder.join("app.log.old").is_file() && text.contains("a line after"),
+        &text,
+    );
+}
+
+#[test]
+fn a_log_over_the_limit_that_another_program_holds_is_added_to() {
+    let mut c = checks();
+    // (1.7.17 left the log as it was when it couldn't rename it, and wrote on at its end)
+    let folder = session().folder("log held");
+    let log = folder.join("app.log");
+    files::write_atomic(&log, &vec![b'x'; 1_000_001]).unwrap();
+    let held = OpenOptions::new().read(true).share_mode(READ_WRITE_SHARING).open(&log).unwrap();
+    let opened = Log::open(&log, Arc::new(SystemClock)).and_then(|l| l.line("a line while held"));
+    drop(held);
+    let raw = std::fs::read(&log).unwrap_or_default();
+    c.check(
+        "log: a log over the limit that another program holds open is kept as it is and added to (no app.log.old)",
+        opened.is_ok()
+            && !folder.join("app.log.old").exists()
+            && raw.len() > 1_000_001
+            && raw.starts_with(&[b'x'; 1000])
+            && raw.ends_with(b"a line while held\r\n"),
+        &(opened, raw.len()),
+    );
+}
+
+#[test]
+fn the_data_is_on_the_disk_before_its_rename() {
+    let mut c = checks();
+    // (the data must be in the file, not in a buffer, when it is forced to the disk: the power cut notes how much
+    // the temporary file holds at that moment)
+    let folder = session().folder("on the disk");
+    let src = folder.join("src.bin");
+    files::write_atomic(&src, &vec![b'y'; 2_500_000]).unwrap();
+    let saver = saved_under_cut(&folder, || files::write_atomic(&folder.join("big.json"), &vec![b'x'; 3_000_000]));
+    let copy = saved_under_cut(&folder, || files::copy_atomic(&src, &folder.join("copy.bin"), RETRIES));
+    let sizes = [saver.sizes, copy.sizes].concat();
+    c.check(
+        "files: when the data is forced to the disk, the temporary file holds all of it (the saver and the copy)",
+        sizes == [3_000_000, 2_500_000],
+        &sizes,
+    );
+}
+
+#[test]
+fn a_copy_keeps_its_read_only_mark_and_its_time() {
+    let mut c = checks();
+    let folder = session().folder("read-only");
+    let src = folder.join("ro.txt");
+    files::write_atomic(&src, b"mine").unwrap();
+    let when = UNIX_EPOCH + Duration::from_secs(1_000_000_000);
+    files::set_times(&src, when, when).unwrap();
+    files::set_read_only(&src, true).unwrap();
+    let dst = folder.join("copy.txt");
+    let copied = files::copy_atomic(&src, &dst, RETRIES);
+    let meta = std::fs::metadata(&dst);
+    let seen = meta.as_ref().map(|m| (m.permissions().readonly(), m.modified().ok())).ok();
+    for p in [&src, &dst] {
+        let _ = files::set_read_only(p, false);
+    }
+    c.check(
+        "files: a copy keeps the read-only mark and the time, as shutil.copy2 kept them",
+        copied.is_ok() && seen == Some((true, Some(when))),
+        &(copied, seen.map(|(r, t)| (r, t.map(|t| t.duration_since(UNIX_EPOCH).ok())))),
+    );
+}
+
+#[test]
+fn a_copy_onto_a_file_in_use_gives_up_at_once_when_asked() {
+    let mut c = checks();
+    // (the launcher's copy while the launcher runs: it waited a second of tries, then gave up as before)
+    let folder = session().folder("in use");
+    let (src, dst) = (folder.join("new.exe"), folder.join("AutoEQ Studio.exe"));
+    files::write_atomic(&src, b"new").unwrap();
+    files::write_atomic(&dst, b"old").unwrap();
+    let held = OpenOptions::new().read(true).share_mode(READ_WRITE_SHARING).open(&dst).unwrap();
+    let started = Instant::now();
+    let said = files::copy_atomic(&src, &dst, 0);
+    let took = started.elapsed();
+    drop(held);
+    let left = std::fs::read_dir(&folder)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+        .count();
+    c.check(
+        "files: a copy onto a file in use, with no retries, gives up at once and leaves it as it was",
+        said.is_err() && took < seconds(0.3) && std::fs::read(&dst).unwrap() == b"old" && left == 0,
+        &(said, took),
+    );
+}
+
+#[test]
+fn a_move_to_another_drive_of_a_file_in_use_leaves_no_duplicate() {
+    let mut c = checks();
+    // (copied to the other drive, the source held by another program could not be removed: the file was then there
+    // twice. Now the copy is taken back and the move fails as a whole)
+    let folder = session().folder("move in use");
+    let src = folder.join("a.txt");
+    files::write_atomic(&src, b"the file").unwrap();
+    let dst = folder.join("other").join("a.txt");
+    files::make_folder(dst.parent().unwrap()).unwrap();
+    let held = OpenOptions::new().read(true).share_mode(READ_WRITE_SHARING).open(&src).unwrap();
+    let said = files::move_file(&src, &dst);
+    drop(held);
+    let in_use = said.as_ref().err().and_then(std::io::Error::raw_os_error).is_some_and(|code| code == 32 || code == 5);
+    c.check(
+        "files: a move whose source is in use leaves the file once, where it was",
+        in_use && src.is_file() && !dst.exists(),
+        &said,
+    );
+}

@@ -20,8 +20,11 @@ pub fn grid() -> &'static [f64] {
 pub fn index_above(hz: f64) -> usize {
     let g = grid();
     let search = &g[..g.len() - 1];
-    // (a NaN is above nothing: the search then ends at the last point, as an ordered search does)
-    search.partition_point(|&f| !(f > hz))
+    // (a NaN is above nothing: the search then ends at the last point, as an ordered search does; so NaN must count as
+    // not greater, which only the negated comparison says)
+    #[allow(clippy::neg_cmp_op_on_partial_ord)]
+    let not_above = |&f: &f64| !(f > hz);
+    search.partition_point(not_above)
 }
 
 /// A file's rows read onto `freqs` with a cursor that only moves forward (rows in file order). None: no rows.

@@ -34,8 +34,11 @@ fn py_digit(c: char) -> bool {
 
 /// White space as the row reader sees it (a browser's: the space separators, the line breaks, U+FEFF).
 fn row_space(c: char) -> bool {
-    matches!(c, '\t' | '\n' | '\u{B}' | '\u{C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}'
-        | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}')
+    matches!(
+        c,
+        '\t' | '\n' | '\u{B}' | '\u{C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}'
+    )
 }
 
 /// The text of a curve file's bytes, with decimal commas made points (sections 1 and 2). Refused when larger than
@@ -76,11 +79,12 @@ fn windows_1252(b: u8) -> char {
 }
 
 fn utf16(bytes: &[u8], little: bool) -> String {
-    let units = bytes.chunks_exact(2).map(|p| if little { u16::from_le_bytes([p[0], p[1]]) } else { u16::from_be_bytes([p[0], p[1]]) });
+    let unit = |pair: [u8; 2]| if little { u16::from_le_bytes(pair) } else { u16::from_be_bytes(pair) };
+    let units = bytes.as_chunks::<2>().0.iter().map(|&pair| unit(pair));
     let mut out: String = char::decode_utf16(units).map(|r| r.unwrap_or('\u{FFFD}')).collect();
     // an odd last byte is one more broken character, unless it follows an unpaired first half of a pair: the two
     // are one broken character then (as Python reads them)
-    let last_unit = bytes.len().checked_sub(3).map(|i| if little { u16::from_le_bytes([bytes[i], bytes[i + 1]]) } else { u16::from_be_bytes([bytes[i], bytes[i + 1]]) });
+    let last_unit = bytes.len().checked_sub(3).map(|i| unit([bytes[i], bytes[i + 1]]));
     if bytes.len() % 2 == 1 && !last_unit.is_some_and(|u| (0xD800..=0xDBFF).contains(&u)) {
         out.push('\u{FFFD}');
     }

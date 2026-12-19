@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 use curves::filters::{coefficients, filters_db, Filter};
 use curves::grid::grid;
-use curves::{graphic_bands, graphic_eq_text, load_curves, preview_curve, read_curve_file, rows, count_points};
+use curves::{count_points, graphic_bands, graphic_eq_text, load_curves, preview_curve, read_curve_file, rows};
 use curves::{CurveError, Site, TargetAdjust};
 use serde_json::Value;
 
@@ -86,6 +86,8 @@ impl Report {
         }
         let mut worst: Option<(usize, f64)> = None;
         for (i, (w, &g)) in want.iter().zip(got).enumerate() {
+            // (NaN must count as not within the tolerance: a difference that is no number is a fault)
+            #[allow(clippy::neg_cmp_op_on_partial_ord)]
             let bad = match recorded(w) {
                 None => g.is_finite(),
                 Some(x) if !x.is_finite() => !(x.is_nan() && g.is_nan() || x == g),
@@ -166,8 +168,10 @@ fn every_recorded_result_is_made_again() {
     // the loudness tables: every number equal to the engine's
     let tables = &fx["loudness_tables"];
     let list = |v: &Value| -> Vec<f64> { v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect() };
-    for (name, iso, ff) in [("2023", &curves::loudness::tables::ISO_2023, &curves::loudness::tables::FREE_FIELD_2023[..]),
-                            ("2003", &curves::loudness::tables::ISO_2003, &curves::loudness::tables::FREE_FIELD_2003[..])] {
+    for (name, iso, ff) in [
+        ("2023", &curves::loudness::tables::ISO_2023, &curves::loudness::tables::FREE_FIELD_2023[..]),
+        ("2003", &curves::loudness::tables::ISO_2003, &curves::loudness::tables::FREE_FIELD_2003[..]),
+    ] {
         let want_iso: Vec<Vec<f64>> = tables[format!("iso_{name}")].as_array().unwrap().iter().map(list).collect();
         let got_iso: Vec<Vec<f64>> = iso.iter().map(|r| r.to_vec()).collect();
         r.same("loudness table", name, want_iso, got_iso);
@@ -182,8 +186,12 @@ fn every_recorded_result_is_made_again() {
         let path = f["path"].as_str().unwrap();
         let bytes = std::fs::read(project_root().join(path)).expect("a sample file");
         let text = read_curve_file(&bytes).expect("a sample file's text");
-        r.same("file text", path, (f["text_fnv"].as_str().unwrap().to_owned(), f["text_chars"].as_u64().unwrap() as usize),
-               (fnv1a64(&text), text.chars().count()));
+        r.same(
+            "file text",
+            path,
+            (f["text_fnv"].as_str().unwrap().to_owned(), f["text_chars"].as_u64().unwrap() as usize),
+            (fnv1a64(&text), text.chars().count()),
+        );
         files.insert(path.to_owned(), text);
     }
     for b in fx["bytes"].as_array().unwrap() {
@@ -195,16 +203,32 @@ fn every_recorded_result_is_made_again() {
     for c in fx["rows"].as_array().unwrap() {
         let text = texts.get(c);
         let got = rows(&text);
-        let want: Vec<(f64, f64)> = c["rows"].as_array().unwrap().iter()
-            .map(|p| (recorded(&p[0]).unwrap(), recorded(&p[1]).unwrap())).collect();
-        let same = want.len() == got.len() && want.iter().zip(&got).all(|(a, b)| a.0.to_bits() == b.0.to_bits() && a.1.to_bits() == b.1.to_bits());
+        let want: Vec<(f64, f64)> = c["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| (recorded(&p[0]).unwrap(), recorded(&p[1]).unwrap()))
+            .collect();
+        let same = want.len() == got.len()
+            && want.iter().zip(&got).all(|(a, b)| a.0.to_bits() == b.0.to_bits() && a.1.to_bits() == b.1.to_bits());
         r.count("rows");
         if !same {
-            r.problems.push(format!("rows {c}: {} rows recorded, {} made, first {:?} / {:?}", want.len(), got.len(), want.first(), got.first()));
+            r.problems.push(format!(
+                "rows {c}: {} rows recorded, {} made, first {:?} / {:?}",
+                want.len(),
+                got.len(),
+                want.first(),
+                got.first()
+            ));
         }
     }
     for c in fx["count_points"].as_array().unwrap() {
-        r.same("point count", &c.to_string()[..60.min(c.to_string().len())], c["points"].as_u64().unwrap() as usize, count_points(&texts.get(c)));
+        r.same(
+            "point count",
+            &c.to_string()[..60.min(c.to_string().len())],
+            c["points"].as_u64().unwrap() as usize,
+            count_points(&texts.get(c)),
+        );
     }
 
     for p in fx["previews"].as_array().unwrap() {
@@ -215,7 +239,9 @@ fn every_recorded_result_is_made_again() {
         match (preview_curve(&site, &refs), p["refused"].as_bool().unwrap()) {
             (Ok(v), false) => r.values("preview dB", name, p["vals"].as_array().unwrap(), &v, DB_TOLERANCE),
             (Err(e), true) => r.same("preview refused", name, refusal(&p["refused_file"]), Some(e)),
-            (got, _) => r.problems.push(format!("preview {name}: refused {} recorded, made {:?}", p["refused"], got.err())),
+            (got, _) => {
+                r.problems.push(format!("preview {name}: refused {} recorded, made {:?}", p["refused"], got.err()))
+            }
         }
     }
 
@@ -231,7 +257,13 @@ fn every_recorded_result_is_made_again() {
             (None, Ok(c)) => {
                 r.values("measurement dB", name, l["meas"].as_array().unwrap(), &c.meas, DB_TOLERANCE);
                 r.values("target dB", name, l["target_db"].as_array().unwrap(), &c.target, DB_TOLERANCE);
-                r.values("offsets", name, &[l["p_norm"].clone(), l["t_norm"].clone()], &[c.p_norm, c.t_norm], DB_TOLERANCE);
+                r.values(
+                    "offsets",
+                    name,
+                    &[l["p_norm"].clone(), l["t_norm"].clone()],
+                    &[c.p_norm, c.t_norm],
+                    DB_TOLERANCE,
+                );
                 r.same("file count", name, l["n_files"].as_u64().unwrap() as usize, c.n_files);
                 if let Some(chs) = l.get("channels").and_then(Value::as_array) {
                     r.same("channel count", name, chs.len(), c.channels.len());
@@ -262,12 +294,22 @@ fn every_recorded_result_is_made_again() {
     for c in fx["graphic"].as_array().unwrap() {
         let filters: Vec<Filter> = c["filters"].as_array().unwrap().iter().map(filter_of).collect();
         let name = format!("{} at {}", c["name"], c["rate"]);
-        r.same("GraphicEQ text", &name, c["text"].as_str().unwrap().to_owned(), graphic_eq_text(&filters, c["rate"].as_f64().unwrap()));
+        r.same(
+            "GraphicEQ text",
+            &name,
+            c["text"].as_str().unwrap().to_owned(),
+            graphic_eq_text(&filters, c["rate"].as_f64().unwrap()),
+        );
     }
 
     for c in fx["to_fixed"].as_array().unwrap() {
         let (x, places) = (c["x"].as_f64().unwrap(), c["places"].as_u64().unwrap() as usize);
-        r.same("toFixed text", &format!("{x:?} to {places}"), c["text"].as_str().unwrap().to_owned(), curves::number::to_fixed(x, places));
+        r.same(
+            "toFixed text",
+            &format!("{x:?} to {places}"),
+            c["text"].as_str().unwrap().to_owned(),
+            curves::number::to_fixed(x, places),
+        );
     }
 
     let mut checked: Vec<_> = r.checked.iter().collect();

@@ -1,8 +1,8 @@
 //! Averaging curves as sound pressure, and finding the offset that brings a curve to 60 dB: BEHAVIOUR.md section 8.
 
 use crate::grid::index_above;
-use crate::number::{max_or_nan, mean_of_numbers, EPSILON};
 use crate::loudness::phon_offset;
+use crate::number::{max_or_nan, mean_of_numbers, EPSILON};
 use crate::{Leveling, Site};
 
 fn to_pressure(db: f64) -> f64 {

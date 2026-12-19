@@ -4,13 +4,30 @@ The app's Python reads a file's text with regular expressions whose \\s and \\d 
 the Nd category), and Windows-1252 bytes with Python's own table. The Rust reader must agree with it character for
 character, so the tables come from the Python that runs the app (its Unicode version is written in the file).
 
+The file is written as `cargo fmt` writes it (rustfmt runs on it), so the workspace's format check passes after a
+fresh run.
+
     ".venv\\Scripts\\python.exe" rust\\tools\\make_char_tables.py
 """
 import os
+import re
+import subprocess
 import sys
 import unicodedata
 
-OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "curves", "src", "char_tables.rs")
+RUST = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(RUST, "curves", "src", "char_tables.rs")
+
+
+def rustfmt(text):
+    """Rust text as `cargo fmt` writes it in curves: rustfmt with the workspace's rustfmt.toml and curves' edition,
+    run in rust\\ so that the Rust it pins is the one used."""
+    edition = re.search(r'^edition = "(\d+)"', open(os.path.join(RUST, "curves", "Cargo.toml")).read(), re.M).group(1)
+    p = subprocess.run(["rustfmt", "--edition", edition, "--config-path", os.path.join(RUST, "rustfmt.toml")],
+                       input=text.encode("utf-8"), capture_output=True, cwd=RUST)
+    if p.returncode != 0:
+        raise SystemExit("rustfmt failed, nothing written:\n" + p.stderr.decode("utf-8", "replace"))
+    return p.stdout.decode("utf-8")
 
 
 def ranges(pred):
@@ -50,6 +67,7 @@ def main():
         + ", ".join(f"0x{c:04X}" for c in cp1252)
         + ",\n];\n"
     )
+    text = rustfmt(text)
     with open(OUT, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(text)
     print(OUT, len(digits), "digit ranges,", len(spaces), "space ranges")
