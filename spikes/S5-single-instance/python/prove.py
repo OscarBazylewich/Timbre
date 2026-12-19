@@ -222,6 +222,28 @@ def setup_sees(name):
     return bool(h)
 
 
+class Silent:
+    """A program of the user's that connects to a channel and says nothing, as a client opens it (read and write, no
+    sharing, overlapped); closed at the end of its with block."""
+
+    def __init__(self, name):
+        self.k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        self.k32.CreateFileW.restype = ctypes.c_void_p
+        self.k32.CreateFileW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p,
+                                         ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p]
+        self.k32.CloseHandle.argtypes = [ctypes.c_void_p]
+        self.h = self.k32.CreateFileW("\\\\.\\pipe\\" + test_name(name, CHANNEL_PREFIX), 0xC0000000, 0, None, 3,
+                                      0x40000000, None)
+        if self.h in (None, ctypes.c_void_p(-1).value):
+            raise SystemExit(f"S5: a client that says nothing couldn't open {name} (error {ctypes.get_last_error()})")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.k32.CloseHandle(self.h)
+
+
 def checks(exe, app):
     import start
     from_copy(app, start)
@@ -328,6 +350,19 @@ def checks(exe, app):
                 "asks (OpenMutex, SYNCHRONIZE), and neither once its program has ended",
                 during == (0, "held") and after == (1, "not held") and setup_during and quit3 == (0, "Gone")
                 and not setup_after, (during, after, setup_during, quit3, setup_after))
+
+        # (each "heard show" is waited for while the silent program is still connected: a second start's word not
+        # read within its 500 ms is lost, though that start ends with 0 all the same)
+        with Silent(rs_ch):
+            said = python_run("show", rs_ch)
+            rust_heard = rs.wait_for("heard show", within=1)
+        with Silent(qt_ch):
+            out = run([exe, "start", qt_ch])
+            qt_heard = qt.wait_for("heard show", within=1)
+        t.check("a program of the user's that connects and says nothing holds up no second start: 1.7.17's \"show\" "
+                "is heard by the Rust copy, and the Rust one by 1.7.17, while it stays connected",
+                said == {"answer": True, "exit_code": 0} and rust_heard and out == (0, "told the running copy")
+                and qt_heard, (said, out, rs.seen[-3:], qt.seen[-3:]))
     finally:
         for p in started:
             p.end()

@@ -37,7 +37,7 @@ pub const QUIT_WAIT: Duration = Duration::from_secs(15);
 /// `--restarted`'s wait for the old copy's channel to go (start.py: 15 s).
 pub const RESTART_WAIT: Duration = Duration::from_secs(15);
 /// The restart's probes: one every 300 ms (start.py). Each waits for a busy channel as Qt's connect does (Qt 6.11.2's
-/// connectToServer waited 4.4 s on a busy one, measured: start.py's waitForConnected(300) comes after it).
+/// connectToServer waited 4.7 s on a busy one, measured: start.py's waitForConnected(300) comes after it).
 const PROBE: Duration = Duration::from_millis(300);
 
 /// What asking the running copy came to.

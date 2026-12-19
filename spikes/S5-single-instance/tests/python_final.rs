@@ -24,7 +24,7 @@ fn speaks_1717s_protocol_both_ways() {
     println!("{said}");
     let checks = said.lines().filter(|l| l.starts_with("ok ")).count();
     assert!(
-        out.status.success() && said.contains("All of S5's checks against python-final passed.") && checks == 9,
+        out.status.success() && said.contains("All of S5's checks against python-final passed.") && checks == 10,
         "prove.py (exit code {:?}, {checks} checks ok):\n{said}\n{}",
         out.status.code(),
         String::from_utf8_lossy(&out.stderr)

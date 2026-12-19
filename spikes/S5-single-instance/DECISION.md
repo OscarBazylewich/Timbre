@@ -7,8 +7,9 @@ opened, connected to or sent anything on the real channel or mutex.
 
 **The short answer:** the new app keeps 1.7.17's one-copy channel and mutex exactly, with no plugin. A Rust server
 and client (this folder's `src\`) speak 1.7.17's protocol: 1.7.17's own server and client code accepted them both
-ways in 9 checks, the Rust pipe reads back from Windows identical to Qt's, and each app's `--quit` closes the other
-and waits for its process. R16 takes `src\` into winsys as it is, with the rules below.
+ways in 10 checks, the Rust pipe reads back from Windows identical to Qt's, and each app's `--quit` closes the other
+and waits for its process. Like Qt's, the Rust server reads every client on its own, so a program that connects and
+says nothing holds up no second start (finding 7). R16 takes `src\` into winsys as it is, with the rules below.
 
 ## The S5 row, criterion by criterion
 
@@ -17,8 +18,8 @@ and waits for its process. R16 takes `src\` into winsys as it is, with the rules
 | Qt's local server name on Windows | The pipe `\\.\pipe\<name>`: Qt puts `\\.\pipe\` before the server's name. So 1.7.17 listens on `\\.\pipe\AutoEQStudio-<USERNAME>` | The Rust client found 1.7.17's server there, and 1.7.17's client found the Rust server (python_final 1, 2) |
 | Its message framing | None: one write of the bare word, `show` or `quit`, no length, no line end. The server reads at most 16 bytes, takes white space off both ends as Python's `bytes.strip()` does (space, tab, CR, LF, `\x0b`, `\x0c`) and acts only on the whole word | 15 messages (words, white space around them, upper case, a NUL, half a word, 100,004 bytes) did the same in 1.7.17's server and the Rust one (python_final 6); the rule alone (protocol: words) |
 | The same-user check | Client: Windows names the process that serves the pipe (GetNamedPipeServerProcessId); its token's user must be this user's, else it is not this app: nothing is sent and the start goes on. A server whose process can't be told stays trusted (1.7.17's rule). Server: the pipe's rights let only this user open it (Qt's UserAccessOption) | 1.7.17's `_server_pid` named the Rust process and its `_same_user` passed (python_final 2); a program without the user's identity got "access denied" (protocol); the System process is not this user (protocol) |
-| The mutex | "AutoEQStudioRunning", made as start.py makes it (`CreateMutexW(None, False, name)`: no rights of its own, not owned, no `Local\` or `Global\`), held for the whole run. Nothing waits on it: Setup only asks whether it is there (Inno Setup's CheckForMutexes, OpenMutex with SYNCHRONIZE, from memory of Inno's source) | 1.7.17's own CreateMutexW line seen by the Rust check, the Rust copy's seen as Setup asks, neither after its program ended (python_final 9; protocol) |
-| A Rust server and client that 1.7.17's protocol accepts, with test names only | Yes, both ways | python_final 1 to 9 |
+| The mutex | "AutoEQStudioRunning", made as start.py makes it (`CreateMutexW(None, False, name)`: no rights of its own, not owned, no `Local\` or `Global\`), held for the whole run. Nothing waits on it: Setup only asks whether it is there (Inno Setup 6.7.3's own help, on this PC: CheckForMutexes "Returns True if any of the mutexes ... exist", and AppMutex asks the app for `CreateMutex(NULL, FALSE, name)`, this very call; that Setup opens it with SYNCHRONIZE is from memory of Inno's source) | 1.7.17's own CreateMutexW line seen by the Rust check, the Rust copy's seen as Setup asks, neither after its program ended (python_final 9; protocol). The real Setup: X1 |
+| A Rust server and client that 1.7.17's protocol accepts, with test names only | Yes, both ways, also while a program of the user's sits on the channel saying nothing | python_final 1 to 10 |
 | `--quit` waits for the process | Yes: it waits on the serving process itself, up to 15 s; exit code 0 when it ended or none ran, 1 when it still runs. While a restart waits, it ends as soon as the old copy has ended (the new copy takes over the channel at once, so waiting for the channel would wait the whole 15 s) | protocol (the two restart checks); python_final 4, 7, 8 |
 | A channel of another user's program is ignored | Yes: nothing is sent, the start goes on | protocol (with the user check stood in, as test_start.py does); python_final 5 against 1.7.17's server |
 
@@ -29,14 +30,15 @@ and waits for its process. R16 takes `src\` into winsys as it is, with the rules
   `s5-instance`, a stand-in for the new app's start: `start` (start.py's main: `--restarted`'s wait, a second start's
   "show", else listen, hold the mutex, say each thing heard, end on "quit"), `quit` (the installer's `--quit`),
   `tell`, `send`, `describe` (the pipe as Windows has it), `mutex` (Setup's question). No window, no sound.
-- **The checks:** `cargo test` in this folder: `tests\protocol.rs` (15 tests, Rust against Rust, 0.4 s) and
-  `tests\python_final.rs`, which runs `python\prove.py` (9 checks against 1.7.17's code, about 6.5 s, 1.6 s of it
+- **The checks:** `cargo test` in this folder: `tests\protocol.rs` (17 tests, Rust against Rust, 0.4 s) and
+  `tests\python_final.rs`, which runs `python\prove.py` (10 checks against 1.7.17's code, about 7 s, 1.7 s of it
   the copy). Limits are multiplied by AUTOEQSTUDIO_TIME_FACTOR. Seven checks ported from tests\app\test_start.py keep
   their names, character for character. prove.py's checks, as this file numbers them ("python_final n"):
   1 the channel's pipe (each side finds the other's; the Rust pipe is Qt's), 2 1.7.17's second start against the
   Rust copy, 3 the Rust second start against 1.7.17, 4 the Rust `--quit` against a 1.7.17 that stays (exit code 1),
   5 another user's channel, 6 framing, 7 the Rust `--quit` closing 1.7.17, 8 1.7.17's `--quit` closing the Rust
-  copy, 9 the mutex both ways.
+  copy, 9 the mutex both ways, 10 each app's second start against the other while a program of the user's sits on
+  the channel saying nothing.
 - **1.7.17's own code, never 1.7.17 itself:** prove.py makes one copy of python-final with
   rust\tools\fixtures_common.py (stand-in folders, the registry guard, the copy to the Recycle Bin after) and starts
   headless Python processes in it (QCoreApplication: no window, no tray icon, CREATE_NO_WINDOW). They import the
@@ -54,11 +56,12 @@ and waits for its process. R16 takes `src\` into winsys as it is, with the rules
   name to code that reaches Windows.
 - **The checks catch faults:** run once each with a fault put in on purpose, then taken out: Rust's
   `is_ascii_whitespace` in place of Python's strip (it leaves `\x0b` out), an extra right for everyone on the pipe,
-  the client's same-user check skipped. Each failed the checks named for it, here and against 1.7.17.
+  the client's same-user check skipped. Each failed the checks named for it, here and against 1.7.17. The spike's
+  first server (one client at a time, finding 7) fails protocol's two silent-program checks and python_final 10.
 
 ## Numbers (this PC, 2026-12-19, debug build)
 
-The checks give some; `python\measure.py` measures the rest again (about 8 s; Qt alone, test names only).
+The checks give some; `python\measure.py` measures the rest again (about 7.5 s; Qt alone, test names only).
 
 - **Qt 6.11.2's pipe with UserAccessOption**, read back through a client's handle: GetNamedPipeInfo flags 8 (remote
   clients refused; byte mode), buffers 0 and 0, any number of instances (255); rights in SDDL
@@ -66,18 +69,22 @@ The checks give some; `python\measure.py` measures the rest again (about 8 s; Qt
   Without UserAccessOption Qt's pipe lets everyone read it (all rights for System, the Administrators and you, read
   for Everyone and anonymous logons): the option is what keeps other users out.
 - **Instances:** Qt keeps 50 waiting (with its event loop stopped, 50 clients connected and the 51st found the
-  channel busy); the Rust server keeps one waiting at all times, besides the one whose client it reads.
-- **Qt's client on a busy channel waits** (Windows' WaitNamedPipe, up to 5 s): with both Rust instances held by
-  clients that said nothing, Qt's client blocked 4.4 s and 4.8 s (two runs) and then connected, when the server let
-  one go.
+  channel busy); the Rust server keeps one waiting at all times and reads up to 62 clients at once (63 clients that
+  said nothing made it busy).
+- **Qt's client on a busy channel waits** (Windows' WaitNamedPipe, up to 5 s): with every Rust instance taken by
+  those 63, Qt's client blocked 4.7 s (two runs, the same) and then connected, when the server let them go.
 - **Case:** Windows compares pipe names without case (a test pipe opened by its name in lower case) and mutex names
   with it (OpenMutex of a test mutex's name in lower case: not found). So the channel doesn't depend on how
   USERNAME's letters are written, and the mutex must be written exactly "AutoEQStudioRunning".
-- **Times**, whole processes, 20 runs each, median (largest): `s5-instance start` to listening 25 ms (28); a second
-  start that shows the running copy 26 ms (29); `--quit` until the copy has ended 27 ms (32); `--quit` with nothing
-  running 24 ms (27). With a cargo build running beside them, about 10 ms more each. Against 1.7.17's server
-  (prove.py): the Rust `--quit` 35 ms; 1.7.17's `--quit` closing the Rust copy about 300 ms, Python's own start
-  included.
+- **Times**, whole processes, 20 runs each, median (largest), with the server that reads every client on its own:
+  `s5-instance start` to listening 25 ms (29); a second start that shows the running copy 25 ms (27); `--quit` until
+  the copy has ended 28 ms (29); `--quit` with nothing running 24 ms (25). With a cargo build running beside them,
+  about 10 ms more each (measured with the first server). Against 1.7.17's server (prove.py): the Rust `--quit`
+  35 ms; 1.7.17's `--quit` closing the Rust copy 340 ms, Python's own start included.
+- **A second start while a program of the user's sits on the channel saying nothing** (a scratch script that
+  reproduced finding 7, with the stand-ins and 1.7.17's code, test names; python_final 10 checks the same): the Rust
+  copy heard the Rust start's "show" 0.03 s after it began and 1.7.17's start's 0.31 s after (Python's own start
+  included); 1.7.17's server, the same 0.03 s and 0.29 s. The spike's first server heard neither, ever.
 
 ## What was found
 
@@ -98,11 +105,16 @@ The checks give some; `python\measure.py` measures the rest again (about 8 s; Qt
    its id could in theory be another process's; the Rust client opens it before sending. Same answers.
 6. **Two starts at the same instant** can both find no copy and both start: 1.7.17 has the same gap (ask, then
    listen). Kept: it needs two starts within milliseconds.
-7. **A program of the user's that connects and stays silent** holds the Rust server for up to 5 s (then it is let
-   go). A second start that comes meanwhile waits (Qt's client up to 5 s, measured 4.4 and 4.8 s); with several such
-   programs one could give up and start a copy of its own. Qt's server reads each client on its own and makes a new
-   instance for each one taken, so silent clients never hold it up. Only the user's own programs can open the
-   channel, so the Rust server was kept simple; R16 may read clients side by side if it wants Qt's behaviour here.
+7. **A program of the user's that connects and stays silent must hold up nothing but itself.** The spike's first
+   server read one client at a time, and S5's verifier found what that did (reproduced, 2026-12-19): such a program
+   held the whole server for its 5 s of silence; a second start connected at once to the spare instance, its "show"
+   wasn't read within its 500 ms, and the start ended with 0 all the same, so the running copy never showed. It was
+   so with the Rust second start and with 1.7.17's, while 1.7.17's server heard the same "show" at once: Qt reads
+   each client on its own. The server now does too: one thread with every client's read pending at the same time, a
+   new instance made for each client taken, what they say heard in the order they came. A silent program holds only
+   its own instance, for up to 5 s (then it is let go). Beyond 62 at once the next clients wait their turn: a second
+   start then finds the channel busy and waits (Qt's client up to 5 s, 4.7 s measured), and could start a copy of its
+   own; only 63 programs of the user's own, all connected and silent at once, could do it.
 8. **For X1 and X2, going back to 1.7.17 (plan 5.6):** 1.7.17's Setup sees the new app by the mutex, but its
    QuitInstalled runs `{app}\runtime\AutoEQ Studio.exe "{app}\app\start.py" --quit` only when `{app}\app\start.py`
    exists (installer.iss), and X1 removes `app\`. So 1.7.17's Setup would ask you to close the app from the tray, and
@@ -127,10 +139,13 @@ The checks give some; `python\measure.py` measures the rest again (about 8 s; Qt
 4. **Server**, as `server.rs`: each instance as Qt makes it (both ways, overlapped, byte mode,
    PIPE_REJECT_REMOTE_CLIENTS, any number of instances, buffers 0, default wait 3000 ms), its rights from the
    process's token (SDDL `O:<user>G:<primary group>D:(A;;FA;;;<user>)`); the next instance made before a client is
-   read; one read of at most 16 bytes; Python's strip; only the whole word acts; a silent client let go after 5 s
-   (an estimate); a stop event that ends it. The words go to the app's main loop (the server's thread touches no
-   window). A failed listen is logged and the app runs on without a channel, as 1.7.17 does; an error that ends the
-   server's thread is logged too (the spike just ends it).
+   read; every client read on its own, as Qt's server reads them (one thread, overlapped reads all pending at once,
+   at most 62: Windows waits on 64 handles at most), never one client at a time (finding 7); one read of at most 16
+   bytes; Python's strip; only the whole word acts; a silent client let go after 5 s (an estimate); what clients
+   say heard in the order they came; a stop event that ends it. The words go to the app's main loop (the server's
+   thread touches no window). A failed listen is logged and the app runs on without a channel, as 1.7.17 does. The
+   server's thread ends only when stopped: when Windows won't make a new instance, a used one is disconnected to
+   wait again, or the making is tried again after 50 ms (R16 logs such failures).
 5. **Client**, as `client.rs`: opened as Qt opens it (read and write, no sharing, overlapped); a busy channel waited
    for up to 5 s; the serving process's user checked before anything is sent (false when it can't be told; a
    process that can't be told, id 0, stays trusted); the bare word in one write, 500 ms for it to be read; for
@@ -165,17 +180,20 @@ The checks give some; `python\measure.py` measures the rest again (about 8 s; Qt
 
 ## Not tried, and limits
 
-- **Another Windows account:** none was made (that changes the PC). "Another user's program" is shown three ways:
-  the real check says no for Windows' System process; the pipe's rights refuse a program whose identity has this
-  user's SID turned off (a restricted token, on a thread of the test); the client's decision is shown with the check
-  stood in, as test_start.py does.
+- **Another Windows account:** none was made (that changes the PC: the owner decides whether one is made for a
+  check). "Another user's program" is shown three ways: the real check says no for Windows' System process; the
+  pipe's rights refuse a program whose identity has this user's SID turned off (a restricted token, on a thread of
+  the test); the client's decision is shown with the check stood in, as test_start.py does.
 - **An elevated copy** (run as administrator): its token has the same user, so the check passes; opening its
   process from an ordinary one wasn't tried. The new app never asks for elevation.
 - **AllowSetForegroundWindow** (rule 8 for R16): needs the real screen; an owner check with W1's test build.
 - **FILE_FLAG_FIRST_PIPE_INSTANCE** (closing finding 6's gap by listening first): not tried; it would also refuse
   to share the name with 1.7.17's leftover instances during a restart.
-- Inno Setup's CheckForMutexes is OpenMutex with SYNCHRONIZE from memory of Inno's source; X1 sees it with the real
-  installer on a test build.
+- **The real Setup** was not run: Inno Setup's help says what CheckForMutexes answers and how the app must make its
+  mutex (the S5 row), but that it opens the mutex with SYNCHRONIZE is from memory of Inno's source. X1 sees it with
+  the real installer on a test build. A Setup of its own made here to ask for a test mutex was not tried either:
+  Windows may show its "This program might not have installed correctly" window for a setup that installs nothing
+  (from memory of the Program Compatibility Assistant), and the owner's rules allow nothing on their screen.
 
 ## Changes the plan needs (for the main session)
 
@@ -192,11 +210,19 @@ SH-ST-01, 02, 03, 05, 07, 09 (and SH-ST-04's names: base::Places, G1), SW-089, 0
 `--restarted`, SW-172; the open questions I3 q19, I7 q5, I8 q9 (1.7.17's names kept). Not here: `--uninstall`'s
 steps (SH-ST-08), `--tray`, the AppUserModelID, Qt's command line (SH-ST-14): G5 and R16.
 
+What these checks can't show, and who shows it:
+- SW-089's "the first shows its window in front": here only "heard show"; the window coming to the front (with or
+  without rule 8's AllowSetForegroundWindow) is W1's, on its test build, with a look by the owner.
+- SH-ST-03 with a real second Windows account, or an elevated copy: not tried (see above); the owner decides.
+- SH-ST-05's "the installer looks for it" with the real Setup: X1. The test build's mutex and "test copies hold
+  none" are base::Places' (G1).
+
 ## Files
 
 - `Cargo.toml`, `Cargo.lock`, `rustfmt.toml`: the project (outside rust\; windows 0.101.0 only).
 - `src\lib.rs`, `names.rs`, `server.rs`, `client.rs`, `user.rs`, `mutex.rs`, `win.rs`: the code for R16.
 - `src\main.rs`: `s5-instance`, the stand-in for the checks and for trying by hand (its commands at its top).
 - `tests\protocol.rs`: the Rust checks. `tests\python_final.rs` and `python\prove.py`: the checks against 1.7.17's
-  code. Run: `cargo test` here (about 8 s; needs the main folder's `.venv`, git and PowerShell for prove.py).
+  code. Run: `cargo test` here (about 8 s once built; needs the main folder's `.venv`, git and PowerShell for
+  prove.py).
 - `python\measure.py`: the numbers above that the checks don't give (run by hand, after `cargo build`).

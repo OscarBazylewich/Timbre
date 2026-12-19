@@ -1,18 +1,20 @@
 //! The one-copy channel's server: what the running copy listens on, made as Qt's QLocalServer makes it on Windows
-//! with UserAccessOption (start.py), so 1.7.17's own client finds it and is answered. (Qt keeps about 50 instances
-//! waiting, measured; one is enough here, as clients are served in turn.)
+//! with UserAccessOption (start.py), so 1.7.17's own client finds it and is answered.
 //!
-//! One thread, one client at a time, in the order they come. A pipe instance always waits for the next client: the
-//! next one is made as soon as a client is on the current one, before that client is read, so the channel's name
-//! never goes while the copy runs (a second start that found no name would start a second copy), and a client that
-//! finds every instance busy waits for one (Qt's client waits up to 5 s).
+//! One thread reads every client on its own, as Qt's server does: a program that connects and says nothing holds only
+//! its own pipe instance, so the next start's "show" is read at once (1.7.17's client gives it 500 ms; a word not read
+//! by then is lost while that start still ends with 0). One instance always waits for the next client: a new one is
+//! made as soon as a client is on it, before that client is read, so the channel's name never goes while the copy runs
+//! (a second start that found no name would start a second copy). What clients say is heard in the order they came.
+//! (Qt keeps about 50 instances waiting, measured; one is enough here, as each client is taken as soon as it comes.)
 
 use std::io;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
-    ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, LocalFree, WAIT_OBJECT_0,
+    ERROR_IO_INCOMPLETE, ERROR_IO_PENDING, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, HANDLE, HLOCAL, LocalFree, WAIT_FAILED,
+    WAIT_OBJECT_0, WIN32_ERROR,
 };
 use windows::Win32::Security::Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1};
 use windows::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
@@ -41,9 +43,18 @@ pub enum Heard {
 }
 
 /// How long a client may stay silent before it is let go: 1.7.17's client sends its word within milliseconds of
-/// connecting (it checks the server's user first), so this only frees the channel from a program that connects and
+/// connecting (it checks the server's user first), so this only frees the instance of a program that connects and
 /// says nothing (an estimate with a wide margin, not measured).
 pub const SILENCE: Duration = Duration::from_secs(5);
+
+/// The most clients read at the same time: Windows waits on at most 64 handles at once (MAXIMUM_WAIT_OBJECTS), and
+/// the server waits on its stop and the waiting instance too. More clients wait their turn on the waiting instance:
+/// only programs of the user's that connect and say nothing could ever be this many at once.
+const CLIENTS_AT_ONCE: usize = 62;
+
+/// After a failure nothing explains, no new wait for a client before this much later, so a fault that comes back
+/// can't keep the CPU busy.
+const PAUSE: Duration = Duration::from_millis(50);
 
 /// Qt's settings for each pipe instance, read back from Qt 6.11.2's pipe in this spike: both ways, byte mode, remote
 /// clients refused, any number of instances, no buffers (a write is done only when the other end has read it). The
@@ -95,14 +106,22 @@ pub fn listen_with(
 ) -> io::Result<Server> {
     let security = Security::user_only()?;
     let path = channel.pipe_path();
-    let first = instance(&path, &security)?;
-    // SAFETY: plain calls; the events are owned (manual reset, as overlapped I/O wants).
-    let (stop, io_event) =
-        unsafe { (Handle(CreateEventW(None, true, false, None)?), Handle(CreateEventW(None, true, false, None)?)) };
+    let first = Parts::make(&path, &security)?;
+    // SAFETY: plain call; the event is owned (manual reset: every waiting thread sees it).
+    let stop = unsafe { Handle(CreateEventW(None, true, false, None)?) };
     let stop_seen = RawHandle(stop.0);
-    let thread = std::thread::Builder::new()
-        .name("one-copy channel".to_owned())
-        .spawn(move || serve(&path, &security, first, &io_event, stop_seen, silence, on_heard))?;
+    let thread = std::thread::Builder::new().name("one-copy channel".to_owned()).spawn(move || {
+        let mut serving = Serving {
+            path: &path,
+            security: &security,
+            silence,
+            on_heard,
+            waiting: Some(Instance::new(first)),
+            clients: Vec::new(),
+            calm_until: None,
+        };
+        serving.run(stop_seen);
+    })?;
     Ok(Server { stop, thread: Some(thread) })
 }
 
@@ -111,132 +130,266 @@ struct RawHandle(HANDLE);
 // SAFETY: see above; a kernel handle may be waited on from any thread.
 unsafe impl Send for RawHandle {}
 
-fn serve(
-    path: &[u16],
-    security: &Security,
-    first: Handle,
-    io_event: &Handle,
-    stop: RawHandle,
+/// The server's thread: the instance that waits for the next client, and the clients being read.
+struct Serving<'a, F> {
+    path: &'a [u16],
+    security: &'a Security,
     silence: Duration,
-    mut on_heard: impl FnMut(Heard),
-) {
-    let stop = stop.0;
-    let mut current = first;
-    loop {
-        match wait_for_client(&current, io_event.0, stop) {
-            Step::Stop => return,
-            Step::Done(_) => {}
-            failed => {
-                // (this instance can't be used again: a fresh one in its place, made before this one goes; after a
-                // failure of another kind, a short pause first, so a fault that comes back can't keep the CPU busy)
-                match failed {
-                    Step::Left => on_heard(Heard::Nothing),
-                    _ => std::thread::sleep(Duration::from_millis(50)),
-                }
-                match instance(path, security) {
-                    Ok(fresh) => current = fresh,
-                    Err(_) => return,
-                }
+    on_heard: F,
+    /// The instance the next client connects to (none only while Windows refuses to make one: tried again).
+    waiting: Option<Instance>,
+    /// The clients being read, in the order they came.
+    clients: Vec<Client>,
+    /// After a failure nothing explains: no new wait for a client before then.
+    calm_until: Option<Instant>,
+}
+
+struct Client {
+    instance: Instance,
+    /// When its silence ends.
+    until: Instant,
+    /// How its read ended, when that was known as it was taken (it came and left; its word was there already).
+    ended: Option<Ended>,
+}
+
+impl<F: FnMut(Heard)> Serving<'_, F> {
+    fn run(&mut self, stop: RawHandle) {
+        loop {
+            self.hear_clients();
+            self.take_clients();
+            if self.wait(stop.0) {
+                return; // (the instances are dropped with self: each cancels what it waits for, then closes)
+            }
+        }
+    }
+
+    /// Each client whose read has ended, or whose silence has, is let go and heard, in the order they came. Its
+    /// instance is closed, or kept to wait for the next client when no new instance could be made.
+    fn hear_clients(&mut self) {
+        let now = Instant::now();
+        let mut i = 0;
+        while i < self.clients.len() {
+            let c = &mut self.clients[i];
+            let ended =
+                c.ended.take().or_else(|| c.instance.poll()).or_else(|| (now >= c.until).then(|| c.instance.cancel()));
+            let Some(ended) = ended else {
+                i += 1;
                 continue;
-            }
-        }
-        let next = instance(path, security).ok();
-        let Some(said) = read_message(&current, io_event.0, stop, silence) else { return };
-        on_heard(said);
-        match next {
-            Some(n) => current = n, // (the instance read is closed here: its client is let go)
-            None => {
-                // SAFETY: an instance of this thread's; disconnected, it waits for a client again.
-                if unsafe { DisconnectNamedPipe(current.0) }.is_err() {
-                    return;
-                }
-            }
-        }
-    }
-}
-
-enum Step {
-    Done(u32),
-    /// A client came and left before the server took it (Windows: "the pipe is being closed").
-    Left,
-    Failed,
-    Stop,
-}
-
-fn wait_for_client(pipe: &Handle, io_event: HANDLE, stop: HANDLE) -> Step {
-    let mut ov = OVERLAPPED { hEvent: io_event, ..Default::default() };
-    // SAFETY: `ov` stays here until the operation has finished (finish waits for it, also when cancelled).
-    unsafe {
-        let _ = ResetEvent(io_event);
-        match ConnectNamedPipe(pipe.0, Some(&mut ov)) {
-            Ok(()) => Step::Done(0),
-            Err(e) if code(&e) == ERROR_PIPE_CONNECTED => Step::Done(0),
-            Err(e) if code(&e) == ERROR_IO_PENDING => finish(pipe, &mut ov, stop, None),
-            Err(e) if code(&e) == ERROR_NO_DATA => Step::Left,
-            Err(_) => Step::Failed,
-        }
-    }
-}
-
-/// The client's message: one read of at most 16 bytes, as 1.7.17's server reads (start.py's said). None: stopped.
-fn read_message(pipe: &Handle, io_event: HANDLE, stop: HANDLE, silence: Duration) -> Option<Heard> {
-    let mut buf = [0u8; READ_AT_MOST];
-    let mut ov = OVERLAPPED { hEvent: io_event, ..Default::default() };
-    // SAFETY: `buf` and `ov` stay here until the read has finished (finish waits for it, also when cancelled).
-    let step = unsafe {
-        let _ = ResetEvent(io_event);
-        match ReadFile(pipe.0, Some(&mut buf), None, Some(&mut ov)) {
-            Ok(()) => {
-                let mut n = 0;
-                match GetOverlappedResult(pipe.0, &ov, &mut n, false) {
-                    Ok(()) => Step::Done(n),
-                    Err(_) => Step::Failed,
-                }
-            }
-            Err(e) if code(&e) == ERROR_IO_PENDING => finish(pipe, &mut ov, stop, Some(silence)),
-            Err(_) => Step::Failed, // (ERROR_BROKEN_PIPE: it left without a word)
-        }
-    };
-    match step {
-        Step::Stop => None,
-        Step::Done(n) if n > 0 => {
-            let got = &buf[..n as usize];
-            Some(heard(got).map_or_else(|| Heard::Other(got.to_vec()), Heard::Word))
-        }
-        _ => Some(Heard::Nothing),
-    }
-}
-
-/// Waits for a pending operation, the stop event or the time limit. On a stop or the limit the operation is
-/// cancelled and waited for: Windows writes into `ov` (and the read's buffer) until it says the operation is over.
-///
-/// # Safety
-/// `ov` is the OVERLAPPED of an operation pending on `pipe`.
-unsafe fn finish(pipe: &Handle, ov: &mut OVERLAPPED, stop: HANDLE, limit: Option<Duration>) -> Step {
-    let wait = limit.map_or(INFINITE, ms);
-    let mut n = 0u32;
-    // SAFETY: the caller's promise; every path waits for the operation's end.
-    unsafe {
-        let woke = WaitForMultipleObjects(&[ov.hEvent, stop], false, wait);
-        if woke == WAIT_OBJECT_0 {
-            return match GetOverlappedResult(pipe.0, ov, &mut n, false) {
-                Ok(()) => Step::Done(n),
-                Err(_) => Step::Failed,
             };
+            let c = self.clients.remove(i);
+            let said = c.instance.heard(ended);
+            if self.waiting.is_none() {
+                self.waiting = self.renewed(Some(c.instance));
+            } else {
+                drop(c.instance);
+            }
+            (self.on_heard)(said);
         }
-        let _ = CancelIoEx(pipe.0, Some(ov));
-        let done = GetOverlappedResult(pipe.0, ov, &mut n, true).is_ok();
-        if woke.0 == WAIT_OBJECT_0.0 + 1 {
-            Step::Stop
-        } else if done {
-            Step::Done(n) // (it came just as the time ran out)
+    }
+
+    /// The waiting instance waits for a client; each client on it is taken: a new instance first, so the channel's
+    /// name stays, then the client's read is started.
+    fn take_clients(&mut self) {
+        while self.clients.len() < CLIENTS_AT_ONCE {
+            if self.calm_until.is_some_and(|t| Instant::now() < t) {
+                return;
+            }
+            self.calm_until = None;
+            if self.waiting.is_none() {
+                self.waiting = self.renewed(None);
+            }
+            let Some(w) = self.waiting.as_mut() else {
+                self.calm_until = Some(Instant::now() + PAUSE);
+                return;
+            };
+            match if w.pending { w.poll() } else { w.connect() } {
+                None => return, // (it waits)
+                Some(Ok(_)) => self.take(None),
+                // (a client that came and left before it was taken: it said nothing)
+                Some(Err(e)) if e == ERROR_NO_DATA => self.take(Some(Err(e))),
+                Some(Err(_)) => {
+                    let failed = self.waiting.take();
+                    self.waiting = self.renewed(failed);
+                    self.calm_until = Some(Instant::now() + PAUSE);
+                }
+            }
+        }
+    }
+
+    fn take(&mut self, ended: Option<Ended>) {
+        let Some(mut instance) = self.waiting.take() else { return };
+        self.waiting = self.renewed(None);
+        let ended = ended.or_else(|| instance.read());
+        self.clients.push(Client { instance, until: Instant::now() + self.silence, ended });
+    }
+
+    /// Waits for something new: the stop, a client on the waiting instance, a client's message, the end of a silence
+    /// or of a pause. True when stopped.
+    fn wait(&self, stop: HANDLE) -> bool {
+        let mut events = vec![stop];
+        if self.clients.len() < CLIENTS_AT_ONCE
+            && let Some(w) = self.waiting.as_ref().filter(|w| w.pending)
+        {
+            events.push(w.event.0);
+        }
+        events.extend(self.clients.iter().map(|c| c.instance.event.0));
+        let now = Instant::now();
+        let timeout = if self.clients.iter().any(|c| c.ended.is_some()) {
+            0
         } else {
-            Step::Failed
+            let next = self.clients.iter().map(|c| c.until).chain(self.calm_until).min();
+            next.map_or(INFINITE, |t| ms(t.saturating_duration_since(now)))
+        };
+        // SAFETY: plain call on handles this thread owns.
+        let woke = unsafe { WaitForMultipleObjects(&events, false, timeout) };
+        if woke == WAIT_FAILED {
+            std::thread::sleep(PAUSE); // (not seen: every handle is this thread's own; no busy loop if it happens)
+        }
+        woke == WAIT_OBJECT_0
+    }
+
+    /// The instance for the next client: a new one, made before `old` (a used one) goes; else `old`, disconnected
+    /// from its client to wait again; else none for now.
+    fn renewed(&self, old: Option<Instance>) -> Option<Instance> {
+        match Parts::make(self.path, self.security) {
+            Ok(parts) => Some(Instance::new(parts)),
+            // SAFETY: plain call; nothing is pending on `old`.
+            Err(_) => old.filter(|o| !o.pending && unsafe { DisconnectNamedPipe(o.pipe.0) }.is_ok()),
         }
     }
 }
 
-fn instance(path: &[u16], security: &Security) -> io::Result<Handle> {
+/// How an operation on an instance ended: the bytes it moved, or Windows' error.
+type Ended = Result<u32, WIN32_ERROR>;
+
+/// A new pipe instance and its event, not used yet (they go to the server's thread).
+struct Parts {
+    pipe: Handle,
+    event: Handle,
+}
+
+impl Parts {
+    fn make(path: &[u16], security: &Security) -> io::Result<Parts> {
+        let pipe = pipe_instance(path, security)?;
+        // SAFETY: plain call; the event is owned (manual reset, as overlapped I/O wants).
+        let event = unsafe { Handle(CreateEventW(None, true, false, None)?) };
+        Ok(Parts { pipe, event })
+    }
+}
+
+/// A pipe instance with the one operation that may be pending on it: the wait for a client, or the read of what the
+/// client says. What Windows writes into until the operation is over (the OVERLAPPED, the bytes read) is boxed, so it
+/// stays in place when the instance moves; dropping an instance cancels its operation and waits for that first.
+struct Instance {
+    pipe: Handle,
+    event: Handle,
+    ov: Box<OVERLAPPED>,
+    bytes: Box<[u8; READ_AT_MOST]>,
+    pending: bool,
+}
+
+impl Instance {
+    fn new(parts: Parts) -> Self {
+        let ov = Box::new(OVERLAPPED { hEvent: parts.event.0, ..Default::default() });
+        Self { pipe: parts.pipe, event: parts.event, ov, bytes: Box::new([0; READ_AT_MOST]), pending: false }
+    }
+
+    /// Starts the wait for a client: how it ended when it did at once (a client is on it already, or came and left),
+    /// else None (it waits).
+    fn connect(&mut self) -> Option<Ended> {
+        self.fresh();
+        // SAFETY: `ov` is boxed and stays until the operation is over (Drop waits for it).
+        match unsafe { ConnectNamedPipe(self.pipe.0, Some(&mut *self.ov)) } {
+            Ok(()) => Some(Ok(0)),
+            Err(e) if code(&e) == ERROR_PIPE_CONNECTED => Some(Ok(0)),
+            Err(e) => self.started(code(&e)),
+        }
+    }
+
+    /// Starts the read of the client's message: one read of at most 16 bytes, as 1.7.17's server reads (start.py's
+    /// said). How it ended when it did at once (the word was there; the client has gone), else None.
+    fn read(&mut self) -> Option<Ended> {
+        self.fresh();
+        // SAFETY: `ov` and the bytes are boxed and stay until the read is over (Drop waits for it).
+        match unsafe { ReadFile(self.pipe.0, Some(&mut self.bytes[..]), None, Some(&mut *self.ov)) } {
+            Ok(()) => {
+                self.pending = true; // (done already: poll reads its count from `ov`)
+                self.poll()
+            }
+            Err(e) => self.started(code(&e)),
+        }
+    }
+
+    fn fresh(&mut self) {
+        *self.ov = OVERLAPPED { hEvent: self.event.0, ..Default::default() };
+        // SAFETY: the instance's own event, with nothing pending on it.
+        unsafe {
+            let _ = ResetEvent(self.event.0);
+        }
+    }
+
+    fn started(&mut self, e: WIN32_ERROR) -> Option<Ended> {
+        if e == ERROR_IO_PENDING {
+            self.pending = true;
+            None
+        } else {
+            Some(Err(e))
+        }
+    }
+
+    /// How the pending operation ended, once it has; None while it runs.
+    fn poll(&mut self) -> Option<Ended> {
+        self.result(false)
+    }
+
+    /// The pending operation cancelled and waited for: Windows writes into `ov` and the bytes until it says the
+    /// operation is over. It may have ended just before (a word that came as the silence ended is still heard).
+    fn cancel(&mut self) -> Ended {
+        if self.pending {
+            // SAFETY: the instance's own pending operation.
+            unsafe {
+                let _ = CancelIoEx(self.pipe.0, Some(&*self.ov));
+            }
+        }
+        self.result(true).unwrap_or(Err(ERROR_IO_INCOMPLETE))
+    }
+
+    fn result(&mut self, wait: bool) -> Option<Ended> {
+        if !self.pending {
+            return None;
+        }
+        let mut n = 0;
+        // SAFETY: `ov` is the pending operation's.
+        match unsafe { GetOverlappedResult(self.pipe.0, &*self.ov, &mut n, wait) } {
+            Err(e) if code(&e) == ERROR_IO_INCOMPLETE => None,
+            r => {
+                self.pending = false;
+                Some(r.map(|()| n).map_err(|e| code(&e)))
+            }
+        }
+    }
+
+    /// What the client said, from how its read ended.
+    fn heard(&self, ended: Ended) -> Heard {
+        match ended {
+            Ok(n) if n > 0 => {
+                let got = &self.bytes[..n as usize];
+                heard(got).map_or_else(|| Heard::Other(got.to_vec()), Heard::Word)
+            }
+            _ => Heard::Nothing,
+        }
+    }
+}
+
+impl Drop for Instance {
+    fn drop(&mut self) {
+        if self.pending {
+            let _ = self.cancel();
+        }
+    }
+}
+
+fn pipe_instance(path: &[u16], security: &Security) -> io::Result<Handle> {
     let sa = SECURITY_ATTRIBUTES {
         nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: security.0.0,

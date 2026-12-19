@@ -5,7 +5,7 @@ code of the app's):
 
 - Qt's pipe with and without UserAccessOption, read back through a client's handle (this user's SIDs shown as
   <you> and <group>), and how many instances Qt keeps waiting (clients opened while its event loop doesn't run);
-- Qt's client against a Rust channel whose instances are all held by clients that say nothing;
+- Qt's client against a Rust channel made busy by clients that say nothing (62 read at once, one more waiting);
 - whether Windows compares pipe names and mutex names without case;
 - the Rust stand-in's times, whole processes, 20 runs.
 """
@@ -32,6 +32,7 @@ k32.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ct
 k32.CreateNamedPipeW.restype = wintypes.HANDLE
 k32.CreateNamedPipeW.argtypes = [wintypes.LPCWSTR] + [wintypes.DWORD] * 6 + [ctypes.c_void_p]
 k32.GetNamedPipeInfo.argtypes = [wintypes.HANDLE] + [ctypes.POINTER(wintypes.DWORD)] * 4
+k32.WaitNamedPipeW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD]
 k32.CreateMutexW.restype = k32.OpenMutexW.restype = wintypes.HANDLE
 k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
 k32.OpenMutexW.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR]
@@ -87,9 +88,12 @@ def qt_client_on_busy(exe):
                             text=True, creationflags=NO_WINDOW)
     rust.stdout.readline()
     held = []
-    while len(held) < 5 and (h := open_pipe(name)) not in INVALID:
-        held.append(h)
-        time.sleep(0.1)  # (the server takes each client before the next comes)
+    while len(held) < 100:
+        if (h := open_pipe(name)) not in INVALID:
+            held.append(h)
+        # (busy while the server makes the next instance; busy for good when none comes within 0.3 s)
+        elif ctypes.get_last_error() != 231 or not k32.WaitNamedPipeW("\\\\.\\pipe\\" + name, 300):
+            break
     t, sock = time.monotonic(), QLocalSocket()
     sock.connectToServer(name)
     blocked = time.monotonic() - t
@@ -99,7 +103,8 @@ def qt_client_on_busy(exe):
         k32.CloseHandle(h)
     rust.stdin.close()
     rust.wait(10)
-    return f"{len(held)} silent clients held it; Qt's connectToServer blocked {blocked:.1f} s, connected: {connected}"
+    return (f"{len(held)} silent clients made it busy; Qt's connectToServer blocked {blocked:.1f} s, "
+            f"connected: {connected}")
 
 
 def case():

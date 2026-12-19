@@ -15,12 +15,16 @@ use s5_single_instance::user::{same_user_pid, user_and_group};
 use s5_single_instance::{
     Asked, Channel, Heard, MutexName, Word, ask_running, ask_running_as, describe, heard, listen, listen_with, mutex,
 };
-use windows::Win32::Foundation::{CloseHandle, ERROR_ACCESS_DENIED, GENERIC_READ, GENERIC_WRITE, HANDLE, WIN32_ERROR};
+use windows::Win32::Foundation::{
+    CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED, GENERIC_READ,
+    GENERIC_WRITE, HANDLE, WIN32_ERROR,
+};
 use windows::Win32::Security::{
     CREATE_RESTRICTED_TOKEN_FLAGS, CreateRestrictedToken, GetTokenInformation, ImpersonateLoggedOnUser, RevertToSelf,
     SID_AND_ATTRIBUTES, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_IMPERSONATE, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_NONE, OPEN_EXISTING};
+use windows::Win32::System::Pipes::{PeekNamedPipe, WaitNamedPipeW};
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::PCWSTR;
 
@@ -433,14 +437,48 @@ fn many_second_starts_at_once() {
     );
 }
 
-#[test]
-fn a_silent_client_is_let_go() {
-    let channel = Channel::random();
-    let silence = Duration::from_millis(200);
-    let (_server, heard) = server(&channel, Some(silence));
+/// A program of the user's that connects to the channel and says nothing (closed when dropped). Like a client, it
+/// waits for a free instance when every one is taken.
+struct Silent(HANDLE);
+
+impl Silent {
+    fn connect(channel: &Channel) -> Silent {
+        let path = channel.pipe_path();
+        loop {
+            match open_once(channel) {
+                Ok(h) => return Silent(h),
+                Err(e) if e == ERROR_PIPE_BUSY => {
+                    // SAFETY: plain call.
+                    let free = unsafe { WaitNamedPipeW(PCWSTR(path.as_ptr()), limit(2.0).as_millis() as u32) };
+                    assert!(free.as_bool(), "a free instance of the channel within 2 s");
+                }
+                Err(e) => panic!("a program that connects and says nothing: {e:?}"),
+            }
+        }
+    }
+
+    /// Whether the copy has let it go: its end of the channel is closed.
+    fn let_go(&self) -> bool {
+        // SAFETY: plain call on the handle opened in connect.
+        let peek = unsafe { PeekNamedPipe(self.0, None, 0, None, None, None) };
+        matches!(peek.map_err(|e| WIN32_ERROR::from_error(&e)), Err(Some(ERROR_BROKEN_PIPE | ERROR_PIPE_NOT_CONNECTED)))
+    }
+}
+
+impl Drop for Silent {
+    fn drop(&mut self) {
+        // SAFETY: the handle opened in connect.
+        unsafe {
+            let _ = CloseHandle(self.0);
+        }
+    }
+}
+
+/// One try at opening the channel as a client does (read and write, no sharing, overlapped), without waiting.
+fn open_once(channel: &Channel) -> Result<HANDLE, WIN32_ERROR> {
     let path = channel.pipe_path();
-    // SAFETY: plain call; the handle is closed below.
-    let silent = unsafe {
+    // SAFETY: plain call; the caller closes the handle.
+    unsafe {
         CreateFileW(
             PCWSTR(path.as_ptr()),
             (GENERIC_READ | GENERIC_WRITE).0,
@@ -451,20 +489,63 @@ fn a_silent_client_is_let_go() {
             None,
         )
     }
-    .expect("a client that says nothing");
-    let t = Instant::now();
-    // (a client that waits 2 s for its word to be read: the server reads it only after letting the silent one go)
-    let sent = send_raw(&channel, b"show");
-    let first = heard.recv_timeout(limit(5.0));
-    let second = heard.recv_timeout(limit(5.0));
-    let took = t.elapsed();
-    // SAFETY: the handle opened above.
-    unsafe {
-        let _ = CloseHandle(silent);
-    }
+    .map_err(|e| WIN32_ERROR::from_error(&e).unwrap_or_default())
+}
+
+#[test]
+fn a_program_that_says_nothing_holds_up_no_second_start() {
+    let channel = Channel::random();
+    let (_server, heard) = server(&channel, None); // (the real silence, 5 s: nothing here waits for it)
+    let silent = Silent::connect(&channel);
+    let told = ask_running(&channel, Word::Show, None);
+    let first = heard.recv_timeout(limit(2.0));
+    drop(silent);
+    let then = heard.recv_timeout(limit(2.0));
     check(
-        "a client that connects and says nothing is let go after the silence; the next client is heard then",
-        sent == Some(4) && first == Ok(Heard::Nothing) && second == Ok(Heard::Word(Word::Show)) && took >= silence,
-        (sent, first, second, took),
+        "one copy: a program that connects to the channel and says nothing holds up no second start: its \"show\" is \
+         read at once and heard; the silent one is let go when it leaves",
+        told == (Asked::Told { taken: true }) && first == Ok(Heard::Word(Word::Show)) && then == Ok(Heard::Nothing),
+        (told, first, then),
+    );
+}
+
+#[test]
+fn many_programs_that_say_nothing() {
+    let channel = Channel::random();
+    let (_server, heard) = server(&channel, None); // (the real silence, 5 s: nothing here waits for it)
+    let silent: Vec<Silent> = (0..63).map(|_| Silent::connect(&channel)).collect();
+    // (62 are read, the 63rd is on the waiting instance: every instance is taken until one of them leaves)
+    let busy = open_once(&channel).map(|h| drop(Silent(h)));
+    let none_yet = heard.try_recv().is_err();
+    drop(silent);
+    let let_go = (0..63).filter(|_| heard.recv_timeout(limit(5.0)) == Ok(Heard::Nothing)).count();
+    let told = ask_running(&channel, Word::Show, None);
+    let shown = heard.recv_timeout(limit(5.0));
+    check(
+        "63 programs that connect and say nothing at once: 62 are read at once and the next waits its turn (the \
+         channel is busy meanwhile, not gone); each is let go when it leaves, and a start after them is heard",
+        busy == Err(ERROR_PIPE_BUSY)
+            && none_yet
+            && let_go == 63
+            && told == (Asked::Told { taken: true })
+            && shown == Ok(Heard::Word(Word::Show)),
+        (busy, none_yet, let_go, told, shown),
+    );
+}
+
+#[test]
+fn a_silent_client_is_let_go() {
+    let channel = Channel::random();
+    let silence = Duration::from_millis(200);
+    let (_server, heard) = server(&channel, Some(silence));
+    let t = Instant::now();
+    let silent = Silent::connect(&channel);
+    let got = heard.recv_timeout(limit(5.0));
+    let took = t.elapsed();
+    let let_go = silent.let_go();
+    check(
+        "a client that connects and says nothing is let go after the silence, while it still holds the channel open",
+        got == Ok(Heard::Nothing) && took >= silence && let_go,
+        (got, took, let_go),
     );
 }
