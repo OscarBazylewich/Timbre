@@ -224,14 +224,16 @@ fn first_line(text: &str) -> String {
 
 // ---------------------------------------------------------------- e2e
 
-/// The e2e tests' result: their plain-words checks from the check log, and the script's exit code.
+/// The e2e tests' result: their plain-words checks from the check log, counted with the tests that logged them (the
+/// runner reads no other count of the e2e tests), and the script's exit code.
 pub fn e2e_result(code: Option<i32>, log: &CheckLog, output: &str) -> PartResult {
     let mut r = PartResult::new(E2E);
     report::add_checks(&mut r, log);
+    r.tests = log.tests().len();
     if code != Some(0) && r.fails.is_empty() {
         r.fail(&format!("the e2e tests failed (exit code {}); see {output}", exit_code_text(code)));
     }
-    if r.checks == 0 && r.fails.is_empty() {
+    if r.tests == 0 && r.fails.is_empty() {
         r.what = Some("passed".to_owned());
     }
     r

@@ -312,7 +312,7 @@ fn the_end_of_a_run() {
     c.check(
         "runner: a skipped part is a skip line with its reason, never ok; a run where nothing ran says so",
         skipped[0].lines(false) == ["skip page: the page isn't made yet (no web\\package.json)"]
-            && nothing.last().map(String::as_str) == Some("Nothing ran: no check was left to run.")
+            && nothing.last().map(String::as_str) == Some("Nothing ran: no test was left to run.")
             && code_nothing == 0,
         &(skipped[0].lines(false), nothing),
     );
@@ -526,6 +526,37 @@ fn vitest_s_report() {
             "--passWithNoTests",
         ] && page::extra_args("svelte-check", Path::new("x"), None) == ["--output", "machine"],
         &args,
+    );
+}
+
+#[test]
+fn the_e2e_tests_result() {
+    let mut c = checks();
+    let log = read_check_log(
+        &[
+            check_line("opens the main window", "e2e: the main window opens", Some(true), ""),
+            check_line("opens Find", "e2e: Find opens over the main window", Some(true), ""),
+            check_line("opens Find", "e2e: Find closes with Esc", Some(true), ""),
+        ]
+        .join("\n"),
+    );
+    let mut r = page::e2e_result(Some(0), &log, "out.txt");
+    r.seconds = 0.5;
+    let (end, _) = end_lines(std::slice::from_ref(&r), &End { seconds: 0.5, ..End::default() });
+    c.check(
+        "runner: the e2e tests' checks are counted with their tests (each test that logged a check) in the part's ok \
+         line and in the totals",
+        r.lines(false) == ["ok   e2e: 3 checks in 2 tests (0.5 s)"] && end[0] == "3 checks, 2 tests, 1 part, 0.5 s",
+        &(r.lines(false), &end),
+    );
+    let quiet = page::e2e_result(Some(0), &read_check_log(""), "out.txt");
+    let failed = page::e2e_result(Some(1), &read_check_log(""), "out.txt");
+    c.check(
+        "runner: e2e tests that log no checks say they passed, or a FAIL line with the script's exit code",
+        quiet.lines(false)[0].starts_with("ok   e2e: passed (")
+            && quiet.tests == 0
+            && failed.fails == ["FAIL e2e: the e2e tests failed (exit code 1); see out.txt"],
+        &(quiet.lines(false), &failed.fails),
     );
 }
 

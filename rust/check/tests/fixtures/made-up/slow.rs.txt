@@ -1,0 +1,12 @@
+//! A made-up crate whose every test is slow: --quick leaves them all out.
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    #[ignore = "slow: a long fit"]
+    fn a_long_fit() {}
+
+    #[test]
+    #[ignore = "slow: a large picture"]
+    fn a_large_picture() {}
+}

@@ -175,6 +175,19 @@ pub struct CheckLog {
     pub guards: Vec<(String, String)>,
 }
 
+impl CheckLog {
+    /// The tests that logged a check (a skipped one too), each once, in the order they first did.
+    pub fn tests(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for c in &self.checks {
+            if !out.contains(&c.test.as_str()) {
+                out.push(&c.test);
+            }
+        }
+        out
+    }
+}
+
 fn text_of(record: &Value, key: &str) -> String {
     match record.get(key) {
         Some(Value::String(s)) => s.clone(),
@@ -299,8 +312,8 @@ pub const SLOWEST: usize = 5;
 
 /// The lines after the parts' own lines, and the exit code: the skipped checks, the notes, where the kept logs are,
 /// after a full run the slowest parts and tests, the totals, what --quick left out, and the last line ("All checks
-/// passed.", "All the checks that ran passed.", "Nothing ran: no check was left to run." or "<n> check(s)
-/// failed.").
+/// passed.", "All the checks that ran passed.", "Nothing ran: no test was left to run." or "<n> check(s)
+/// failed.": 1.7.17's words, which the owner reads).
 pub fn end_lines(results: &[PartResult], end: &End) -> (Vec<String>, i32) {
     let mut out = Vec::new();
     for r in results {
@@ -337,7 +350,7 @@ pub fn end_lines(results: &[PartResult], end: &End) -> (Vec<String>, i32) {
         return (out, 1);
     }
     let last = if !results.iter().any(PartResult::ran) {
-        "Nothing ran: no check was left to run."
+        "Nothing ran: no test was left to run."
     } else if end.left_out.any() {
         "All the checks that ran passed."
     } else {

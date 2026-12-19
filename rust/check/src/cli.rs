@@ -1,6 +1,7 @@
 //! The command line: its options, read without running anything (a wrong one exits with 2 before any part starts).
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 /// What --help prints.
 pub const USAGE: &str = "\
@@ -13,7 +14,8 @@ AutoEQ Studio's checks in one command. From the rust folder:
 --since REF     only the parts that the changes since this branch left REF need, committed or not (e.g. main)
 --only PARTS    only these parts, by name: fmt, build, clippy, a crate's name, svelte-check, page, layout, e2e
                 (several: --only base,rules)
---out DIR       keep every part's logs in DIR (else a temporary folder, deleted when everything passed)
+--out DIR       keep every part's logs in DIR, outside the rust folder (e.g. --out ..\\test-output; else a temporary
+                folder, deleted when everything passed)
 --all           also print every check's own line
 --list          say which parts would run, and why; run nothing
 --jobs N        how many parts run at once (else AUTOEQSTUDIO_TEST_JOBS, else half the processors, 1 to 8)
@@ -26,6 +28,11 @@ Exit code: 0 when everything that ran passed, 1 when something failed, 2 for a w
 
 /// Minutes a test program or a page script may run before it is ended (--timeout).
 pub const DEFAULT_TIMEOUT: f64 = 30.0;
+
+/// --timeout's minutes as a time: a number too large to count (1e18 minutes) is no limit, as 1.7.17's runner took it.
+pub fn time_limit(minutes: f64) -> Duration {
+    Duration::try_from_secs_f64(minutes * 60.0).unwrap_or(Duration::MAX)
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Options {

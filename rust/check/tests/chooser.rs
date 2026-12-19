@@ -275,6 +275,8 @@ fn changes_from_git() {
         "relevant tests: --since REF adds what this branch committed since it left REF",
         "chooser: --since REF --list says what changed and the parts it would run, and runs nothing; an unknown REF \
          exits with 2",
+        "chooser: with nothing changed since REF it says \"Nothing changed since REF: no tests to run.\" (1.7.17's \
+         words) and runs nothing",
     ];
     let root = session().folder("repo");
     made_up_repo(&root);
@@ -282,9 +284,28 @@ fn changes_from_git() {
         c.skipped("git isn't installed here", &names);
         return;
     }
+    let program = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_check"))
+            .args(args)
+            .args(["--root".as_ref(), root.as_os_str()])
+            .env_remove("RUSTC_BOOTSTRAP")
+            .env("CARGO_NET_OFFLINE", "true")
+            .env(base::guard::TEST_ROOTS_VAR, &session().root)
+            .stdin(Stdio::null())
+            .creation_flags(0x0800_0000) // (CREATE_NO_WINDOW)
+            .output()
+            .unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned())
+    };
     let setup = git(&root, &["add", "-A"])
         && git(&root, &["commit", "-q", "-m", "start"])
         && git(&root, &["checkout", "-q", "-b", "work"]);
+    let unchanged = program(&["--since", "main"]);
+    c.check(
+        names[3],
+        setup && unchanged == (Some(0), "Nothing changed since main: no tests to run.\n".to_owned()),
+        &unchanged,
+    );
     write(&root, "rust/good/src/lib.rs", "//! good\n// committed on the branch\n");
     let committed = setup && git(&root, &["commit", "-q", "-am", "a change"]);
     write(&root, "rust/kit/src/lib.rs", "//! kit\n// not staged\n");
@@ -318,19 +339,6 @@ fn changes_from_git() {
         since_main.files.len() == found.len() + 1 && since_main.files.iter().any(|f| f == "rust/good/src/lib.rs"),
         &since_main.files,
     );
-    let program = |args: &[&str]| {
-        let out = Command::new(env!("CARGO_BIN_EXE_check"))
-            .args(args)
-            .args(["--root".as_ref(), root.as_os_str()])
-            .env_remove("RUSTC_BOOTSTRAP")
-            .env("CARGO_NET_OFFLINE", "true")
-            .env(base::guard::TEST_ROOTS_VAR, &session().root)
-            .stdin(Stdio::null())
-            .creation_flags(0x0800_0000) // (CREATE_NO_WINDOW)
-            .output()
-            .unwrap();
-        (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned())
-    };
     let (code, said) = program(&["--since", "main", "--list"]);
     let (wrong, _) = program(&["--since", "no-such-branch", "--list"]);
     let lines: Vec<String> = said.lines().map(str::to_owned).collect();

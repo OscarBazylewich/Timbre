@@ -231,7 +231,12 @@ impl Run<'_> {
         let r = self.results.entry(part.to_owned()).or_insert_with(|| PartResult::new(part));
         r.seconds = seconds;
         if is_crate && r.tests == 0 && r.fails.is_empty() && r.skipped.is_none() && r.nothing.is_none() {
-            r.nothing = Some("it has no tests".to_owned());
+            let why = if r.left_out > 0 {
+                "every test here is slow, and --quick leaves those out"
+            } else {
+                "it has no tests"
+            };
+            r.nothing = Some(why.to_owned());
         }
         let lines = r.lines(self.o.all);
         for line in lines {
@@ -410,6 +415,12 @@ pub fn run(o: &Options) -> i32 {
         eprintln!("check: {} isn't a project folder (no rust\\Cargo.toml in it)", root.display());
         return 2;
     }
+    if let Some(out) = &o.out
+        && let Some(why) = out_refused(out, &root)
+    {
+        eprintln!("check: {why}");
+        return 2;
+    }
     let (ws, ws_error) = match Workspace::read(&root) {
         Ok(ws) => (ws, None),
         Err(e) => (Workspace::default(), Some(e)),
@@ -435,7 +446,7 @@ pub fn run(o: &Options) -> i32 {
             }
         };
         if changes.files.is_empty() {
-            println!("Nothing changed since {reference}: no checks to run.");
+            println!("Nothing changed since {reference}: no tests to run.");
             return 0;
         }
         let choice = chooser::choose(&changes, &ws);
@@ -495,6 +506,20 @@ fn own_build_would_be_replaced(parts: &[String]) -> bool {
     in_debug && named_check && parts.iter().any(|p| p == "check")
 }
 
+/// Why the logs can't go in --out's folder (None: they can): inside the project's rust folder, where cargo takes each
+/// folder for a crate (members = ["*"]) and stops every command of the workspace on one that isn't. A relative --out
+/// is read from the current folder, as 1.7.17's runner read it.
+pub fn out_refused(out: &Path, root: &Path) -> Option<String> {
+    let full = base::guard::long_path(out);
+    files::inside(&full, &root.join("rust")).then(|| {
+        format!(
+            "--out can't be inside the rust folder ({}): cargo takes each folder there for a crate, and stops every \
+             command of the workspace on one that isn't; give a folder outside it, e.g. --out ..\\test-output",
+            full.display()
+        )
+    })
+}
+
 /// The logs' folder: --out, else a new one in TEMP.
 fn logs_folder(o: &Options) -> PathBuf {
     if let Some(dir) = &o.out {
@@ -526,7 +551,7 @@ fn execute(o: &Options, root: PathBuf, ws: Workspace, ws_error: Option<String>, 
         ws,
         page,
         jobs,
-        limit: Duration::from_secs_f64(o.timeout_minutes * 60.0),
+        limit: cli::time_limit(o.timeout_minutes),
         settings: shared_settings(jobs, cpus, &|k| std::env::var(k).ok()),
         queue: VecDeque::new(),
         pending: plan.parts.iter().map(|p| (p.clone(), 1)).collect(),

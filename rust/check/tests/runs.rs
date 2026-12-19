@@ -13,7 +13,7 @@ use base::files;
 use check::procs::{self, Job};
 use testkit::{checks, seconds, session};
 
-const CRATES: [&str; 8] = ["kit", "good", "bad", "waits", "leaves", "messy", "lints", "docs"];
+const CRATES: [&str; 9] = ["kit", "good", "bad", "waits", "leaves", "messy", "lints", "docs", "slow"];
 
 /// The made-up project, copied into the session once per test binary: rust\Cargo.toml (every folder a crate), the
 /// project's own rust-toolchain.toml and rustfmt.toml, and the crates of tests\fixtures\made-up (kit a
@@ -94,7 +94,15 @@ impl Said {
 /// The runner on `project` with these arguments, its TEMP and TMP in `temp` (its temporary logs, its sweep), its
 /// writes allowed in the session only, cargo offline.
 fn runner(project: &Path, args: &[&str], temp: &Path, more: &[(&str, &Path)]) -> Said {
+    runner_in(None, project, args, temp, more)
+}
+
+/// runner(), started in the folder `current` (where a relative --out is read from).
+fn runner_in(current: Option<&Path>, project: &Path, args: &[&str], temp: &Path, more: &[(&str, &Path)]) -> Said {
     let mut command = Command::new(env!("CARGO_BIN_EXE_check"));
+    if let Some(folder) = current {
+        command.current_dir(folder);
+    }
     command
         .args(args)
         .args(["--root".as_ref(), project.as_os_str()])
@@ -198,6 +206,22 @@ fn failures_and_the_slow_tests_of_a_full_run() {
             && said.has("skip good: made-up: needs what isn't here  (no such thing here)"),
         &(kept.iter().filter(|f| !out.join(f).is_file()).collect::<Vec<_>>(), &said.text),
     );
+    // (made_up() built every crate's tests before the runs, as the runner builds them: cargo's messages of this run's
+    // build say whether each crate was compiled again, "fresh": false)
+    let built: Vec<serde_json::Value> = files::read(&out.join("build.txt"))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|l| serde_json::from_str::<serde_json::Value>(l).ok())
+        .filter(|m| m["reason"] == "compiler-artifact")
+        .collect();
+    let compiled: Vec<&str> =
+        built.iter().filter(|m| m["fresh"] != true).filter_map(|m| m["target"]["name"].as_str()).collect();
+    c.check(
+        "runner: a run whose crates are built already compiles nothing again (cargo finds each one up to date), so a \
+         change that isn't Rust, such as a page file, builds no Rust",
+        !built.is_empty() && compiled.is_empty(),
+        &(built.len(), &compiled),
+    );
 }
 
 /// A session folder made for the sweep: its owner.txt and owner.lock (not held: its program has ended).
@@ -268,7 +292,7 @@ fn logs_kept_when_something_failed_and_said_on_github() {
 #[test]
 fn quick_leaves_out_the_slow_tests() {
     let mut c = checks();
-    let said = runner(made_up(), &["--only", "good", "--quick"], &session().folder("tmp d"), &[]);
+    let said = runner(made_up(), &["--only", "good,slow", "--quick"], &session().folder("tmp d"), &[]);
     c.check(
         "runner: --quick leaves out the slow tests, says how many in a note before the last line, and then ends \
          \"All the checks that ran passed.\"",
@@ -276,9 +300,15 @@ fn quick_leaves_out_the_slow_tests() {
             && said.starts("ok   good: 2 checks in 2 tests (")
             && said.lines[said.lines.len() - 2..]
                 == [
-                    "note: --quick left out 1 slow test: run without --quick before you say you're done".to_owned(),
+                    "note: --quick left out 3 slow tests: run without --quick before you say you're done".to_owned(),
                     "All the checks that ran passed.".to_owned(),
                 ],
+        &said.text,
+    );
+    c.check(
+        "test runner: with --quick a part whose every test is slow says it has nothing to run, and that's no failure",
+        said.has("ok   slow: nothing to run (every test here is slow, and --quick leaves those out)")
+            && !said.starts("FAIL slow"),
         &said.text,
     );
 }
@@ -370,7 +400,7 @@ fn the_page_s_parts() {
                 .iter()
                 .all(|p| none.has(&format!("skip {p}: the page isn't made yet (no web\\package.json)")))
             && !none.starts("ok   ")
-            && none.last() == "Nothing ran: no check was left to run.",
+            && none.last() == "Nothing ran: no test was left to run.",
         &none.text,
     );
     // (a page with two of its scripts and no packages installed)
@@ -396,6 +426,81 @@ fn the_page_s_parts() {
             && said.has("skip layout: web\\package.json has no \"test:layout\" script yet")
             && said.has("skip e2e: the e2e tests aren't made yet (no \"e2e\" script in web\\package.json)")
             && said.last() == "1 check(s) failed.",
+        &said.text,
+    );
+}
+
+/// Whether a program is in one of PATH's folders.
+fn on_path(program: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(program).is_file()))
+}
+
+#[test]
+fn the_page_s_scripts_run_through_npm() {
+    let mut c = checks();
+    let names = [
+        "runner: the page's parts run their scripts of web\\package.json through npm, with what the runner adds \
+         (svelte-check's machine output; Vitest's JSON report, written into the logs folder), and their outputs are \
+         read into the summary",
+        "runner: the e2e tests' plain-words checks reach the runner through the check log it names, and are counted \
+         with their tests in the part's line and the totals",
+    ];
+    if !on_path("npm.cmd") {
+        c.skipped("npm isn't installed here (it comes with Node, from nodejs.org)", &names);
+        return;
+    }
+    // (a page whose scripts run tests\fixtures\page\stand-in.js.txt, beside the recorded outputs it gives back)
+    let top = session().folder("npm project");
+    let (rust, web) = (top.join("rust"), top.join("web"));
+    files::make_folder(&rust).unwrap();
+    files::write_atomic(&rust.join("Cargo.toml"), b"[workspace]\nmembers = []\nresolver = \"3\"\n").unwrap();
+    let toolchain = testkit::project().join("rust").join("rust-toolchain.toml");
+    files::copy_atomic(&toolchain, &rust.join("rust-toolchain.toml"), 0).unwrap();
+    files::make_folder(&web.join("node_modules")).unwrap();
+    let scripts = "{\"scripts\": {\"check\": \"node stand-in.js check\", \"test\": \"node stand-in.js test\", \
+                   \"e2e\": \"node stand-in.js e2e\"}}\n";
+    files::write_atomic(&web.join("package.json"), scripts.as_bytes()).unwrap();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures");
+    for (from, to) in [
+        (fixtures.join("page").join("stand-in.js.txt"), "stand-in.js"),
+        (fixtures.join("svelte-check-machine.txt"), "svelte-check-machine.txt"),
+        (fixtures.join("vitest-report.json"), "vitest-report.json"),
+    ] {
+        files::copy_atomic(&from, &web.join(to), 0).unwrap();
+    }
+    let out = session().folder("logs n");
+    // (npm's own files, its log of each command among them, in the session: never the PC's npm folder in AppData;
+    // and no look online for a newer npm)
+    let npm_files = session().folder("npm files");
+    let said = runner(
+        &top,
+        &["--only", "svelte-check,page,e2e", "--out", out.to_str().unwrap()],
+        &session().folder("tmp n"),
+        &[("npm_config_cache", &npm_files), ("npm_config_update_notifier", Path::new("false"))],
+    );
+    let args = |script: &str| {
+        serde_json::from_str::<Vec<String>>(&files::read(&web.join(format!("{script}.args.json"))).unwrap_or_default())
+            .unwrap_or_default()
+    };
+    let report = format!("--outputFile.json={}", out.join("page.json").display());
+    c.check(
+        names[0],
+        args("check") == ["--output", "machine"]
+            && args("test") == ["--reporter=default", "--reporter=json", report.as_str()]
+            && said
+                .has("FAIL svelte-check: web\\src\\lib\\wrong.ts:1: Type 'string' is not assignable to type 'number'.")
+            && said.has(
+                "FAIL page: made-up fails on purpose  (AssertionError: two and two: expected 4 to be 5 // Object.is \
+                 equality)  [src\\lib\\made_up.test.ts]",
+            )
+            && said.lines.iter().filter(|l| l.starts_with("FAIL page: ")).count() == 2
+            && said.last() == "3 check(s) failed."
+            && said.code == Some(1),
+        &(args("check"), args("test"), &said.text),
+    );
+    c.check(
+        names[1],
+        said.starts("ok   e2e: 2 checks in 2 tests (") && said.starts("2 checks, 9 tests, 3 parts, "),
         &said.text,
     );
 }
@@ -427,9 +532,59 @@ fn wrong_command_lines_exit_with_2() {
         "runner: --list says which parts a run would run, and runs nothing",
         listed.code == Some(0)
             && listed.lines
-                == ["Parts to run: fmt, build, bad, docs, good, kit, leaves, lints, messy, waits, clippy, svelte-check, \
-                     page, layout, e2e"],
+                == ["Parts to run: fmt, build, bad, docs, good, kit, leaves, lints, messy, slow, waits, clippy, \
+                     svelte-check, page, layout, e2e"],
         &listed.text,
+    );
+}
+
+#[test]
+fn a_timeout_too_large_to_count() {
+    let mut c = checks();
+    // (a run with nothing to build: the time limit is set before any part starts)
+    let temp = session().folder("tmp m");
+    let said = runner(made_up(), &["--only", "svelte-check", "--timeout", "1e18"], &temp, &[]);
+    let left: Vec<PathBuf> = std::fs::read_dir(&temp).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    c.check(
+        "runner: --timeout takes any number of minutes above 0, as 1.7.17's runner does: one too large to count (1e18) \
+         is no time limit, never a crash, and the temporary logs go as after any run that passed",
+        said.code == Some(0) && said.last() == "Nothing ran: no test was left to run." && left.is_empty(),
+        &(said.code, &left, &said.text),
+    );
+}
+
+#[test]
+fn logs_never_inside_the_rust_folder() {
+    let mut c = checks();
+    // (a project of its own: a folder of logs made in the made-up project's rust folder would stop the other runs)
+    let top = session().folder("out project");
+    let rust = top.join("rust");
+    files::make_folder(&rust).unwrap();
+    let workspace = "[workspace]\nmembers = [\"*\"]\nexclude = [\"target\"]\nresolver = \"3\"\n";
+    files::write_atomic(&rust.join("Cargo.toml"), workspace.as_bytes()).unwrap();
+    let toolchain = testkit::project().join("rust").join("rust-toolchain.toml");
+    files::copy_atomic(&toolchain, &rust.join("rust-toolchain.toml"), 0).unwrap();
+    let temp = session().folder("tmp l");
+    let run = |current: &Path, out: &str| {
+        runner_in(Some(current), &top, &["--only", "svelte-check", "--out", out], &temp, &[])
+    };
+    // (the command line's own form, from the rust folder; then a folder in a crate's place, given in full)
+    let relative = run(&rust, "logs");
+    let in_full = rust.join("kit").join("logs");
+    let absolute = run(&top, in_full.to_str().unwrap());
+    let outside = run(&rust, "..\\test-output");
+    c.check(
+        "runner: --out inside the rust folder is refused with exit code 2 before anything is made (cargo takes each \
+         folder there for a crate, so a folder of logs would stop every cargo command of the workspace); one outside \
+         it, such as ..\\test-output from the rust folder, is used as given",
+        relative.code == Some(2)
+            && relative.text.contains("check: --out can't be inside the rust folder (")
+            && absolute.code == Some(2)
+            && !rust.join("logs").exists()
+            && !rust.join("kit").exists()
+            && outside.code == Some(0)
+            && top.join("test-output").is_dir(),
+        &(&relative.text, &absolute.text, &outside.text),
     );
 }
 
