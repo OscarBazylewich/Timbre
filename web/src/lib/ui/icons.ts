@@ -1,6 +1,8 @@
 // The symbols, drawn as demo J draws them (its <symbol> set: thin strokes in the colour of the words beside them),
-// by the names the app gave Windows 11's symbols (icons.py's GLYPHS). "info" (the ⓘ) and "stop" (Listen's Stop) are
-// the two the demos lack, drawn in the same hand.
+// by the names the app gave Windows 11's symbols (icons.py's GLYPHS). The demos lack some that 1.7.17 shows, drawn
+// here in the same hand after Windows' own: "info" (the ⓘ), "stop" (Listen's Stop), "wrench" (Repair: Set up),
+// "openFile" (OpenFile), "picture" (Photo2: Find's Trace), "fit" (FitPage), "eyeOff" (Hide), the tracer's "pen",
+// "eraser" and "move", and the title bar's "restoreDown".
 
 export type Shape =
   | { t: "path"; d: string; w?: number }
@@ -70,6 +72,15 @@ const SHAPES = {
   chevDown: [p("M2.5 4.5L6 8l3.5-3.5")],
   chevRight: [p("M4.5 2.5L8 6l-3.5 3.5")],
   chevUp: [p("M2.5 7.5L6 4l3.5 3.5")],
+  wrench: [p("M11.45 3A3.6 3.6 0 0 0 6.55 7.75L2.94 11.36a1.2 1.2 0 0 0 1.7 1.7L8.25 9.45A3.6 3.6 0 0 0 13 4.55l-1.79 1.79-1.55-1.55z")],
+  openFile: [p("M8.5 14.5H4a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1h5.5l3.5 3.5v3"), p("M9.5 1.5V5H13"), p("M10 14.5l4.5-4.5M11 10h3.5v3.5")],
+  picture: [r(1.5, 2.5, 13, 11, 1.5), p("M1.5 11l3.8-3.8 3.2 3.2 2.2-2.2 3.8 3.8"), c(10.8, 5.8, 1.3)],
+  fit: [p("M1.5 5.5v-3a1 1 0 0 1 1-1h3M10.5 1.5h3a1 1 0 0 1 1 1v3M14.5 10.5v3a1 1 0 0 1-1 1h-3M5.5 14.5h-3a1 1 0 0 1-1-1v-3"), r(4.5, 4.5, 7, 7, 1)],
+  eyeOff: [p("M1.5 8.5C3 5.5 5.3 4 8 4s5 1.5 6.5 4.5"), c(8, 9, 2.2), p("M2.5 2.5l11 11")],
+  pen: [p("M11.6 1.9l2.5 2.5-7 7-3.2.7.7-3.2z"), p("M1.5 14.2c1.6-1.3 3.1-1.3 4.6 0s3 1.3 4.6 0")],
+  eraser: [p("M9 2.5l4.5 4.5-6.5 6.5H4.2L2 11.3a1.2 1.2 0 0 1 0-1.7z"), p("M5.5 6l4.5 4.5M7 13.5h7")],
+  move: [p("M8 1.5v13M1.5 8h13M6 3.5l2-2 2 2M6 12.5l2 2 2-2M3.5 6l-2 2 2 2M12.5 6l2 2-2 2")],
+  restoreDown: [r(2.5, 5.5, 8, 8, 1), p("M5.5 5.5v-2a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2")],
 } satisfies Record<string, Shape[]>;
 
 type ShapeName = keyof typeof SHAPES;
@@ -97,12 +108,24 @@ const NAMES = {
   save: "save",
   copy: "copy",
   folder: "folder",
+  change_folder: "folder",
+  open: "openFile",
+  backup: "export",
+  restore: "import",
+  tools: "wrench",
+  trace: "picture",
+  fit: "fit",
+  hide: "eyeOff",
+  pen: "pen",
+  erase: "eraser",
+  move: "move",
   pin: "pin",
   warning: "warn",
   power: "power",
   rename: "rename",
   remove: "dismiss",
   close: "dismiss",
+  chrome_close: "dismiss",
   cancel: "dismiss",
   delete: "delete",
   refresh: "refresh",
@@ -114,6 +137,7 @@ const NAMES = {
   redo: "redo",
   minimize: "minimize",
   maximize: "maximize",
+  restore_down: "restoreDown",
   more: "more",
   download: "download",
   open_new: "external",

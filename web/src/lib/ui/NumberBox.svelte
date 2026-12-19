@@ -1,6 +1,6 @@
 <!-- A box for a number (110 px, figures of one width). arrows: two small arrows at its right (Adjust the target's
-     boxes), not in the Tab order, that step it while held: onstep(1) or onstep(-1). What a step does, the limits, the
-     keys and the wheel are the forms' (lib\forms). -->
+     boxes), not in the Tab order, that step it while held with the left button: onstep(1) or onstep(-1); off with
+     the box (disabled). What a step does, the limits, the keys and the wheel are the forms' (lib\forms). -->
 <script lang="ts" module>
   /** A held arrow steps again after this long, then this often (ms). */
   export const REPEAT_DELAY_MS = 300;
@@ -8,6 +8,7 @@
 </script>
 
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import type { HTMLInputAttributes } from "svelte/elements";
   import Icon from "./Icon.svelte";
   import { tip } from "./tooltip";
@@ -33,6 +34,7 @@
     width = 110,
     arrows = false,
     onstep,
+    disabled = false,
     el = $bindable(),
     ...rest
   }: Props = $props();
@@ -41,6 +43,7 @@
   let repeat: ReturnType<typeof setTimeout> | undefined;
 
   function hold(direction: 1 | -1, e: PointerEvent) {
+    if (e.button !== 0 || disabled) return; // (Qt's arrows answer the left button only)
     e.preventDefault(); // (the box keeps the focus)
     stop();
     onstep?.(direction);
@@ -55,6 +58,13 @@
     clearTimeout(repeat);
     repeat = undefined;
   }
+
+  // (a held arrow is let go when the box turns off or its arrows are taken away, and the repeat ends with the box: no
+  // release ever reaches an arrow that is gone)
+  $effect(() => {
+    if (disabled || !arrows) stop();
+  });
+  onDestroy(stop);
 </script>
 
 <span class="numberbox" style:width={`${width}px`}>
@@ -69,6 +79,7 @@
     aria-label={label}
     aria-invalid={bad ? "true" : undefined}
     spellcheck="false"
+    {disabled}
     use:tip={bad || tooltip}
     {...rest}
   />
@@ -77,6 +88,7 @@
       <button
         type="button"
         tabindex="-1"
+        {disabled}
         aria-label={`${label ?? ""} higher`.trim()}
         use:tip={"Increase (or press ↑)"}
         onpointerdown={(e) => hold(1, e)}
@@ -87,6 +99,7 @@
       <button
         type="button"
         tabindex="-1"
+        {disabled}
         aria-label={`${label ?? ""} lower`.trim()}
         use:tip={"Decrease (or press ↓)"}
         onpointerdown={(e) => hold(-1, e)}

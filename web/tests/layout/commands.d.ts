@@ -10,5 +10,6 @@ declare module "vitest/browser" {
     holdPointer: (selector: string) => Promise<void>;
     releasePointer: () => Promise<void>;
     pointerAway: () => Promise<void>;
+    picture: (selector: string) => Promise<string>;
   }
 }

@@ -15,6 +15,7 @@ import {
   closeBubble,
   following,
   say,
+  showInfo,
   tell,
   watching,
   type BubbleKind,
@@ -30,10 +31,13 @@ beforeEach(() => {
   document.body.append(place);
 });
 
-afterEach(() => {
-  for (const kind of ["tell", "info", "say"] as BubbleKind[]) closeBubble(kind);
-  place.remove();
+afterEach(async () => {
   vi.useRealTimers();
+  for (const kind of ["tell", "info", "say"] as BubbleKind[]) closeBubble(kind);
+  // (a bubble is watched from the turn after it shows: a test's watch still to come runs now, on a closed bubble, and
+  // not in the next test, where it would watch that test's bubble of its kind before its own turn)
+  await nextTurn();
+  place.remove();
 });
 
 /** A button of the window (a control a bubble can point at). */
@@ -292,6 +296,68 @@ test(
       unnamed: true,
       hidden: 0,
     });
+  },
+);
+
+test(
+  "bubble: one Esc closes one bubble (bubble.py's watch): with a \"do this first\" and an ⓘ bubble showing, the " +
+    "first Esc closes the one shown first and the next Esc the other; the watch goes with the last",
+  async () => {
+    tell(button("Calculate"), "Select a target and a measurement first.");
+    showInfo(button("About Start from"), "Double-click the graph to add a band.");
+    await nextTurn();
+    const both = [bubbleWords("tell"), bubbleWords("info")];
+    await fireEvent.keyDown(document.body, { key: "Escape" });
+    const first = [bubbleWords("tell"), bubbleWords("info"), watching()];
+    await fireEvent.keyDown(document.body, { key: "Escape" });
+    expect({ both, first, second: [bubbleWords("tell"), bubbleWords("info"), watching()] }).toEqual({
+      both: ["Select a target and a measurement first.", "Double-click the graph to add a band."],
+      first: ["", "Double-click the graph to add a band.", true],
+      second: ["", "", false],
+    });
+  },
+);
+
+test(
+  "bubble: a \"do this first\" bubble at a control that doesn't show is not shown and its words don't go to a " +
+    "screen reader (bubble.py closes it before it announces), and the one showing before closes",
+  async () => {
+    tell(button("Settings"), "Do this first.");
+    await nextTurn();
+    const before = bubbleWords("tell");
+    const hidden = button("Calculate");
+    hidden.hidden = true;
+    tell(hidden, "Select a target and a measurement first.");
+    await nextTurn();
+    await nextTurn();
+    const live = document.querySelector("[aria-live]")!;
+    expect({
+      before,
+      shown: bubbleOf("tell"),
+      told: live.textContent?.includes("Select a target"),
+      watching: watching(),
+    }).toEqual({ before: "Do this first.", shown: null, told: false, watching: false });
+  },
+);
+
+test(
+  "message: Ctrl+Z undoes it with any keyboard layout: by the letter Z on a layout with Latin letters (AZERTY's " +
+    "Z too, where QWERTY has W), by Z's key on one without (a Russian layout's я), never by another letter",
+  async () => {
+    const keys = {
+      "US Z": { key: "z", code: "KeyZ" },
+      "Russian я": { key: "я", code: "KeyZ" },
+      "AZERTY's Z": { key: "z", code: "KeyW" },
+      "AZERTY's W": { key: "w", code: "KeyZ" },
+    };
+    const undone: Record<string, boolean> = {};
+    for (const [name, k] of Object.entries(keys)) {
+      undone[name] = false;
+      say("Removed “KZ” from EQs to compare", { undo: () => (undone[name] = true) });
+      await fireEvent.keyDown(window, { ...k, ctrlKey: true });
+      say("");
+    }
+    expect(undone).toEqual({ "US Z": true, "Russian я": true, "AZERTY's Z": true, "AZERTY's W": false });
   },
 );
 

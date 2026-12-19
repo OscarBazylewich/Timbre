@@ -10,7 +10,7 @@
 import { mount, tick } from "svelte";
 import BubbleLayer from "./BubbleLayer.svelte";
 import { anyPopupOpen, inPopup } from "./popups";
-import { isTyping } from "./dom";
+import { inView, isTyping } from "./dom";
 import { messageMs } from "./message";
 import { plainText, type Words } from "./words";
 
@@ -128,9 +128,10 @@ function press(e: Event): void {
 
 function key(e: KeyboardEvent): void {
   if (e.key !== "Escape" || anyPopupOpen()) return; // (Esc goes to an open menu or list first; the bubble stays)
-  const open = [...watched].filter((b) => b.open && b.el?.isConnected);
-  if (!open.length) return;
-  for (const b of open) closeBubble(b.kind);
+  // (one Esc, one bubble: the one watched first, as bubble.py's watch)
+  const first = [...watched].find((b) => b.open && b.el?.isConnected);
+  if (!first) return;
+  closeBubble(first.kind);
   e.preventDefault();
   e.stopPropagation();
 }
@@ -183,7 +184,7 @@ function focusedControl(): HTMLElement | null {
  * different place, ✕, Esc or a new one. */
 export function tell(anchor: HTMLElement | null, words: Words, links?: (key: string) => void): void {
   const at = anchor ?? focusedControl();
-  if (!at) return;
+  if (!at || pointsAtNothing("tell", at)) return;
   const b = show("tell", words, at, null, links ?? null);
   // (watched from the next turn: the click that opened it is over by then, GH-B09)
   setTimeout(() => b.open && watch(b), 0);
@@ -191,14 +192,29 @@ export function tell(anchor: HTMLElement | null, words: Words, links?: (key: str
 
 /** An ⓘ's words at the ⓘ. */
 export function showInfo(mark: HTMLElement, words: Words, links?: (key: string) => void): void {
-  if (!plainText(words)) return;
+  if (!plainText(words) || pointsAtNothing("info", mark)) return;
   const b = show("info", words, mark, null, links ?? null);
   setTimeout(() => b.open && watch(b), 0);
 }
 
+/** A "do this first" or an ⓘ at a control that doesn't show is not shown, nor told to a screen reader, and the one of
+ * its kind showing before closes (bubble.py: its place closes it before it is announced). A message stays: at the
+ * window's bottom (Bubble.svelte). */
+function pointsAtNothing(kind: "tell" | "info", anchor: HTMLElement): boolean {
+  if (inView(anchor)) return false;
+  closeBubble(kind);
+  return true;
+}
+
+/** Is the key Z, as Windows reads a shortcut's letter: the letter a layout with Latin letters gives (AZERTY's Z is
+ * where QWERTY has W), else the key in Z's place (a Russian layout's я). */
+function isZ(e: KeyboardEvent): boolean {
+  return /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() === "z" : e.code === "KeyZ";
+}
+
 let undoKeys = false;
 function ctrlZ(e: KeyboardEvent): void {
-  if (!(e.ctrlKey && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "z")) return;
+  if (!(e.ctrlKey && !e.altKey && !e.shiftKey && isZ(e))) return;
   if (isTyping(document.activeElement)) return; // (a box being typed in undoes its own typing)
   if (undoMessage()) e.preventDefault();
 }

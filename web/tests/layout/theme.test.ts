@@ -17,6 +17,7 @@ import tokensCss from "../../src/theme/tokens.css?raw";
 import Button from "../../src/lib/ui/Button.svelte";
 import Dialog from "../../src/lib/ui/Dialog.svelte";
 import Menu from "../../src/lib/ui/Menu.svelte";
+import Select from "../../src/lib/ui/Select.svelte";
 import { contrast, looks, over, parse, type Rgba } from "../theme/colour";
 import { apart, computed, drawn, hexOf, nextFrame, windowColour } from "./drawn";
 
@@ -95,6 +96,34 @@ test(
     }
     expect(ratios.filter((r) => Number(r.split(" ").pop()) < 4.5)).toEqual([]);
     expect(ratios.length).toBe(4);
+  },
+);
+
+test(
+  "theme: a drop-down's gray placeholder (Select your EQ app) keeps 4.5:1 on its box, at rest and pointed at (the " +
+    "box's fill is stronger then), light and dark",
+  async () => {
+    const r = render(Select<string>, {
+      props: { items: [{ value: "apo", text: "Equalizer APO" }], value: null, placeholder: "Select your EQ app", name: "Your EQ app", width: 300 },
+    });
+    const box = r.getByRole("combobox", { name: "Your EQ app" });
+    const words = box.querySelector(".t.shown")!;
+    const ratios: Record<string, number> = {};
+    for (const scheme of ["light", "dark"] as const) {
+      await look(scheme);
+      for (const state of ["at rest", "pointed at"] as const) {
+        if (state === "pointed at") await userEvent.hover(box);
+        else await commands.pointerAway();
+        const under = drawn(getComputedStyle(box).backgroundColor, hexOf(drawn(windowColour())));
+        const text = drawn(getComputedStyle(words).color, hexOf(under));
+        ratios[`${scheme} ${state}`] = Math.round(contrast(text, under) * 100) / 100;
+      }
+    }
+    expect({ words: words.textContent, low: Object.entries(ratios).filter(([, ratio]) => ratio < 4.5), count: Object.keys(ratios).length }).toEqual({
+      words: "Select your EQ app",
+      low: [],
+      count: 4,
+    });
   },
 );
 

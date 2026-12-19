@@ -29,6 +29,10 @@ const releasePointer: BrowserCommand<[]> = async (ctx) => {
 const pointerAway: BrowserCommand<[]> = async (ctx) => {
   await ctx.page.mouse.move(10000, 10000);
 };
+// (a picture of an element as Edge drew it, a PNG in base64: for what no style tells, as a slider's thumb)
+const picture: BrowserCommand<[string]> = async (ctx, selector) => {
+  return (await ctx.iframe.locator(selector).first().screenshot({ animations: "disabled" })).toString("base64");
+};
 
 export default defineConfig({
   plugins: [svelte()],
@@ -66,7 +70,7 @@ export default defineConfig({
             provider: playwright({ launchOptions: { channel: "msedge" } }),
             instances: [{ browser: "chromium" }],
             viewport: { width: 1040, height: 760 },
-            commands: { colorScheme, forcedColors, reducedMotion, holdPointer, releasePointer, pointerAway },
+            commands: { colorScheme, forcedColors, reducedMotion, holdPointer, releasePointer, pointerAway, picture },
             screenshotFailures: false,
           },
         },

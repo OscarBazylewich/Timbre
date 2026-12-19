@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { fireEvent, render } from "@testing-library/svelte";
 import MessageLine from "../../src/lib/ui/MessageLine.svelte";
 import EmptyText from "../../src/lib/ui/EmptyText.svelte";
+import Select from "../../src/lib/ui/Select.svelte";
 import WarningBar from "../../src/lib/ui/WarningBar.svelte";
 import { READ_MS, SAID_MS, UNDO_MS, messageMs } from "../../src/lib/ui/message";
 import { enterPresses } from "../../src/lib/ui/enter";
@@ -98,6 +99,36 @@ test(
       "false, box": [],
       "false, keypad": [],
     });
+  },
+);
+
+test(
+  "window parts: a drop-down with the focus leaves Enter to the window, as Qt's drop-down does: Enter presses the " +
+    "window's accent button (Start), or nothing when it has none, and its list stays closed",
+  async () => {
+    const seen: Record<string, unknown> = {};
+    for (const withMain of [true, false]) {
+      const root = document.createElement("div");
+      document.body.append(root);
+      const { getByRole } = render(Select<string>, {
+        target: root,
+        props: { items: [{ value: "apo", text: "Equalizer APO" }, { value: "peace", text: "Peace" }], value: "apo", name: "Your EQ app" },
+      });
+      const main = document.createElement("button");
+      main.type = "button";
+      main.className = "btn accent";
+      main.textContent = "Start";
+      root.append(main);
+      const pressed: string[] = [];
+      main.addEventListener("click", () => pressed.push("Start"));
+      const watch = enterPresses(root, () => (withMain ? main : null));
+      const box = getByRole("combobox", { name: "Your EQ app" });
+      box.focus();
+      await fireEvent.keyDown(box, { key: "Enter" });
+      seen[withMain ? "with Start" : "without"] = { pressed, list: box.getAttribute("aria-expanded") };
+      watch.destroy();
+    }
+    expect(seen).toEqual({ "with Start": { pressed: ["Start"], list: "false" }, without: { pressed: [], list: "false" } });
   },
 );
 

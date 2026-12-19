@@ -2,8 +2,9 @@
      narrower; nothing chosen shows the gray placeholder. Its list opens as wide as its longest choice; past
      SEARCH_FROM choices it opens with a search box ("Search…"): only rows with every word typed stay, "No results" when
      none; ↑ ↓ Page Up/Down move, Enter chooses, Esc closes; at most 520 px wide and 14 rows, below the box or above it
-     when there is more room there. ↑ ↓ on the closed box choose the next or the one before, as Windows' own.
-     sort: A to Z, numbers as numbers, the first `pinned` choices kept on top. -->
+     when there is more room there, and as high while it is searched as it opened. ↑ ↓ on the closed box choose the
+     next or the one before, as Windows' own; Space, F4 or Alt+↓ open it; Enter is the window's (its accent button),
+     as Qt's drop-down leaves it. sort: A to Z, numbers as numbers, the first `pinned` choices kept on top. -->
 <script lang="ts" generics="V">
   import { tick } from "svelte";
   import Icon from "./Icon.svelte";
@@ -94,13 +95,17 @@
     const r = el.getBoundingClientRect();
     listEl.style.minWidth = `${r.width}px`;
     listEl.style.maxHeight = "";
+    listEl.style.height = "";
     showOnTop(listEl);
     const want = listEl.offsetHeight;
     const room = { left: 0, top: 0, width: document.documentElement.clientWidth, height: document.documentElement.clientHeight };
     const p = placeList(r.top, r.height, r.left, listEl.offsetWidth, want, room);
     listEl.style.left = `${p.x}px`;
     listEl.style.top = `${p.y}px`;
-    if (p.h < want) listEl.style.maxHeight = `${p.h}px`;
+    // (the long list keeps the height it opened with while its search hides rows, as search_combo.py's fixed size:
+    // opened above its box, a shorter list would leave its box, its top staying where it was)
+    if (long) listEl.style.height = `${p.h}px`;
+    else if (p.h < want) listEl.style.maxHeight = `${p.h}px`;
   }
 
   function scrollToActive() {
@@ -187,7 +192,7 @@
   function boxKey(e: KeyboardEvent) {
     if (disabled) return;
     const step = e.key === "ArrowDown" ? 1 : e.key === "ArrowUp" ? -1 : 0;
-    if (e.key === "Enter" || e.key === " " || e.key === "F4" || (e.altKey && step)) {
+    if (e.key === " " || e.key === "F4" || (e.altKey && step)) {
       void openList();
     } else if (step) {
       const next = chosen < 0 ? (step > 0 ? 0 : -1) : chosen + step;

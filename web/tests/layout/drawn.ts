@@ -42,6 +42,23 @@ export function computed(value: string, prop: "color" | "background-color" = "ba
   return out;
 }
 
+/** The colour at a point of a picture (a PNG in base64, as the picture command gives it), read back through a
+ * canvas. */
+export async function pixelsOf(png: string): Promise<(x: number, y: number) => Rgba> {
+  const img = new Image();
+  img.src = `data:image/png;base64,${png}`;
+  await img.decode();
+  const c = document.createElement("canvas");
+  c.width = img.naturalWidth;
+  c.height = img.naturalHeight;
+  const g = c.getContext("2d", { willReadFrequently: true })!;
+  g.drawImage(img, 0, 0);
+  return (x, y) => {
+    const [r, gr, b] = g.getImageData(x, y, 1, 1).data;
+    return { r: r / 255, g: gr / 255, b: b / 255, a: 1 };
+  };
+}
+
 /** Wait until the page has drawn again (a change of look reaches the styles by then). */
 export function nextFrame(): Promise<void> {
   return new Promise((r) => requestAnimationFrame(() => r()));

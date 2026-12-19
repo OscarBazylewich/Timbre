@@ -254,3 +254,37 @@ test(
     });
   },
 );
+
+test(
+  "drop-down lists: a long list keeps the height it opened with while its search hides rows (search_combo.py " +
+    "gives it a fixed size), so one opened above its drop-down stays against it, as one opened below does",
+  async () => {
+    const texts = Array.from({ length: 40 }, (_, i) => `App ${i + 1}`);
+    const seen: Record<string, unknown> = {};
+    for (const at of ["top", "bottom"] as const) {
+      const host = document.createElement("div");
+      host.style.cssText = `position: fixed; left: 40px; ${at}: 20px`;
+      document.body.append(host);
+      const r = render(Select<string>, { target: host, props: { items: items(texts), value: "App 1", name: "Apps", width: 200 } });
+      const box = r.getByRole("combobox", { name: "Apps" });
+      await open(box);
+      const opened = openList().getBoundingClientRect();
+      const b = box.getBoundingClientRect();
+      const gap = (list: DOMRect) => (at === "top" ? list.top - b.bottom : b.top - list.bottom);
+      const sizes: Record<string, unknown> = { opened: [gap(opened), Math.round(opened.height)] };
+      for (const typed of ["App 3", "App 40", "zzz"]) {
+        await userEvent.fill(r.getByRole("combobox", { name: "Search Apps" }), typed);
+        flushSync();
+        await nextFrame();
+        const list = openList().getBoundingClientRect();
+        sizes[typed] = [gap(list), list.height === opened.height, openList().querySelectorAll(".mi").length];
+      }
+      seen[at] = sizes;
+      await userEvent.keyboard("{Escape}");
+      host.remove();
+    }
+    // ("App 3": App 3, 13, 23 and 30 to 39; "zzz": the "No results" row)
+    const want = { opened: [2, 496], "App 3": [2, true, 13], "App 40": [2, true, 1], zzz: [2, true, 1] };
+    expect(seen).toEqual({ top: want, bottom: want });
+  },
+);

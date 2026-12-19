@@ -112,9 +112,9 @@ test(
 );
 
 test(
-  "drop-down lists: ↑ ↓ on a closed drop-down choose the next or the one before (as Windows' own), and Enter, " +
-    "Space or Alt+↓ open its list, which takes the keys (Esc closes it, the box has the focus again); nothing " +
-    "chosen, ↓ chooses the first",
+  "drop-down lists: ↑ ↓ on a closed drop-down choose the next or the one before (as Windows' own), and Space, F4 " +
+    "or Alt+↓ open its list, which takes the keys (Esc closes it, the box has the focus again); Enter doesn't open " +
+    "it (Enter is the window's); nothing chosen, ↓ chooses the first",
   async () => {
     const chosen: string[] = [];
     const { getByRole } = render(Select<string>, {
@@ -127,7 +127,7 @@ test(
     const box = getByRole("combobox", { name: "EQ method" });
     for (const key of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp"]) await fireEvent.keyDown(box, { key });
     const opens: string[][] = [];
-    for (const k of [{ key: "Enter" }, { key: " " }, { key: "ArrowDown", altKey: true }]) {
+    for (const k of [{ key: " " }, { key: "F4" }, { key: "ArrowDown", altKey: true }]) {
       box.focus();
       await fireEvent.keyDown(box, k);
       const keys = document.activeElement!;
@@ -135,8 +135,11 @@ test(
       await fireEvent.keyDown(keys, { key: "Escape" });
       opens.push([box.getAttribute("aria-expanded")!, String(document.activeElement === box)]);
     }
-    expect({ chosen, opens }).toEqual({
+    box.focus();
+    await fireEvent.keyDown(box, { key: "Enter" });
+    expect({ chosen, opens, enter: box.getAttribute("aria-expanded") }).toEqual({
       chosen: ["Best fit", "Website AutoEQ (one run)", "Manual", "Website AutoEQ (one run)"],
+      enter: "false",
       opens: [
         ["true", "listbox"],
         ["false", "true"],

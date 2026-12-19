@@ -224,6 +224,50 @@ test(
   },
 );
 
+test(
+  "number box: a held arrow stops stepping when its box goes, when its arrows are taken away and when the box is " +
+    "turned off (Qt's repeating arrow goes with its box, and one turned off is let go)",
+  async () => {
+    vi.useFakeTimers();
+    const seen: Record<string, { held: number; after: number }> = {};
+    for (const how of ["box gone", "arrows taken away", "box off"] as const) {
+      const steps: number[] = [];
+      const r = render(NumberBox, { name: "Bass", value: "3.0", arrows: true, onstep: (d: 1 | -1) => steps.push(d) });
+      await fireEvent.pointerDown(r.getByRole("button", { name: "Bass higher" }));
+      await vi.advanceTimersByTimeAsync(REPEAT_DELAY_MS + REPEAT_MS);
+      const held = steps.length;
+      if (how === "box gone") r.unmount();
+      else await r.rerender(how === "box off" ? { disabled: true } : { arrows: false });
+      await vi.advanceTimersByTimeAsync(2000);
+      seen[how] = { held, after: steps.length - held };
+      if (how !== "box gone") r.unmount();
+    }
+    const want = { held: 3, after: 0 };
+    expect(seen).toEqual({ "box gone": want, "arrows taken away": want, "box off": want });
+  },
+);
+
+test("number box: a box that is off has its arrows off too, and an arrow answers the left button only (as Qt's)", async () => {
+  vi.useFakeTimers();
+  const steps: string[] = [];
+  const off = render(NumberBox, { name: "Bass", value: "3.0", arrows: true, disabled: true, onstep: () => steps.push("off") });
+  const offArrows = ["Bass higher", "Bass lower"].map((name) => off.getByRole("button", { name }) as HTMLButtonElement);
+  await fireEvent.pointerDown(offArrows[0]);
+  const on = render(NumberBox, { name: "Treble", value: "0", arrows: true, onstep: (d: 1 | -1) => steps.push(String(d)) });
+  const up = on.getByRole("button", { name: "Treble higher" });
+  // (the right button, the middle one, then the left)
+  for (const button of [2, 1, 0]) {
+    await fireEvent.pointerDown(up, { button });
+    await fireEvent.pointerUp(up, { button });
+  }
+  await vi.advanceTimersByTimeAsync(1000);
+  expect({
+    box: (off.getByRole("textbox", { name: "Bass" }) as HTMLInputElement).disabled,
+    arrows: offArrows.map((b) => b.disabled),
+    steps,
+  }).toEqual({ box: true, arrows: [true, true], steps: ["1"] });
+});
+
 test("table: a click or ↑ ↓ Home End choose a row, a double-click or Enter opens it; with no rows, its gray line", async () => {
   const opened: number[] = [];
   const rows = [{ name: "Galaxy Buds2 Pro (Harman)" }, { name: "Truthear GATe (Diffuse field)" }, { name: "KZ ZS10 Pro" }];
@@ -306,6 +350,26 @@ test("icons: every symbol the app names is drawn in the colour of its words, one
     perButton: b.querySelectorAll("svg").length,
   }).toEqual({ empty: [], count: ICON_NAMES.length, said: ["img", "Warning"], perButton: 1 });
 });
+
+/** Every name of icons.py's GLYPHS that 1.7.17 shows: on its buttons (icons.put: Settings' Set up, Change folder,
+ * Save a backup and Load a backup, the tracer's Open and Fit, Listen's file, Find's Trace, the graph's Clear), in a
+ * label (glyph_label), the tracer's tools (TOOL_SYMBOLS), the graph's eyes, the Guide's card and its ✕ (tour.py); and
+ * the title bar's own (titlebar.py: minimize, maximize, restore down). */
+const SHOWN_IN_1_7_17 = [
+  "add", "backup", "cancel", "change_folder", "chrome_close", "close", "copy", "delete", "devices", "download", "edit",
+  "eq", "erase", "find", "fit", "folder", "guide", "help", "hide", "history", "import", "info", "list", "more", "move",
+  "open", "open_new", "pause", "pen", "pin", "play", "power", "profiles", "refresh", "remove", "rename", "restore", "run",
+  "save", "settings", "sort", "stop", "tools", "trace", "undo", "view", "warning", "zoom_in", "zoom_out",
+  "minimize", "maximize", "restore_down",
+];
+
+test(
+  "icons: every symbol 1.7.17 shows has its name here (SH-IC-02's change_folder, backup, restore and tools; the " +
+    "tracer's Open, Fit and tools; Listen's file; Find's Trace; the graph's eyes; the Guide's ✕; the title bar's)",
+  () => {
+    expect(SHOWN_IN_1_7_17.filter((name) => !(ICON_NAMES as string[]).includes(name))).toEqual([]);
+  },
+);
 
 test("components: each passes its data-guide and data-help to its main control (the Guide and Help find a control by them)", async () => {
   const { default: Card } = await import("../../src/lib/ui/Card.svelte");

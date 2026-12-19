@@ -1,6 +1,7 @@
-<!-- Every base component on one page, in today's words, for pictures in light and dark (tests\pictures.mjs) and for a
-     look while working on the theme. Development builds only (router.ts): ?window=gallery. On opening it shows a
-     "do this first" bubble, an ⓘ's bubble, a message with Undo and a menu, as they look over a window. -->
+<!-- Every base component on one page, in today's words, and every symbol by its name, for pictures in light and dark
+     (tests\pictures.mjs) and for a look while working on the theme. Development builds only (router.ts):
+     ?window=gallery. On opening it shows a "do this first" bubble, an ⓘ's bubble, a message with Undo and a menu, as
+     they look over a window. -->
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import Button from "../lib/ui/Button.svelte";
@@ -10,6 +11,7 @@
   import Field from "../lib/ui/Field.svelte";
   import Fold from "../lib/ui/Fold.svelte";
   import Footer from "../lib/ui/Footer.svelte";
+  import Icon from "../lib/ui/Icon.svelte";
   import InfoMark from "../lib/ui/InfoMark.svelte";
   import NumberBox from "../lib/ui/NumberBox.svelte";
   import Radio from "../lib/ui/Radio.svelte";
@@ -20,6 +22,7 @@
   import Tabs from "../lib/ui/Tabs.svelte";
   import WarningBar from "../lib/ui/WarningBar.svelte";
   import { say, showInfo, tell } from "../lib/ui/bubbles.svelte";
+  import { ICON_NAMES } from "../lib/ui/icons";
   import type { MenuItem } from "../lib/ui/menu";
   import type { SelectItem } from "../lib/ui/select";
   import type { Words } from "../lib/ui/words";
@@ -343,6 +346,16 @@
         </div>
       </Card>
     </div>
+
+    <div class="wide">
+      <Card title="Symbols">
+        <div class="symbols">
+          {#each ICON_NAMES as name (name)}
+            <span class="symbol"><Icon {name} /><span class="caption ink2">{name}</span></span>
+          {/each}
+        </div>
+      </Card>
+    </div>
   </div>
 </main>
 
@@ -413,6 +426,17 @@
   }
   .menu-demo {
     height: 400px;
+  }
+  .symbols {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 10px 12px;
+  }
+  .symbol {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
   }
   .bubble-demo {
     display: grid;

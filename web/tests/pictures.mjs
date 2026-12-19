@@ -25,6 +25,7 @@ const shot = async (page, name) => {
     const bottoms = parts.flatMap((p) => [...document.querySelectorAll(p)].map((el) => el.getBoundingClientRect().bottom));
     return Math.ceil(Math.max(...bottoms)) + 24;
   });
+  if (height > page.viewportSize().height) throw new Error(`${name}: the gallery (${height} px) is higher than the page`);
   const path = `${out}\\${name}.png`;
   await page.screenshot({ path, clip: { x: 0, y: 0, width: 1040, height } });
   console.log(path);
@@ -32,7 +33,8 @@ const shot = async (page, name) => {
 
 try {
   for (const [look, scheme, forced] of [["light", "light", "none"], ["dark", "dark", "none"], ["contrast", "dark", "active"]]) {
-    const page = await browser.newPage({ viewport: { width: 1040, height: 3000 }, colorScheme: scheme, forcedColors: forced });
+    // (as high as the whole gallery: a bubble shows only at a control in view, and a picture holds only what is)
+    const page = await browser.newPage({ viewport: { width: 1040, height: 3600 }, colorScheme: scheme, forcedColors: forced });
     await page.goto(url);
     await page.waitForSelector("html[data-ready]");
     await shot(page, `gallery-${look}`);
