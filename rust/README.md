@@ -14,6 +14,8 @@ is pinned in `rust-toolchain.toml`.
 - `rules\`: the project's rules as tests: no JavaScript engine and none of squig.link's code anywhere, files written
   only through `base`, web access only in `net`, Windows' registry and shell only in `winsys`, no remote content in
   the page, and the text rules.
+- `check\`: the runner of every check (formatting, clippy, the tests, the page's checks and tests, later the
+  end-to-end tests): one line per part, a FAIL line per failed check, the slowest tests, exit 0, 1 or 2.
 - `fit\`: Best fit (a stub until its unit builds it); its recorded results are in `fit\tests\fixtures\fit.json`.
 - `tools\`: the recorders, which run the Python app's own functions on a temporary copy of it and save what they
   give as the fixtures the Rust parts are checked against. `fixtures_common.py` is their shared kit: it always
@@ -24,7 +26,10 @@ is pinned in `rust-toolchain.toml`.
 
 Commands (from this folder; Rust from https://rustup.rs):
 
-    cargo test --workspace                      every test, about 10 seconds once built
+    cargo run -p check --release --             every check of the new app in one run (about 15 seconds now)
+    cargo run -p check --release -- --since main --quick
+                                                only what a branch's changes can affect
+    cargo test --workspace                      every Rust test, about 10 seconds once built
     cargo fmt --check                           the code's layout (rustfmt.toml: 120 columns)
     cargo clippy --workspace --all-targets -- -D warnings
     cargo run --release --example speed         times the curves library on the sample files
