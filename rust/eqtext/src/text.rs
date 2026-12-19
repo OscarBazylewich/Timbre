@@ -213,35 +213,34 @@ fn rounded(kind: &str, freq: f64, gain: f64, q: f64, enabled: bool) -> EqFilter 
     EqFilter { kind: kind.to_owned(), freq: py::round(freq, 2), gain: py::round(gain, 2), q: py::round(q, 4), enabled }
 }
 
-/// What an EQ file has that the app leaves out, each with how many times, in the order first seen.
+/// What an EQ file has that the app leaves out: each reason with its place in the order first seen, and how many
+/// times.
+// (a map, as Python's dict was: a text can name hundreds of thousands of different reasons, and a walk through a list
+// of them for each line made such a text take minutes to read)
 #[derive(Default)]
-struct LeftOut(Vec<(String, usize)>);
+struct LeftOut(HashMap<String, (usize, usize)>);
 
 impl LeftOut {
     fn add(&mut self, what: impl Into<String>, n: usize) {
-        let what = what.into();
-        match self.0.iter_mut().find(|(w, _)| *w == what) {
-            Some((_, count)) => *count += n,
-            None => self.0.push((what, n)),
-        }
+        let place = self.0.len();
+        self.0.entry(what.into()).or_insert((place, 0)).1 += n;
     }
 
-    /// As plain words: "2 high-pass filters", "a graphic EQ (GraphicEQ)", "… ×3".
+    /// As plain words, in the order first seen: "2 high-pass filters", "a graphic EQ (GraphicEQ)", "… ×3".
     fn words(self) -> Vec<String> {
-        self.0
-            .into_iter()
-            .map(|(what, n)| {
-                if what.ends_with(" filter") {
-                    let first = what.chars().next().map(|c| words::lower(&c.to_string())).unwrap_or_default();
-                    let one = if matches!(first.as_str(), "a" | "e" | "i" | "o" | "u") { "an" } else { "a" };
-                    if n == 1 { format!("{one} {what}") } else { format!("{n} {what}s") }
-                } else if n == 1 {
-                    what
-                } else {
-                    format!("{what} ×{n}")
-                }
-            })
-            .collect()
+        let mut said = vec![String::new(); self.0.len()];
+        for (what, (place, n)) in self.0 {
+            said[place] = if what.ends_with(" filter") {
+                let first = what.chars().next().map(|c| words::lower(&c.to_string())).unwrap_or_default();
+                let one = if matches!(first.as_str(), "a" | "e" | "i" | "o" | "u") { "an" } else { "a" };
+                if n == 1 { format!("{one} {what}") } else { format!("{n} {what}s") }
+            } else if n == 1 {
+                what
+            } else {
+                format!("{what} ×{n}")
+            };
+        }
+        said
     }
 }
 
@@ -355,24 +354,30 @@ fn filter_number(key: &str, name: &str) -> Option<String> {
 /// [General] PreAmp. Numbered sections ([Gains1] …) are Peace's other speakers: filters there with a gain are left
 /// out (named).
 fn read_peace(text: &str) -> EqText {
-    let mut sections: Vec<(String, HashMap<String, String>)> = Vec::new();
+    // (each section's keys, and each name's section in a map, as Python's dict was: a walk through the sections for
+    // each "[…]" line made a text of many sections take minutes to read. A key line goes to the current section by
+    // its place, so a very long name isn't hashed again for each key under it.)
+    let mut sections: Vec<HashMap<String, String>> = Vec::new();
+    let mut by_name: HashMap<String, usize> = HashMap::new();
     let mut current: Option<usize> = None;
     for line in py::splitlines(text) {
         let s = words::strip(line);
         if s.starts_with('[') && s.ends_with(']') && s.len() >= 2 {
             let name = words::lower(words::strip(&s[1..s.len() - 1]));
-            current = Some(sections.iter().position(|(n, _)| *n == name).unwrap_or_else(|| {
-                sections.push((name, HashMap::new()));
-                sections.len() - 1
-            }));
-        } else if let Some(i) = current
+            let new = sections.len();
+            let at = *by_name.entry(name).or_insert(new);
+            if at == new {
+                sections.push(HashMap::new());
+            }
+            current = Some(at);
+        } else if let Some(at) = current
             && let Some((k, v)) = s.split_once('=')
         {
-            sections[i].1.insert(words::lower(words::strip(k)), words::strip(v).to_owned());
+            sections[at].insert(words::lower(words::strip(k)), words::strip(v).to_owned());
         }
     }
     let empty = HashMap::new();
-    let section = |name: &str| sections.iter().find(|(n, _)| n == name).map_or(&empty, |(_, keys)| keys);
+    let section = |name: &str| by_name.get(name).map_or(&empty, |&at| &sections[at]);
     let (freqs, gains, qs, kinds) =
         (section("frequencies"), section("gains"), section("qualities"), section("filters"));
     let mut order: Vec<String> = freqs.keys().filter_map(|k| filter_number(k, "frequency")).collect();
@@ -405,11 +410,11 @@ fn read_peace(text: &str) -> EqText {
             None => filters.push(rounded(kind, freq, gain, q, true)),
         }
     }
-    let others = sections
+    let others = by_name
         .iter()
-        .filter(|(name, keys)| {
+        .filter(|&(name, &at)| {
             name.strip_prefix("gains").is_some_and(|n| !n.is_empty() && n.chars().all(words::is_digit))
-                && keys.values().any(|v| peace_number(Some(v)).is_some_and(|g| g != 0.0))
+                && sections[at].values().any(|v| peace_number(Some(v)).is_some_and(|g| g != 0.0))
         })
         .count();
     if others > 0 {
