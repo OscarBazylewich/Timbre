@@ -1,0 +1,47 @@
+[package]
+name = "s1-e2e"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Spike S1: the end-to-end driver (Playwright over WebView2's debugging port) tried on a test build"
+default-run = "s1-app"
+
+# Its own project, outside rust\ (plan 3.3): the empty table keeps cargo from looking for a workspace above it.
+[workspace]
+
+# The test build: a main window and a modal Find window.
+[[bin]]
+name = "s1-app"
+path = "src/app/main.rs"
+
+# The harness's launcher: starts the test build on a desktop of its own, in a job object, with the debugging port.
+[[bin]]
+name = "s1-launch"
+path = "src/launch/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "=2.8.1", features = [] }
+
+[dependencies]
+tauri = { version = "=2.13.1", features = [] }
+serde_json = "1.0.157"
+# (both come with tauri on Windows, at these versions: the web view's loader and Windows' calls)
+webview2-com = "=0.39.1"
+windows = { version = "=0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_JobObjects",
+    "Win32_System_Registry",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[features]
+# (the page is always the one built in: no dev server)
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
