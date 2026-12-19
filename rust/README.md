@@ -14,9 +14,13 @@ is pinned in `rust-toolchain.toml`.
 - `rules\`: the project's rules as tests: no JavaScript engine and none of squig.link's code anywhere, files written
   only through `base`, web access only in `net`, Windows' registry and shell only in `winsys`, no remote content in
   the page, and the text rules.
+- `fit\`: Best fit (a stub until its unit builds it); its recorded results are in `fit\tests\fixtures\fit.json`.
 - `tools\`: the recorders, which run the Python app's own functions on a temporary copy of it and save what they
-  give as the fixtures the Rust parts are checked against (`record_curve_fixtures.py`, `record_base_fixtures.py`);
-  `make_char_tables.py` and `make_loudness_tables.py` write two generated tables of `curves\src`.
+  give as the fixtures the Rust parts are checked against. `fixtures_common.py` is their shared kit: it always
+  takes the Python app as tagged `python-final` from git (`--self-test` checks the kit in about 5 s). The recorders:
+  `record_curve_fixtures.py`, `record_base_fixtures.py`, `record_fit_fixtures.py` (about 8 minutes on 8 processes;
+  `--again <run>` runs chosen runs again and compares them). `make_char_tables.py` and `make_loudness_tables.py`
+  write two generated tables of `curves\src`.
 
 Commands (from this folder; Rust from https://rustup.rs):
 

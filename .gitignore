@@ -29,5 +29,8 @@ reports/
 # Rust's build output, made by cargo, and the page's packages and build, made by npm
 rust/target/
 /spikes/**/target/
+# the schemas tauri-build writes at each build
+/spikes/**/gen/
+/rust/app/gen/
 node_modules/
 /web/dist/
