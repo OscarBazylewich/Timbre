@@ -36,7 +36,22 @@
     <input type="text" id="short" maxlength="3" aria-label="Short">
     <input type="text" id="hotkey" aria-label="Hotkey" readonly>
   </div>
-  <div class="scroller" id="scroller"><button id="edge">Edge</button><div class="tall"></div></div>
+  <!-- Two scrolling areas: the first with no room at its edges, the second with the room for the ring that the
+       rule asks for. In each, a button at the top-left edge and one half out of sight at the bottom. -->
+  <div class="areas">
+    <div class="scroller" id="scroller"><button id="edge">Edge</button><div class="gap"></div><button id="below">Below</button><div class="tall"></div></div>
+    <div class="scroller room" id="roomy"><button id="edge2">Edge</button><div class="gap"></div><button id="below2">Below</button><div class="tall"></div></div>
+  </div>
+  <!-- A part that floats over a control (as the graph over Make an EQ's page, a bubble, the Guide's layers) -->
+  <div class="row covered"><button id="under">Under</button><div class="cover" id="cover"></div></div>
+  <!-- A button with a menu in the page (the demos' menus) -->
+  <div class="row menus">
+    <button id="menu-btn" aria-haspopup="menu">Use on device</button>
+    <div class="menu" id="menu" role="menu" tabindex="-1" hidden>
+      <button id="item1" role="menuitem">An item</button>
+      <button id="item2" role="menuitem">Another item</button>
+    </div>
+  </div>
   <p id="plain">Not a control.</p>
   <div id="anim" class="anim"></div>
   <div id="colours" class="colours">Colours</div>

@@ -7,11 +7,16 @@
 //! - with `LET_MENUS` on (only on a desktop of its own, and only when no "menu pop-up" sound is set), Windows'
 //!   default handling runs; a menu that starts on the window's thread has its items read (WM_INITMENUPOPUP) and its
 //!   window refused before it is made (a CBT hook refuses class "#32768"), so no menu shows and no sound plays.
+//!
+//! The CBT hook also logs each system command that Windows' default handling is about to carry out (a move started
+//! by a press on the title bar, a maximize by a double-click). With `TELL_PRESSES` on, a press on the title bar's
+//! drag region is told to every page, as the app's G5 window code would (S2's rule for GH-R03 and R05).
 
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
+use tauri::Emitter;
 use webview2_com::AcceleratorKeyPressedEventHandler;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     COREWEBVIEW2_KEY_EVENT_KIND, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP,
@@ -28,6 +33,7 @@ use crate::win::class_name;
 
 static LOG: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 pub static LET_MENUS: AtomicBool = AtomicBool::new(false);
+pub static TELL_PRESSES: AtomicBool = AtomicBool::new(false);
 const TOP: usize = 0x5332;
 const INNER: usize = 0x5333;
 /// A message of the spike's own, posted after the messages of a measurement: a window handles posted messages in
@@ -75,6 +81,8 @@ fn name(msg: u32) -> Option<&'static str> {
         WM_RBUTTONDOWN => "WM_RBUTTONDOWN",
         WM_RBUTTONUP => "WM_RBUTTONUP",
         WM_NCLBUTTONDOWN => "WM_NCLBUTTONDOWN",
+        WM_NCLBUTTONUP => "WM_NCLBUTTONUP",
+        WM_NCLBUTTONDBLCLK => "WM_NCLBUTTONDBLCLK",
         WM_SYSKEYDOWN => "WM_SYSKEYDOWN",
         WM_SYSKEYUP => "WM_SYSKEYUP",
         WM_SYSCHAR => "WM_SYSCHAR",
@@ -143,6 +151,17 @@ unsafe extern "system" fn top_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM, id: 
             e["point"] = json!([(l.0 & 0xFFFF) as i16, ((l.0 >> 16) & 0xFFFF) as i16]);
         }
         log(e);
+        // A press on the drag region, as it reaches the program's window (measured, DECISION.md): the left button as
+        // the move that WebView2's drag region window asks for (SC_MOVE with HTCAPTION: a press on the title bar;
+        // a move chosen with the keys has no HTCAPTION), the right button as its release.
+        let title_bar_press = match msg {
+            WM_SYSCOMMAND => w.0 & 0xFFFF == (SC_MOVE | HTCAPTION) as usize,
+            WM_NCRBUTTONUP => w.0 == HTCAPTION as usize,
+            _ => false,
+        };
+        if id == TOP && title_bar_press && TELL_PRESSES.load(Ordering::SeqCst) {
+            tell_pressed(n);
+        }
         let lets = LET_MENUS.load(Ordering::SeqCst);
         let menu_command = msg == WM_SYSCOMMAND && matches!(w.0 as u32 & 0xFFF0, SC_KEYMENU | SC_MOUSEMENU);
         if !lets && (menu_command || msg == WM_CONTEXTMENU) && id == TOP {
@@ -151,6 +170,18 @@ unsafe extern "system" fn top_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM, id: 
         }
     }
     unsafe { DefSubclassProc(h, msg, w, l) }
+}
+
+/// Every page is told of a press on the title bar (the event the pages send each other on a press): the page never
+/// gets the right button there, and the left one only after Windows' move. From a thread of its own: Tauri would
+/// otherwise run the pages' scripts inside this window procedure.
+fn tell_pressed(message: &str) {
+    log(json!({"told_the_pages": message}));
+    if let Some(app) = crate::APP.get().cloned() {
+        std::thread::spawn(move || {
+            let _ = app.emit("s2-pointer-pressed", json!({"from": "rust"}));
+        });
+    }
 }
 
 unsafe extern "system" fn cbt(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -172,10 +203,16 @@ unsafe extern "system" fn cbt(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
 /// window (WebView2's host windows, among them the drag regions' windows), logged only.
 pub fn install(top: HWND, inner: &[HWND]) -> Value {
     let top_ok = unsafe { SetWindowSubclass(top, Some(top_proc), TOP, 0) }.as_bool();
-    let inner_ok =
-        inner.iter().filter(|&&d| unsafe { SetWindowSubclass(d, Some(top_proc), INNER, 0) }.as_bool()).count();
+    let inner_ok = log_inner(inner);
     let hook = unsafe { SetWindowsHookExW(WH_CBT, Some(cbt), None, GetCurrentThreadId()) };
     json!({"subclassed_top": top_ok, "subclassed_inner": inner_ok, "menu_guard": hook.is_ok()})
+}
+
+/// Logs the messages of these inner windows too (again for one already logged): WebView2 makes its drag regions'
+/// windows anew when the page's layout changes (seen: a barrier posted to the window found over the drag region
+/// never came back). Call on the window's thread.
+pub fn log_inner(inner: &[HWND]) -> usize {
+    inner.iter().filter(|&&d| unsafe { SetWindowSubclass(d, Some(top_proc), INNER, 0) }.as_bool()).count()
 }
 
 fn kind_name(k: COREWEBVIEW2_KEY_EVENT_KIND) -> &'static str {

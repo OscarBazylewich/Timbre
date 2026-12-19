@@ -78,6 +78,7 @@ fn the_test_build_runs_on_a_desktop_of_its_own_and_ends_cleanly() {
     let r = main_report();
     assert_eq!(r["menus_left_showing"], json!(0), "no menu left showing at the end");
     assert_eq!(r["slow_calls"], json!([]), "no call to the page took over half a second: {}", r["slow_calls"]);
+    assert_eq!(r["waits_timed_out"], json!([]), "every wait for the page came true in time: {}", r["waits_timed_out"]);
     assert_eq!(r["watching_keys"], json!(true), "the program watches WebView2's AcceleratorKeyPressed");
     for case in ["main", "browser_keys_off"] {
         let ready = &run(case).report["keys_ready"];
@@ -436,17 +437,257 @@ fn a_lone_surrogate_breaks_tauri_s_channel_and_the_devtools_protocol() {
 
 #[test]
 fn ctrl_z_brings_typed_text_back_only_after_a_replace_as_an_edit() {
-    let u = &main_report()["emoji"]["undo"];
+    // with WebView2's browser keys on (its default) and off (S2's rule for every window)
+    for (keys, u) in [("on", &main_report()["emoji"]["undo"]), ("off", &run("browser_keys_off").report["undo"])] {
+        assert_eq!(
+            u["replaceAsEdit"]["after_ctrl_z"]["value"],
+            json!("typed name "),
+            "browser keys {keys}: select all, insertText, Ctrl+Z: {u}"
+        );
+        assert_eq!(
+            u["replaceValue"]["after_ctrl_z"]["value"],
+            json!("typed name"),
+            "browser keys {keys}: value set by code: the typed text is gone"
+        );
+    }
+}
+
+/// Whether the ring's line shows at the left, top, right and bottom of a control, read from a picture.
+fn lines(sides: &Value) -> [bool; 4] {
+    ["left", "top", "right", "bottom"].map(|s| sides[s]["line"] == json!(true))
+}
+
+/// Whether the ring's colour is among the scrolling area's two outermost device pixels at its left and its top, in
+/// line with the control's middle.
+fn line_at_the_view_edge(sides: &Value) -> [bool; 2] {
+    let ring = &sides["ring"];
+    ["left", "top"].map(|s| sides["view_edge"][s].as_array().is_some_and(|c| c.contains(ring)))
+}
+
+#[test]
+fn a_scrolling_area_cuts_the_ring_unless_it_keeps_room_for_it() {
+    let p = &main_report()["ring_pictures"];
+    // with no room: a button at the area's top-left edge has no line at its left and top (GH-R06: 1.7.17 draws the
+    // line at the view's edge there), and Tab to a button half out of sight scrolls it in with its bottom line cut
+    let none = &p["scroller"];
+    assert_eq!(lines(&none["edge"]["sides"]), [false, false, true, true], "no room, at the edge: {}", none["edge"]);
+    assert_eq!(line_at_the_view_edge(&none["edge"]["sides"]), [false, false], "no line on the view's edge");
     assert_eq!(
-        u["replaceAsEdit"]["after_ctrl_z"]["value"],
-        json!("typed name "),
-        "select all, insertText, Ctrl+Z: {u}"
+        lines(&none["tab_to_below"]["sides"]),
+        [false, true, true, false],
+        "no room, Tab to the lower button: {}",
+        none["tab_to_below"]
     );
-    assert_eq!(
-        u["replaceValue"]["after_ctrl_z"]["value"],
-        json!("typed name"),
-        "value set by code: the typed text is gone"
+    // with S2's rule (the ring's reach as room and as scroll padding): all four lines, the left and top ones on the
+    // view's outermost pixels; Tab scrolls the lower button in with its whole ring, the ring going with it
+    let room = &p["roomy"];
+    assert_eq!(lines(&room["edge"]["sides"]), [true; 4], "room, at the edge: {}", room["edge"]);
+    assert_eq!(line_at_the_view_edge(&room["edge"]["sides"]), [true, true], "the line on the view's edge");
+    let tab = &room["tab_to_below"];
+    assert!(
+        tab["state"]["active"] == json!("below2") && tab["after"]["scroll_top"].as_f64().is_some_and(|t| t > 0.0),
+        "Tab gave the lower button the focus and the area scrolled: {tab}"
     );
+    assert_eq!(lines(&tab["sides"]), [true; 4], "room, Tab to the lower button: {tab}");
+}
+
+#[test]
+fn a_part_that_floats_over_a_control_covers_its_ring() {
+    let c = &main_report()["ring_pictures"]["covered"];
+    assert_eq!(lines(&c["sides"]), [true, true, false, true], "the cover over the right side: {c}");
+    assert_eq!(c["sides"]["right"]["colours"], json!(["rgb(122, 92, 255)"]), "only the cover's colour there");
+}
+
+/// The state of one step of the focus probes' second group.
+fn more(name: &str) -> &'static Value {
+    let steps = main_report()["focus_more"]["steps"].as_array().unwrap();
+    &steps.iter().find(|s| s["step"] == json!(name)).unwrap_or_else(|| panic!("no step {name}"))["state"]
+}
+
+#[test]
+fn the_ring_goes_with_its_control() {
+    // scrolled: the pictures above; moved
+    let m = more("ring on, then the control moves");
+    assert!(m["ring"] == json!(true) && m["moved"][0] != m["moved"][1], "a control that moves keeps its ring: {m}");
+    // hidden: unlike 1.7.17 (Qt gives the focus to another control), the hidden control keeps the focus (it draws
+    // nothing: no box) until the next key, which finds the focus on the page's body and presses nothing
+    let h = more("the control hides");
+    assert!(h["active"] == json!("temp") && h["ringed"] == json!(["temp"]), "a hidden control keeps the focus: {h}");
+    let s = more("then Space");
+    assert!(s["clicks"] == json!(0) && s["active"] == json!("body"), "Space then: no click, the focus on body: {s}");
+    assert_eq!(more("it shows again and the page gives it the focus")["ring"], json!(true), "back on it");
+    let g = more("the control goes");
+    assert!(g["active"] == json!("body") && g["ringed"] == json!([]), "taken away: no control has the focus: {g}");
+}
+
+#[test]
+fn a_wheel_turn_that_only_scrolls_leaves_the_ring() {
+    let w = more("ring on, then a wheel turn that scrolls an area");
+    assert!(
+        w["active"] == json!("b1")
+            && w["ring"] == json!(true)
+            && w["area_scroll_top"].as_f64().is_some_and(|t| t > 0.0),
+        "the area scrolled, the ring stayed on its control: {w}"
+    );
+}
+
+#[test]
+fn the_ring_is_off_while_a_guide_shows() {
+    assert_eq!(more("ring on, then a Guide shows")["ring"], json!(false), "html[data-guide] takes the ring off");
+    assert_eq!(more("the Guide gone")["ring"], json!(true), "and gives it back");
+}
+
+#[test]
+fn a_menu_in_the_page_follows_the_focus_frame_rules() {
+    // as 1.7.17's test_a_menu_of_a_button, with the menu in the page; while it shows the menu has the focus (not its
+    // button, as in Qt), and the ring comes on an item when an arrow puts the focus there
+    for (name, active, ring) in [
+        ("Space on the menu's button opens its menu", "menu", false),
+        ("then a click on its item that moves the focus", "tb-help", false),
+        ("Space opens it, then a click outside it", "body", false),
+        ("a click opens it", "menu", false),
+        ("then Down", "item1", true),
+        ("a click opens it, then Down and Enter", "tb-help", true),
+        ("Space opens it, then Esc", "menu-btn", true),
+    ] {
+        let s = more(name);
+        assert!(s["active"] == json!(active) && s["ring"] == json!(ring), "{name}: {active}, ring {ring}: {s}");
+        assert!(s.get("menu_opened").is_none_or(|o| o == &json!(true)), "{name}: the menu opened");
+        assert!(s.get("menu_open_after").is_none_or(|o| o == &json!(false)), "{name}: and closed");
+    }
+    let f1 = &main_report()["focus_more"]["f1_with_the_menu_open"];
+    assert!(
+        f1["menu_opened"] == json!(true) && f1["help"] == json!(1) && f1["keydowns"] == json!(1),
+        "F1 (a real key) with the menu open: one keydown, Help once: {f1}"
+    );
+}
+
+/// Who told the main window's page of a press: "other" (the other window's page), "main" (its own), "rust".
+fn told_by(step: &Value) -> Vec<String> {
+    step["told"].as_array().into_iter().flatten().filter_map(|t| t["from"].as_str().map(str::to_string)).collect()
+}
+
+#[test]
+fn a_press_in_another_window_takes_the_ring_off_only_when_the_pages_tell_each_other() {
+    let o = &main_report()["other_window"];
+    assert_eq!(o["main_active"], json!(true), "the main window active at the start: {o}");
+    // the difference from 1.7.17 (GH-R05: a press in any window forgets the keys of all): each page alone keeps its
+    // own keyboard flag, so the main window, active again, shows the ring
+    let alone = &o["press_not_told"];
+    assert!(
+        alone["ring_before"] == json!(true) && alone["other_active"] == json!(true) && alone["clicked"] == json!(true),
+        "the ring on in the main window, then a click in the other one: {alone}"
+    );
+    for (name, step) in [("not told", alone), ("told", &o["press_told"])] {
+        let m = &step["main_while_other_active"];
+        assert!(
+            m["has_focus"] == json!(false) && m["ring"] == json!(false),
+            "{name}: while the other window is active, the main window shows no ring (1.7.17: none behind): {m}"
+        );
+    }
+    assert!(
+        alone["told"] == json!([]) && alone["main"]["ring"] == json!(true),
+        "not told: the main window shows the ring again at once: {alone}"
+    );
+    // S2's rule: the page that got the press tells the others (a Tauri event); the main window forgets its keys
+    let told = &o["press_told"];
+    assert!(told["clicked"] == json!(true) && told_by(told) == ["other"], "told by the other window: {told}");
+    assert!(
+        told["main"]["active"] == json!("b1") && told["main"]["ring"] == json!(false),
+        "the main window, active again, shows no ring until a key (as 1.7.17): {told}"
+    );
+}
+
+#[test]
+fn f1_reaches_only_the_page_of_the_window_with_the_keyboard() {
+    let f1 = &main_report()["other_window"]["f1_in_the_other_window"];
+    assert!(
+        f1["arrived"] == json!(true)
+            && f1["other_help"] == json!(1)
+            && f1["main_help"] == json!(0)
+            && f1["main_page_f1"] == json!(0),
+        "an F1 in the other window opens Help there only: {f1}"
+    );
+}
+
+/// The program's log entries of one measurement as "message at window" or "carries out command".
+fn program_log(v: &Value) -> Vec<String> {
+    v["program"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|e| match (e["message"].as_str(), e["windows_carries_out"].as_str()) {
+            (Some(m), _) => Some(format!("{m} {} at {}", e["wparam"], e["window"].as_str().unwrap_or("?"))),
+            (None, Some(c)) => Some(format!("Windows carries out {c}")),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_press_on_the_title_bar_reaches_the_program_and_the_page_after_windows_move() {
+    let t = &main_report()["title_bar"];
+    // the left button: WebView2's drag region window asks the program's window for Windows' move (SC_MOVE with
+    // HTCAPTION, 61458); after the move the page gets the press as a click where the pointer is, not where the
+    // title bar was pressed (the two presses were 480 px apart: one point)
+    let left = &t["left_press_alone"];
+    let log = program_log(left);
+    assert!(
+        log.contains(&"WM_NCLBUTTONDOWN 2 at Chrome_WidgetWin_0".to_string())
+            && log.contains(&"WM_SYSCOMMAND 61458 at the program's window".to_string())
+            && log.contains(&"Windows carries out SC_MOVE".to_string()),
+        "the press starts Windows' move: {log:?}"
+    );
+    let at = |v: &Value, kind: &str| {
+        v["page"].as_array().into_iter().flatten().find(|e| e["type"] == json!(kind)).map(|e| e["at"].clone())
+    };
+    // (points of the page in CSS px, within 2 px)
+    let near = |a: &Value, b: &Value| {
+        (0..2).all(|i| (a[i].as_f64().unwrap_or(f64::NAN) - b[i].as_f64().unwrap_or(f64::NAN)).abs() <= 2.0)
+    };
+    let (first, second) = (at(left, "pointerdown"), at(&t["left_press"], "pointerdown"));
+    assert!(at(left, "click").is_some(), "the page gets the press, then a click: {left}");
+    let (Some(first), Some(second)) = (first, second) else { panic!("no press reached the page: {t}") };
+    assert!(
+        near(&first, &second) && !near(&first, &t["pressed_at"][0]) && !near(&second, &t["pressed_at"][1]),
+        "the same point for presses at {}: {first} {second}",
+        t["pressed_at"]
+    );
+    assert!(left["state"]["ring"] == json!(false), "the page's own press takes the ring off: {left}");
+    assert!(
+        told_by(&t["left_press"]).contains(&"rust".to_string()),
+        "the program tells the pages at the press, before the move: {}",
+        t["left_press"]
+    );
+    // the right button: the page gets nothing, so only the program's telling takes the ring off
+    let right = &t["right_click_alone"];
+    assert!(
+        right["page"] == json!([]) && right["state"]["ring"] == json!(true),
+        "a right-click alone leaves the ring: {right}"
+    );
+    let right = &t["right_click"];
+    assert!(
+        told_by(right) == ["rust"] && right["state"]["ring"] == json!(false),
+        "told by the program at WM_NCRBUTTONUP: {right}"
+    );
+    // a double-click: the program's window gets it, and its default handling asks Windows to maximize
+    let log = program_log(&t["double_click"]);
+    assert!(
+        log.contains(&"WM_NCLBUTTONDBLCLK 2 at the program's window".to_string())
+            && log.contains(&"WM_SYSCOMMAND 61490 at the program's window".to_string()),
+        "a double-click asks for SC_MAXIMIZE (61490): {log:?}"
+    );
+}
+
+#[test]
+fn a_press_on_the_title_bar_keeps_the_focus_only_with_the_page_s_rule() {
+    let t = &main_report()["title_bar"];
+    for (name, active) in [("press_on_the_title_bar_in_the_page", "body"), ("press_on_the_title_bar_kept", "b1")] {
+        let p = &t[name];
+        let down = p["page"].as_array().and_then(|a| a.iter().find(|e| e["type"] == json!("pointerdown")).cloned());
+        assert!(down.is_some_and(|d| d["target"] == json!("grow")), "{name}: the press on the title bar: {p}");
+        assert!(p["state"]["active"] == json!(active) && p["state"]["ring"] == json!(false), "{name}: {p}");
+    }
 }
 
 #[test]

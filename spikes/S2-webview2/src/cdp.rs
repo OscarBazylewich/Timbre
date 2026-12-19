@@ -10,15 +10,20 @@ use tauri::{AppHandle, Manager};
 use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
 use windows::core::HSTRING;
 
-/// One method of the protocol, answered as JSON. The web view's objects live on the window's thread, so the call
-/// goes there and the answer comes back over a channel.
+/// One method of the protocol in the main window, answered as JSON.
 pub fn call(app: &AppHandle, method: &str, params: Value) -> Result<Value, String> {
     call_within(app, method, params, Duration::from_secs(20))
 }
 
 /// The same, giving up after `limit`.
 pub fn call_within(app: &AppHandle, method: &str, params: Value, limit: Duration) -> Result<Value, String> {
-    let window = app.get_webview_window("main").ok_or("the window is gone")?;
+    call_in(app, "main", method, params, limit)
+}
+
+/// One method of the protocol in the window `label`. The web view's objects live on the window's thread, so the
+/// call goes there and the answer comes back over a channel.
+pub fn call_in(app: &AppHandle, label: &str, method: &str, params: Value, limit: Duration) -> Result<Value, String> {
+    let window = app.get_webview_window(label).ok_or(format!("no window {label}"))?;
     let (tx, rx) = mpsc::channel::<Result<String, String>>();
     let (name, args) = (method.to_string(), params.to_string());
     window
@@ -48,21 +53,37 @@ pub fn call_within(app: &AppHandle, method: &str, params: Value, limit: Duration
 /// The calls that took longer than half a second (a stall shows here, with what was asked).
 pub static SLOW: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());
 
-/// A JavaScript expression's value in the page (a promise is waited for).
+/// A JavaScript expression's value in the main window's page (a promise is waited for).
 pub fn eval(app: &AppHandle, expression: &str) -> Result<Value, String> {
-    let answer =
-        call(app, "Runtime.evaluate", json!({"expression": expression, "returnByValue": true, "awaitPromise": true}))?;
+    eval_in(app, "main", expression)
+}
+
+/// The same in the window `label`.
+pub fn eval_in(app: &AppHandle, label: &str, expression: &str) -> Result<Value, String> {
+    let answer = call_in(
+        app,
+        label,
+        "Runtime.evaluate",
+        json!({"expression": expression, "returnByValue": true, "awaitPromise": true}),
+        Duration::from_secs(20),
+    )?;
     if let Some(e) = answer.get("exceptionDetails") {
         return Err(format!("the page: {}", e["exception"]["description"].as_str().unwrap_or(&e.to_string())));
     }
     Ok(answer["result"]["value"].clone())
 }
 
-/// Waits until the expression is true in the page, asking every 10 ms: the time it took, or None after `limit`.
+/// Waits until the expression is true in the main window's page, asking every 10 ms: the time it took, or None
+/// after `limit`.
 pub fn wait_for(app: &AppHandle, expression: &str, limit: Duration) -> Option<Duration> {
+    wait_for_in(app, "main", expression, limit)
+}
+
+/// The same in the window `label`.
+pub fn wait_for_in(app: &AppHandle, label: &str, expression: &str, limit: Duration) -> Option<Duration> {
     let start = std::time::Instant::now();
     while start.elapsed() < limit {
-        if eval(app, expression).ok().and_then(|v| v.as_bool()) == Some(true) {
+        if eval_in(app, label, expression).ok().and_then(|v| v.as_bool()) == Some(true) {
             return Some(start.elapsed());
         }
         std::thread::sleep(Duration::from_millis(10));

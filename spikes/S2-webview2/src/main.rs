@@ -1,6 +1,7 @@
-//! Spike S2's test build: one Tauri 2 window with a WebView2, never shown on the owner's screen. A thread of its own
-//! sends keys and clicks to the web view (Windows messages posted to the web view's own window, and the DevTools
-//! protocol's input events), reads what the page and the program's window got, writes a report and quits.
+//! Spike S2's test build: one Tauri 2 window with a WebView2 (and a second one in the main run), never shown on the
+//! owner's screen. A thread of its own sends keys and clicks to the web views (Windows messages posted to the web
+//! view's own windows, and the DevTools protocol's input events), reads what the pages and the program's windows
+//! got, writes a report and quits.
 //!
 //! Started by tests\probe.rs on a desktop of its own (Windows' CreateDesktop: nothing there reaches the owner's
 //! screen, keyboard or mouse). Settings by environment variables:
@@ -35,6 +36,9 @@ pub struct Config {
     pub browser_args: Option<String>,
     pub started: Instant,
 }
+
+/// The program, for the window procedure that tells the pages of a press on the title bar (hooks.rs).
+pub static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 
 /// What the page sends back through Tauri's own channel: the name as Rust received it.
 #[tauri::command]
@@ -82,7 +86,22 @@ fn main() {
                 builder = builder.browser_accelerator_keys(false);
             }
             builder.build()?;
+            if case == "main" {
+                // a second window of the program (as Find over the main window), for what one window does to the
+                // other; the same data folder and browser options, so the two share one WebView2 environment
+                WebviewWindowBuilder::new(app, "other", WebviewUrl::App("index.html".into()))
+                    .title("S2 other")
+                    .inner_size(420.0, 300.0)
+                    .decorations(false)
+                    .visible(false)
+                    .focused(false)
+                    .skip_taskbar(true)
+                    .data_directory(webview_data.clone())
+                    .additional_browser_args(&args)
+                    .build()?;
+            }
             let handle = app.handle().clone();
+            let _ = APP.set(handle.clone());
             let cfg = cfg.lock().unwrap().take().expect("one setup");
             std::thread::spawn(move || drive(handle, cfg));
             Ok(())
