@@ -64,6 +64,81 @@ pub fn test_command(exe: &Path, crate_dir: &Path, name: &str, slow: Option<&[Str
     c
 }
 
+/// A crate's doc examples run (cargo test --doc; its plain output: the examples are built by rustdoc, which the
+/// option for JSON lines would build again).
+pub fn doc_command(root: &Path, krate: &str) -> Command {
+    cargo(root, &["test", "--doc", "-p", krate])
+}
+
+/// Whether a crate's code has doc examples that rustdoc runs: a ``` fence in a /// or //! comment with no word after
+/// it, or only rustdoc's own (rust, should_panic, no_run, compile_fail, edition…); ```text and the like are words.
+pub fn has_doc_examples(src: &Path) -> bool {
+    const RUSTDOC: &[&str] = &["rust", "should_panic", "no_run", "compile_fail", "test_harness", "standalone_crate"];
+    let tested = |info: &str| {
+        let words: Vec<&str> = info.split([',', ' ']).map(str::trim).filter(|w| !w.is_empty()).collect();
+        words.iter().all(|w| RUSTDOC.contains(w) || w.starts_with("edition"))
+    };
+    let mut todo = vec![src.to_path_buf()];
+    while let Some(dir) = todo.pop() {
+        for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                todo.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let text = String::from_utf8_lossy(&std::fs::read(&path).unwrap_or_default()).into_owned();
+                let mut inside = false;
+                for line in text.lines().map(str::trim_start) {
+                    let Some(doc) = line.strip_prefix("///").or_else(|| line.strip_prefix("//!")) else { continue };
+                    if let Some(info) = doc.trim_start().strip_prefix("```") {
+                        if !inside && tested(info) {
+                            return true;
+                        }
+                        inside = !inside;
+                    }
+                }
+            }
+        }
+    }
+    false
+}
+
+/// A doc examples' run from cargo test --doc's plain output: "test <name> ... ok" (FAILED, ignored) lines, each
+/// failure's output under "---- <name> stdout ----", and "test result:" at the end.
+pub fn read_doc_run(stdout: &str) -> TestRun {
+    let mut run = TestRun::default();
+    let mut said: BTreeMap<String, String> = BTreeMap::new();
+    let mut current: Option<String> = None;
+    for line in stdout.lines() {
+        if let Some(name) = line.strip_prefix("---- ").and_then(|l| l.strip_suffix(" stdout ----")) {
+            current = Some(name.to_owned());
+            continue;
+        }
+        if line == "failures:" {
+            current = None;
+        } else if let Some(name) = &current {
+            let text = said.entry(name.clone()).or_default();
+            text.push_str(line);
+            text.push('\n');
+            continue;
+        }
+        if line.starts_with("test result: ") {
+            run.finished = true;
+        } else if let Some((name, result)) = line.strip_prefix("test ").and_then(|l| l.rsplit_once(" ... ")) {
+            run.started.push(name.to_owned());
+            match result.trim() {
+                "ok" => run.passed.push((name.to_owned(), 0.0)),
+                "FAILED" => run.failed.push((name.to_owned(), 0.0, String::new())),
+                r if r.starts_with("ignored") => run.ignored.push((name.to_owned(), String::new())),
+                _ => {}
+            }
+        }
+    }
+    for (name, _, text) in &mut run.failed {
+        *text = said.remove(name.as_str()).unwrap_or_default();
+    }
+    run
+}
+
 // ---------------------------------------------------------------- fmt
 
 /// fmt's result from its output: a FAIL line for each file it would lay out differently.

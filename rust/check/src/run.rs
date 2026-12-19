@@ -15,7 +15,7 @@ use crate::chooser::{self, BUILD, CLIPPY, E2E, FMT, LAYOUT, PAGE_PARTS};
 use crate::cli::{self, Options};
 use crate::page::{self, NotReady};
 use crate::procs;
-use crate::report::{self, End, LeftOut, PartResult, shown};
+use crate::report::{self, CheckLog, End, LeftOut, PartResult, shown};
 use crate::rust::{self, Ended};
 use crate::workspace::{Page, Workspace};
 
@@ -98,6 +98,8 @@ enum Kind {
         exe: PathBuf,
         slow: Option<Vec<String>>,
     },
+    /// A crate's doc examples (the step's part is the crate).
+    Doc,
     /// One of the page's parts, through its script.
     Page,
 }
@@ -162,12 +164,13 @@ impl Run<'_> {
                 let dir = self.ws.get(&step.part).map_or_else(|| self.root.join("rust"), |c| c.dir.clone());
                 rust::test_command(exe, &dir, &step.part, slow.as_deref())
             }
+            Kind::Doc => rust::doc_command(&self.root, &step.part),
             Kind::Page => {
                 let extra = page::extra_args(&step.part, &self.file(&step.name, "json"), self.page_since.as_deref());
                 page::npm_command(&self.page, &step.part, &extra)
             }
         };
-        if matches!(step.kind, Kind::Tests { .. } | Kind::Page) {
+        if matches!(step.kind, Kind::Tests { .. } | Kind::Doc | Kind::Page) {
             c.env("AUTOEQSTUDIO_CHECK_LOG", self.file(&step.name, "jsonl")).env("AUTOEQSTUDIO_TEST_OUT", &self.out);
             for (k, v) in &self.settings {
                 c.env(k, v);
@@ -237,14 +240,21 @@ impl Run<'_> {
     }
 
     fn finish(&mut self, mut r: Running, code: Option<i32>) {
-        // (a process that is just ending still counts for a moment)
+        // (a process that is just ending still counts for a moment: what still runs once the count has stayed the
+        // same for half a second, or after 2 seconds, was left running)
         let mut left_running = 0;
         if let Some(job) = &r.started.job {
-            let wait = Instant::now() + Duration::from_secs(2);
-            while job.active() > 0 && Instant::now() < wait {
-                std::thread::sleep(Duration::from_millis(20));
-            }
+            let deadline = Instant::now() + Duration::from_secs(2);
+            let mut same_since = Instant::now();
             left_running = job.active();
+            while left_running > 0 && Instant::now() < deadline && same_since.elapsed() < Duration::from_millis(500) {
+                std::thread::sleep(Duration::from_millis(20));
+                let now = job.active();
+                if now != left_running {
+                    left_running = now;
+                    same_since = Instant::now();
+                }
+            }
         }
         // (closing the job ends whatever its program left running)
         drop(r.started.job.take());
@@ -280,9 +290,16 @@ impl Run<'_> {
                 }
                 rust::tests_result(&part, &run, &log, &ended, self.o.quick)
             }
+            Kind::Doc => {
+                let mut piece =
+                    rust::tests_result(&part, &rust::read_doc_run(&stdout), &CheckLog::default(), &ended, false);
+                // (cargo's plain output gives no example's time)
+                piece.times.clear();
+                piece
+            }
             Kind::Page => self.page_ended(&r.step, code, &stdout, &ended),
         };
-        if !matches!(r.step.kind, Kind::Tests { .. }) {
+        if !matches!(r.step.kind, Kind::Tests { .. } | Kind::Doc) {
             process_lines(&mut piece, &ended);
         }
         if let Some(e) = r.started.job_error.take() {
@@ -330,6 +347,11 @@ impl Run<'_> {
                     name: format!("{krate}.{target}.{kind}"),
                     kind: Kind::Tests { exe, slow: None },
                 });
+            }
+            // (a library's doc examples, run as cargo test runs them)
+            if self.ws.get(&krate).is_some_and(|c| c.lib && rust::has_doc_examples(&c.dir.join("src"))) {
+                *self.pending.entry(krate.clone()).or_default() += 1;
+                self.queue.push_back(Step { part: krate.clone(), name: format!("{krate}.doc"), kind: Kind::Doc });
             }
             // (a crate with a compiler error in its folder, or none of its test programs built)
             let folder = self.ws.get(&krate).map(|c| format!("{}\\", c.rel.replace('/', "\\").to_lowercase()));
@@ -590,7 +612,7 @@ fn execute(o: &Options, root: PathBuf, ws: Workspace, ws_error: Option<String>, 
         while i < running.len() {
             let r = &mut running[i];
             // (--timeout is for tests that hang: cargo's own steps, a build from cold above all, may take long)
-            let limited = matches!(r.step.kind, Kind::Tests { .. } | Kind::Page);
+            let limited = matches!(r.step.kind, Kind::Tests { .. } | Kind::Doc | Kind::Page);
             let ended = match r.started.child.try_wait() {
                 Ok(Some(status)) => Some(status.code()),
                 Ok(None) if limited && r.began.elapsed() > run.limit => {

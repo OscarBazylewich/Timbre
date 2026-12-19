@@ -13,11 +13,12 @@ use base::files;
 use check::procs::{self, Job};
 use testkit::{checks, seconds, session};
 
-const CRATES: [&str; 7] = ["kit", "good", "bad", "waits", "leaves", "messy", "lints"];
+const CRATES: [&str; 8] = ["kit", "good", "bad", "waits", "leaves", "messy", "lints", "docs"];
 
 /// The made-up project, copied into the session once per test binary: rust\Cargo.toml (every folder a crate), the
 /// project's own rust-toolchain.toml and rustfmt.toml, and the crates of tests\fixtures\made-up (kit a
-/// dev-dependency of the four whose tests log checks).
+/// dev-dependency of the four whose tests log checks). Its tests are built once here, every crate's at a time: the
+/// runs then find them built (cargo's lock lets one build at a time, so the runs' own builds would wait in turn).
 fn made_up() -> &'static Path {
     static MADE: OnceLock<PathBuf> = OnceLock::new();
     MADE.get_or_init(|| {
@@ -45,6 +46,19 @@ fn made_up() -> &'static Path {
             files::write_atomic(&dir.join("Cargo.toml"), manifest.as_bytes()).unwrap();
             files::copy_atomic(&fixtures.join(format!("{name}.rs.txt")), &dir.join("src").join("lib.rs"), 0).unwrap();
         }
+        // (as the runner builds them: the same command, so its own build then finds them built)
+        let _ = Command::new("cargo")
+            .args(["build", "--tests", "--profile", "test", "--keep-going", "--workspace", "--quiet"])
+            .current_dir(&rust)
+            .env("CARGO_NET_OFFLINE", "true")
+            .env("CARGO_TERM_COLOR", "never")
+            .env_remove("RUSTC_BOOTSTRAP")
+            .env_remove("CARGO_TARGET_DIR")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(procs::CREATE_NO_WINDOW)
+            .status();
         top
     })
 }
@@ -413,9 +427,36 @@ fn wrong_command_lines_exit_with_2() {
         "runner: --list says which parts a run would run, and runs nothing",
         listed.code == Some(0)
             && listed.lines
-                == ["Parts to run: fmt, build, bad, good, kit, leaves, lints, messy, waits, clippy, svelte-check, page, \
-                     layout, e2e"],
+                == ["Parts to run: fmt, build, bad, docs, good, kit, leaves, lints, messy, waits, clippy, svelte-check, \
+                     page, layout, e2e"],
         &listed.text,
+    );
+}
+
+#[test]
+fn doc_examples_run_as_cargo_test_runs_them() {
+    let mut c = checks();
+    let said = runner(made_up(), &["--only", "docs"], &session().folder("tmp k"), &[]);
+    c.check(
+        "runner: a library's doc examples run as cargo test runs them: each is a test, a failed one a FAIL line with \
+         its panic's words (a ```text block is no example)",
+        said.code == Some(1)
+            && said.has(
+                "FAIL docs: the test failed: assertion `left == right` failed: three is three ⏎ left: 4 ⏎ right: 3  \
+                 [docs\\src\\lib.rs - three (line 14)]",
+            )
+            && said.starts("0 checks, 2 tests, 2 parts, ")
+            && said.last() == "1 check(s) failed.",
+        &said.text,
+    );
+    let src = made_up().join("rust");
+    c.check(
+        "runner: only a crate whose code has doc examples gets the doc step (a fence with rustdoc's own words, or \
+         none; ```text is no example)",
+        check::rust::has_doc_examples(&src.join("docs").join("src"))
+            && !check::rust::has_doc_examples(&src.join("good").join("src"))
+            && !check::rust::has_doc_examples(&testkit::project().join("rust").join("check").join("src")),
+        &said.text,
     );
 }
 

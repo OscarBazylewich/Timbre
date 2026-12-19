@@ -20,6 +20,7 @@ fn krate(name: &str, uses: &[&str], covers: &[&str]) -> Crate {
         rel: format!("rust/{name}"),
         uses: uses.iter().map(|u| (*u).to_owned()).collect(),
         covers: covers.iter().map(|c| (*c).to_owned()).collect(),
+        lib: true,
     }
 }
 

@@ -22,6 +22,8 @@ pub struct Crate {
     /// Files outside its folder that its tests read, as globs from the project's folder ([package.metadata.check]
     /// covers = […] in its Cargo.toml): a change to one of them chooses its tests.
     pub covers: Vec<String>,
+    /// It has a library (only a library's doc examples are tested).
+    pub lib: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -100,8 +102,13 @@ impl Workspace {
                 .filter_map(Value::as_str)
                 .map(str::to_owned)
                 .collect();
+            let lib = p.get("targets").and_then(Value::as_array).is_some_and(|targets| {
+                targets.iter().any(|t| {
+                    t.get("kind").and_then(Value::as_array).is_some_and(|k| k.iter().any(|k| k.as_str() == Some("lib")))
+                })
+            });
             let rel = relative(&dir, root).unwrap_or_else(|| dir.to_string_lossy().replace('\\', "/"));
-            crates.push(Crate { name: name.to_owned(), dir, rel, uses, covers });
+            crates.push(Crate { name: name.to_owned(), dir, rel, uses, covers, lib });
         }
         crates.sort_by(|a, b| a.name.cmp(&b.name));
         Workspace { crates }

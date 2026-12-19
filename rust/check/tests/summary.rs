@@ -415,6 +415,7 @@ fn cargo_s_messages() {
             rel: "rust/bad".to_owned(),
             uses: Default::default(),
             covers: Vec::new(),
+            lib: true,
         }],
     };
     let said = rust::read_cargo(&cargo_lines(&root), &ws, &root);
