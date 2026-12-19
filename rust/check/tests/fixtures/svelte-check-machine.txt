@@ -1,0 +1,14 @@
+
+> check
+> svelte-check --tsconfig ./tsconfig.json --output machine
+
+svelte-check: experimental TypeScript 7 support, with TypeScript 7.1.2 (typescript)
+1797682426713 START "c:\\project\\web"
+1797682426714 WARNING "src\\App.svelte" 432:15 "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute\nhttps://svelte.dev/e/a11y_consider_explicit_label"
+1797682426714 WARNING "src\\App.svelte" 432:98 "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute\nhttps://svelte.dev/e/a11y_consider_explicit_label"
+1797682426714 WARNING "src\\App.svelte" 434:15 "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute\nhttps://svelte.dev/e/a11y_consider_explicit_label"
+1797682426715 WARNING "src\\App.svelte" 434:98 "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute\nhttps://svelte.dev/e/a11y_consider_explicit_label"
+1797682426715 WARNING "src\\App.svelte" 464:15 "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute\nhttps://svelte.dev/e/a11y_consider_explicit_label"
+1797682426715 WARNING "src\\App.svelte" 464:98 "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` attribute\nhttps://svelte.dev/e/a11y_consider_explicit_label"
+1797682426716 ERROR "src\\lib\\wrong.ts" 1:14 "Type 'string' is not assignable to type 'number'."
+1797682426716 COMPLETED 120 FILES 1 ERRORS 6 WARNINGS 2 FILES_WITH_PROBLEMS

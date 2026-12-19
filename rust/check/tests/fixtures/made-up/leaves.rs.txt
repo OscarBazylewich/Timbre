@@ -1,0 +1,26 @@
+//! A made-up crate whose test starts a child and leaves it running.
+
+#[cfg(test)]
+mod tests {
+    use std::process::{Command, Stdio};
+    use std::time::Duration;
+
+    #[test]
+    #[allow(clippy::zombie_processes)] // (left running on purpose: the runner must end it)
+    fn starts_a_child_and_leaves_it() {
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "tests::sleeper"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        std::fs::write(kit::out_folder().join("leaves.pids"), child.id().to_string()).unwrap();
+        kit::check("tests::starts_a_child_and_leaves_it", "made-up: a child started and left running", true, "");
+    }
+
+    #[test]
+    #[ignore = "started by starts_a_child_and_leaves_it"]
+    fn sleeper() {
+        std::thread::sleep(Duration::from_secs(600));
+    }
+}

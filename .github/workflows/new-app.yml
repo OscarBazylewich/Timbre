@@ -1,0 +1,68 @@
+# AutoEQ Studio's new app (rust\ and web\) checked on GitHub's Windows machine by the same one command as on the PC:
+# rust\check runs rustfmt, clippy, every crate's tests and the page's checks and tests, and prints the summary (a part
+# that isn't made yet, such as the page, is skipped with its reason). The Python app's tests stay in tests.yml.
+name: New app
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: new-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      AUTOEQSTUDIO_MAX_WORKERS: "2"
+      AUTOEQSTUDIO_TIME_FACTOR: "4"
+      CARGO_TERM_COLOR: never
+      # (incremental builds help only on a PC that keeps its build folder)
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust (the version rust\rust-toolchain.toml names, with rustfmt and clippy)
+        shell: pwsh
+        working-directory: rust
+        run: |
+          $channel = (Select-String -Path rust-toolchain.toml -Pattern '^channel = "(.+)"').Matches[0].Groups[1].Value
+          rustup toolchain install $channel --profile minimal --component rustfmt,clippy
+      - name: Rust's cache (the crates downloaded and the build)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: rust-${{ runner.os }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-
+      - name: Node 26, with npm's cache (once the page is made)
+        if: hashFiles('web/package-lock.json') != ''
+        uses: actions/setup-node@v6
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: The page's packages (once the page is made)
+        if: hashFiles('web/package-lock.json') != ''
+        shell: pwsh
+        working-directory: web
+        run: npm ci --no-audit --no-fund
+      - name: Checks
+        shell: pwsh
+        working-directory: rust
+        run: cargo run -p check --release -- --ci --out ../test-output
+      - name: Test logs, when something failed
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: new-app-test-output
+          path: test-output
+          retention-days: 7

@@ -1,0 +1,27 @@
+//! A made-up crate whose test starts a child and waits for ten minutes.
+
+#[cfg(test)]
+mod tests {
+    use std::process::{Command, Stdio};
+    use std::time::Duration;
+
+    #[test]
+    #[allow(clippy::zombie_processes)] // (never waited for on purpose: the runner must end it)
+    fn starts_a_child_and_waits() {
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--exact", "tests::sleeper"])
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        std::fs::write(kit::out_folder().join("waits.pids"), format!("{} {}", std::process::id(), child.id())).unwrap();
+        kit::check("tests::starts_a_child_and_waits", "made-up: the child started", true, "");
+        std::thread::sleep(Duration::from_secs(600));
+    }
+
+    #[test]
+    #[ignore = "started by starts_a_child_and_waits"]
+    fn sleeper() {
+        std::thread::sleep(Duration::from_secs(600));
+    }
+}
