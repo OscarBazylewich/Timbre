@@ -9,6 +9,10 @@ use s8_pictures::{Refusal, picture_mark, read};
 use serde_json::Value;
 use std::path::Path;
 
+/// The cases of kinds that Qt reads and this reading refuses (DECISION.md): ICO, CUR, PBM, PGM, PPM, PAM, TGA, SVG,
+/// XPM, XBM, WBMP, ICNS.
+const NOT_READ: &[&str] = &["other-", "ico-", "cur-", "pnm-", "tga-"];
+
 fn main() {
     let here = Path::new(env!("CARGO_MANIFEST_DIR"));
     let records: Value =
@@ -26,10 +30,18 @@ fn main() {
         let line = match (&rec["rgb"], ours) {
             (Value::Null, Err(r)) => {
                 same += 1;
-                format!("both refuse ({r:?})")
+                let alone = if NOT_READ.iter().any(|p| case.starts_with(p)) {
+                    match alone(&bytes) {
+                        Ok(img) => format!("; image alone reads it, {}x{}", img.width(), img.height()),
+                        Err(e) => format!("; image alone can't ({e})"),
+                    }
+                } else {
+                    String::new()
+                };
+                format!("both refuse ({r:?}){alone}")
             }
             (Value::Null, Ok(p)) => format!("QT REFUSES, here {}x{} {}", p.width, p.height, p.header.qt.name()),
-            (want, Err(Refusal::NotAPicture)) if case.starts_with("other-") => format!(
+            (want, Err(Refusal::NotAPicture)) if NOT_READ.iter().any(|p| case.starts_with(p)) => format!(
                 "not read here; Qt {} {}; image alone: {}",
                 want["w"],
                 rec["qt"]["format"],
@@ -73,9 +85,19 @@ fn main() {
     println!("{same} of {total} the same as Qt");
 }
 
+/// A file of a kind the reader leaves out, read by image alone (a TGA found by its 2.0 footer, as Qt finds it).
+fn alone(bytes: &[u8]) -> Result<image::DynamicImage, String> {
+    let kind = match image::guess_format(bytes) {
+        Ok(kind) => kind,
+        Err(_) if bytes.ends_with(b"TRUEVISION-XFILE.\0") => image::ImageFormat::Tga,
+        Err(e) => return Err(e.to_string()),
+    };
+    image::load_from_memory_with_format(bytes, kind).map_err(|e| e.to_string())
+}
+
 /// A kind the reader leaves out, read by image alone (the white and Qt's premultiplication added): how far from Qt.
 fn image_alone(bytes: &[u8], qt_png: &Path) -> String {
-    let img = match image::load_from_memory(bytes) {
+    let img = match alone(bytes) {
         Ok(img) => img,
         Err(e) => return format!("can't ({e})"),
     };

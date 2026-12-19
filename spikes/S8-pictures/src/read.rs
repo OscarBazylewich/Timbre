@@ -9,6 +9,7 @@ use image::{DynamicImage, ImageFormat, ImageReader};
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::Cursor;
+use std::ops::Range;
 
 /// Qt 6.11's QImageReader::allocationLimit: a picture whose header asks for more bytes is refused before its
 /// pixels are read ("QImageIOHandler: Rejecting image as it exceeds the current allocation limit of 256
@@ -29,6 +30,7 @@ pub enum QtFormat {
     Argb32Premultiplied,
     Rgbx64,
     Rgba64,
+    Rgba64Premultiplied,
     Cmyk8888,
 }
 
@@ -45,6 +47,7 @@ impl QtFormat {
             Self::Argb32Premultiplied => "Format_ARGB32_Premultiplied",
             Self::Rgbx64 => "Format_RGBX64",
             Self::Rgba64 => "Format_RGBA64",
+            Self::Rgba64Premultiplied => "Format_RGBA64_Premultiplied",
             Self::Cmyk8888 => "Format_CMYK8888",
         }
     }
@@ -75,12 +78,15 @@ pub enum Quirk {
     /// A palette TIFF, which image doesn't read: read as gray (its photometric field changed in a copy), then each
     /// index through the colour map, whose 16-bit values Qt cuts to their high byte. Bits per index, the colours.
     TiffPalette(u32, Vec<[u8; 3]>),
-    /// A TIFF whose alpha is stored premultiplied (ExtraSamples 1): its values go to Qt as they are.
+    /// An 8-bit TIFF whose alpha is stored premultiplied (ExtraSamples 1): its values go to Qt as they are.
     TiffAssociated,
-    /// A TIFF whose alpha isn't (ExtraSamples 2): libtiff premultiplies it, rounding x / 255 to the nearest, which
-    /// is not quite Qt's own rounding.
+    /// An 8-bit TIFF whose alpha isn't (ExtraSamples 2): libtiff premultiplies it, rounding x / 255 to the nearest,
+    /// which is not quite Qt's own rounding.
     TiffUnassociated,
 }
+
+/// A change to the copy of the file that image decodes: the bytes of the range replaced by these, of any length.
+pub type Edit = (Range<usize>, Vec<u8>);
 
 /// What the header says: the kind (by the file's first bytes, as Qt reads by content whatever the name), the
 /// size, Qt's format, the bytes per pixel that Qt's size limit counts, and how Qt's reader differs.
@@ -91,10 +97,12 @@ pub struct Header {
     pub height: u32,
     pub qt: QtFormat,
     pub limit_bytes: u64,
+    /// The longest side the kind's reader in Qt takes (libpng's 1,000,000, libjpeg's 65,500; measured).
+    pub max_side: u32,
     pub quirk: Quirk,
-    /// Bytes to put at an offset in a copy of the file before image decodes it: one header field that makes image
-    /// read the pixels Qt reads.
-    pub patch: Option<(usize, Vec<u8>)>,
+    /// Changes to a copy of the file before image decodes it: header fields that make image read the pixels Qt
+    /// reads.
+    pub edits: Vec<Edit>,
 }
 
 /// The picture the tracer gets: RGB, 3 bytes a pixel, rows top first.
@@ -111,7 +119,7 @@ pub struct Picture {
 pub enum Refusal {
     /// Not one of the six kinds, or a header that can't be read.
     NotAPicture,
-    /// The header asks for more than Qt's allocation limit.
+    /// The header asks for more than Qt's allocation limit, or a side longer than its reader takes.
     TooLarge,
     /// The decoder stopped (a cut or broken file): its words, for the log.
     Broken(String),
@@ -141,17 +149,12 @@ pub fn read(bytes: &[u8], max_pixels: f64) -> Result<Picture, Refusal> {
     if header.width == 0 || header.height == 0 {
         return Err(Refusal::NotAPicture);
     }
-    if u64::from(header.width) * u64::from(header.height) * header.limit_bytes > LIMIT {
+    // (in u128: a header's sides near 2^32 would overflow u64 and wrap to a size under the limit)
+    let asked = u128::from(header.width) * u128::from(header.height) * u128::from(header.limit_bytes);
+    if header.width.max(header.height) > header.max_side || asked > u128::from(LIMIT) {
         return Err(Refusal::TooLarge);
     }
-    let data = match &header.patch {
-        Some((at, new)) => {
-            let mut copy = bytes.to_vec();
-            copy[*at..*at + new.len()].copy_from_slice(new);
-            Cow::Owned(copy)
-        }
-        None => Cow::Borrowed(bytes),
-    };
+    let data = edited(bytes, &header.edits).ok_or(Refusal::NotAPicture)?;
     let img = ImageReader::with_format(Cursor::new(&*data), header.kind)
         .decode()
         .map_err(|e| Refusal::Broken(e.to_string()))?;
@@ -174,6 +177,25 @@ pub fn read(bytes: &[u8], max_pixels: f64) -> Result<Picture, Refusal> {
         }
     };
     Ok(Picture { width: dw, height: dh, rgb, header })
+}
+
+/// The file with the header's edits made, as a copy (the file itself when there are none); None when an edit
+/// doesn't fit the file.
+fn edited<'a>(bytes: &'a [u8], edits: &[Edit]) -> Option<Cow<'a, [u8]>> {
+    if edits.is_empty() {
+        return Some(Cow::Borrowed(bytes));
+    }
+    let mut sorted: Vec<&Edit> = edits.iter().collect();
+    sorted.sort_by_key(|(at, _)| at.start);
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut from = 0;
+    for (at, new) in sorted {
+        out.extend_from_slice(bytes.get(from..at.start)?);
+        out.extend_from_slice(new);
+        from = at.end;
+    }
+    out.extend_from_slice(bytes.get(from..)?);
+    Some(Cow::Owned(out))
 }
 
 /// rgb_of's size: k = sqrt(MAX_PIXELS / pixels) at most 1, each side rounded as Python's round() does (a tie to
@@ -202,6 +224,15 @@ fn premultiplied(img: &DynamicImage, header: &Header) -> Vec<u32> {
             .map(|p| {
                 let [r, g, b, a] = p.0;
                 qt::rgba64_to_pm(r, g, b, if header.qt == QtFormat::Rgbx64 { 0xffff } else { a })
+            })
+            .collect(),
+        // (already premultiplied: each channel to 8 bits, toArgb32's rounding)
+        QtFormat::Rgba64Premultiplied => img
+            .to_rgba16()
+            .pixels()
+            .map(|p| {
+                let [r, g, b, a] = p.0.map(qt::to8);
+                (a << 24) | (r << 16) | (g << 8) | b
             })
             .collect(),
         f => {
@@ -281,19 +312,29 @@ fn widen(x: u32, n: u32) -> u32 {
 
 // ---------------------------------------------------------------- the headers, as Qt reads them
 
-/// The TGA 2.0 footer: Qt reads a TGA only with it, and it is the only mark a TGA file has.
-const TGA_FOOTER: &[u8] = b"TRUEVISION-XFILE.\0";
-
-/// The header of a file of a kind that is read, or None. The six kinds the tracer lists, and ICO, CUR, PBM, PGM,
-/// PPM and TGA, which Qt reads too and image reads the same (SVG, XPM, XBM, WBMP and ICNS image can't read).
+/// The header of a file of one of the six kinds the tracer names, or None. Qt reads more kinds (ICO, CUR, PBM,
+/// PGM, PPM, TGA, SVG, XPM, XBM, WBMP, ICNS), but image reads none of them as Qt does or can't read them at all
+/// (DECISION.md): they are refused with the same box.
 pub fn header(b: &[u8]) -> Option<Header> {
-    let kind = match image::guess_format(b) {
-        Ok(kind) => kind,
-        Err(_) if b.ends_with(TGA_FOOTER) => ImageFormat::Tga,
-        Err(_) => return None,
+    // (Qt takes any file that starts with a JPEG's start mark (FF D8) for a JPEG, image only one whose next byte is
+    // FF; and image doesn't know BigTIFF's first bytes, though its TIFF reader reads BigTIFF)
+    let kind = if b.starts_with(b"\xFF\xD8") {
+        ImageFormat::Jpeg
+    } else if b.starts_with(b"II+\0") || b.starts_with(b"MM\0+") {
+        ImageFormat::Tiff
+    } else {
+        image::guess_format(b).ok()?
     };
-    let mut head =
-        Header { kind, width: 0, height: 0, qt: QtFormat::Rgb32, limit_bytes: 4, quirk: Quirk::None, patch: None };
+    let mut head = Header {
+        kind,
+        width: 0,
+        height: 0,
+        qt: QtFormat::Rgb32,
+        limit_bytes: 4,
+        max_side: u32::MAX,
+        quirk: Quirk::None,
+        edits: Vec::new(),
+    };
     match kind {
         ImageFormat::Png => png(b, &mut head)?,
         ImageFormat::Jpeg => jpeg(b, &mut head)?,
@@ -301,42 +342,29 @@ pub fn header(b: &[u8]) -> Option<Header> {
         ImageFormat::Bmp => bmp(b, &mut head)?,
         ImageFormat::WebP => webp(b, &mut head)?,
         ImageFormat::Tiff => tiff(b, &mut head)?,
-        ImageFormat::Ico | ImageFormat::Pnm | ImageFormat::Tga => other(b, &mut head)?,
         _ => return None,
     }
     Some(head)
 }
 
-/// ICO and CUR (Qt: ARGB32 premultiplied), PNM and TGA (Qt's format follows the pixels): the size and pixels from
-/// image's own header reader.
-fn other(b: &[u8], head: &mut Header) -> Option<()> {
-    use image::{ColorType, ImageDecoder};
-    let decoder = ImageReader::with_format(Cursor::new(b), head.kind).into_decoder().ok()?;
-    (head.width, head.height) = decoder.dimensions();
-    head.qt = match (head.kind, decoder.color_type()) {
-        (ImageFormat::Ico, _) => QtFormat::Argb32Premultiplied,
-        (ImageFormat::Tga, _) => QtFormat::Argb32,
-        (_, _) if matches!(b.get(..2), Some(b"P1" | b"P4")) => QtFormat::Mono,
-        (_, ColorType::L8) => QtFormat::Grayscale8,
-        (_, ColorType::L16) => QtFormat::Grayscale16,
-        (_, ColorType::Rgb8) => QtFormat::Rgb32,
-        (_, ColorType::Rgb16) => QtFormat::Rgbx64,
-        (_, ColorType::Rgba16 | ColorType::La16) => QtFormat::Rgba64,
-        _ => QtFormat::Argb32,
-    };
-    Some(())
+fn at<const N: usize>(b: &[u8], i: usize) -> Option<[u8; N]> {
+    b.get(i..i.checked_add(N)?)?.try_into().ok()
+}
+
+fn be16(b: &[u8], i: usize) -> Option<u16> {
+    at(b, i).map(u16::from_be_bytes)
 }
 
 fn be32(b: &[u8], i: usize) -> Option<u32> {
-    Some(u32::from_be_bytes(b.get(i..i + 4)?.try_into().ok()?))
+    at(b, i).map(u32::from_be_bytes)
 }
 
 fn le32(b: &[u8], i: usize) -> Option<u32> {
-    Some(u32::from_le_bytes(b.get(i..i + 4)?.try_into().ok()?))
+    at(b, i).map(u32::from_le_bytes)
 }
 
 fn le16(b: &[u8], i: usize) -> Option<u16> {
-    Some(u16::from_le_bytes(b.get(i..i + 2)?.try_into().ok()?))
+    at(b, i).map(u16::from_le_bytes)
 }
 
 /// PNG: the IHDR, and whether a tRNS chunk comes before the pixels. Qt counts 8 bytes a pixel for 16-bit colour
@@ -358,6 +386,8 @@ fn png(b: &[u8], head: &mut Header) -> Option<()> {
     }
     head.width = be32(b, 16)?;
     head.height = be32(b, 20)?;
+    // (libpng's own limit: "Image width exceeds user limit in IHDR", also for the height)
+    head.max_side = 1_000_000;
     head.qt = match (ctype, depth) {
         (0, 1) | (3, 1) => QtFormat::Mono,
         (0, 16) if trns => QtFormat::Rgba64,
@@ -373,37 +403,53 @@ fn png(b: &[u8], head: &mut Header) -> Option<()> {
     Some(())
 }
 
-/// JPEG: the frame header's size and number of components (1 gray, 4 CMYK, else colour).
+/// JPEG: the frame header's size and number of components (1 gray, 4 CMYK, else colour), found as libjpeg finds
+/// it (jdmarker.c): before each marker it skips any other bytes ("Corrupt JPEG data: N extraneous bytes before
+/// marker"), 0xFF fill bytes and 0xFF 0x00 pairs; RST0 to RST7 and TEM have no length; a second start, the end,
+/// the scan, a frame kind it doesn't decode or an unknown marker before the frame header stops it.
 fn jpeg(b: &[u8], head: &mut Header) -> Option<()> {
     let mut i = 2usize;
     loop {
-        if *b.get(i)? != 0xFF {
-            return None;
+        while *b.get(i)? != 0xFF {
+            i += 1;
+        }
+        while *b.get(i + 1)? == 0xFF {
+            i += 1;
         }
         let marker = *b.get(i + 1)?;
-        if marker == 0xFF {
-            i += 1;
-            continue;
+        i += 2;
+        match marker {
+            0x00 | 0x01 | 0xD0..=0xD7 => continue,
+            0xC0..=0xC3 | 0xC9..=0xCB => {
+                head.height = u32::from(be16(b, i + 3)?);
+                head.width = u32::from(be16(b, i + 5)?);
+                head.qt = match *b.get(i + 7)? {
+                    1 => QtFormat::Grayscale8,
+                    4 => QtFormat::Cmyk8888,
+                    _ => QtFormat::Rgb32,
+                };
+                // (JPEG_MAX_DIMENSION: "Maximum supported image dimension is 65500 pixels")
+                head.max_side = 65_500;
+                return Some(());
+            }
+            0xC4 | 0xCC | 0xDB..=0xDD | 0xE0..=0xEF | 0xFE => {
+                let len = usize::from(be16(b, i)?);
+                if len < 2 {
+                    return None;
+                }
+                i += len;
+            }
+            _ => return None,
         }
-        let len = usize::from(u16::from_be_bytes(b.get(i + 2..i + 4)?.try_into().ok()?));
-        if (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
-            head.height = u32::from(u16::from_be_bytes(b.get(i + 5..i + 7)?.try_into().ok()?));
-            head.width = u32::from(u16::from_be_bytes(b.get(i + 7..i + 9)?.try_into().ok()?));
-            head.qt = match *b.get(i + 9)? {
-                1 => QtFormat::Grayscale8,
-                4 => QtFormat::Cmyk8888,
-                _ => QtFormat::Rgb32,
-            };
-            return Some(());
-        }
-        i += 2 + len;
     }
 }
 
 /// GIF: the logical screen's size; ARGB32 when the first frame's control block names a transparent colour, else
-/// RGB32, with the screen's background colour around a smaller first frame (Qt reads the first frame only).
+/// RGB32, with the screen's background colour around a smaller first frame (Qt reads the first frame only). A
+/// screen side of 0 Qt takes from the first frame's corner (its left + width, top + height); image is given that
+/// screen in a copy.
 fn gif(b: &[u8], head: &mut Header) -> Option<()> {
-    let (w, h) = (u32::from(le16(b, 6)?), u32::from(le16(b, 8)?));
+    let (mut w, mut h) = (u32::from(le16(b, 6)?), u32::from(le16(b, 8)?));
     let (flags, background) = (*b.get(10)?, usize::from(*b.get(11)?));
     let table = if flags & 0x80 != 0 { 3 << ((flags & 7) + 1) } else { 0 };
     let colour: Option<[u8; 3]> =
@@ -430,6 +476,17 @@ fn gif(b: &[u8], head: &mut Header) -> Option<()> {
         }
     }
     let frame = [le16(b, i + 1)?, le16(b, i + 3)?, le16(b, i + 5)?, le16(b, i + 7)?].map(u32::from);
+    if w == 0 || h == 0 {
+        if w == 0 {
+            w = frame[0] + frame[2];
+        }
+        if h == 0 {
+            h = frame[1] + frame[3];
+        }
+        let mut screen = u16::try_from(w).ok()?.to_le_bytes().to_vec();
+        screen.extend_from_slice(&u16::try_from(h).ok()?.to_le_bytes());
+        head.edits.push((6..10, screen));
+    }
     head.width = w;
     head.height = h;
     head.qt = if transparent { QtFormat::Argb32 } else { QtFormat::Rgb32 };
@@ -439,32 +496,49 @@ fn gif(b: &[u8], head: &mut Header) -> Option<()> {
     Some(())
 }
 
-/// BMP: Mono for 1 bit, Indexed8 up to 8, else RGB32, or ARGB32 when a V3 or later header has an alpha mask (also
-/// without bit fields: then image is told to use the header's masks, as Qt does).
+/// BMP, as Qt's reader takes it (measured, file by file):
+/// - headers of 12 (OS/2 1.x), 40, 64 (OS/2 2.x), 108 (V4) and 124 (V5) bytes; Qt reads any other size as an OS/2
+///   1.x header, whose height is then 0 (52 and 56: refused);
+/// - Mono for 1 bit, Indexed8 up to 8, else RGB32, or ARGB32 when a V4 or V5 header's alpha mask is set and the
+///   pixels are 32-bit (with bit fields or not) or 16-bit bit fields: Qt ignores the alpha mask of other pictures,
+///   and takes a 32-bit picture's colours without bit fields from their usual bytes, whatever the masks say.
 fn bmp(b: &[u8], head: &mut Header) -> Option<()> {
     let size = le32(b, 14)?;
-    let (w, h, bits, compression) = if size == 12 {
-        (u32::from(le16(b, 18)?), u32::from(le16(b, 20)?), le16(b, 24)?, 0)
-    } else {
-        (le32(b, 18)?, (le32(b, 22)? as i32).unsigned_abs(), le16(b, 28)?, le32(b, 30)?)
+    let (w, h, bits, compression) = match size {
+        12 => (u32::from(le16(b, 18)?), u32::from(le16(b, 20)?), le16(b, 24)?, 0),
+        40 | 64 | 108 | 124 => (le32(b, 18)?, (le32(b, 22)? as i32).unsigned_abs(), le16(b, 28)?, le32(b, 30)?),
+        _ => return None,
     };
-    let masks =
-        |n: usize| -> Option<u32> { if compression == 3 || size >= 56 { le32(b, 54 + 4 * n) } else { Some(0) } };
-    let alpha_mask = if size >= 56 { masks(3)? } else { 0 };
+    // (an OS/2 2.x header's masks of bit fields come after its 64 bytes; the others' at 54, inside a V4 or V5)
+    let masks_at = if size == 64 { 78 } else { 54 };
+    let mask =
+        |n: usize| -> Option<u32> { if compression == 3 || size >= 108 { le32(b, masks_at + 4 * n) } else { Some(0) } };
+    let alpha_mask = if size >= 108 { mask(3)? } else { 0 };
     head.width = w;
     head.height = h;
     head.qt = match bits {
         1 => QtFormat::Mono,
         2..=8 => QtFormat::Indexed8,
-        _ if alpha_mask != 0 && matches!(compression, 0 | 3) => QtFormat::Argb32,
+        32 if alpha_mask != 0 && matches!(compression, 0 | 3) => QtFormat::Argb32,
+        16 if alpha_mask != 0 && compression == 3 => QtFormat::Argb32,
         _ => QtFormat::Rgb32,
     };
+    // (image takes no alpha without bit fields: it is told it has them, with the usual colour masks)
     if head.qt == QtFormat::Argb32 && compression == 0 {
-        head.patch = Some((30, 3u32.to_le_bytes().to_vec()));
+        head.edits.push((30..34, 3u32.to_le_bytes().to_vec()));
+        head.edits.push((54..66, [0xFF_0000u32, 0xFF00, 0xFF].iter().flat_map(|m| m.to_le_bytes()).collect()));
+    }
+    // (image doesn't know the OS/2 2.x header, whose first 40 bytes are Windows' own: its copy leaves the 24 OS/2
+    // bytes out, and the pixels' offset moves with them)
+    if size == 64 {
+        let offset = le32(b, 10)?.checked_sub(24).filter(|o| *o >= 54)?;
+        head.edits.push((10..14, offset.to_le_bytes().to_vec()));
+        head.edits.push((14..18, 40u32.to_le_bytes().to_vec()));
+        head.edits.push((54..78, Vec::new()));
     }
     let levels = match (bits, compression) {
         (16, 0) => [5, 5, 5],
-        (16 | 32, 3) => [masks(0)?.count_ones(), masks(1)?.count_ones(), masks(2)?.count_ones()],
+        (16 | 32, 3) => [mask(0)?.count_ones(), mask(1)?.count_ones(), mask(2)?.count_ones()],
         _ => [8, 8, 8],
     };
     if levels.iter().any(|n| (3..=6).contains(n)) {
@@ -494,7 +568,7 @@ fn webp(b: &[u8], head: &mut Header) -> Option<()> {
     Some(())
 }
 
-/// TIFF: the first page's tags. Qt counts 8 bytes a pixel for 16-bit RGB, else 4.
+/// TIFF and BigTIFF: the first page's tags. Qt counts 8 bytes a pixel for 16-bit RGB, else 4.
 fn tiff(b: &[u8], head: &mut Header) -> Option<()> {
     let big = match b.get(0..2)? {
         b"II" => false,
@@ -502,43 +576,63 @@ fn tiff(b: &[u8], head: &mut Header) -> Option<()> {
         _ => return None,
     };
     let u16_at = |i: usize| -> Option<u32> {
-        let v: [u8; 2] = b.get(i..i + 2)?.try_into().ok()?;
-        Some(u32::from(if big { u16::from_be_bytes(v) } else { u16::from_le_bytes(v) }))
+        at(b, i).map(|v| u32::from(if big { u16::from_be_bytes(v) } else { u16::from_le_bytes(v) }))
     };
-    let u32_at = |i: usize| -> Option<u32> {
-        let v: [u8; 4] = b.get(i..i + 4)?.try_into().ok()?;
-        Some(if big { u32::from_be_bytes(v) } else { u32::from_le_bytes(v) })
+    let u32_at =
+        |i: usize| -> Option<u32> { at(b, i).map(|v| if big { u32::from_be_bytes(v) } else { u32::from_le_bytes(v) }) };
+    let u64_at =
+        |i: usize| -> Option<u64> { at(b, i).map(|v| if big { u64::from_be_bytes(v) } else { u64::from_le_bytes(v) }) };
+    // (BigTIFF, 43: offsets and counts of 8 bytes, entries of 20 bytes with an 8-byte field; else 4, 12 and 4)
+    let wide = match u16_at(2)? {
+        42 => false,
+        43 => true,
+        _ => return None,
     };
-    let ifd = u32_at(4)? as usize;
-    // (each tag: its type, count, and where its first value is: in the entry itself when the values fit in 4 bytes)
-    let mut tags: HashMap<u32, (u32, u32, usize)> = HashMap::new();
-    for e in 0..u16_at(ifd)? as usize {
-        let at = ifd + 2 + 12 * e;
-        let (tag, typ, n) = (u16_at(at)?, u16_at(at + 2)?, u32_at(at + 4)?);
+    let field: usize = if wide { 8 } else { 4 };
+    let offset = |i: usize| -> Option<usize> {
+        if wide { u64_at(i).and_then(|v| usize::try_from(v).ok()) } else { u32_at(i).map(|v| v as usize) }
+    };
+    let ifd = offset(if wide { 8 } else { 4 })?;
+    let (count, entries) = if wide { (u64_at(ifd)?, ifd.checked_add(8)?) } else { (u64::from(u16_at(ifd)?), ifd + 2) };
+    // (each tag: its type, and where its first value is: in the entry itself when the values fit in its field)
+    let mut tags: HashMap<u32, (u32, usize)> = HashMap::new();
+    for e in 0..count {
+        let entry = entries.checked_add(usize::try_from(e).ok()?.checked_mul(4 + 2 * field)?)?;
+        let tag = u16_at(entry)?;
+        let typ = u16_at(entry + 2)?;
+        let n = if wide { u64_at(entry + 4)? } else { u64::from(u32_at(entry + 4)?) };
         let size = match typ {
             3 => 2,
             4 => 4,
+            16 => 8,
             _ => continue,
         };
-        let first = if size * n as usize <= 4 { at + 8 } else { u32_at(at + 8)? as usize };
-        tags.insert(tag, (typ, n, first));
+        let inline = n.checked_mul(size).is_some_and(|s| s <= field as u64);
+        let first = if inline { entry + 4 + field } else { offset(entry + 4 + field)? };
+        tags.insert(tag, (typ, first));
     }
     let value = |tag: u32, k: usize| -> Option<u32> {
-        let &(typ, _, first) = tags.get(&tag)?;
-        if typ == 3 { u16_at(first + 2 * k) } else { u32_at(first + 4 * k) }
+        let &(typ, first) = tags.get(&tag)?;
+        match typ {
+            3 => u16_at(first.checked_add(2 * k)?),
+            4 => u32_at(first.checked_add(4 * k)?),
+            _ => u32::try_from(u64_at(first.checked_add(8 * k)?)?).ok(),
+        }
     };
     let get = |tag: u32, default: u32| value(tag, 0).unwrap_or(default);
     let (bits, photometric, samples) = (get(258, 1), get(262, 1), get(277, 1));
     // (a tag's first value given a new number, in the tag's own size and the file's byte order)
-    let set = |tag: u32, v: u32| -> Option<(usize, Vec<u8>)> {
-        let &(typ, _, first) = tags.get(&tag)?;
+    let set = |tag: u32, v: u32| -> Option<Edit> {
+        let &(typ, first) = tags.get(&tag)?;
         let bytes = match (typ, big) {
             (3, true) => (v as u16).to_be_bytes().to_vec(),
             (3, false) => (v as u16).to_le_bytes().to_vec(),
-            (_, true) => v.to_be_bytes().to_vec(),
-            (_, false) => v.to_le_bytes().to_vec(),
+            (4, true) => v.to_be_bytes().to_vec(),
+            (4, false) => v.to_le_bytes().to_vec(),
+            (_, true) => u64::from(v).to_be_bytes().to_vec(),
+            (_, false) => u64::from(v).to_le_bytes().to_vec(),
         };
-        Some((first, bytes))
+        Some((first..first.checked_add(bytes.len())?, bytes))
     };
     head.width = get(256, 0);
     head.height = get(257, 0);
@@ -561,14 +655,20 @@ fn tiff(b: &[u8], head: &mut Header) -> Option<()> {
             .map(|i| Some([value(320, i)? >> 8, value(320, n + i)? >> 8, value(320, 2 * n + i)? >> 8].map(|c| c as u8)))
             .collect::<Option<Vec<_>>>()?;
         head.quirk = Quirk::TiffPalette(bits, map);
-        head.patch = Some(set(262, 1)?);
-    } else if head.qt == QtFormat::Argb32 {
-        // (ExtraSamples: 1 premultiplied and 2 not, which Qt reads through libtiff into ARGB32_Premultiplied; 0,
+        head.edits.push(set(262, 1)?);
+    } else if matches!(head.qt, QtFormat::Argb32 | QtFormat::Rgba64) {
+        // (ExtraSamples. 8 bits: 1 premultiplied and 2 not, which Qt reads through libtiff into
+        // ARGB32_Premultiplied; 16 bits: read as stored, RGBA64_Premultiplied for 1, RGBA64 for 2. 0,
         // "unspecified", which image drops and Qt keeps as straight alpha: image is told it is 2)
-        match value(338, 0) {
-            Some(1) => (head.qt, head.quirk) = (QtFormat::Argb32Premultiplied, Quirk::TiffAssociated),
-            Some(2) => (head.qt, head.quirk) = (QtFormat::Argb32Premultiplied, Quirk::TiffUnassociated),
-            Some(0) => head.patch = Some(set(338, 2)?),
+        match (value(338, 0), head.qt) {
+            (Some(1), QtFormat::Argb32) => {
+                (head.qt, head.quirk) = (QtFormat::Argb32Premultiplied, Quirk::TiffAssociated)
+            }
+            (Some(2), QtFormat::Argb32) => {
+                (head.qt, head.quirk) = (QtFormat::Argb32Premultiplied, Quirk::TiffUnassociated)
+            }
+            (Some(1), _) => head.qt = QtFormat::Rgba64Premultiplied,
+            (Some(0), _) => head.edits.push(set(338, 2)?),
             _ => {}
         }
     }

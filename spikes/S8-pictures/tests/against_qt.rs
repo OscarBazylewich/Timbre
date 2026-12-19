@@ -4,9 +4,10 @@
 //! test_pictures_hostile.py).
 
 use s8_pictures::qt::to8;
-use s8_pictures::{CANT_READ, Picture, Refusal, name_and_jpeg, picture_mark, read, scaled_size};
+use s8_pictures::{CANT_READ, MAX_PIXELS, Picture, Refusal, name_and_jpeg, picture_mark, read, scaled_size};
 use serde_json::Value;
 use std::fmt::Debug;
+use std::panic::catch_unwind;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -17,12 +18,17 @@ const DIFFERENT: &[&str] = &[
     "bmp-cut.bmp",
     "gif-cut.gif",
     "tif-pal4.tif",
-    "other-svg.svg",
-    "other-xpm.xpm",
-    "other-xbm.xbm",
-    "other-wbmp.wbmp",
-    "other-icns.icns",
+    "tif-graya-unassoc.tif",
+    "tif-graya16.tif",
 ];
+
+/// The cases of kinds that Qt reads and this reading refuses on purpose (DECISION.md): ICO, CUR, PBM, PGM, PPM,
+/// PAM, TGA, SVG, XPM, XBM, WBMP and ICNS. Their own check.
+const NOT_READ: &[&str] = &["other-", "ico-", "cur-", "pnm-", "tga-"];
+
+fn on_purpose(name: &str) -> bool {
+    DIFFERENT.contains(&name) || NOT_READ.iter().any(|p| name.starts_with(p))
+}
 
 /// The plain-words checks: each prints "ok name" or "FAIL name (detail)"; the test fails at its end, listing every
 /// failed name.
@@ -118,20 +124,23 @@ fn difference(c: &Case) -> String {
     }
 }
 
-/// The cases whose names start with `prefix` and aren't DIFFERENT ones, with how each differs (none expected).
+/// The cases whose names start with `prefix` and don't differ on purpose, with how each differs (none expected).
 fn differing(prefix: &str, also: impl Fn(&Case) -> bool) -> Vec<(String, String)> {
-    let chosen: Vec<&Case> = cases()
-        .iter()
-        .filter(|c| c.name.starts_with(prefix) && !DIFFERENT.contains(&c.name.as_str()) && also(c))
-        .collect();
+    let chosen: Vec<&Case> =
+        cases().iter().filter(|c| c.name.starts_with(prefix) && !on_purpose(&c.name) && also(c)).collect();
     assert!(!chosen.is_empty(), "no case for {prefix}");
     chosen.into_iter().map(|c| (c.name.clone(), difference(c))).filter(|(_, d)| !d.is_empty()).collect()
+}
+
+/// The named cases with how each differs from 1.7.17's reading (none expected; a missing case stops the test).
+fn unlike_qt(names: &[&str]) -> Vec<(String, String)> {
+    names.iter().map(|n| (n.to_string(), difference(case(n)))).filter(|(_, d)| !d.is_empty()).collect()
 }
 
 #[test]
 fn every_picture_as_1_7_17_reads_it() {
     let mut c = Checks(Vec::new());
-    for case in cases().iter().filter(|c| !DIFFERENT.contains(&c.name.as_str())) {
+    for case in cases().iter().filter(|c| !on_purpose(&c.name)) {
         let d = difference(case);
         c.check(&format!("pictures: {} as 1.7.17 reads it", case.name), d.is_empty(), d);
     }
@@ -150,11 +159,66 @@ fn kinds_and_forms() {
             differing(prefix, |_| true),
         );
     }
-    let others = differing("other-", |_| true);
+    let stray = [
+        "jpg-stray-after-soi.jpg",
+        "jpg-stray-before-dqt.jpg",
+        "jpg-stray-junk.jpg",
+        "jpg-stray-before-sof.jpg",
+        "jpg-stray-ff00.jpg",
+        "jpg-stray-before-sos.jpg",
+        "jpg-fill-ff.jpg",
+    ];
     c.check(
-        "pictures: ICO, CUR, PBM, PGM, PPM and TGA (with its 2.0 footer) are read as 1.7.17 reads them",
-        others.is_empty(),
-        others,
+        "pictures: a JPEG with stray bytes before a marker is read as 1.7.17 reads it (libjpeg skips them)",
+        unlike_qt(&stray).is_empty(),
+        unlike_qt(&stray),
+    );
+    let masks = [
+        "bmp-24-v4-alphamask.bmp",
+        "bmp-24-v5-alphamask.bmp",
+        "bmp-16-v5-alphamask.bmp",
+        "bmp-16-v5-565masks.bmp",
+        "bmp-32-v4-alpha.bmp",
+        "bmp-32-v4-bitfields.bmp",
+        "bmp-32-v5-swapped.bmp",
+        "bmp-32-v5-swapped-bitfields.bmp",
+    ];
+    c.check(
+        "pictures: a BMP's alpha mask counts only for 32-bit pictures and 16-bit bit fields, and a 32-bit picture without bit fields takes its colours from their usual bytes, as in 1.7.17",
+        unlike_qt(&masks).is_empty(),
+        unlike_qt(&masks),
+    );
+    let refused = ["bmp-32-v2-bitfields.bmp", "bmp-32-v3-alpha.bmp", "bmp-32-v3-bitfields.bmp"];
+    let os2 = ["bmp-24-os2v2.bmp", "bmp-8-os2v2.bmp"];
+    let wrong: Vec<_> = refused
+        .iter()
+        .filter(|n| case(n).qt.is_some() || case(n).ours().is_ok())
+        .map(|n| (n.to_string(), String::new()))
+        .chain(unlike_qt(&os2))
+        .chain(os2.iter().filter(|n| case(n).qt.is_none()).map(|n| (n.to_string(), "refused by Qt".into())))
+        .collect();
+    c.check(
+        "pictures: BMP headers of 52 and 56 bytes are refused and OS/2 2.x headers of 64 bytes read, as 1.7.17 does",
+        wrong.is_empty(),
+        wrong,
+    );
+    let alpha16 =
+        ["tif-rgba16-assoc.tif", "tif-rgba16-unassoc.tif", "tif-rgba16-unspecified.tif", "tif-rgba16-noextra.tif"];
+    c.check(
+        "pictures: a 16-bit RGBA TIFF keeps 1.7.17's alpha for each ExtraSamples (premultiplied, straight, unspecified, none)",
+        unlike_qt(&alpha16).is_empty(),
+        unlike_qt(&alpha16),
+    );
+    let gifs = ["gif-screen0.gif", "gif-screen0-offset.gif", "gif-frame-beyond.gif"];
+    c.check(
+        "pictures: a GIF whose screen is 0 × 0 takes its first frame's corner, and a first frame past the screen is cut, as in 1.7.17",
+        unlike_qt(&gifs).is_empty() && gifs.iter().all(|n| case(n).qt.is_some()),
+        unlike_qt(&gifs),
+    );
+    c.check(
+        "pictures: a BigTIFF is read as 1.7.17 reads it",
+        unlike_qt(&["tif-bigtiff.tif"]).is_empty() && case("tif-bigtiff.tif").qt.is_some(),
+        unlike_qt(&["tif-bigtiff.tif"]),
     );
     let named = ["png-named.jpg", "png-named.txt", "png-no-suffix", "jpg-named.png", "jpg-named.jfif"];
     let wrong: Vec<_> = named.iter().map(|n| (n, difference(case(n)))).filter(|(_, d)| !d.is_empty()).collect();
@@ -236,6 +300,98 @@ fn size_limit() {
         wrong.is_empty() && huge.len() >= 12,
         wrong,
     );
+    // (the size in bytes of such a header overflowed 64 bits: a build that checks stopped there, one that doesn't
+    // took a size under the limit)
+    let vast = ["vast-png-2147483648.png", "vast-png-4294967295.png", "vast-bmp.bmp", "vast-tif.tif"];
+    let wrong: Vec<_> = vast
+        .iter()
+        .map(|n| (n, catch_unwind(|| case(n).ours()).map(|r| r.err()), case(n).qt.is_some()))
+        .filter(|(_, ours, by_qt)| *by_qt || !matches!(ours, Ok(Some(Refusal::TooLarge))))
+        .collect();
+    c.check(
+        "pictures: a header whose sides are near 2^32 is refused, as 1.7.17 refuses it, without stopping the reading",
+        wrong.is_empty(),
+        wrong,
+    );
+    let over = ["wide-png-1000001.png", "png-tall-1000001.png", "jpg-wide-65501.jpg"];
+    let wrong: Vec<_> = over
+        .iter()
+        .filter(|n| case(n).qt.is_some() || case(n).ours().err() != Some(Refusal::TooLarge))
+        .map(|n| (n.to_string(), String::new()))
+        .chain(unlike_qt(&["wide-png-1000000.png", "jpg-wide-65500.jpg"]))
+        .collect();
+    c.check(
+        "pictures: a PNG side over 1,000,000 and a JPEG side over 65,500 are refused and the longest sides read, as 1.7.17 does (libpng's and libjpeg's limits)",
+        wrong.is_empty() && case("jpg-wide-65500.jpg").qt.is_some(),
+        wrong,
+    );
+}
+
+#[test]
+fn hostile_changes() {
+    let mut c = Checks(Vec::new());
+    // (each small picture cut at 7 places, and its first 48 bytes changed: one byte to 0 or 255, or two bytes 4
+    // apart to 255, as the top bytes of a width and a height)
+    let small: Vec<&Case> = cases()
+        .iter()
+        .filter(|k| {
+            k.rec["max_pixels"] == 16e6
+                && k.bytes.len() <= 16_000
+                && k.qt.as_ref().is_none_or(|q| q.len() <= 30_000)
+                && !["huge-", "vast-", "wide-", "png-tall-", "jpg-wide-"].iter().any(|p| k.name.starts_with(p))
+        })
+        .collect();
+    // (variant j of a file: the cuts first, then for each of the first 48 bytes: 0, 255, and 255 with the byte 4 on)
+    let variant = |b: &[u8], j: usize| -> Vec<u8> {
+        if j < 7 {
+            return b[..b.len() * (j + 1) / 8].to_vec();
+        }
+        let (i, how) = ((j - 7) / 3, (j - 7) % 3);
+        let mut x = b.to_vec();
+        match how {
+            0 => x[i] = 0,
+            1 => x[i] = 255,
+            _ if i + 4 < x.len() => (x[i], x[i + 4]) = (255, 255),
+            _ => {}
+        }
+        x
+    };
+    let jobs: Vec<(&Case, usize)> =
+        small.iter().flat_map(|k| (0..7 + 3 * k.bytes.len().min(48)).map(move |j| (*k, j))).collect();
+    // (a changed size often makes a valid picture of a few million pixels: the variants go to 8 threads, a few at
+    // a time)
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let mut stopped: Vec<String> = Vec::new();
+    std::thread::scope(|s| {
+        let workers: Vec<_> = (0..8)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut stopped = Vec::new();
+                    loop {
+                        let from = next.fetch_add(16, std::sync::atomic::Ordering::Relaxed);
+                        for &(k, j) in jobs.get(from..(from + 16).min(jobs.len())).unwrap_or_default() {
+                            let v = variant(&k.bytes, j);
+                            if catch_unwind(|| read(&v, MAX_PIXELS)).is_err() {
+                                stopped.push(format!("{} ({j})", k.name));
+                            }
+                        }
+                        if from >= jobs.len() {
+                            return stopped;
+                        }
+                    }
+                })
+            })
+            .collect();
+        for w in workers {
+            stopped.extend(w.join().expect("a worker of the check"));
+        }
+    });
+    let tried = jobs.len();
+    c.check(
+        "pictures: cut pictures and pictures with header bytes changed are refused or read, and never stop the reading",
+        stopped.is_empty() && tried > 10_000,
+        (tried, stopped),
+    );
 }
 
 #[test]
@@ -270,7 +426,7 @@ fn transparent_parts_white() {
     let wrong = differing("", |k| k.rec["qt"]["alpha"] == true);
     let count = cases().iter().filter(|k| k.rec["qt"]["alpha"] == true).count();
     c.check(
-        "pictures: transparent parts become white, with Qt's roundings (PNG, GIF, WebP, TIFF, BMP, ICO, TGA)",
+        "pictures: transparent parts become white, with Qt's roundings (PNG, GIF, WebP, TIFF, BMP)",
         wrong.is_empty() && count >= 30,
         (count, wrong),
     );
@@ -318,8 +474,7 @@ fn the_16_mp_scale() {
 #[test]
 fn same_picture_mark() {
     let mut c = Checks(Vec::new());
-    let read_ones: Vec<&Case> =
-        cases().iter().filter(|k| k.qt.is_some() && !DIFFERENT.contains(&k.name.as_str())).collect();
+    let read_ones: Vec<&Case> = cases().iter().filter(|k| k.qt.is_some() && !on_purpose(&k.name)).collect();
     let wrong: Vec<_> = read_ones
         .iter()
         .filter(|k| {
@@ -360,17 +515,20 @@ fn where_it_differs() {
         ours[..31 * row] == qt[..31 * row] && ours[49 * row..] == qt[49 * row..] && ours[ours.len() - 3..] == [128; 3],
         (),
     );
-    let broken = ["bmp-cut.bmp", "gif-cut.gif", "tif-pal4.tif"];
+    let broken = ["bmp-cut.bmp", "gif-cut.gif", "tif-pal4.tif", "tif-graya-unassoc.tif", "tif-graya16.tif"];
     c.check(
-        "pictures: a cut BMP or GIF and a TIFF of 4 bits a sample are refused (1.7.17 showed what it had, or read it)",
-        broken.iter().all(|n| matches!(case(n).ours(), Err(Refusal::Broken(_)))),
+        "pictures: a cut BMP or GIF and a TIFF of 4 bits a sample or of gray with alpha are refused (1.7.17 showed what it had, or read them)",
+        broken.iter().all(|n| matches!(case(n).ours(), Err(Refusal::Broken(_))) && case(n).qt.is_some()),
         broken.map(|n| case(n).ours().err()),
     );
-    let unread = ["other-svg.svg", "other-xpm.xpm", "other-xbm.xbm", "other-wbmp.wbmp", "other-icns.icns"];
+    let not_read: Vec<&Case> = cases().iter().filter(|k| NOT_READ.iter().any(|p| k.name.starts_with(p))).collect();
+    let read_here: Vec<&String> =
+        not_read.iter().filter(|k| k.ours().err() != Some(Refusal::NotAPicture)).map(|k| &k.name).collect();
+    let by_qt = not_read.iter().filter(|k| k.qt.is_some()).count();
     c.check(
-        "pictures: SVG, XPM, XBM, WBMP and ICNS are not read (1.7.17 read them; the image crate has no reader)",
-        unread.iter().all(|n| case(n).ours().err() == Some(Refusal::NotAPicture)),
-        unread,
+        "pictures: ICO, CUR, PBM, PGM, PPM, PAM, TGA, SVG, XPM, XBM, WBMP and ICNS files are refused (1.7.17 read most of them; the image crate reads none of them as 1.7.17 does, or can't read them)",
+        read_here.is_empty() && by_qt >= 18,
+        (read_here, by_qt),
     );
 }
 

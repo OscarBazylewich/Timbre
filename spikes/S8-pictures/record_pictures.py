@@ -8,8 +8,9 @@
 
 The pictures are made here, small and the same at every run (fixed seeds, nothing downloaded): every kind the
 tracer's file dialog lists (PNG, JPG, WebP, BMP, GIF, TIFF) in its common forms and odd ones, the other kinds Qt
-reads too, headers that claim huge sizes, and files that are no picture. PNG, GIF, TIFF, BMP and TGA files and the
-EXIF blocks are written byte by byte here; JPEG and WebP, and the kinds only Qt writes here, by Qt's own writers.
+reads too, headers that claim huge sizes, and files that are no picture. PNG, GIF, TIFF, BigTIFF, BMP, ICO, CUR,
+PGM, PPM, PAM and TGA files and the EXIF blocks are written byte by byte here; JPEG by Qt's writer and by small
+encoders here; WebP, and the kinds only Qt writes here, by Qt's own writers.
 
 The record is made in a copy of python-final (rust\\tools\\fixtures_common.py) in a process with no window (Qt's
 offscreen platform), through 1.7.17's own steps: TraceWindow.open_file with a stand-in for the window (open_file uses
@@ -428,9 +429,12 @@ def bmp_bytes(w, h, bpp, data, header=40, compression=0, masks=None, palette=Non
     else:
         dib = struct.pack("<IiiHHIIiiII", header, w, -h if topdown else h, 1, bpp, compression, len(data), 2835,
                           2835, len(palette or ()), 0)
-        if header == 124:
+        if header in (108, 124):  # (V4: masks, colour space, end points, gamma; V5 adds intent and profile)
             dib += struct.pack("<IIII", *(masks or (0, 0, 0, 0))) + struct.pack("<I", 0x73524742) + bytes(48)
-            dib += struct.pack("<IIII", 4, 0, 0, 0)
+            if header == 124:
+                dib += struct.pack("<IIII", 4, 0, 0, 0)
+        elif header == 64:  # (OS/2 2.x: 24 bytes of its own fields after the 40)
+            dib += bytes(24)
         elif masks:
             dib += b"".join(struct.pack("<I", m) for m in masks)
     offset = 14 + len(dib) + len(pal)
@@ -448,6 +452,38 @@ def tga_bytes(rgb):
     head = struct.pack("<BBBHHBHHHHBB", 0, 0, 2, 0, 0, 0, 0, 0, w, h, 24, 0)
     # (the TGA 2.0 footer: Qt's reader refuses a TGA without it)
     return head + rgb[::-1, :, ::-1].astype(np.uint8).tobytes() + bytes(8) + b"TRUEVISION-XFILE.\x00"
+
+
+# ---------------------------------------------------------------- ICO and CUR, byte by byte
+
+def ico_bytes(entries, kind=1):
+    """An ICO (kind 1) or a CUR (kind 2) holding entries in this order: [(width, height, bits, data)], data a PNG
+    file or an entry in BMP form (ico_bmp)."""
+    out = struct.pack("<HHH", 0, kind, len(entries))
+    at = 6 + 16 * len(entries)
+    blobs = b""
+    for w, h, bits, data in entries:
+        planes, count = (1, bits) if kind == 1 else (w // 2, h // 2)  # (a CUR's hotspot in their place)
+        out += struct.pack("<BBBBHHII", w % 256, h % 256, 0, 0, planes, count, len(data), at + len(blobs))
+        blobs += data
+    return out + blobs
+
+
+def ico_bmp(px, bits, mask):
+    """An ICO entry in BMP form, 16 or 32 bits: its header (the height doubled, for the AND mask), the pixels (px as
+    _bmp_rows takes them) and the AND mask (h, w) of 0 and 1, 1 transparent; rows bottom first."""
+    h, w = px.shape[:2]
+    xor = b"".join(_bmp_rows(px, bits)[::-1])
+    and_rows = [np.packbits(m.astype(bool)).tobytes() for m in mask]
+    andm = b"".join(r + b"\x00" * (-len(r) % 4) for r in and_rows[::-1])
+    return struct.pack("<IiiHHIIiiII", 40, w, 2 * h, 1, bits, 0, len(xor) + len(andm), 0, 0, 0, 0) + xor + andm
+
+
+# ---------------------------------------------------------------- PGM and PPM, byte by byte
+
+def pnm_bytes(magic, w, h, maxval, samples):
+    """A binary PGM (magic 5) or PPM (6) of samples (h, w) or (h, w, 3), a byte each (a maxval under 256)."""
+    return f"P{magic}\n{w} {h}\n{maxval}\n".encode() + samples.astype(np.uint8).tobytes()
 
 
 # ---------------------------------------------------------------- WebP containers
@@ -588,6 +624,49 @@ def jpeg_bytes(rgb, sampling, restart=0):
     out += seg(0xDA, bytes((3,)) + b"".join(bytes((i + 1, (t << 4) | t)) for i, (_h, _v, t) in enumerate(comps))
                + bytes((0, 63, 0)))
     return out + bytes(bits.out) + b"\xFF\xD9"
+
+
+def jpeg_flat(w, h):
+    """A gray baseline JPEG of w x h, every block mid gray (DC 0, no AC): one Huffman code of 1 bit for each table,
+    so even a very wide picture is a small file."""
+    def seg(marker, body):
+        return bytes((0xFF, marker)) + struct.pack(">H", len(body) + 2) + body
+    blocks = -(-w // 8) * -(-h // 8)
+    bits = "00" * blocks
+    bits += "1" * (-len(bits) % 8)
+    data = bytes(int(bits[i:i + 8], 2) for i in range(0, len(bits), 8))
+    table = bytes((1,) + (0,) * 15)
+    return (b"\xFF\xD8" + seg(0xDB, b"\x00" + bytes([1] * 64))
+            + seg(0xC0, struct.pack(">BHHB", 8, h, w, 1) + bytes((1, 0x11, 0)))
+            + seg(0xC4, b"\x00" + table + b"\x00" + b"\x10" + table + b"\x00")
+            + seg(0xDA, bytes((1, 1, 0x00, 0, 63, 0))) + data + b"\xFF\xD9")
+
+
+def bigtiff_bytes(page):
+    """A BigTIFF (little-endian) of one page as tiff_page makes it, its strips first."""
+    buf = bytearray(b"II" + struct.pack("<HHHQ", 43, 8, 0, 0))
+    offs, lens = [], []
+    for s in page["strips"]:
+        offs.append(len(buf))
+        lens.append(len(s))
+        buf += s
+    tags = {256: (4, [page["w"]]), 257: (4, [page["h"]]), 258: (3, page["bps"]), 259: (3, [page["compression"]]),
+            262: (3, [page["photometric"]]), 273: (16, offs), 277: (3, [len(page["bps"])]), 278: (4, [page["h"]]),
+            279: (16, lens), 284: (3, [page.get("planar", 1)])}
+    tags.update(page.get("extra", {}))
+    sizes = {3: "H", 4: "I", 16: "Q"}
+    entries = b""
+    for tag in sorted(tags):
+        typ, vals = tags[tag]
+        raw = b"".join(struct.pack("<" + sizes[typ], v) for v in vals)
+        if len(raw) <= 8:
+            field = raw.ljust(8, b"\x00")
+        else:
+            field = struct.pack("<Q", len(buf))
+            buf += raw
+        entries += struct.pack("<HHQ", tag, typ, len(vals)) + field
+    struct.pack_into("<Q", buf, 8, len(buf))
+    return bytes(buf + struct.pack("<Q", len(tags)) + entries + struct.pack("<Q", 0))
 
 
 # ---------------------------------------------------------------- Qt's writers
@@ -862,6 +941,122 @@ def make_pictures():
         masks=(0xFF0000, 0xFF00, 0xFF, 0xFF000000))
     out["scale-webp.webp"] = qt_bytes(qimage(np.dstack([scene(700, 30, SEED + 41), alphas(30, 700)])), "webp",
                                       quality=100)
+    out.update(more_forms())
+    return out
+
+
+def more_forms():
+    """More forms of the six kinds, each one that Qt's readers take in their own way: stray bytes in a JPEG, BMP
+    headers and alpha masks, 16-bit TIFF alpha, BigTIFF, gray with alpha in a TIFF, a GIF's empty screen, the
+    readers' side limits and sides near 2^32. And forms of ICO, CUR, PNM, PAM and TGA that show how image's readers
+    of those kinds differ from Qt's (the tracer refuses those kinds: DECISION.md)."""
+    out = {}
+    # JPEG: stray bytes before a marker, which libjpeg skips with a warning ("Corrupt JPEG data: 2 extraneous bytes
+    # before marker 0xdb"), 0xFF fill bytes; the widest side libjpeg reads (65,500) and one more
+    small = qt_bytes(qimage(scene(32, 24, SEED + 60)), "jpeg", quality=90)
+    app0 = 4 + struct.unpack(">H", small[4:6])[0]
+    sof, dqt, sos = small.index(b"\xFF\xC0"), small.index(b"\xFF\xDB"), small.index(b"\xFF\xDA")
+    out["jpg-stray-after-soi.jpg"] = small[:2] + b"\x00" + small[2:]
+    out["jpg-stray-before-dqt.jpg"] = small[:app0] + b"\x00\x00" + small[app0:]
+    out["jpg-stray-junk.jpg"] = small[:dqt] + b"\x12\x34\x56" + small[dqt:]
+    out["jpg-stray-before-sof.jpg"] = small[:sof] + b"\x00" + small[sof:]
+    out["jpg-stray-ff00.jpg"] = small[:sof] + b"\xFF\x00" + small[sof:]
+    out["jpg-stray-before-sos.jpg"] = small[:sos] + b"\x00\x00" + small[sos:]
+    out["jpg-fill-ff.jpg"] = small[:sof] + b"\xFF\xFF\xFF" + small[sof:]
+    out["jpg-wide-65500.jpg"] = jpeg_flat(65500, 1)
+    out["jpg-wide-65501.jpg"] = jpeg_flat(65501, 1)
+
+    # BMP: alpha masks in V4 and V5 headers of 16-, 24- and 32-bit pictures, with bit fields and without, masks in
+    # another order; headers of 52 and 56 bytes (Adobe's V2 and V3) and of 64 (OS/2 2.x)
+    b = scene(20, 14, SEED + 61)
+    b16 = v555_of(b) | ((alphas(14, 20) > 127).astype(np.uint16) << 15)
+    rows24 = b"".join(_bmp_rows(b, 24)[::-1])
+    rows32 = b"".join(_bmp_rows(np.dstack([b, alphas(14, 20)]), 32)[::-1])
+    argb, abgr = (0xFF0000, 0xFF00, 0xFF, 0xFF000000), (0xFF, 0xFF00, 0xFF0000, 0xFF000000)
+    out["bmp-24-v4-alphamask.bmp"] = bmp_bytes(20, 14, 24, rows24, header=108, masks=argb)
+    out["bmp-24-v5-alphamask.bmp"] = bmp_bytes(20, 14, 24, rows24, header=124, masks=argb)
+    out["bmp-16-v5-alphamask.bmp"] = bmp_bytes(20, 14, 16, b"".join(_bmp_rows(b16, 16)[::-1]), header=124,
+                                               masks=(0x7C00, 0x03E0, 0x001F, 0x8000))
+    out["bmp-16-v5-565masks.bmp"] = bmp_bytes(20, 14, 16, b"".join(_bmp_rows(b16, 16)[::-1]), header=124,
+                                              masks=(0xF800, 0x07E0, 0x001F, 0))
+    out["bmp-32-v4-alpha.bmp"] = bmp_bytes(20, 14, 32, rows32, header=108, masks=argb)
+    out["bmp-32-v4-bitfields.bmp"] = bmp_bytes(20, 14, 32, rows32, header=108, compression=3, masks=argb)
+    out["bmp-32-v5-swapped.bmp"] = bmp_bytes(20, 14, 32, rows32, header=124, masks=abgr)
+    out["bmp-32-v5-swapped-bitfields.bmp"] = bmp_bytes(20, 14, 32, rows32, header=124, compression=3, masks=abgr)
+    out["bmp-32-v2-bitfields.bmp"] = bmp_bytes(20, 14, 32, rows32, header=52, compression=3, masks=argb[:3])
+    out["bmp-32-v3-alpha.bmp"] = bmp_bytes(20, 14, 32, rows32, header=56, masks=argb)
+    out["bmp-32-v3-bitfields.bmp"] = bmp_bytes(20, 14, 32, rows32, header=56, compression=3, masks=argb)
+    out["bmp-24-os2v2.bmp"] = bmp_bytes(20, 14, 24, rows24, header=64)
+    out["bmp-8-os2v2.bmp"] = bmp_bytes(20, 14, 8, b"".join(_bmp_rows(indices(14, 20, seed=SEED + 82), 8)[::-1]),
+                                       header=64, palette=palette256(SEED + 83))
+
+    # GIF: a logical screen of 0 x 0 (Qt takes the first frame's corner), and a first frame past the screen
+    gi, gp = indices(14, 20, seed=SEED + 79), palette256(SEED + 80)
+    for name, x, y in (("gif-screen0.gif", 0, 0), ("gif-screen0-offset.gif", 5, 3)):
+        g = gif_bytes(20, 14, gp, [(x, y, gi, None, 0, False)])
+        out[name] = g[:6] + struct.pack("<HH", 0, 0) + g[10:]
+    out["gif-frame-beyond.gif"] = gif_bytes(20, 14, gp, [(10, 7, gi, None, 0, False)])
+
+    # TIFF: 16-bit RGBA with each ExtraSamples (1 premultiplied, 2 straight, 0 unspecified, none), BigTIFF, gray with
+    # alpha in 8 and 16 bits
+    n4 = noise16(12, 16, 4, SEED + 62)
+    pm16 = ((n4[..., :3].astype(np.uint64) * n4[..., 3:4] + 32767) // 65535).astype(np.uint16)
+    out["tif-rgba16-assoc.tif"] = tiff_bytes([tiff_page(np.dstack([pm16, n4[..., 3]]), 2, bps=16,
+                                                        extra={338: (3, [1])})])
+    out["tif-rgba16-unassoc.tif"] = tiff_bytes([tiff_page(n4, 2, bps=16, extra={338: (3, [2])})])
+    out["tif-rgba16-unspecified.tif"] = tiff_bytes([tiff_page(n4, 2, bps=16, extra={338: (3, [0])})])
+    out["tif-rgba16-noextra.tif"] = tiff_bytes([tiff_page(n4, 2, bps=16)])
+    out["tif-bigtiff.tif"] = bigtiff_bytes(tiff_page(scene(20, 14, SEED + 81), 2))
+    g = gray_of(scene(20, 14, SEED + 63))
+    out["tif-graya-unassoc.tif"] = tiff_bytes([tiff_page(np.dstack([g, alphas(14, 20)]), 1, extra={338: (3, [2])})])
+    out["tif-graya16.tif"] = tiff_bytes([tiff_page(noise16(12, 16, 2, SEED + 64), 1, bps=16, extra={338: (3, [2])})])
+
+    # Sides: libpng's limit (1,000,000) and one more, either way; sides near 2^32 (header only: their size in bytes
+    # overflows 64 bits)
+    out["wide-png-1000000.png"] = png_bytes(np.zeros((1, 1000000, 1), np.uint8), 8, 0)
+    out["wide-png-1000001.png"] = png_bytes(np.zeros((1, 1000001, 1), np.uint8), 8, 0)
+    out["png-tall-1000001.png"] = png_bytes(np.zeros((1000001, 1, 1), np.uint8), 8, 0)
+    out["vast-png-2147483648.png"] = png_header_only(2 ** 31, 2 ** 31)
+    out["vast-png-4294967295.png"] = png_header_only(2 ** 32 - 1, 2 ** 32 - 1)
+    out["vast-bmp.bmp"] = bmp_bytes(-1, -2 ** 31, 24, b"\x00" * 100)  # (width 0xFFFFFFFF, height -2^31)
+    out["vast-tif.tif"] = tiff_bytes([{"w": 2 ** 32 - 1, "h": 2 ** 32 - 1, "bps": [8, 8, 8], "photometric": 2,
+                                       "compression": 1, "strips": [b"\x00" * 100]}])
+
+    # ICO and CUR: two sizes (Qt reads the first, image the largest), a PNG entry without alpha, a 32-bit entry whose
+    # AND mask isn't its alpha, a 16-bit entry, a real CUR (Qt's own "cur" writer makes an ICO)
+    def rgba(n, seed):
+        return np.dstack([scene(n, n, seed), alphas(n, n)])
+    p48 = png_bytes(rgba(48, SEED + 66), 8, 6)
+    out["ico-png-sizes.ico"] = ico_bytes([(16, 16, 32, png_bytes(rgba(16, SEED + 65), 8, 6)), (48, 48, 32, p48)])
+    out["ico-png-rgb.ico"] = ico_bytes([(16, 16, 24, png_bytes(scene(16, 16, SEED + 67), 8, 2))])
+    r16 = rgba(16, SEED + 68)
+    odd = (np.indices((16, 16)).sum(0) % 3 == 0).astype(np.uint8)
+    out["ico-bmp32-oddmask.ico"] = ico_bytes([(16, 16, 32, ico_bmp(r16, 32, odd))])
+    out["ico-bmp16.ico"] = ico_bytes([(16, 16, 16, ico_bmp(v555_of(scene(16, 16, SEED + 73)), 16, odd))])
+    out["cur-sizes.cur"] = ico_bytes([(16, 16, 32, ico_bmp(r16, 32, (alphas(16, 16) < 64).astype(np.uint8))),
+                                      (48, 48, 32, p48)], kind=2)
+
+    # PNM and PAM: a maxval under 255 (Qt rounds down, image to the nearest), and PAM (P7), which Qt doesn't read
+    s = scene(10, 6, SEED + 74)
+    out["pnm-ppm-100.ppm"] = pnm_bytes(6, 10, 6, 100, s.astype(np.uint32) * 100 // 255)
+    out["pnm-pgm-100.pgm"] = pnm_bytes(5, 10, 6, 100, gray_of(s).astype(np.uint32) * 100 // 255)
+    out["pnm-pam.pam"] = (b"P7\nWIDTH 10\nHEIGHT 6\nDEPTH 3\nMAXVAL 255\nTUPLTYPE RGB\nENDHDR\n"
+                          + s.astype(np.uint8).tobytes())
+
+    # TGA: run-length, gray and colour-mapped (Qt reads none of them), and 16-bit colour
+    t = scene(12, 8, SEED + 77)
+    bgr = t[::-1, :, ::-1].astype(np.uint8)
+
+    def tga(kind, bits, body, cmap=b"", cmap_spec=(0, 0, 0)):
+        return (struct.pack("<BBBHHBHHHHBB", 0, 1 if cmap else 0, kind, *cmap_spec, 0, 0, 12, 8, bits, 0)
+                + cmap + body + bytes(8) + b"TRUEVISION-XFILE.\x00")
+    out["tga-rle.tga"] = tga(10, 24, b"".join(b"\x00" + px.tobytes() for row in bgr for px in row))
+    out["tga-gray.tga"] = tga(3, 8, gray_of(t)[::-1].astype(np.uint8).tobytes())
+    out["tga-cmap.tga"] = tga(1, 8, indices(8, 12, n=16, seed=SEED + 78)[::-1].astype(np.uint8).tobytes(),
+                              cmap=b"".join(bytes((b_, g_, r_)) for r_, g_, b_ in palette256(SEED + 71)[:16]),
+                              cmap_spec=(0, 16, 24))
+    v16 = ((t[..., 0].astype(np.uint16) >> 3) << 10) | ((t[..., 1].astype(np.uint16) >> 3) << 5) | (t[..., 2] >> 3)
+    out["tga-16.tga"] = tga(2, 16, v16[::-1].astype("<u2").tobytes())
     return out
 
 
