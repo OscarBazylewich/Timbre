@@ -1,0 +1,104 @@
+//! Spike S2's test build: one Tauri 2 window with a WebView2, never shown on the owner's screen. A thread of its own
+//! sends keys and clicks to the web view (Windows messages posted to the web view's own window, and the DevTools
+//! protocol's input events), reads what the page and the program's window got, writes a report and quits.
+//!
+//! Started by tests\probe.rs on a desktop of its own (Windows' CreateDesktop: nothing there reaches the owner's
+//! screen, keyboard or mouse). Settings by environment variables:
+//! - S2_REPORT: the report's file (JSON); S2_WORK: a folder for the web view's data (never the owner's AppData);
+//! - S2_CASE: which measurements: "main" (all), "browser_keys_off" (F1 and F5 with Tauri's
+//!   browser_accelerator_keys(false)), any other name: the media features as the page starts (tests\probe.rs);
+//! - S2_BROWSER_ARGS: extra options for the web view's browser (Chromium switches), for the media cases;
+//! - S2_PICTURES (any value): pictures of the focus ring in S2_WORK, for a person to look at.
+// (no console window either: a console program would open one, maybe on the owner's desktop)
+#![windows_subsystem = "windows"]
+
+mod cdp;
+mod hooks;
+mod probes;
+mod win;
+
+use std::path::PathBuf;
+use std::time::Instant;
+
+use serde_json::{Value, json};
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindowBuilder};
+
+pub struct Config {
+    pub report: PathBuf,
+    pub work: PathBuf,
+    pub case: String,
+    pub browser_args: Option<String>,
+    pub started: Instant,
+}
+
+/// What the page sends back through Tauri's own channel: the name as Rust received it.
+#[tauri::command]
+fn echo(text: String) -> Value {
+    json!({"text": text, "chars": text.chars().count(), "utf16": text.encode_utf16().count()})
+}
+
+fn main() {
+    let started = Instant::now();
+    let var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let (Some(report), Some(work)) = (var("S2_REPORT"), var("S2_WORK")) else {
+        // (run by hand: nothing to do, and no window to show)
+        return;
+    };
+    let cfg = Config {
+        report: report.into(),
+        work: work.into(),
+        case: var("S2_CASE").unwrap_or_else(|| "main".into()),
+        browser_args: var("S2_BROWSER_ARGS"),
+        started,
+    };
+    let webview_data = cfg.work.join("webview");
+    let browser_args = cfg.browser_args.clone();
+    let case = cfg.case.clone();
+    let cfg = std::sync::Mutex::new(Some(cfg));
+    tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![echo])
+        .setup(move |app| {
+            let mut builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("S2 spike")
+                .inner_size(900.0, 640.0)
+                .decorations(false)
+                .visible(false)
+                .focused(false)
+                .skip_taskbar(true)
+                // (set here, Tauri would make %LOCALAPPDATA%\<identifier> for it otherwise: tauri 2.13.1
+                // manager\webview.rs)
+                .data_directory(webview_data.clone());
+            if let Some(args) = &browser_args {
+                builder = builder.additional_browser_args(args);
+            }
+            if case == "browser_keys_off" {
+                builder = builder.browser_accelerator_keys(false);
+            }
+            builder.build()?;
+            let handle = app.handle().clone();
+            let cfg = cfg.lock().unwrap().take().expect("one setup");
+            std::thread::spawn(move || drive(handle, cfg));
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+        .expect("the test build");
+}
+
+fn drive(app: AppHandle, cfg: Config) {
+    let report =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| probes::run(&app, &cfg))).unwrap_or_else(|e| {
+            let what = e.downcast_ref::<String>().cloned().or_else(|| e.downcast_ref::<&str>().map(|s| s.to_string()));
+            json!({"failed": what.unwrap_or_else(|| "a panic".into())})
+        });
+    let mut report = report;
+    report["total_ms"] = json!(cfg.started.elapsed().as_millis() as u64);
+    report["run_id"] = json!(std::env::var("S2_RUN_ID").unwrap_or_default());
+    let tmp = cfg.report.with_extension("tmp");
+    if std::fs::write(&tmp, serde_json::to_string_pretty(&report).unwrap_or_default()).is_ok() {
+        let _ = std::fs::rename(&tmp, &cfg.report);
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.close();
+    }
+    app.exit(0);
+}
