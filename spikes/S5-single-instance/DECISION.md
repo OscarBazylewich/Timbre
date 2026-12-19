@@ -61,8 +61,8 @@ and waits for its process. R16 takes `src\` into winsys as it is, with the rules
 - **Qt 6.11.2's pipe with UserAccessOption**, read back through a client's handle: GetNamedPipeInfo flags 8 (remote
   clients refused; byte mode), buffers 0 and 0, any number of instances (255); rights in SDDL
   `O:<you>G:<your primary group>D:(A;;FA;;;<you>)`, no integrity label. **The Rust pipe reads back the same.**
-  Without UserAccessOption Qt's pipe lets everyone read it (`(A;;FA;;;SY)(A;;FA;;;BA)(A;;FA;;;<you>)(A;;FR;;;WD)
-  (A;;FR;;;AN)`): the option is what keeps other users out.
+  Without UserAccessOption Qt's pipe lets everyone read it (all rights for System, the Administrators and you, read
+  for Everyone and anonymous logons): the option is what keeps other users out.
 - **Instances:** Qt keeps 50 waiting (with its event loop stopped, 50 clients connected and the 51st found the
   channel busy); the Rust server keeps one waiting at all times, besides the one whose client it reads.
 - **Qt's client on a busy channel waits** (Windows' WaitNamedPipe, up to 5 s): with both Rust instances held by
@@ -94,9 +94,11 @@ and waits for its process. R16 takes `src\` into winsys as it is, with the rules
    its id could in theory be another process's; the Rust client opens it before sending. Same answers.
 6. **Two starts at the same instant** can both find no copy and both start: 1.7.17 has the same gap (ask, then
    listen). Kept: it needs two starts within milliseconds.
-7. **A program of the user's that connects and stays silent** holds an instance for 5 s (then it is let go). While
-   two do, a new client waits (Qt's up to 5 s, measured 4.4 s); with more, a second start of 1.7.17 could give up and
-   start a copy of its own. Only the user's own programs can open the channel; 1.7.17 would need 50 such.
+7. **A program of the user's that connects and stays silent** holds the Rust server for up to 5 s (then it is let
+   go). A second start that comes meanwhile waits (Qt's client up to 5 s, measured 4.4 s); with several such
+   programs one could give up and start a copy of its own. Qt's server reads each client on its own and makes a new
+   instance for each one taken, so silent clients never hold it up. Only the user's own programs can open the
+   channel, so the Rust server was kept simple; R16 may read clients side by side if it wants Qt's behaviour here.
 8. **For X1 and X2, going back to 1.7.17 (plan 5.6):** 1.7.17's Setup sees the new app by the mutex, but its
    QuitInstalled runs `{app}\runtime\AutoEQ Studio.exe "{app}\app\start.py" --quit` only when `{app}\app\start.py`
    exists (installer.iss), and X1 removes `app\`. So 1.7.17's Setup would ask you to close the app from the tray, and
