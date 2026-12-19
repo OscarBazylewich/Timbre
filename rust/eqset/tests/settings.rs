@@ -416,3 +416,21 @@ fn eq_settings_nested_too_deep() {
         &said,
     );
 }
+
+#[test]
+fn a_long_list_in_a_settings_file_loads_at_once() {
+    let mut c = checks();
+    // (a hand-edited or damaged file: 200,000 values in one list; each value once, in order, without a wait)
+    let gains: Vec<String> = (0..200_000).map(|i| (i % 50).to_string()).collect();
+    let user = v(&format!(r#"{{"best_fit": {{"gain_max": [{}]}}}}"#, gains.join(", ")));
+    let started = std::time::Instant::now();
+    let got = settings::with_auto(&user);
+    let took = started.elapsed();
+    let want: Vec<Value> = (0..=35).map(Value::Int).collect();
+    c.check(
+        "settings: a list of 200,000 values in a settings file is put right at once: each value once, in order, within \
+         its limits",
+        get(&got, "best_fit.gain_max") == &Value::List(want) && took < testkit::seconds(1.0),
+        &took,
+    );
+}

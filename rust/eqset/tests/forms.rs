@@ -146,3 +146,24 @@ fn a_step_on_a_bad_text_at_a_limit_shows_the_value_in_use() {
         &(bad_before, stepped, shown),
     );
 }
+
+#[test]
+fn nan_among_numbers_is_refused() {
+    let mut c = checks();
+    // (Python took "nan" in a list of numbers as a value; Rust's sort needs a whole order, which NaN isn't)
+    let got = [
+        forms::read_box(BoxKind::NumList, "nan, 1, 0, nan, 0.5"),
+        forms::read_box(BoxKind::NumList, "3, inf, 1"),
+        forms::read_box(BoxKind::IntList, "4-6, nan"),
+    ];
+    let listed = forms::parse_list("1, nan, 0, nan", false).map(|l| l.len());
+    c.check(
+        "settings boxes: \"nan\" among the numbers of a list is refused with the box's words; \"inf\" stays a number \
+         past the limits",
+        got[0] == Err(forms::NUMBERS_WORDS.to_owned())
+            && got[1] == Ok(v("[1.0, 3.0, Infinity]"))
+            && got[2] == Err(forms::INTEGERS_WORDS.to_owned())
+            && listed == Some(4),
+        &(got, listed),
+    );
+}

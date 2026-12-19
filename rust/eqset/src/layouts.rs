@@ -243,14 +243,9 @@ pub fn bands(bf: &Value, n: Option<usize>) -> Option<(Vec<f64>, f64)> {
         return Some((f64s(&f.freqs), f.q.f64()));
     }
     let own = bf.get("bands")?;
-    let mut freqs: Vec<f64> = Vec::new();
-    for x in own.get("freqs")?.as_list()? {
-        let v = float_of_value(x)?;
-        if !freqs.contains(&v) {
-            freqs.push(v);
-        }
-    }
+    let mut freqs = own.get("freqs")?.as_list()?.iter().map(float_of_value).collect::<Option<Vec<f64>>>()?;
     freqs.sort_by(f64::total_cmp);
+    freqs.dedup_by(|later, kept| later == kept);
     Some((freqs, float_of_value(own.get("q")?)?))
 }
 

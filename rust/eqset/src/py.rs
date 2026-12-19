@@ -192,30 +192,36 @@ pub fn max_of(xs: &[Value]) -> Option<Value> {
     Some(best.clone())
 }
 
-/// Python's `sorted(xs)` (stable; values it can't order keep their places among each other).
+/// The order `sorted` puts values in: numbers by value, then NaN, then texts, then anything else. Where Python
+/// can order the values (numbers without NaN, or texts) it is Python's; it is a whole order for any values, as Rust's
+/// sort needs one (an order that isn't whole, NaN's, may make it panic).
+fn order(a: &Value, b: &Value) -> Ordering {
+    let class = |v: &Value| match number(v) {
+        Some(Number::Float(x)) if x.is_nan() => 1,
+        Some(_) => 0,
+        None if matches!(v, Value::Str(_)) => 2,
+        None => 3,
+    };
+    match (class(a), class(b)) {
+        (0, 0) => number(a).zip(number(b)).and_then(|(x, y)| cmp_numbers(x, y)).unwrap_or(Ordering::Equal),
+        (2, 2) => a.as_str().cmp(&b.as_str()),
+        (x, y) => x.cmp(&y),
+    }
+}
+
+/// Python's `sorted(xs)`, stable: equal values (1 and 1.0) keep their order.
 pub fn sorted(mut xs: Vec<Value>) -> Vec<Value> {
-    xs.sort_by(|a, b| {
-        if lt(a, b) == Some(true) {
-            Ordering::Less
-        } else if lt(b, a) == Some(true) {
-            Ordering::Greater
-        } else {
-            Ordering::Equal
-        }
-    });
+    xs.sort_by(order);
     xs
 }
 
 /// Python's `sorted(set(xs))`: of equal values (1 and 1.0) the first one stays, then in order. NaN is never equal,
 /// not even to itself, so each stays.
 pub fn sorted_set(xs: Vec<Value>) -> Vec<Value> {
-    let mut kept: Vec<Value> = Vec::with_capacity(xs.len());
-    for x in xs {
-        if !kept.iter().any(|k| eq(k, &x)) {
-            kept.push(x);
-        }
-    }
-    sorted(kept)
+    let mut out = sorted(xs);
+    // (the stable sort put equal values together, the first of them first)
+    out.dedup_by(|later, kept| eq(later, kept));
+    out
 }
 
 /// A float's value as a Python int (int(x) of a whole, finite x): an int, or its digits past i64.
