@@ -20,7 +20,7 @@ sys.path.insert(0, HERE)
 
 def main():
     import app_copy
-    from record_curve_fixtures import recycle
+    from fixtures_common import recycle
     runs = int(sys.argv[1]) if len(sys.argv) > 1 else 3
     base, top = app_copy.make_copy()
     try:

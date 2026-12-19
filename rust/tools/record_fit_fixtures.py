@@ -6,9 +6,11 @@ processes, with other programs building beside it: measured 2026-12-19):
     ".venv\\Scripts\\python.exe" rust\\tools\\record_fit_fixtures.py --sample          times a few of its fits only
     ".venv\\Scripts\\python.exe" rust\\tools\\record_fit_fixtures.py --again NAME ...  runs these runs again and
                                                                                         compares them with fit.json
+    ".venv\\Scripts\\python.exe" rust\\tools\\record_fit_fixtures.py --self-test       its own checks (no fits)
 
 It works on a temporary copy of the app as the tag python-final has it (fixtures_common.py: never your files,
-settings or Equalizer APO) and calls the app's own functions (eq.pipeline, engines, autoset, layouts, settings).
+settings, Equalizer APO or registry) and calls the app's own functions (eq.pipeline, engines, autoset, layouts,
+settings).
 The fits run in at most 8 worker processes (--workers; other programs build on this PC too), and each whole run with
 one fitting worker of its own (AUTOEQSTUDIO_MAX_WORKERS=1): its growing fits share the count where one of them
 reached the target, so with several workers which counts are made depends on timing. With one, a run gives the same
@@ -41,15 +43,22 @@ import copy
 import json
 import math
 import os
+import subprocess
 import sys
 import time
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 
-from fixtures_common import ROOT, TAG_COMMIT, Copy, app_copy, from_copy, num, outside_copy, write_fixture
+from fixtures_common import (NO_WINDOW, ROOT, TAG_COMMIT, Checks, app_copy, faults, from_copy, num, stops,
+                             worker_copy, write_fixture)
 
 OUT = os.path.join(ROOT, "rust", "fit", "tests", "fixtures", "fit.json")
 TOP = 16  # the bench's filter counts, 1 to TOP (bench.py's "top")
 MOST_WORKERS = 8
+# the two runs of the app's sample by hand, and the number of filters at which it reaches the target (measured:
+# fit.json, 2026-12-19); runs_not_as_named() checks that they do what their names say
+STOPS = "by hand | the app's sample, audible: stops at the target"
+NO_STOP = "by hand | the app's sample, lowest error: no early stop"
+REACH_AT = 11
 # what result_summary() holds that is a result's own (never moved into a run's "same")
 OWN = ("filters", "preamp", "rms", "ear", "ear_at", "n_filters", "max_q", "max_boost")
 SCORES = ("preamp", "rms", "ear", "ear_at")  # (worked out from the curves: 7 places; the rest are as the app has them)
@@ -78,14 +87,12 @@ def run_specs(devices, targets, sample):
                 "soundcore"):
         out.append((f"eq_app {key} | audible", *first, {"mode": "best_fit", "eq_app": key}))
     hand = {"mode": "best_fit", "auto": {"enabled": False}}
-    # (the app's sample reaches the target with 9 filters at the widest limits: with the audible pick every task stops
-    # there; with the lowest error none stops early)
+    # (the app's sample reaches the target with REACH_AT filters, at the widest limits: with the audible pick every
+    # task stops there, before the last count; with the lowest error none stops early)
     reach = {"filter_counts": list(range(1, 13)), "gain_max": [9, 10], "q_max": [3, 5]}
     out += [
-        ("by hand | the app's sample, audible: stops at the target", *sample,
-         dict(hand, scoring={"pick": "audible"}, best_fit=reach)),
-        ("by hand | the app's sample, lowest error: no early stop", *sample,
-         dict(hand, scoring={"pick": "lowest"}, best_fit=reach)),
+        (STOPS, *sample, dict(hand, scoring={"pick": "audible"}, best_fit=reach)),
+        (NO_STOP, *sample, dict(hand, scoring={"pick": "lowest"}, best_fit=reach)),
         ("by hand | grow, lowest error", *first, dict(hand, scoring={"pick": "lowest"}, best_fit={
             "filter_counts": [2, 4, 6], "gain_max": [6, 9], "q_max": [2, 3], "low_shelf": True, "high_shelf": False})),
         # (the early stop on settings that stay as they are, both shelves, and another sample rate)
@@ -119,12 +126,9 @@ _APP = None
 
 
 def worker_start(base, top, source):
-    """A worker process: the copy's folders and modules come from the parent (its variables and sys.path)."""
+    """A worker process: the parent's copy (fixtures_common.worker_copy)."""
     global _APP
-    _APP = Copy(base, top, source)
-    import net
-    from_copy(_APP, net)
-    net.set_offline(True)
+    _APP = worker_copy(base, top, source)
 
 
 def bench_job(job):
@@ -144,7 +148,7 @@ def bench_job(job):
         engines._grow_run(job["task"])
     finally:
         engines._params_to_filters = real
-    return {"kept": kept, "seconds": time.perf_counter() - t0, "outside": outside_copy(_APP)}
+    return {"kept": kept, "seconds": time.perf_counter() - t0, "faults": faults(_APP)}
 
 
 def run_job(spec):
@@ -183,7 +187,7 @@ def run_job(spec):
                best=res["best"]["id"], pick_case=res.get("pick_case"), picks=picks)
     out["curves"] = {"f": np.asarray(curves["f"], float).tolist(), "meas": np.asarray(curves["meas"], float).tolist(),
                      "target": np.asarray(curves["target"], float).tolist()}
-    return {"run": out, "seconds": time.perf_counter() - t0, "outside": outside_copy(_APP)}
+    return {"run": out, "seconds": time.perf_counter() - t0, "faults": faults(_APP)}
 
 
 def curve_files(folder):
@@ -253,10 +257,59 @@ def crafted_cases():
     return out
 
 
+def parse_args(args):
+    """(worker processes, --sample, the run names --again takes, or None) from the command line. Stops, before
+    anything runs, on a word it doesn't know, on --workers without a number, and on --again without a run name (it
+    would compare nothing and pass)."""
+    workers, sample, again, i = MOST_WORKERS, False, None, 0
+    while i < len(args):
+        if args[i] == "--workers":
+            n = args[i + 1] if i + 1 < len(args) else ""
+            if not (n.isascii() and n.isdigit() and int(n) > 0):
+                raise SystemExit(f"--workers needs a number of worker processes (at most {MOST_WORKERS} are used): "
+                                 "nothing run")
+            workers, i = min(MOST_WORKERS, int(n)), i + 2
+        elif args[i] == "--sample":
+            sample, i = True, i + 1
+        elif args[i] == "--again":
+            i += 1
+            names = []
+            while i < len(args) and not args[i].startswith("--"):
+                names.append(args[i])
+                i += 1
+            if not names:
+                raise SystemExit("--again needs the names of the runs to run again (the names in fit.json's runs): "
+                                 "nothing run")
+            again = list(dict.fromkeys((again or []) + names))
+        else:
+            raise SystemExit(f"not understood: {args[i]!r} (the start of record_fit_fixtures.py says how it is run): "
+                             "nothing run")
+    return workers, sample, again
+
+
+def runs_not_as_named(runs):
+    """Why the two runs of the app's sample by hand don't do what their names say, or []: STOPS is picked as having
+    reached the target, every task stopped after REACH_AT filters, before its last count; NO_STOP made every count of
+    every task."""
+    by_name = {r["name"]: r for r in runs}
+    wrong = []
+    for name, stops_at_target in ((STOPS, True), (NO_STOP, False)):
+        run = by_name.get(name)
+        if run is None:
+            wrong.append(f"{name}: not among the runs")
+            continue
+        res, counts = run["results"], run["settings"]["best_fit"]["filter_counts"]
+        n = [row[res["columns"].index("n_filters")] for row in res["rows"]]
+        last = REACH_AT if stops_at_target else max(counts)
+        made = run["fit_count"] * len([c for c in counts if c <= last])
+        if ((run["pick_case"] == "target") != stops_at_target or (last < max(counts)) != stops_at_target
+                or max(n, default=0) != last or len(n) != made):
+            wrong.append(f"{name}: picked as {run['pick_case']!r}, {len(n)} results up to {max(n, default=0)} filters")
+    return wrong
+
+
 def main():
-    args = sys.argv[1:]
-    workers = min(MOST_WORKERS, int(args[args.index("--workers") + 1])) if "--workers" in args else MOST_WORKERS
-    sample, again = "--sample" in args, args[args.index("--again") + 1:] if "--again" in args else None
+    workers, sample, again = parse_args(sys.argv[1:])
     os.environ["AUTOEQSTUDIO_MAX_WORKERS"] = "1"  # (every run's own pool: one worker; the processes inherit it)
     t_start = time.perf_counter()
     with app_copy() as app:
@@ -326,9 +379,10 @@ def main():
                 for f in done:
                     kind, s = futures[f]
                     r = f.result()
-                    if r["outside"]:
-                        raise SystemExit(f"modules of the app imported from outside the copy: {r['outside']}")
                     label = s[0] if kind == "run" else f"bench {problems[s[0]][0]}, task {s[1]}"
+                    if r["faults"]:
+                        pool.shutdown(wait=False, cancel_futures=True)  # (else the jobs not started yet run first)
+                        raise SystemExit(f"{label}: {'; '.join(r['faults'])}: nothing recorded")
                     got[(kind, s[0] if kind == "run" else s)] = r
                     times[label] = round(r["seconds"], 1)
                     print(f"[{len(got)}/{len(jobs)}] {label}: {r['seconds']:.1f} s "
@@ -435,6 +489,9 @@ def main():
                               counts={str(n): list(v) for n, v in layouts.COUNTS.get(row["key"], {}).items()} or None,
                               sliders=layouts.SLIDERS.get(row["key"]), device=layouts.DEVICES.get(row["key"]))
                          for row in layouts.listing()]
+        wrong = runs_not_as_named(fx["runs"])
+        if wrong:
+            raise SystemExit(f"runs that don't do what their names say: {'; '.join(wrong)}: nothing recorded")
         write_fixture(OUT, plain(fx))
     report_times(times, workers, t_start)
 
@@ -472,5 +529,31 @@ def report_times(times, workers, t_start):
           f"{(time.perf_counter() - t_start) / 60:.1f} min" + (f" on {workers} worker processes" if workers else ""))
 
 
+def self_test():
+    """The recorder's own checks, in about a second, with no copy and no fit (exit code 1 when one fails)."""
+    t = Checks()
+    t.check("the command line: --workers (at most 8 are used), --sample, --again and its names",
+            parse_args([]) == (8, False, None)
+            and parse_args(["--workers", "3", "--again", "a | b", "c", "a | b"]) == (3, False, ["a | b", "c"])
+            and parse_args(["--again", "x", "--workers", "20", "--sample"]) == (8, True, ["x"]))
+    t.check("--again with no run name stops before anything runs",
+            stops(parse_args, ["--again"]) and stops(parse_args, ["--again", "--workers", "2"]))
+    t.check("a word it doesn't know, or --workers without a number, stops it before anything runs",
+            all(stops(parse_args, a) for a in (["--agian", "x"], ["x"], ["--workers"], ["--workers", "0"],
+                                               ["--workers", "two"], ["--workers", "-1"])))
+    p = subprocess.run([sys.executable, "-X", "utf8", "-B", os.path.abspath(__file__), "--again"], capture_output=True,
+                       text=True, encoding="utf-8", timeout=120, creationflags=NO_WINDOW)
+    t.check("run with --again and no run name, it says why, makes no copy of the app and ends with exit code 1",
+            p.returncode == 1 and "--again needs the names" in p.stderr and "Recycle Bin" not in p.stdout,
+            f"exit code {p.returncode}: {(p.stdout + p.stderr).strip()[-300:]}")
+    with open(OUT, encoding="utf-8") as fh:
+        wrong = runs_not_as_named(json.load(fh)["runs"])
+    t.check(f"fit.json's runs of the app's sample do what their names say (the target reached with {REACH_AT} "
+            "filters)", not wrong, wrong)
+    t.end("All the fit recorder's checks passed.")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--self-test"]:
+        self_test()
     main()
