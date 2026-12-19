@@ -1,0 +1,2 @@
+//! A made-up crate whose two test programs have their own main (harness = false in its Cargo.toml): one passes, one
+//! fails. Its library has no tests.

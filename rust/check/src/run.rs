@@ -98,6 +98,11 @@ enum Kind {
         exe: PathBuf,
         slow: Option<Vec<String>>,
     },
+    /// A crate's test program with its own main (harness = false), named `target` in its Cargo.toml.
+    OwnMain {
+        exe: PathBuf,
+        target: String,
+    },
     /// A crate's doc examples (the step's part is the crate).
     Doc,
     /// One of the page's parts, through its script.
@@ -154,6 +159,11 @@ impl Run<'_> {
         self.out.join(format!("{name}.{ext}"))
     }
 
+    /// A crate's folder, where its test programs run (as cargo test runs them).
+    fn crate_dir(&self, krate: &str) -> PathBuf {
+        self.ws.get(krate).map_or_else(|| self.root.join("rust"), |c| c.dir.clone())
+    }
+
     /// A step's program (its output still to be given its files).
     fn command(&self, step: &Step) -> Command {
         let mut c = match &step.kind {
@@ -161,16 +171,16 @@ impl Run<'_> {
             Kind::Build(crates) => rust::build_command(&self.root, crates.as_deref()),
             Kind::Clippy => rust::clippy_command(&self.root),
             Kind::Tests { exe, slow } => {
-                let dir = self.ws.get(&step.part).map_or_else(|| self.root.join("rust"), |c| c.dir.clone());
-                rust::test_command(exe, &dir, &step.part, slow.as_deref())
+                rust::test_command(exe, &self.crate_dir(&step.part), &step.part, slow.as_deref())
             }
+            Kind::OwnMain { exe, .. } => rust::own_main_command(exe, &self.crate_dir(&step.part), &step.part),
             Kind::Doc => rust::doc_command(&self.root, &step.part),
             Kind::Page => {
                 let extra = page::extra_args(&step.part, &self.file(&step.name, "json"), self.page_since.as_deref());
                 page::npm_command(&self.page, &step.part, &extra)
             }
         };
-        if matches!(step.kind, Kind::Tests { .. } | Kind::Doc | Kind::Page) {
+        if matches!(step.kind, Kind::Tests { .. } | Kind::OwnMain { .. } | Kind::Doc | Kind::Page) {
             c.env("AUTOEQSTUDIO_CHECK_LOG", self.file(&step.name, "jsonl")).env("AUTOEQSTUDIO_TEST_OUT", &self.out);
             for (k, v) in &self.settings {
                 c.env(k, v);
@@ -188,7 +198,12 @@ impl Run<'_> {
         }
         self.began.entry(step.part.clone()).or_insert_with(Instant::now);
         let started = files::open_append(&outputs[0]).and_then(|stdout| {
-            let stderr = files::open_append(&outputs[1])?;
+            // (a program with its own main says a failure, its panic among them, on either: both go to <name>.txt,
+            // which its FAIL line names)
+            let stderr = match step.kind {
+                Kind::OwnMain { .. } => stdout.try_clone()?,
+                _ => files::open_append(&outputs[1])?,
+            };
             let mut c = self.command(&step);
             c.stdout(Stdio::from(stdout)).stderr(Stdio::from(stderr));
             procs::start(&mut c)
@@ -197,7 +212,7 @@ impl Run<'_> {
             Ok(started) => Some(Running { step, started, began: Instant::now(), timed_out: false }),
             Err(e) => {
                 let program = match step.kind {
-                    Kind::Tests { .. } => "its test program",
+                    Kind::Tests { .. } | Kind::OwnMain { .. } => "its test program",
                     Kind::Page => "npm (Node 26, from nodejs.org)",
                     _ => "cargo (Rust, from rustup.rs)",
                 };
@@ -245,6 +260,7 @@ impl Run<'_> {
     }
 
     fn finish(&mut self, mut r: Running, code: Option<i32>) {
+        let seconds = r.began.elapsed().as_secs_f64();
         // (a process that is just ending still counts for a moment: what still runs once the count has stayed the
         // same for half a second, or after 2 seconds, was left running)
         let mut left_running = 0;
@@ -295,6 +311,10 @@ impl Run<'_> {
                 }
                 rust::tests_result(&part, &run, &log, &ended, self.o.quick)
             }
+            Kind::OwnMain { target, .. } => {
+                let log = report::check_log_file(&self.file(&r.step.name, "jsonl"));
+                rust::own_main_result(&part, target, &log, &ended, &stdout, seconds)
+            }
             Kind::Doc => {
                 let mut piece =
                     rust::tests_result(&part, &rust::read_doc_run(&stdout), &CheckLog::default(), &ended, false);
@@ -304,7 +324,7 @@ impl Run<'_> {
             }
             Kind::Page => self.page_ended(&r.step, code, &stdout, &ended),
         };
-        if !matches!(r.step.kind, Kind::Tests { .. } | Kind::Doc) {
+        if !matches!(r.step.kind, Kind::Tests { .. } | Kind::OwnMain { .. } | Kind::Doc) {
             process_lines(&mut piece, &ended);
         }
         if let Some(e) = r.started.job_error.take() {
@@ -346,12 +366,16 @@ impl Run<'_> {
         for krate in self.crates.clone() {
             let programs = said.programs.get(&krate).cloned().unwrap_or_default();
             *self.pending.entry(krate.clone()).or_default() += programs.len();
+            let manifest = files::read(&self.crate_dir(&krate).join("Cargo.toml")).unwrap_or_default();
+            let own_main = rust::own_main_targets(&manifest, &krate);
             for (target, kind, exe) in programs {
-                self.queue.push_back(Step {
-                    part: krate.clone(),
-                    name: format!("{krate}.{target}.{kind}"),
-                    kind: Kind::Tests { exe, slow: None },
-                });
+                let name = format!("{krate}.{target}.{kind}");
+                let kind = if own_main.iter().any(|(k, t)| k == rust::table_kind(&kind) && *t == target) {
+                    Kind::OwnMain { exe, target }
+                } else {
+                    Kind::Tests { exe, slow: None }
+                };
+                self.queue.push_back(Step { part: krate.clone(), name, kind });
             }
             // (a library's doc examples, run as cargo test runs them)
             if self.ws.get(&krate).is_some_and(|c| c.lib && rust::has_doc_examples(&c.dir.join("src"))) {
@@ -637,7 +661,7 @@ fn execute(o: &Options, root: PathBuf, ws: Workspace, ws_error: Option<String>, 
         while i < running.len() {
             let r = &mut running[i];
             // (--timeout is for tests that hang: cargo's own steps, a build from cold above all, may take long)
-            let limited = matches!(r.step.kind, Kind::Tests { .. } | Kind::Doc | Kind::Page);
+            let limited = matches!(r.step.kind, Kind::Tests { .. } | Kind::OwnMain { .. } | Kind::Doc | Kind::Page);
             let ended = match r.started.child.try_wait() {
                 Ok(Some(status)) => Some(status.code()),
                 Ok(None) if limited && r.began.elapsed() > run.limit => {

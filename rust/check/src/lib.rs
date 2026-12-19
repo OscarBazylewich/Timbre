@@ -10,7 +10,9 @@
 //! - build: the tests of every chosen crate, built once (cargo's test profile, so cargo test reuses them);
 //! - one part per crate: each of its test programs run by Rust's own test runner, several programs at once, and its
 //!   library's doc examples when it has any (cargo test --doc). A test's plain-words checks come from the check log
-//!   that testkit writes (AUTOEQSTUDIO_CHECK_LOG), so a FAIL line names the check and its test;
+//!   that testkit writes (AUTOEQSTUDIO_CHECK_LOG), so a FAIL line names the check and its test. A test program with
+//!   its own main (harness = false in its Cargo.toml) runs as cargo test runs it, with no options, and its exit code
+//!   says whether it passed;
 //! - clippy: no warning in any crate (cargo clippy --all-targets -- -D warnings);
 //! - svelte-check, page, layout, e2e: the page's type checks, its tests in jsdom, its layout tests in Edge and the
 //!   end-to-end tests of the app, each through its script in web\package.json ("check", "test", "test:layout",

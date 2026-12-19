@@ -64,6 +64,81 @@ pub fn test_command(exe: &Path, crate_dir: &Path, name: &str, slow: Option<&[Str
     c
 }
 
+/// A test program with its own main (harness = false) run as cargo test runs it: with no options, since it has no
+/// Rust test runner to read them.
+pub fn own_main_command(exe: &Path, crate_dir: &Path, name: &str) -> Command {
+    let mut c = Command::new(exe);
+    c.current_dir(crate_dir).env("CARGO_MANIFEST_DIR", crate_dir).env("CARGO_PKG_NAME", name);
+    c
+}
+
+/// The test programs of a crate that have their own main: the targets its Cargo.toml gives `harness = false`, as
+/// (kind, name). Neither cargo metadata nor the build's messages say which they are, so the manifest is read: its
+/// [lib] table and its [[bin]], [[test]], [[bench]] and [[example]] entries, one key a line (an entry written as an
+/// inline table isn't seen). A [lib] without a name has the package's, with "_" for "-".
+pub fn own_main_targets(manifest: &str, package: &str) -> Vec<(String, String)> {
+    // (the target table being read: its kind, its name, and whether it says harness = false)
+    type Table = (&'static str, Option<String>, bool);
+    fn close(table: Option<Table>, package: &str, found: &mut Vec<(String, String)>) {
+        let Some((kind, name, true)) = table else { return };
+        let name = match name {
+            Some(n) => n,
+            None if kind == "lib" => package.replace('-', "_"),
+            None => return,
+        };
+        found.push((kind.to_owned(), name));
+    }
+    let mut found = Vec::new();
+    let mut table: Option<Table> = None;
+    for raw in manifest.lines() {
+        let line = without_comment(raw).trim();
+        if line.starts_with('[') {
+            close(table.take(), package, &mut found);
+            let header = line.trim_start_matches('[').trim_end_matches(']').trim();
+            table = match (line.starts_with("[["), header) {
+                (false, "lib") => Some(("lib", None, false)),
+                (true, "bin") => Some(("bin", None, false)),
+                (true, "test") => Some(("test", None, false)),
+                (true, "bench") => Some(("bench", None, false)),
+                (true, "example") => Some(("example", None, false)),
+                _ => None,
+            };
+            continue;
+        }
+        let (Some((_, name, off)), Some((key, value))) = (table.as_mut(), line.split_once('=')) else { continue };
+        match key.trim() {
+            "name" => *name = Some(value.trim().trim_matches(['"', '\'']).to_owned()),
+            "harness" => *off = value.trim() == "false",
+            _ => {}
+        }
+    }
+    close(table, package, &mut found);
+    found
+}
+
+/// A line of TOML without its comment (a "#" outside a quoted string).
+fn without_comment(line: &str) -> &str {
+    let mut quote = None;
+    for (i, c) in line.char_indices() {
+        match quote {
+            None if c == '"' || c == '\'' => quote = Some(c),
+            None if c == '#' => return &line[..i],
+            Some(q) if c == q => quote = None,
+            _ => {}
+        }
+    }
+    line
+}
+
+/// The kind a manifest's table gives a target, from the kind in cargo's messages (a library's is its crate types:
+/// "lib", "rlib", "cdylib"…).
+pub fn table_kind(kind: &str) -> &str {
+    match kind {
+        "bin" | "test" | "bench" | "example" => kind,
+        _ => "lib",
+    }
+}
+
 /// A crate's doc examples run (cargo test --doc; its plain output: the examples are built by rustdoc, which the
 /// option for JSON lines would build again).
 pub fn doc_command(root: &Path, krate: &str) -> Command {
@@ -424,12 +499,71 @@ pub fn tests_result(krate: &str, run: &TestRun, log: &CheckLog, ended: &Ended, q
         ));
     }
     if ended.left_running > 0 {
-        let were = if ended.left_running == 1 { "was" } else { "were" };
-        r.notes.push(format!(
-            "note {krate}: {} its tests started {were} still running when they ended (ended now, with the part's job \
-             object)",
-            report::plural(ended.left_running as usize, "process")
+        r.notes.push(left_running_note(krate, ended.left_running));
+    }
+    r
+}
+
+fn left_running_note(krate: &str, left_running: u32) -> String {
+    let were = if left_running == 1 { "was" } else { "were" };
+    format!(
+        "note {krate}: {} its tests started {were} still running when they ended (ended now, with the part's job \
+         object)",
+        report::plural(left_running as usize, "process")
+    )
+}
+
+/// A test program with its own main (harness = false), judged as cargo test judges it, by its exit code: one test,
+/// named after the program, that passed with 0, else a FAIL line with the exit code and what it said (`output`: its
+/// panic's words, or its last lines); and its plain-words checks, as any test program's (a failure that testkit's
+/// failed checks explain is said by their FAIL lines).
+pub fn own_main_result(
+    krate: &str,
+    target: &str,
+    log: &CheckLog,
+    ended: &Ended,
+    output: &str,
+    seconds: f64,
+) -> PartResult {
+    let mut r = PartResult::new(krate);
+    // (testkit names a check's test after its thread: here "main", which the program's name says better)
+    let mut log = log.clone();
+    for test in log.checks.iter_mut().map(|c| &mut c.test).chain(log.guards.iter_mut().map(|(t, _)| t)) {
+        if test == "main" {
+            *test = target.to_owned();
+        }
+    }
+    let failed_checks = report::add_checks(&mut r, &log);
+    if let Some(limit) = ended.timed_out {
+        r.fail(&format!(
+            "still running after {} (--timeout), so it was ended with everything it started (still running: \
+             {target}; see {})",
+            report::duration(limit),
+            ended.output
         ));
+    } else {
+        r.tests = 1;
+        r.times.push((format!("{krate} {target}"), seconds));
+        let words = panic_words(output);
+        if ended.code != Some(0) {
+            if words.starts_with("check(s) failed:") && !failed_checks.is_empty() {
+                if let Some(at) = words.find("The test guard blocked what a test must never do:") {
+                    r.fail(&format!("{}  [{target}]", &words[at..]));
+                }
+            } else {
+                // (its output's place before its words: a FAIL line is cut at 300 characters)
+                let said =
+                    if words.trim().is_empty() { String::new() } else { format!(": {}", testkit::short(&words)) };
+                r.fail(&format!(
+                    "{target}, a test program with its own main, ended with exit code {} (see {}){said}",
+                    exit_code_text(ended.code),
+                    ended.output
+                ));
+            }
+        }
+    }
+    if ended.left_running > 0 {
+        r.notes.push(left_running_note(krate, ended.left_running));
     }
     r
 }

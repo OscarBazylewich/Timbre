@@ -1,6 +1,7 @@
 //! The runner's summary from made-up results, without running anything (tests\infra\test_runner.py's summary checks,
 //! rebuilt for the new runner): a part's ok line, its FAIL, skip and note lines from a test program's JSON lines and
-//! its check log, a program that ended early or badly, the end of a run (totals, what --quick left out, the last
+//! its check log, a program that ended early or badly, a test program with its own main (read from its Cargo.toml,
+//! judged by its exit code), the end of a run (totals, what --quick left out, the last
 //! line), the slowest parts and tests, GitHub's annotations; svelte-check's and Vitest's outputs, recorded from
 //! svelte-check 4.8.1 and Vitest 5.1.2 on the Svelte trial with a failing test, a skipped one, a broken test file
 //! and a type error (their folder written C:\project\web); and the command line.
@@ -255,6 +256,90 @@ fn summary_of_a_program_that_ended_early() {
     );
 }
 
+#[test]
+fn a_test_program_with_its_own_main() {
+    let mut c = checks();
+    let manifest = "[package]\nname = \"my-tools\"\n\n[lib]\nharness = false\n\n[[test]]\nname = 'custom' # its own \
+                    main\npath = \"tests/custom.rs\"\nharness=false\n\n[[test]]\nname = \"plain\"\n\n[[bin]]\nname = \
+                    \"tool\"\nharness = true\n\n[package.metadata.x]\nharness = false\n\n[[bench]]\nname = \"speed\"\n\
+                    harness = false # (its own main)\n";
+    let own = rust::own_main_targets(manifest, "my-tools");
+    let want = [("lib", "my_tools"), ("test", "custom"), ("bench", "speed")].map(|(k, n)| (k.to_owned(), n.to_owned()));
+    c.check(
+        "runner: the test programs with their own main are read from the crate's Cargo.toml: harness = false in its \
+         [lib] (named as the package, \"_\" for \"-\") or in a [[test]], [[bin]], [[bench]] or [[example]] entry, \
+         comments and either quote allowed; no other table counts",
+        own == want && rust::table_kind("cdylib") == "lib" && rust::table_kind("test") == "test",
+        &own,
+    );
+    let log = read_check_log(&check_line("main", "made-up: its own main ran", Some(true), ""));
+    let mut passed = rust::own_main_result("mains", "passes", &log, &ended(0), "all fine\n", 0.25);
+    passed.seconds = 0.3;
+    let panic = "thread 'main' (7) panicked at tests\\fails.rs:2:5:\nan own main fails on purpose\nnote: run with \
+                 `RUST_BACKTRACE=1` environment variable to display a backtrace\n";
+    let failed = rust::own_main_result("mains", "fails", &read_check_log(""), &ended(101), panic, 0.1);
+    let quiet = rust::own_main_result(
+        "mains",
+        "cases",
+        &read_check_log(""),
+        &ended(1),
+        "case 1 ok\ncase 2 wrong: 3 isn't 4\n\n2 of 3 cases passed\n",
+        0.1,
+    );
+    c.check(
+        "runner: a test program with its own main is one test judged by its exit code, as cargo test judges it: 0 \
+         passed (its checks counted, its time among the tests'); any other is a FAIL line with the exit code, where \
+         its output is, and its panic's words or its last lines",
+        passed.lines(false) == ["ok   mains: 1 check in 1 test (0.3 s)"]
+            && passed.times == [("mains passes".to_owned(), 0.25)]
+            && failed.fails
+                == ["FAIL mains: fails, a test program with its own main, ended with exit code 101 (see rust\\x.txt): an \
+                     own main fails on purpose"]
+            && failed.tests == 1
+            && quiet.fails
+                == ["FAIL mains: cases, a test program with its own main, ended with exit code 1 (see rust\\x.txt): \
+                     case 1 ok ⏎ case 2 wrong: 3 isn't 4 ⏎ 2 of 3 cases passed"],
+        &(passed.lines(false), &failed.fails, &quiet.fails),
+    );
+    let failed_check = read_check_log(&check_line("main", "made-up: one and one", Some(false), "3"));
+    let said = "thread 'main' (7) panicked at testkit\\src\\checks.rs:255:13:\ncheck(s) failed:\nFAIL made-up: one and \
+                one  (3)\nnote: run with `RUST_BACKTRACE=1` environment variable to display a backtrace\n";
+    let by_check = rust::own_main_result("mains", "sums", &failed_check, &ended(101), said, 0.1);
+    let guarded = said.replace(
+        "(3)\nnote:",
+        "(3)\nThe test guard blocked what a test must never do:\nmain: a write outside the test folders (write: C:\\x)\nnote:",
+    );
+    let both = rust::own_main_result("mains", "sums", &failed_check, &ended(101), &guarded, 0.1);
+    let silent = rust::own_main_result("mains", "exits", &read_check_log(""), &ended(3), "", 0.1);
+    let over = rust::own_main_result(
+        "mains",
+        "waits",
+        &read_check_log(""),
+        &Ended { timed_out: Some(30.0), ..ended(1) },
+        "",
+        30.0,
+    );
+    c.check(
+        "runner: a test program with its own main that failed by a failed check is that check's FAIL line only, named \
+         after the program (and the test guard's refusal it said, a line of its own); one that said nothing is its \
+         exit code; one past --timeout is one FAIL line saying so",
+        by_check.fails == ["FAIL mains: made-up: one and one  (3)  [sums]"]
+            && both.fails
+                == [
+                    "FAIL mains: made-up: one and one  (3)  [sums]",
+                    "FAIL mains: The test guard blocked what a test must never do: ⏎ main: a write outside the test \
+                     folders (write: C:\\x)  [sums]",
+                ]
+            && silent.fails
+                == ["FAIL mains: exits, a test program with its own main, ended with exit code 3 (see rust\\x.txt)"]
+            && over.fails
+                == ["FAIL mains: still running after 30.0 s (--timeout), so it was ended with everything it started \
+                     (still running: waits; see rust\\x.txt)"]
+            && over.tests == 0,
+        &(&by_check.fails, &both.fails, &silent.fails, &over.fails),
+    );
+}
+
 fn part(name: &str, checks: usize, tests: usize, seconds: f64) -> PartResult {
     PartResult { checks, tests, seconds, ..PartResult::new(name) }
 }
@@ -474,6 +559,37 @@ fn svelte_check_s_output() {
         "runner: a svelte-check that stopped without saying an error is a FAIL line with its last words",
         stopped.fails == ["FAIL svelte-check: it stopped (exit code 2): Error: no tsconfig; see out.txt"],
         &stopped.fails,
+    );
+    // (the recorded run without its type error, as svelte-check 4.8.1 prints it with --fail-on-warnings: its
+    // COMPLETED line, then exit code 1 for the warnings it counted)
+    let recorded = fixture("svelte-check-machine.txt");
+    let warnings_only: String = recorded
+        .lines()
+        .filter(|l| !l.contains(" ERROR "))
+        .map(|l| {
+            format!(
+                "{}\n",
+                l.replace("1 ERRORS 6 WARNINGS 2 FILES_WITH_PROBLEMS", "0 ERRORS 6 WARNINGS 1 FILES_WITH_PROBLEMS")
+            )
+        })
+        .collect();
+    let on_warnings = page::svelte_check_result(Some(1), &warnings_only, &web, &root, "out.txt");
+    let words = "Buttons and links should either contain text or have an `aria-label`, `aria-labelledby` or `title` \
+                 attribute ⏎ https://svelte.dev/e/a11y_consider_explicit_label";
+    // (cut short before its COMPLETED line: it stopped, whatever it had said)
+    let cut: String = warnings_only.lines().filter(|l| !l.contains(" COMPLETED ")).map(|l| format!("{l}\n")).collect();
+    let cut_short = page::svelte_check_result(Some(1), &cut, &web, &root, "out.txt");
+    c.check(
+        "runner: a svelte-check that failed on its warnings alone (--fail-on-warnings) has a FAIL line for each, with \
+         its file, line and words as an error has (the same words on one line once); one cut short before its \
+         COMPLETED line stopped",
+        warnings_only.contains(" COMPLETED 120 FILES 0 ERRORS 6 WARNINGS ")
+            && on_warnings.fails
+                == [432, 434, 464].map(|n| format!("FAIL svelte-check: web\\src\\App.svelte:{n}: {words}"))
+            && cut_short.fails.len() == 1
+            && cut_short.fails[0].starts_with("FAIL svelte-check: it stopped (exit code 1): ")
+            && cut_short.fails[0].ends_with("; see out.txt"),
+        &(&on_warnings.fails, &cut_short.fails),
     );
 }
 

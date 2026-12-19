@@ -14,3 +14,6 @@ testkit does (with std's own file calls, as a made-up crate can't use base).
 - `leaves`: a test that starts a child and leaves it running.
 - `messy`: code that rustfmt would lay out differently; `lints`: code that clippy warns about.
 - `docs`: doc examples, one that passes and one that fails, and a ```text block that is no example.
+- `mains`: two test programs with their own main (`harness = false`, in the Cargo.toml the test makes):
+  `mains-passes.rs.txt` (it logs a check and ends well) and `mains-fails.rs.txt` (it panics), each copied to
+  `rust\mains\tests\<name>.rs`; its library has no tests.

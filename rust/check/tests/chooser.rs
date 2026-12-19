@@ -151,6 +151,31 @@ fn how_a_change_chooses() {
 }
 
 #[test]
+fn the_project_s_own_covers_lists() {
+    let mut c = checks();
+    // (this project's crates as the runner reads them: cargo metadata, each crate's covers list among them)
+    let project = testkit::project();
+    let read = Workspace::read(&project);
+    let ws = read.clone().unwrap_or_default();
+    let one = |file: &str| choose(&Changes::of(&project, &[file]), &ws);
+    let (lists, sites) = (one("tests/fixtures/db/databases.json"), one("tests/fixtures/db/squigsites.json"));
+    let (readme, workflow) = (one("tests/fixtures/db/README.txt"), one(".github/workflows/new-app.yml"));
+    c.check(
+        "chooser: this project's covers lists, read through cargo metadata: the Python tests' small database lists \
+         choose testkit (its isolation check compares them with its own), the new app's workflow chooses check, and \
+         another file of the Python tests chooses nothing",
+        parts(&lists) == set(&["build", "testkit"])
+            && lists.parts["testkit"] == "tests/fixtures/db/databases.json, which its tests read"
+            && parts(&sites) == set(&["build", "testkit"])
+            && readme.parts.is_empty()
+            && readme.everything.is_empty()
+            && readme.none == ["tests/fixtures/db/README.txt: the Python app's tests"]
+            && parts(&workflow) == set(&["build", "check"]),
+        &(read.err(), &lists.parts, &sites.parts, &readme.none, &workflow.parts),
+    );
+}
+
+#[test]
 fn path_patterns() {
     let mut c = checks();
     let cases = [

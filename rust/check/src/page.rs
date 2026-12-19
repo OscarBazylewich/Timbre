@@ -93,11 +93,11 @@ pub fn extra_args(part: &str, report: &Path, since: Option<&str>) -> Vec<String>
 
 /// svelte-check's result from its machine output (`<time> ERROR "<file>" <line>:<column> "<message>"`, and
 /// `COMPLETED <n> FILES <e> ERRORS <w> WARNINGS …`): a FAIL line for each error; the warnings counted (their lines
-/// with --all).
+/// with --all), or each a FAIL line of its own when they alone failed it (the script's --fail-on-warnings).
 pub fn svelte_check_result(code: Option<i32>, stdout: &str, web: &Path, root: &Path, output: &str) -> PartResult {
     let mut r = PartResult::new(SVELTE_CHECK);
     let mut files = None;
-    let mut warnings = 0;
+    let mut warnings: Vec<String> = Vec::new();
     for line in stdout.lines() {
         let mut words = line.splitn(3, ' ');
         let (Some(_time), Some(kind), Some(rest)) = (words.next(), words.next(), words.next()) else { continue };
@@ -118,8 +118,8 @@ pub fn svelte_check_result(code: Option<i32>, stdout: &str, web: &Path, root: &P
                     r.fail(&said);
                     r.check_lines.push(format!("FAIL {said}"));
                 } else {
-                    warnings += 1;
                     r.check_lines.push(format!("warning {said}"));
+                    warnings.push(said);
                 }
             }
             "COMPLETED" => {
@@ -129,10 +129,19 @@ pub fn svelte_check_result(code: Option<i32>, stdout: &str, web: &Path, root: &P
         }
     }
     if r.fails.is_empty() && code != Some(0) {
-        let last = stdout.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("");
-        r.fail(&format!("it stopped (exit code {}): {last}; see {output}", exit_code_text(code)));
+        // (svelte-check ends with its COMPLETED line, then exits with 1 when --fail-on-warnings counted a warning: those
+        // warnings are what failed; one that ended without that line stopped)
+        if files.is_some() && !warnings.is_empty() {
+            for said in &warnings {
+                r.fail(said);
+            }
+        } else {
+            let last = stdout.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("");
+            r.fail(&format!("it stopped (exit code {}): {last}; see {output}", exit_code_text(code)));
+        }
     }
-    let warned = if warnings > 0 { format!(", {}", report::plural(warnings, "warning")) } else { String::new() };
+    let warned =
+        if warnings.is_empty() { String::new() } else { format!(", {}", report::plural(warnings.len(), "warning")) };
     r.what = Some(match files {
         Some(n) => format!("no errors in {}{warned}", report::plural(n, "file")),
         None => format!("no errors{warned}"),

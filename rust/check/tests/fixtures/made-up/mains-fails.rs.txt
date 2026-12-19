@@ -1,0 +1,5 @@
+//! A test program with its own main that fails: it panics, so it ends with exit code 101.
+
+fn main() {
+    panic!("an own main fails on purpose");
+}

@@ -13,11 +13,14 @@ use base::files;
 use check::procs::{self, Job};
 use testkit::{checks, seconds, session};
 
-const CRATES: [&str; 9] = ["kit", "good", "bad", "waits", "leaves", "messy", "lints", "docs", "slow"];
+const CRATES: [&str; 10] = ["kit", "good", "bad", "waits", "leaves", "messy", "lints", "docs", "slow", "mains"];
+
+/// mains' test programs with their own main: (name, fixture), each tests\<name>.rs.
+const OWN_MAINS: [(&str, &str); 2] = [("passes", "mains-passes.rs.txt"), ("fails", "mains-fails.rs.txt")];
 
 /// The made-up project, copied into the session once per test binary: rust\Cargo.toml (every folder a crate), the
 /// project's own rust-toolchain.toml and rustfmt.toml, and the crates of tests\fixtures\made-up (kit a
-/// dev-dependency of the four whose tests log checks). Its tests are built once here, every crate's at a time: the
+/// dev-dependency of the five whose tests log checks). Its tests are built once here, every crate's at a time: the
 /// runs then find them built (cargo's lock lets one build at a time, so the runs' own builds would wait in turn).
 fn made_up() -> &'static Path {
     static MADE: OnceLock<PathBuf> = OnceLock::new();
@@ -35,14 +38,24 @@ fn made_up() -> &'static Path {
         for name in CRATES {
             let dir = rust.join(name);
             files::make_folder(&dir.join("src")).unwrap();
-            let kit = if ["good", "bad", "waits", "leaves"].contains(&name) {
+            let kit = if ["good", "bad", "waits", "leaves", "mains"].contains(&name) {
                 "\n[dev-dependencies]\nkit = { path = \"../kit\" }\n"
             } else {
                 ""
             };
-            let manifest = format!(
+            let mut manifest = format!(
                 "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n{kit}"
             );
+            if name == "mains" {
+                files::make_folder(&dir.join("tests")).unwrap();
+                for (program, fixture) in OWN_MAINS {
+                    manifest.push_str(&format!(
+                        "\n[[test]]\nname = \"{program}\"\npath = \"tests/{program}.rs\"\nharness = false\n"
+                    ));
+                    let to = dir.join("tests").join(format!("{program}.rs"));
+                    files::copy_atomic(&fixtures.join(fixture), &to, 0).unwrap();
+                }
+            }
             files::write_atomic(&dir.join("Cargo.toml"), manifest.as_bytes()).unwrap();
             files::copy_atomic(&fixtures.join(format!("{name}.rs.txt")), &dir.join("src").join("lib.rs"), 0).unwrap();
         }
@@ -221,6 +234,75 @@ fn failures_and_the_slow_tests_of_a_full_run() {
          change that isn't Rust, such as a page file, builds no Rust",
         !built.is_empty() && compiled.is_empty(),
         &(built.len(), &compiled),
+    );
+}
+
+/// A small project of its own for full runs (a full run of the made-up project would run every crate, and wait for
+/// the one that waits): kit and good of tests\fixtures\made-up, whose tests pass, one of them slow; no page.
+fn small_project(top: &Path) {
+    let rust = top.join("rust");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("made-up");
+    let ours = testkit::project().join("rust");
+    files::make_folder(&rust).unwrap();
+    let workspace = "[workspace]\nmembers = [\"*\"]\nexclude = [\"target\"]\nresolver = \"3\"\n";
+    files::write_atomic(&rust.join("Cargo.toml"), workspace.as_bytes()).unwrap();
+    for name in ["rust-toolchain.toml", "rustfmt.toml"] {
+        files::copy_atomic(&ours.join(name), &rust.join(name), files::RETRIES).unwrap();
+    }
+    for (name, uses) in [("kit", ""), ("good", "\n[dev-dependencies]\nkit = { path = \"../kit\" }\n")] {
+        let dir = rust.join(name);
+        files::make_folder(&dir.join("src")).unwrap();
+        let manifest =
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n{uses}");
+        files::write_atomic(&dir.join("Cargo.toml"), manifest.as_bytes()).unwrap();
+        files::copy_atomic(&fixtures.join(format!("{name}.rs.txt")), &dir.join("src").join("lib.rs"), 0).unwrap();
+    }
+}
+
+#[test]
+fn the_slowest_and_every_test_s_time_after_a_full_run() {
+    let mut c = checks();
+    let top = session().folder("small project");
+    small_project(&top);
+    let (out, out_some) = (session().folder("logs p"), session().folder("logs q"));
+    let full = runner(&top, &["--out", out.to_str().unwrap()], &session().folder("tmp p"), &[]);
+    let some = runner(&top, &["--only", "good", "--out", out_some.to_str().unwrap()], &session().folder("tmp q"), &[]);
+    // (then a page whose packages aren't installed: a full run that fails, its temporary logs kept)
+    files::make_folder(&top.join("web")).unwrap();
+    files::write_atomic(&top.join("web").join("package.json"), b"{\"scripts\": {\"check\": \"svelte-check\"}}\n")
+        .unwrap();
+    let failed = runner(&top, &[], &session().folder("tmp r"), &[]);
+    let before_totals = |said: &Said| -> Vec<String> {
+        let n = said.lines.len();
+        said.lines[n.saturating_sub(4)..n.saturating_sub(2)].to_vec()
+    };
+    let times = files::read(&out.join("times.txt")).unwrap_or_default();
+    // (each line "<seconds> s  <part> <test>")
+    let rows: Vec<(f64, &str)> = times
+        .lines()
+        .filter_map(|l| l.split_once(" s  ").and_then(|(s, test)| s.trim().parse::<f64>().ok().map(|s| (s, test))))
+        .collect();
+    let timed: Vec<&str> = rows.iter().map(|(_, test)| *test).collect();
+    let slowest = before_totals(&full);
+    c.check(
+        "runner: after a full run (no --since, no --only) the slowest parts and tests are named just before the \
+         totals, and every test's time, the slowest first, is in times.txt when the logs are kept (--out, or the \
+         temporary logs of a run that failed); a run of some parts names none and writes no times.txt",
+        full.code == Some(0)
+            && full.last() == "All checks passed."
+            && slowest.len() == 2
+            && slowest[0].starts_with("The slowest parts: ")
+            && slowest[1].starts_with("The slowest tests: good tests::")
+            && timed.len() == 3
+            && ["good tests::one", "good tests::two", "good tests::slow_one"].iter().all(|t| timed.contains(t))
+            && rows.windows(2).all(|w| w[0].0 >= w[1].0)
+            && some.code == Some(0)
+            && !some.starts("The slowest")
+            && !out_some.join("times.txt").exists()
+            && failed.code == Some(1)
+            && before_totals(&failed).first().is_some_and(|l| l.starts_with("The slowest parts: "))
+            && failed.logs().join("times.txt").is_file(),
+        &(&times, &full.text, &some.text, &failed.text),
     );
 }
 
@@ -444,6 +526,8 @@ fn the_page_s_scripts_run_through_npm() {
          read into the summary",
         "runner: the e2e tests' plain-words checks reach the runner through the check log it names, and are counted \
          with their tests in the part's line and the totals",
+        "runner: each of the page's parts starts its script once a run: the e2e tests' script once for all of them \
+         (finding or building the test build they start is that script's)",
     ];
     if !on_path("npm.cmd") {
         c.skipped("npm isn't installed here (it comes with Node, from nodejs.org)", &names);
@@ -503,6 +587,11 @@ fn the_page_s_scripts_run_through_npm() {
         said.starts("ok   e2e: 2 checks in 2 tests (") && said.starts("2 checks, 9 tests, 3 parts, "),
         &said.text,
     );
+    let starts: Vec<usize> = ["check", "test", "e2e"]
+        .iter()
+        .map(|s| files::read(&web.join(format!("{s}.starts.txt"))).map_or(0, |t| t.lines().count()))
+        .collect();
+    c.check(names[2], starts == [1, 1, 1], &starts);
 }
 
 #[test]
@@ -532,9 +621,39 @@ fn wrong_command_lines_exit_with_2() {
         "runner: --list says which parts a run would run, and runs nothing",
         listed.code == Some(0)
             && listed.lines
-                == ["Parts to run: fmt, build, bad, docs, good, kit, leaves, lints, messy, slow, waits, clippy, \
-                     svelte-check, page, layout, e2e"],
+                == [
+                    "Parts to run: fmt, build, bad, docs, good, kit, leaves, lints, mains, messy, slow, waits, clippy, \
+                     svelte-check, page, layout, e2e",
+                ],
         &listed.text,
+    );
+}
+
+#[test]
+fn a_test_program_with_its_own_main() {
+    let mut c = checks();
+    let out = session().folder("logs o");
+    let said = runner(
+        made_up(),
+        &["--only", "mains", "--all", "--out", out.to_str().unwrap()],
+        &session().folder("tmp o"),
+        &[],
+    );
+    let failed = said.lines.iter().filter(|l| l.starts_with("FAIL mains: ")).collect::<Vec<_>>();
+    c.check(
+        "runner: a test program with its own main (harness = false) runs as cargo test runs it, with no options, and \
+         is judged by its exit code: one that ended with 0 passed (its checks counted), one that panicked is a FAIL \
+         line with its exit code, where its output is, and its panic's words",
+        failed.len() == 1
+            && failed[0]
+                .starts_with("FAIL mains: fails, a test program with its own main, ended with exit code 101 (see ")
+            && failed[0].ends_with("mains.fails.test.txt): an own main fails on purpose")
+            && files::read(&out.join("mains.fails.test.txt")).is_ok_and(|t| t.contains("an own main fails on purpose"))
+            && said.has("ok   made-up: its own main ran with no options")
+            && said.starts("1 check, 2 tests, 2 parts, ")
+            && said.last() == "1 check(s) failed."
+            && said.code == Some(1),
+        &said.text,
     );
 }
 
