@@ -46,6 +46,8 @@ tauri-plugin-dialog = "2.9.0"
 curves = { path = "curves" }
 base = { path = "base" }
 testkit = { path = "testkit" }
+eqset = { path = "eqset" }
+eqtext = { path = "eqtext" }
 
 # Every crate the plan names is listed before the crates that use it exist: not a fault to warn of. (Each crate's
 # Cargo.toml says [lints] workspace = true, or cargo warns that it doesn't take these.)
