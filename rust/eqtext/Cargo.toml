@@ -1,0 +1,19 @@
+[package]
+name = "eqtext"
+version = "0.1.0"
+edition = "2024"
+description = "AutoEQ Studio's EQ text: Equalizer APO's filter lines, EQ files read as APO plays them, a profile file's summary, and the loudness measure shared by the on/off hotkey and Listen"
+publish = false
+
+[dependencies]
+base = { workspace = true }
+curves = { workspace = true }
+regex = { workspace = true }
+serde = { workspace = true }
+ts-rs = { workspace = true }
+
+[dev-dependencies]
+testkit = { workspace = true }
+
+[lints]
+workspace = true
