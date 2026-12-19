@@ -12,3 +12,4 @@ testkit does (with std's own file calls, as a made-up crate can't use base).
 - `waits`: a test that starts a child and waits for ten minutes (ended by --timeout).
 - `leaves`: a test that starts a child and leaves it running.
 - `messy`: code that rustfmt would lay out differently; `lints`: code that clippy warns about.
+- `docs`: doc examples, one that passes and one that fails, and a ```text block that is no example.
