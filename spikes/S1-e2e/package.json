@@ -1,0 +1,14 @@
+{
+  "name": "s1-e2e-spike",
+  "private": true,
+  "type": "module",
+  "description": "Spike S1: the e2e driver (Playwright over WebView2's debugging port) tried on a Tauri test build",
+  "scripts": {
+    "build": "cargo build",
+    "test": "node --test e2e/",
+    "soak": "node e2e/soak.ts"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}
