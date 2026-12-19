@@ -1,0 +1,226 @@
+/* The controls in the demos' look: one class per kind of thing, as demos I and J name them (.btn, .combo, .textbox,
+   .check …), so a screen's markup can move in from a demo as it is, and lib\ui's components draw the same. Demo G's
+   rules: no boxes, a faint fill where one is needed and a stronger one under the pointer, the accent only for the
+   main action and what is on. Demo J's: windows, menus, tooltips, notices. */
+
+/* ---------------------------------------------------------------- buttons */
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: var(--ctl-h);
+  padding: 0 12px; font: inherit; font-weight: 500; color: var(--ink); background: var(--field); border: 0;
+  border-radius: var(--radius-ctl); white-space: nowrap; cursor: default; transition: background 0.15s, color 0.15s; }
+.btn:hover { background: var(--field-hover); }
+.btn:disabled { color: var(--disabled); background: var(--field-disabled); }
+/* the main action: one per card or window */
+.btn.accent { background: var(--accent); color: var(--on-accent); border-radius: 16px; padding: 0 16px; font-weight: 600; }
+.btn.accent:hover { background: var(--accent-hover); }
+.btn.accent:disabled { background: var(--accent-disabled); color: var(--on-accent-disabled); }
+/* demo I's quiet buttons: no fill until pointed at (laid over any row, so it shows on a chosen one too) */
+.btn.quiet { background: none; }
+.btn.quiet:hover { background: var(--field-hover); }
+.btn.quiet:active:not(:disabled) { background: var(--field); }
+.btn.quiet:disabled { background: none; }
+/* on: a pressed tool, a chosen version */
+.btn.pressed { background: var(--tint); color: var(--accent-text); }
+.btn.danger { color: var(--danger); }
+/* a symbol alone (its name is its tooltip): demo I's "Mixed" style for the small tools beside a field */
+.btn.icon-only { width: 32px; padding: 0; gap: 0; background: none; color: var(--ink2); }
+.btn.icon-only:hover { background: var(--field-hover); color: var(--ink); }
+.btn.icon-only.has-menu { width: 44px; }
+.btn.icon-only > svg.chev { margin-left: 3px; }
+.btn > svg.chev { width: 12px; height: 12px; margin-left: -2px; }
+
+/* ---------------------------------------------------------------- drop-down lists and text boxes */
+.combo { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; height: var(--ctl-h);
+  padding: 0 10px; color: var(--ink); background: var(--field); border: 0; border-radius: var(--radius-ctl);
+  white-space: nowrap; overflow: hidden; font: inherit; text-align: left; cursor: default; min-width: 0;
+  transition: background 0.15s, color 0.15s; }
+.combo:hover { background: var(--field-hover); }
+.combo > span { overflow: hidden; text-overflow: ellipsis; }
+.combo::after { content: ""; flex: none; width: 6px; height: 6px; margin: -4px 2px 0 0; border: solid var(--muted);
+  border-width: 0 1px 1px 0; transform: rotate(45deg); }
+.combo.placeholder { color: var(--muted); }
+.combo.open { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.combo[aria-disabled="true"] { color: var(--disabled); background: var(--field-disabled); }
+
+.textbox { display: inline-flex; align-items: center; height: var(--ctl-h); padding: 0 10px; color: var(--ink);
+  background: var(--field); border: 0; border-radius: var(--radius-ctl); white-space: nowrap; overflow: hidden;
+  font: inherit; outline: none; min-width: 0; }
+input.textbox { display: block; }
+.textbox:focus, .textbox:focus-within, .textbox.focus { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.textbox.bad, .textbox.bad:focus { box-shadow: inset 0 0 0 1.5px var(--err); }
+.textbox:disabled { color: var(--disabled); background: var(--field-disabled); }
+.textbox.center { justify-content: center; text-align: center; padding: 0 4px; font-weight: 500;
+  font-variant-numeric: tabular-nums; }
+.textbox.search { display: flex; gap: 8px; }
+.textbox.search > input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; background: none; outline: none; }
+.textbox > svg.i { width: 14px; height: 14px; color: var(--muted); }
+.textbox .clear { flex: none; display: grid; place-items: center; width: 18px; height: 18px; margin-right: -4px;
+  padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); }
+.textbox .clear:hover { background: var(--field-hover); color: var(--ink); }
+.textbox .clear > svg.i { width: 10px; height: 10px; }
+
+/* a number box: its two small arrows at its right */
+.numberbox { position: relative; display: inline-flex; }
+.numberbox > .textbox { width: 100%; padding-right: 26px; }
+.numberbox > .steps { position: absolute; right: 2px; top: 2px; bottom: 2px; display: grid; grid-template-rows: 1fr 1fr;
+  width: 20px; }
+.numberbox > .steps > button { display: grid; place-items: center; padding: 0; border: 0; border-radius: 4px;
+  background: none; color: var(--ink2); }
+.numberbox > .steps > button:hover { background: var(--field-hover); color: var(--ink); }
+.numberbox > .steps svg.i { width: 10px; height: 10px; }
+
+/* ---------------------------------------------------------------- tick boxes and round buttons */
+.check, .radio { display: inline-flex; align-items: center; gap: 8px; min-height: 26px; cursor: default; }
+.check input, .radio input { appearance: none; margin: 0; flex: none; width: 20px; height: 20px;
+  background: transparent; border: 1px solid var(--strong); }
+.check input { border-radius: 5px; }
+.check input:checked { border-color: var(--accent); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.2l3 3 6-6.4' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/20px no-repeat; }
+.check input:disabled, .radio input:disabled { opacity: 0.45; }
+.check:has(input:disabled), .radio:has(input:disabled) { color: var(--disabled); }
+.radio input { border-radius: 50%; }
+.radio input:checked { background: var(--on-accent); border: 5px solid var(--accent); }
+.radio .sub, .check .sub { display: block; font-size: 11.5px; line-height: 16px; color: var(--ink2); }
+@media (prefers-color-scheme: dark) {
+  .check input:checked { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M5.5 10.2l3 3 6-6.4' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); }
+}
+
+/* ---------------------------------------------------------------- small words */
+.tag { display: inline-flex; align-items: center; gap: 6px; color: var(--ink2); white-space: nowrap; }
+.tag + .tag::before { content: "·"; margin-right: 2px; color: var(--muted); }
+.default-tag { font-size: 11px; color: var(--muted); }
+.chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--field); color: var(--ink2);
+  white-space: nowrap; }
+.chip.quiet { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.chip.acc { background: var(--tint); color: var(--accent-text); }
+
+/* ---------------------------------------------------------------- tabs: the top bar's, and segments in one pill */
+.nav { display: flex; gap: 0; }
+.nav-item { position: relative; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 16px; border: 0;
+  background: none; color: var(--ink2); font: inherit; font-weight: 500; border-radius: 8px; white-space: nowrap;
+  cursor: default; transition: color 0.15s, background 0.15s; }
+.nav-item:hover, .nav-item.selected { color: var(--ink); }
+.nav-item.selected::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: -6px; height: 2px;
+  border-radius: 1px; background: var(--accent); }
+
+.tabs { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--subtle); }
+.tab { position: relative; display: flex; align-items: center; height: 28px; padding: 0 14px; border: 0; border-radius: 7px;
+  background: none; color: var(--ink2); font: inherit; font-weight: 500; white-space: nowrap; cursor: default; }
+.tab.selected { background: var(--field-hover); color: var(--ink); }
+.tab > i { font-style: normal; color: var(--muted); margin-left: 7px; }
+.tab.selected > i { color: inherit; opacity: 0.7; }
+.tabs.small .tab { padding: 0 12px; }
+
+/* ---------------------------------------------------------------- a fold: its title is the button */
+.fold > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: var(--ctl-h);
+  cursor: default; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary > svg.chev { width: 12px; height: 12px; transition: transform 0.1s; }
+.fold[open] > summary > svg.chev { transform: rotate(90deg); }
+.fold > summary > .strong { margin-right: 16px; }
+.fold .when-open { display: none; }
+.fold[open] .when-open { display: inline-flex; }
+.fold[open] .when-closed { display: none; }
+
+/* ---------------------------------------------------------------- lists and tables */
+.list-row { position: relative; display: grid; grid-template-columns: 7px 1fr; column-gap: 9px; align-items: center;
+  padding: 10px 12px; border-radius: 8px; cursor: default; transition: background 0.15s; }
+.list-row:hover { background: var(--subtle); }
+.list-row.selected { background: var(--tint); }
+.list-row .name { line-height: 18px; font-weight: 500; }
+.list-row .sub { grid-column: 2; font-size: 11.5px; line-height: 16px; color: var(--ink2); }
+
+.table { width: 100%; border-collapse: separate; border-spacing: 0; }
+.table th { text-align: left; height: 32px; padding: 0 8px; border-bottom: 1px solid var(--line); color: var(--muted);
+  font-size: 11.5px; font-weight: 500; white-space: nowrap; }
+.table td { height: 46px; padding: 0 8px; white-space: nowrap; }
+.table td.num, .table th.num { text-align: right; font-variant-numeric: tabular-nums; }
+.table tbody tr:hover td { background: var(--subtle); }
+.table tbody tr.selected td { background: var(--tint); }
+.table tbody td:first-child { border-radius: 8px 0 0 8px; }
+.table tbody td:last-child { border-radius: 0 8px 8px 0; }
+
+/* the one gray line in the middle of an empty list or table */
+.has-empty { position: relative; }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 0 16px; color: var(--muted);
+  text-align: center; pointer-events: none; }
+
+/* ---------------------------------------------------------------- the warning bar */
+.infobar { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-radius: 8px;
+  background: var(--warn-bg); color: var(--ink); }
+.infobar > svg.i { color: var(--warn); }
+.infobar > p { flex: 1; }
+.infobar > .btn { flex: none; }
+
+/* ---------------------------------------------------------------- progress, switches, sliders */
+.progress { display: block; height: 3px; border-radius: 2px; background: var(--track); overflow: hidden; }
+.progress > span { display: block; height: 100%; background: var(--accent); }
+.switch { width: 32px; height: 18px; border-radius: 9px; background: var(--track); position: relative; flex: none; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%;
+  background: var(--ink2); }
+.switch.on { background: var(--accent); }
+.switch.on::after { left: 17px; background: var(--on-accent); }
+/* a slider: neutral, so the accent means "on" and nothing else (demo G); --v is its value in % */
+input.slider { appearance: none; height: 20px; margin: 0; background: none; --v: 50%; }
+input.slider::-webkit-slider-runnable-track { height: 3px; border-radius: 2px;
+  background: linear-gradient(to right, var(--ink) var(--v), var(--track) var(--v)); }
+input.slider::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; margin-top: -5.5px; border-radius: 50%;
+  background: var(--thumb); }
+
+/* ---------------------------------------------------------------- what floats over the page (demo J) */
+/* (each is in the page's top layer, as a popover: never cut by the part it opens from) */
+.menu { position: fixed; inset: auto; margin: 0; padding: 5px; min-width: 190px; overflow: visible; color: var(--ink);
+  background: var(--menu); border: 1px solid var(--line); border-radius: var(--radius-pop); box-shadow: var(--shadow-menu);
+  font: inherit; outline: none; }
+.menu .rows { overflow-y: auto; overscroll-behavior: contain; }
+.mi { display: flex; align-items: center; gap: 18px; height: 32px; padding: 0 12px; border-radius: var(--radius-row);
+  white-space: nowrap; cursor: default; }
+.mi > .grow { overflow: hidden; text-overflow: ellipsis; }
+.mi.active { background: var(--subtle-hover); }
+.mi.selected { color: var(--accent-text); }
+.mi.strong { font-weight: 600; }
+/* gray words in a menu (a note that can't be chosen, a state, a hotkey, "No results", the search box's placeholder):
+   the secondary words' colour, which keeps 4.5:1 on the menu (demo J's lighter gray had 3.9:1 in light) */
+.mi.head { color: var(--ink2); font-size: 12px; height: 26px; }
+.mi.disabled { color: var(--disabled); }
+.mi.danger { color: var(--danger); }
+.mi > .end { color: var(--ink2); font-size: 12px; display: inline-flex; align-items: center; }
+.mi > .end > svg.i { width: 11px; height: 11px; }
+.mi.selected > .end { color: var(--accent-text); }
+.mi > .end > svg.tick { width: 13px; height: 13px; }
+.mi > .end > .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.mi.none { color: var(--ink2); justify-content: center; }
+.menu ::placeholder, .menu .textbox > svg.i, .menu .textbox .clear { color: var(--ink2); }
+.msep { height: 1px; background: var(--line); margin: 5px 8px; }
+
+.tip { position: fixed; inset: auto; margin: 0; max-width: 380px; padding: 5px 10px; overflow: visible;
+  font: 12px/1.5 var(--font); color: var(--ink); white-space: pre-line; background: var(--menu);
+  border: 1px solid var(--line); border-radius: 6px; box-shadow: var(--shadow-tip); pointer-events: none; }
+
+.notice { position: fixed; inset: auto; margin: 0; display: flex; align-items: center; gap: 10px; padding: 8px 8px 8px 14px;
+  overflow: visible; color: var(--ink); font: inherit; background: var(--menu); border: 1px solid var(--line);
+  border-radius: var(--radius-pop); box-shadow: var(--shadow-notice); }
+
+/* a window's frame as demo J draws it (the dialogs), its band, and its last row */
+.win { display: flex; flex-direction: column; max-width: 100%; overflow: hidden; color: var(--ink); background: var(--bg);
+  border: 1px solid var(--line); border-radius: var(--radius-pop); box-shadow: var(--shadow-window); }
+.win-bar { display: flex; align-items: center; height: 40px; padding: 0 6px 0 18px; flex: none; }
+.win-title { flex: 1; font-weight: 600; }
+.win-x { width: 36px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: var(--ink2); }
+.win-x:hover { background: var(--field-hover); color: var(--ink); }
+.win-x > svg.i { width: 12px; height: 12px; }
+.win-body { flex: 1; min-height: 0; padding: 6px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
+.win.dialog .win-body { padding-top: 2px; }
+.win-foot { display: flex; gap: 8px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--line); flex: none; }
+
+/* ---------------------------------------------------------------- Windows' contrast themes */
+@media (forced-colors: active) {
+  /* (what is on, drawn in Windows' highlight colours: the engine would fill it as the window) */
+  .btn.accent, .btn.pressed, .tab.selected, .list-row.selected, .table tbody tr.selected td, .mi.active,
+  .check input:checked, .radio input:checked, .switch.on, .progress > span {
+    forced-color-adjust: none; background-color: Highlight; color: HighlightText; border-color: Highlight; }
+  .radio input:checked { background-color: HighlightText; }
+  .nav-item.selected::after { forced-color-adjust: none; background: Highlight; }
+  .btn, .combo, .textbox, .tabs, .chip { border: 1px solid ButtonText; }
+  .textbox:focus, .textbox:focus-within, .combo.open { outline: 2px solid Highlight; }
+  .textbox.bad { outline: 2px solid CanvasText; outline-style: dashed; }
+}

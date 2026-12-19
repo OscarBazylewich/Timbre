@@ -1,0 +1,192 @@
+/* The colours and sizes of the whole page, by name. From demos I and J (cards-2026-12-10\demos): their first
+   :root and html.dark blocks (theme_tokens.py's colours), the "Demo G" block over them (near-white and near-black,
+   see-through fills, hairlines, Poppins) and the Lavender palette over that (the owner's choice, 2026-12-14), here
+   as one block per look. Light and dark follow Windows' app mode (prefers-color-scheme); Windows' contrast themes
+   take Windows' own colours (forced-colors). No accent of Windows': Lavender only (T12).
+   Changed from the demos, so all text keeps 4.5:1 on what it sits on (tests\theme\tokens.test.ts): --muted one step
+   darker in light (#6c6c75) and lighter in dark (#80808a), for a box's gray placeholder; --danger a shade darker in
+   light; and gray words in menus take --ink2 (controls.css). */
+
+:root {
+  color-scheme: light;
+  --bg: #fafafa;
+  --card: transparent;
+  --menu: color-mix(in oklab, #fafafa 92%, rgb(0 0 0));
+  --ink: #17171a;
+  --ink2: #56565e;
+  --muted: #6b6b74;
+  --disabled: #a5a5ad;
+  --line: rgb(0 0 0 / 0.09);
+  --stroke: rgb(0 0 0 / 0.09);
+  --stroke-bottom: rgb(0 0 0 / 0.09);
+  --strong: color-mix(in oklab, #6c6c75 55%, #fafafa);
+  --field: rgb(0 0 0 / 0.05);
+  --field-hover: rgb(0 0 0 / 0.09);
+  --field-disabled: rgb(0 0 0 / 0.03);
+  --subtle: rgb(0 0 0 / 0.05);
+  --subtle-hover: rgb(0 0 0 / 0.08);
+  --check-fill: transparent;
+  --thumb: #17171a;
+  --track: rgb(0 0 0 / 0.14);
+  --scroll: rgb(0 0 0 / 0.25);
+  --warn: #9d5d00;
+  --warn-bg: #fff4ce;
+  --err: #c42b1c;
+  --good: #0f7b0f;
+  --pill: #dff6dd;
+  --accent: #6d3fc4;
+  --on-accent: #ffffff;
+  --accent-hover: color-mix(in oklab, #6d3fc4 86%, #17171a);
+  --accent-bottom: #6d3fc4;
+  --accent-text: #5a31a8;
+  --accent-disabled: #c5c5c5;
+  --on-accent-disabled: #ffffff;
+  /* (a chosen row, a pressed button: the accent laid over what is under it) */
+  --tint: color-mix(in oklab, var(--accent) 14%, transparent);
+  --subtle-sel: var(--tint);
+  --accent-soft: var(--tint);
+  /* (demo J: Delete's words, in a dialog's band and in a menu; demo J's #b3263a a shade darker, for 4.5:1 on a
+     menu's row pointed at) */
+  --danger: #a72336;
+
+  /* the graph: Lavender's own set, never the accent; c3, c5, c4 the app's extra curves (previews, EQs to compare),
+     which the demos have none of */
+  --g-meas: #b36b00;
+  --g-tgt: #56565e;
+  --g-with: #6250d6;
+  --g-eq: #c2457a;
+  --g-c3: #57811b;
+  --g-c5: #9373c0;
+  --g-c4: #13a10e;
+  --g-grid: rgb(0 0 0 / 0.07);
+  --g-minor: rgb(0 0 0 / 0.035);
+  --g-axis: rgb(0 0 0 / 0.16);
+  --g-band: rgb(0 0 0 / 0.04);
+
+  /* the focus ring's two lines (theme\focus.css) */
+  --focus-outer: var(--ink);
+  --focus-inner: var(--bg);
+
+  /* shadows of what floats over the page (demo J) */
+  --shadow-window: 0 18px 50px rgb(0 0 0 / 0.45);
+  --shadow-menu: 0 12px 32px rgb(0 0 0 / 0.45);
+  --shadow-notice: 0 10px 28px rgb(0 0 0 / 0.45);
+  --shadow-tip: 0 6px 18px rgb(0 0 0 / 0.4);
+
+  /* sizes (px): the spacing scale, the page's gutter, the gaps between sections and their parts */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --page-pad: 28px;
+  --sect-gap: 44px;
+  --part-gap: 16px;
+  --radius-card: 8px;
+  --radius-ctl: 8px;
+  --radius-pop: 10px;
+  --radius-row: 6px;
+  --ctl-h: 32px;
+  --label-w: 132px;
+  --panel: 328px;
+  --font: Poppins, "Segoe UI", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --bg: #0a0a0b;
+    --menu: color-mix(in oklab, #0a0a0b 92%, rgb(255 255 255));
+    --ink: #ececef;
+    --ink2: #a0a0a9;
+    --muted: #81818b;
+    --disabled: #5a5a63;
+    --line: rgb(255 255 255 / 0.07);
+    --stroke: rgb(255 255 255 / 0.07);
+    --stroke-bottom: rgb(255 255 255 / 0.07);
+    --strong: color-mix(in oklab, #80808a 55%, #0a0a0b);
+    --field: rgb(255 255 255 / 0.06);
+    --field-hover: rgb(255 255 255 / 0.1);
+    --field-disabled: rgb(255 255 255 / 0.03);
+    --subtle: rgb(255 255 255 / 0.05);
+    --subtle-hover: rgb(255 255 255 / 0.08);
+    --thumb: #ececef;
+    --track: rgb(255 255 255 / 0.13);
+    --scroll: rgb(255 255 255 / 0.2);
+    --warn: #fce100;
+    --warn-bg: #433519;
+    --err: #ff99a4;
+    --good: #6ccb5f;
+    --pill: #393d1b;
+    --accent: #c9a4ff;
+    --on-accent: #1a0f2e;
+    --accent-hover: color-mix(in oklab, #c9a4ff 86%, #ececef);
+    --accent-bottom: #c9a4ff;
+    --accent-text: #dcc4ff;
+    --accent-disabled: #434343;
+    --on-accent-disabled: #a7a7a7;
+    --tint: color-mix(in oklab, var(--accent) 17%, transparent);
+    --danger: #e8697a;
+
+    --g-meas: #c98500;
+    --g-tgt: #a0a0a9;
+    --g-with: #9085e9;
+    --g-eq: #d55181;
+    --g-c3: #6e9a38;
+    --g-c5: #a080ce;
+    --g-c4: #2caf26;
+    --g-grid: rgb(255 255 255 / 0.06);
+    --g-minor: rgb(255 255 255 / 0.03);
+    --g-axis: rgb(255 255 255 / 0.14);
+    --g-band: rgb(255 255 255 / 0.035);
+  }
+}
+
+/* Windows' contrast themes: every colour Windows' own (window, text, highlight, link, gray text, button face). The
+   engine forces most colours by itself; these reach what it leaves alone (what is drawn with
+   forced-color-adjust: none, controls.css). */
+@media (forced-colors: active) {
+  :root {
+    --bg: Canvas;
+    --card: Canvas;
+    --menu: Canvas;
+    --ink: CanvasText;
+    --ink2: CanvasText;
+    --muted: GrayText;
+    --disabled: GrayText;
+    --line: CanvasText;
+    --stroke: CanvasText;
+    --stroke-bottom: CanvasText;
+    --strong: CanvasText;
+    --field: Field;
+    --field-hover: Field;
+    --field-disabled: Canvas;
+    --subtle: Canvas;
+    --subtle-hover: Canvas;
+    --check-fill: Canvas;
+    --thumb: CanvasText;
+    --track: GrayText;
+    --scroll: CanvasText;
+    --warn: CanvasText;
+    --warn-bg: Canvas;
+    --err: CanvasText;
+    --good: CanvasText;
+    --pill: Canvas;
+    --accent: Highlight;
+    --on-accent: HighlightText;
+    --accent-hover: Highlight;
+    --accent-bottom: Highlight;
+    --accent-text: LinkText;
+    --accent-disabled: GrayText;
+    --on-accent-disabled: Canvas;
+    --tint: Highlight;
+    --danger: CanvasText;
+    --focus-outer: CanvasText;
+    --focus-inner: Canvas;
+    --shadow-window: none;
+    --shadow-menu: none;
+    --shadow-notice: none;
+    --shadow-tip: none;
+  }
+}

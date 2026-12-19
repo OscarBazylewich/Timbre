@@ -1,0 +1,76 @@
+import { defineConfig } from "vitest/config";
+import type { BrowserCommand } from "vitest/node";
+import { svelte } from "@sveltejs/vite-plugin-svelte";
+import { svelteTesting } from "@testing-library/svelte/vite";
+import { playwright } from "@vitest/browser-playwright";
+
+// The layout tests' own commands, run by Playwright beside the page: Windows' app mode and its contrast themes
+// stood in for by the engine's media emulation (Windows' own settings are never changed).
+const colorScheme: BrowserCommand<["light" | "dark"]> = async (ctx, scheme) => {
+  await ctx.page.emulateMedia({ colorScheme: scheme });
+};
+const forcedColors: BrowserCommand<[boolean]> = async (ctx, on) => {
+  await ctx.page.emulateMedia({ forcedColors: on ? "active" : "none" });
+};
+const reducedMotion: BrowserCommand<[boolean]> = async (ctx, on) => {
+  await ctx.page.emulateMedia({ reducedMotion: on ? "reduce" : "no-preference" });
+};
+// (the pointer held down on an element, for what a control looks like while pressed, then let go)
+const holdPointer: BrowserCommand<[string]> = async (ctx, selector) => {
+  const box = await ctx.iframe.locator(selector).first().boundingBox();
+  if (!box) throw new Error(`nothing shows at ${selector}`);
+  await ctx.page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await ctx.page.mouse.down();
+};
+const releasePointer: BrowserCommand<[]> = async (ctx) => {
+  await ctx.page.mouse.up();
+};
+// (the pointer off the page: nothing pointed at, as a test begins)
+const pointerAway: BrowserCommand<[]> = async (ctx) => {
+  await ctx.page.mouse.move(10000, 10000);
+};
+
+export default defineConfig({
+  plugins: [svelte()],
+  clearScreen: false,
+  // (Tauri's devUrl points here: rust\app\tauri.conf.json)
+  server: { strictPort: true, port: 5199, host: "127.0.0.1" },
+  build: { target: "es2022", outDir: "dist", emptyOutDir: true },
+  test: {
+    projects: [
+      {
+        extends: true,
+        plugins: [svelteTesting()],
+        test: {
+          name: "page",
+          environment: "jsdom",
+          include: ["tests/**/*.test.ts"],
+          exclude: ["tests/layout/**", "tests/e2e/**"],
+          // (the theme's sheets read as text by its tests: Vitest leaves CSS out by default)
+          css: { include: [/src[\\/]theme[\\/].+\.css/] },
+        },
+      },
+      {
+        extends: true,
+        // (Svelte's own build for the page is the engine's: testing-library's plugin would set the resolve
+        // conditions to none here)
+        plugins: [svelteTesting({ resolveBrowser: false })],
+        test: {
+          name: "layout",
+          include: ["tests/layout/**/*.test.ts"],
+          setupFiles: ["tests/layout/setup.ts"],
+          browser: {
+            enabled: true,
+            headless: true,
+            // (Edge, already on every Windows PC: Playwright downloads no browser of its own)
+            provider: playwright({ launchOptions: { channel: "msedge" } }),
+            instances: [{ browser: "chromium" }],
+            viewport: { width: 1040, height: 760 },
+            commands: { colorScheme, forcedColors, reducedMotion, holdPointer, releasePointer, pointerAway },
+            screenshotFailures: false,
+          },
+        },
+      },
+    ],
+  },
+});

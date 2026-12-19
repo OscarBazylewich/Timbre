@@ -1,0 +1,7 @@
+/* The focus ring, while the keyboard is used (:focus-visible): 2 px in the text's colour, 3 px out from the control.
+   A first version; G4b makes it follow the focus frame's rules (GH-R01 to 10) as S2 measured WebView2's. A text box
+   shows its own focus (controls.css). */
+
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--focus-outer); outline-offset: 3px; }
+.textbox:focus-visible, .textbox :focus-visible, .menu:focus-visible, [role="listbox"]:focus-visible { outline: none; }
