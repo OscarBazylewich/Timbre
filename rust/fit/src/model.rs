@@ -40,7 +40,7 @@ impl<'a> Model<'a> {
     }
 
     /// Each filter's dB on the fit's frequencies (the scored range, then above it), filter after filter.
-    fn gains(&self, x: &[f64]) -> Vec<f64> {
+    pub(crate) fn gains(&self, x: &[f64]) -> Vec<f64> {
         let w = self.data.phi.len();
         let mut g = vec![0.0; self.kinds.len() * w];
         for ((kind, p), row) in self.kinds.iter().zip(x.as_chunks::<3>().0).zip(g.chunks_exact_mut(w)) {
@@ -72,7 +72,7 @@ impl<'a> Model<'a> {
 
     /// The Jacobian at x from its filters' dB (engines._jacobian): one finite-difference step of each parameter
     /// (h = √ε·max(1, |x|), SciPy's "2-point" size), filter by filter, as only a filter's own parameters move it.
-    fn jacobian(&self, x: &[f64], g: &[f64]) -> DMatrix<f64> {
+    pub(crate) fn jacobian(&self, x: &[f64], g: &[f64]) -> DMatrix<f64> {
         let (n, nb, w) = (self.kinds.len(), self.data.nb(), self.data.phi.len());
         let na = w - nb;
         let rows = 2 * nb + n + usize::from(na > 0);

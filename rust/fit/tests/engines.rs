@@ -2,15 +2,15 @@
 //! Python name): a filter's own response against known values and the textbook curve, split filters merged within
 //! the gain limit, a shelf's Q, the fits counted, a failed fit stopping the others, a fall-off at 20 kHz followed, a
 //! device's limits kept. Then the fit's own checks: every count a result, a start with no room passed over, a stop
-//! read at every step, the fast method.
+//! read at every step, a task's end told also when it fails or stops, the fast method.
 //!
 //! The curves are the app's sample target and device as Calculate loads them (fit.json's curves, recorded from
 //! python-final). Fits run on testkit::max_workers() threads.
 
 use std::cell::Cell;
 use std::path::Path;
-use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
 use base::pyjson::Value;
@@ -333,6 +333,67 @@ fn a_stop_is_read_at_every_step() {
         "a run asked to stop ends at its fits' next least-squares step, with no results",
         got == Err(FitError::Stopped) && took.is_some_and(|t| t < testkit::seconds(0.1)),
         &(got.as_ref().err(), took),
+    );
+}
+
+/// A task's watch that ends it with a panic before its 3rd count, as a fit that fails, noting the end it is told of.
+struct BreaksAndEnds<'a> {
+    ended: &'a Mutex<Vec<usize>>,
+}
+
+impl Watch for BreaksAndEnds<'_> {
+    fn go_on(&mut self, n: usize) -> bool {
+        assert!(n < 3, "broken fit");
+        true
+    }
+
+    fn ended(&mut self, fitted: usize) {
+        self.ended.lock().unwrap_or_else(|e| e.into_inner()).push(fitted);
+    }
+}
+
+/// A task's watch that asks it to stop once it has fitted a count, noting the end it is told of.
+struct StopsAndEnds<'a> {
+    fitted: usize,
+    ended: &'a Mutex<Vec<usize>>,
+}
+
+impl Watch for StopsAndEnds<'_> {
+    fn stopped(&self) -> bool {
+        self.fitted >= 1
+    }
+
+    fn fitted(&mut self, _n: usize) {
+        self.fitted += 1;
+    }
+
+    fn ended(&mut self, fitted: usize) {
+        self.ended.lock().unwrap_or_else(|e| e.into_inner()).push(fitted);
+    }
+}
+
+#[test]
+fn a_task_ends_also_when_it_fails_or_stops() {
+    // (the run around a task counts what each task fitted when it ends, for the progress bar: a task that fails, by a
+    // panic of the code, or is stopped still tells its end, with the fits it made)
+    let mut c = checks();
+    let data = sample_data([20.0, 10000.0]);
+    let task = [sample_task(4, 0.003)];
+    let ended = Mutex::new(Vec::new());
+    let got = grow_all(&data, &task, Method::Scipy, 1, |_| BreaksAndEnds { ended: &ended });
+    let told = ended.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    c.check(
+        "a task that fails (a panic before its 3rd count) still tells its end, with the 2 fits it made",
+        got == Err(FitError::Failed("broken fit".to_owned())) && told == [2],
+        &(got.as_ref().err(), told),
+    );
+    let ended = Mutex::new(Vec::new());
+    let got = grow_all(&data, &task, Method::Scipy, 1, |_| StopsAndEnds { fitted: 0, ended: &ended });
+    let told = ended.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    c.check(
+        "a task stopped after its first count tells its end, with the 1 fit it made",
+        got == Err(FitError::Stopped) && told == [1],
+        &(got.as_ref().err(), told),
     );
 }
 

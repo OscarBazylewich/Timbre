@@ -10,12 +10,14 @@
 //! helping), and at any least-squares step (Cancel, or another task failed).
 
 use std::collections::BTreeMap;
+use std::ops::Range;
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use curves::Filter;
 
 use crate::data::FitData;
 use crate::fast::FastModel;
-use crate::lsq::{Fitter, Halt, least_squares};
+use crate::lsq::{Fitter, Halt, Solution, least_squares};
 use crate::model::{self, Model};
 use crate::numpy::{self, sign};
 use crate::params::{bounds, params_to_filters};
@@ -99,7 +101,8 @@ pub trait Watch {
     fn kept(&mut self, _n: usize, _filters: &[Filter]) -> bool {
         true
     }
-    /// The task's end, with the number of fits it made (also when it was stopped or failed).
+    /// The task's end, with the number of fits it made (also when it was stopped or failed: a task that panics, a
+    /// fault of the code, ends here before its panic goes on).
     fn ended(&mut self, _fitted: usize) {}
 }
 
@@ -111,9 +114,9 @@ impl Watch for Every {}
 /// The task grown: its counts' filters. Err only when the watch stopped it.
 pub fn grow(data: &FitData, task: &Task, method: Method, watch: &mut dyn Watch) -> Result<ByCount, FitError> {
     let mut fitted = 0;
-    let out = grow_counted(data, task, method, watch, &mut fitted);
+    let out = catch_unwind(AssertUnwindSafe(|| grow_counted(data, task, method, watch, &mut fitted)));
     watch.ended(fitted);
-    out
+    out.unwrap_or_else(|panic| resume_unwind(panic))
 }
 
 fn grow_counted(
@@ -123,42 +126,17 @@ fn grow_counted(
     watch: &mut dyn Watch,
     fitted: &mut usize,
 ) -> Result<ByCount, FitError> {
-    let fb = &data.fb;
     let mut out = ByCount::new();
     let Some(&top) = task.counts.iter().max() else { return Ok(out) };
-    let lows = usize::from(task.shelves.low);
-    let highs = usize::from(task.shelves.high);
-    // (the shelves' parameters as they start; then as each fit leaves them)
-    let mut low: Vec<f64> = if task.shelves.low { vec![105f64.log10(), 0.0, 0.7f64.ln()] } else { Vec::new() };
-    let mut high: Vec<f64> = if task.shelves.high { vec![10000f64.log10(), 0.0, 0.7f64.ln()] } else { Vec::new() };
-    let mut peaks: Vec<f64> = Vec::new();
-    let within = start_range(fb, task);
-    let windows = third_octave(fb);
-    let method = if lows + highs > 0 { Method::Scipy } else { method };
+    let mut growing = Growing::new(data, task, method);
     for n in 1..=top {
         if !watch.go_on(n) {
             break;
         }
-        let kinds = kinds(lows, n, highs);
-        let (lb, ub, scale) = bounds(&kinds, task);
-        let before: Vec<f64> = [&low[..], &peaks, &high].concat();
-        let err = if before.is_empty() {
-            data.d0.clone()
-        } else {
-            model::error(data, &kinds_before(lows, n, highs), &before)
-        };
-        let sm = smoothed(&windows, &err);
-        let mut best: Option<crate::lsq::Solution> = None;
-        for i in places(fb, &sm, &within, method.tries()) {
-            let (fc, gain, q) = new_filter(fb, &sm, i, task);
-            let start: Vec<f64> = [&low[..], &peaks, &[fc, gain, q], &high].concat();
-            let x0: Vec<f64> = (0..start.len()).map(|k| start[k].max(lb[k] + 1e-9).min(ub[k] - 1e-9)).collect();
-            let mut fitter: Box<dyn Fitter> = match method {
-                Method::Scipy => Box::new(Model::new(data, &kinds, task.fight)),
-                Method::Fast => Box::new(FastModel::new(data, n, task.fight)),
-            };
-            let stop = || watch.stopped();
-            match least_squares(&mut *fitter, &x0, &lb, &ub, &scale, GROW_NFEV, method.tol(), &stop) {
+        let count = growing.count(n);
+        let mut best: Option<Solution> = None;
+        for x0 in growing.starts(&count) {
+            match growing.fit(&count, &x0, &|| watch.stopped()) {
                 Ok(s) => {
                     if s.cost.is_finite() && best.as_ref().is_none_or(|b| s.cost < b.cost) {
                         best = Some(s);
@@ -170,15 +148,13 @@ fn grow_counted(
             }
         }
         let Some(best) = best else { break };
-        low = best.x[..3 * lows].to_vec();
-        peaks = best.x[3 * lows..3 * (lows + n)].to_vec();
-        high = best.x[3 * (lows + n)..].to_vec();
+        growing.take(&count, &best.x);
         *fitted += 1;
         watch.fitted(n);
         if !task.counts.contains(&n) {
             continue;
         }
-        let filters = params_to_filters(&kinds, &best.x, Some(&lb), Some(&ub));
+        let filters = params_to_filters(&count.kinds, &best.x, Some(&count.lb), Some(&count.ub));
         let go_on = watch.kept(n, &filters);
         out.insert(n, filters);
         if !go_on {
@@ -188,14 +164,98 @@ fn grow_counted(
     Ok(out)
 }
 
-/// The types of a fit of n peaking filters with these shelves: the low shelf first, the high one last.
-fn kinds(lows: usize, n: usize, highs: usize) -> Vec<Kind> {
-    [vec![Kind::LowShelf; lows], vec![Kind::Peak; n], vec![Kind::HighShelf; highs]].concat()
+/// The fit of n peaking filters: their types with the task's shelves (the low shelf first, the high one last), and
+/// the parameters' bounds and scales.
+pub(crate) struct Count {
+    pub n: usize,
+    pub kinds: Vec<Kind>,
+    pub lb: Vec<f64>,
+    pub ub: Vec<f64>,
+    pub scale: Vec<f64>,
 }
 
-/// The types of the filters before the n-th peaking filter.
-fn kinds_before(lows: usize, n: usize, highs: usize) -> Vec<Kind> {
-    kinds(lows, n - 1, highs)
+/// A task as it grows: what each of its fits starts from.
+pub(crate) struct Growing<'a> {
+    data: &'a FitData,
+    task: &'a Task,
+    method: Method,
+    lows: usize,
+    highs: usize,
+    /// Where a new filter may start, and the third of an octave the error is averaged over around each frequency.
+    within: Vec<bool>,
+    windows: Vec<(Range<usize>, f64)>,
+    /// The shelves' and the peaking filters' parameters as the last fit left them.
+    low: Vec<f64>,
+    peaks: Vec<f64>,
+    high: Vec<f64>,
+}
+
+impl<'a> Growing<'a> {
+    /// The task before its first fit: no peaking filter yet, the shelves at their starts.
+    pub(crate) fn new(data: &'a FitData, task: &'a Task, method: Method) -> Growing<'a> {
+        let (lows, highs) = (usize::from(task.shelves.low), usize::from(task.shelves.high));
+        Growing {
+            data,
+            task,
+            method: if lows + highs > 0 { Method::Scipy } else { method },
+            lows,
+            highs,
+            within: start_range(&data.fb, task),
+            windows: third_octave(&data.fb),
+            low: if task.shelves.low { vec![105f64.log10(), 0.0, 0.7f64.ln()] } else { Vec::new() },
+            peaks: Vec::new(),
+            high: if task.shelves.high { vec![10000f64.log10(), 0.0, 0.7f64.ln()] } else { Vec::new() },
+        }
+    }
+
+    /// The fit of n peaking filters with the task's shelves.
+    pub(crate) fn count(&self, n: usize) -> Count {
+        let kinds = self.kinds(n);
+        let (lb, ub, scale) = bounds(&kinds, self.task);
+        Count { n, kinds, lb, ub, scale }
+    }
+
+    fn kinds(&self, n: usize) -> Vec<Kind> {
+        [vec![Kind::LowShelf; self.lows], vec![Kind::Peak; n], vec![Kind::HighShelf; self.highs]].concat()
+    }
+
+    /// The count's starts, one for each place tried: the filters as the fit before left them and the new one at its
+    /// place, each parameter within its bounds by 1e-9.
+    pub(crate) fn starts(&self, count: &Count) -> Vec<Vec<f64>> {
+        let fb = &self.data.fb;
+        let before: Vec<f64> = [&self.low[..], &self.peaks, &self.high].concat();
+        let err = if before.is_empty() {
+            self.data.d0.clone()
+        } else {
+            model::error(self.data, &self.kinds(count.n - 1), &before)
+        };
+        let sm = smoothed(&self.windows, &err);
+        places(fb, &sm, &self.within, self.method.tries())
+            .into_iter()
+            .map(|i| {
+                let (fc, gain, q) = new_filter(fb, &sm, i, self.task);
+                let start: Vec<f64> = [&self.low[..], &self.peaks, &[fc, gain, q], &self.high].concat();
+                (0..start.len()).map(|k| start[k].max(count.lb[k] + 1e-9).min(count.ub[k] - 1e-9)).collect()
+            })
+            .collect()
+    }
+
+    /// One fit of the count from x0 (GROW_NFEV residuals at most), `stop` read before every least-squares step.
+    pub(crate) fn fit(&self, count: &Count, x0: &[f64], stop: &dyn Fn() -> bool) -> Result<Solution, Halt> {
+        let mut fitter: Box<dyn Fitter> = match self.method {
+            Method::Scipy => Box::new(Model::new(self.data, &count.kinds, self.task.fight)),
+            Method::Fast => Box::new(FastModel::new(self.data, count.n, self.task.fight)),
+        };
+        least_squares(&mut *fitter, x0, &count.lb, &count.ub, &count.scale, GROW_NFEV, self.method.tol(), stop)
+    }
+
+    /// The count's fit kept: what the next count starts from.
+    pub(crate) fn take(&mut self, count: &Count, x: &[f64]) {
+        let (lows, n) = (self.lows, count.n);
+        self.low = x[..3 * lows].to_vec();
+        self.peaks = x[3 * lows..3 * (lows + n)].to_vec();
+        self.high = x[3 * (lows + n)..].to_vec();
+    }
 }
 
 /// Where a new filter may start: the scored range's frequencies within Filters from–to and at most 16 kHz; all of
@@ -208,7 +268,7 @@ fn start_range(fb: &[f64], task: &Task) -> Vec<bool> {
 /// For each frequency of the scored range, the frequencies within a sixth of an octave of it, and 1 / their number
 /// (engines._third_octave: each row of the matrix that averages over a third of an octave). The frequencies rise, so
 /// each row's are the ones next to it.
-fn third_octave(fb: &[f64]) -> Vec<(std::ops::Range<usize>, f64)> {
+fn third_octave(fb: &[f64]) -> Vec<(Range<usize>, f64)> {
     let near = |i: usize, j: usize| (fb[j] / fb[i]).log2().abs() <= 1.0 / 6.0;
     (0..fb.len())
         .map(|i| {
@@ -225,7 +285,7 @@ fn third_octave(fb: &[f64]) -> Vec<(std::ops::Range<usize>, f64)> {
 }
 
 /// The error averaged over a third of an octave around each frequency (third_octave's matrix times the error).
-fn smoothed(windows: &[(std::ops::Range<usize>, f64)], err: &[f64]) -> Vec<f64> {
+fn smoothed(windows: &[(Range<usize>, f64)], err: &[f64]) -> Vec<f64> {
     windows.iter().map(|(range, w)| err[range.clone()].iter().fold(0.0, |s, e| s + w * e)).collect()
 }
 

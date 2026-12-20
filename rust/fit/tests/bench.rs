@@ -13,8 +13,12 @@
 //! "none worse"; most of the spread is problem 2's, in Python's runs too. Rust's one difference of its own is the first
 //! fit of a task with shelves (model.rs says why): problem 6's task 38 at 1 to 4 filters.
 //!
-//! The whole bench (4,992 EQs, about 5 minutes on 8 threads) is a slow test; the sample's own problem and one more,
-//! 6 tasks to 6 filters, run in the normal run.
+//! The whole bench (4,992 EQs, about 5 minutes on 8 threads) is a slow test; 3 of its problems, 6 tasks to 6 filters,
+//! run in the normal run: the sample's, its measurement against the other target, and the 711 coupler's against that
+//! target. Their 108 EQs are within 6.4e-5 dB of Python's (measured 2026-12-20), so that check holds each of them
+//! within 0.001 dB: a change to how the app fits (a penalty, a step's rule, a tolerance, the most steps) shows there,
+//! where the whole bench's rule would let most such changes through. A tolerance of 1e-6 and 100,000 steps at most
+//! show only on the second problem, a step's rule of 0.99 instead of 0.995 only on the third (measured).
 
 use std::path::Path;
 use std::time::Instant;
@@ -27,6 +31,8 @@ use testkit::checks;
 const WITHIN_DB: f64 = 0.01;
 const WITHIN_SHARE: f64 = 0.95;
 const WORSE_DB: f64 = 0.05;
+/// The quick check's rule: each of its EQs within this of Python's error (dB).
+const SAMPLE_DB: f64 = 0.001;
 
 fn fx() -> &'static Value {
     testkit::fixture(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("fit.json"))
@@ -142,6 +148,11 @@ impl Compared {
         self.differences.iter().filter(|(_, d)| *d > db).collect()
     }
 
+    /// The EQs further than db from Python's error, better or worse (or with no error to compare).
+    fn apart(&self, db: f64) -> Vec<&(String, f64)> {
+        self.differences.iter().filter(|(_, d)| d.is_nan() || d.abs() > db).collect()
+    }
+
     fn passes(&self) -> bool {
         !self.differences.is_empty()
             && self.share_within(WITHIN_DB) >= WITHIN_SHARE
@@ -153,13 +164,15 @@ impl Compared {
         let n = self.differences.len();
         let d = || self.differences.iter().map(|(_, d)| *d);
         format!(
-            "{n} EQs in {:.1} s: {:.1} % within {WITHIN_DB} dB, mean {:+.4} dB, worst {:+.3}, best {:+.3}, worse by more \
-             than {WORSE_DB} dB: {}, better by more than {WORSE_DB} dB: {}, counts missing: {}",
+            "{n} EQs in {:.1} s: {:.1} % within {WITHIN_DB} dB, mean {:+.4} dB, worst {:+.3}, best {:+.3}, largest \
+             difference {:.1e} dB, worse by more than {WORSE_DB} dB: {}, better by more than {WORSE_DB} dB: {}, counts \
+             missing: {}",
             self.seconds,
             100.0 * self.share_within(WITHIN_DB),
             d().sum::<f64>() / n.max(1) as f64,
             d().fold(f64::NEG_INFINITY, f64::max),
             d().fold(f64::INFINITY, f64::min),
+            d().fold(0.0, |m: f64, d| m.max(d.abs())),
             self.worse(WORSE_DB).len(),
             d().filter(|d| *d < -WORSE_DB).count(),
             self.missing.len()
@@ -197,18 +210,28 @@ fn compare(bench: &Bench, problems: &[usize], tasks: &[usize], top: usize, metho
 
 #[test]
 fn the_sample_as_python() {
-    // (the sample's own problem and the earbuds against the other target: the widest and the narrowest limits, a
-    // middle one and the three with shelves, 1 to 6 filters)
+    // (the sample's measurement against both targets, and the same earbuds on the 711 coupler against the other: the
+    // widest and the narrowest limits, a middle one and the three with shelves, 1 to 6 filters)
     let mut c = checks();
     let bench = bench();
-    let sample = bench.problems.iter().position(|p| p.name.starts_with(testkit::SAMPLE_DEVICE)).expect("the sample");
-    let got = compare(&bench, &[sample, 7], &[0, 18, 35, 36, 37, 38], 6, Method::Scipy);
+    let sample_name = format!("{} | {}", testkit::SAMPLE_DEVICE, testkit::SAMPLE_TARGET);
+    let sample = bench.problems.iter().position(|p| p.name == sample_name).expect("the sample");
+    let other = bench
+        .problems
+        .iter()
+        .position(|p| p.name.starts_with(testkit::SAMPLE_DEVICE) && p.name != sample_name)
+        .expect("the sample's measurement against the other target");
+    let other_target = bench.problems[other].name.split(" | ").nth(1).expect("a problem's target");
+    let coupler_name = format!("Truthear Gate - 711 coupler (oratory1990) | {other_target}");
+    let coupler = bench.problems.iter().position(|p| p.name == coupler_name).expect("the coupler's");
+    let got = compare(&bench, &[sample, other, coupler], &[0, 18, 35, 36, 37, 38], 6, Method::Scipy);
     println!("{}", got.summary());
+    let apart = got.apart(SAMPLE_DB);
     c.check(
-        "Best fit's EQs on the bench's sample problem and one more (6 tasks, 1 to 6 filters): at least 95 % within \
-         0.01 dB of Python's error, none worse by more than 0.05 dB, every count made",
-        got.passes() && got.differences.len() == 72,
-        &got.detail(),
+        "Best fit's EQs on 3 of the bench's problems, the sample's among them (6 tasks, 1 to 6 filters): each within \
+         0.001 dB of Python's error, every count made",
+        apart.is_empty() && got.missing.is_empty() && got.differences.len() == 108,
+        &(got.summary(), &apart[..apart.len().min(8)], &got.missing[..got.missing.len().min(4)]),
     );
 }
 

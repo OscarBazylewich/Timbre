@@ -26,6 +26,8 @@ mod model;
 mod numpy;
 mod params;
 mod pool;
+#[cfg(test)]
+mod recorded;
 mod response;
 mod task;
 

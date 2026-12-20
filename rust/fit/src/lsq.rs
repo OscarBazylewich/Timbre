@@ -23,6 +23,9 @@ pub(crate) enum Halt {
 pub(crate) struct Solution {
     pub x: Vec<f64>,
     pub cost: f64,
+    /// How many residuals it took (the checks against Python's fits compare it).
+    #[cfg(test)]
+    pub nfev: usize,
 }
 
 /// What the trust-region method needs of a fit.
@@ -158,7 +161,12 @@ fn trf_bounds(
             break;
         }
     }
-    Ok(Solution { x, cost })
+    Ok(Solution {
+        x,
+        cost,
+        #[cfg(test)]
+        nfev,
+    })
 }
 
 /// trf.select_step: the best of the trust-region step held back from the bounds, its reflection off the first bound
