@@ -9,7 +9,9 @@
 //!
 //! A read-only file is never removed or replaced, as Windows refused 1.7.17's Python (os.remove, os.replace onto
 //! it), with Python 3.14's words: "[WinError 5] Access is denied: '<file>'" ("'<from>' -> '<to>'" for a rename onto
-//! it). A save onto one gives up after its tries, as 1.7.17's did. Renaming a read-only file itself is allowed.
+//! it). A save onto one gives up after its tries, as 1.7.17's did; its words name the file itself, not its temporary
+//! file as 1.7.17's did (a difference the owner hears about at X3). Renaming a read-only file itself is allowed, also
+//! to its own name in other capitals.
 //!
 //! Encodings read: UTF-8 (with or without the byte-order mark Notepad adds), UTF-16 (Notepad's "Unicode", with its
 //! mark, or without: many zero bytes), else Windows-1252 (rust\curves's decode, the same rules).
@@ -331,12 +333,13 @@ fn read_only_refusal(paths: &[&Path]) -> io::Error {
     io::Error::new(io::ErrorKind::PermissionDenied, format!("[WinError 5] Access is denied: {}", shown.join(" -> ")))
 }
 
-/// One rename onto `dst` (os.replace): a read-only `dst` refused before anything is tried, as Windows refused Python.
-fn rename_onto(src: &Path, dst: &Path) -> io::Result<()> {
-    if read_only(dst) {
-        return Err(read_only_refusal(&[src, dst]));
-    }
+/// One rename onto `dst` (os.replace). Windows refuses a read-only `dst` with error 5, but lets a file be renamed onto
+/// itself (its own name in other capitals, or a hard link of it), read-only or not, for Rust as for Python (measured
+/// with Rust 1.100.1 and Python 3.14.7, 2026-12-20): so the refusal is known only after the try, and is then said in
+/// Python's words naming `shown`.
+fn rename_onto(src: &Path, dst: &Path, shown: &[&Path]) -> io::Result<()> {
     fs::rename(src, dst)
+        .map_err(|e| if e.raw_os_error() == Some(5) && read_only(dst) { read_only_refusal(shown) } else { e })
 }
 
 /// One file removed (os.remove): a read-only one refused, as Windows refused Python (Rust's own remove_file takes the
@@ -348,16 +351,17 @@ fn remove_one(path: &Path) -> io::Result<()> {
     fs::remove_file(path)
 }
 
-/// The temporary file renamed onto `path`: `tries` tries while Windows refuses, then once more.
+/// The temporary file renamed onto `path`: `tries` tries while Windows refuses, then once more. A read-only `path`'s
+/// refusal names `path` alone (see the note at the top).
 fn rename_with_retries(tmp: &Path, path: &Path, tries: usize) -> io::Result<()> {
     for _ in 0..tries {
-        match rename_onto(tmp, path) {
+        match rename_onto(tmp, path, &[path]) {
             Ok(()) => return Ok(()),
             Err(e) if refused(&e) => std::thread::sleep(RETRY_WAIT),
             Err(e) => return Err(e),
         }
     }
-    rename_onto(tmp, path)
+    rename_onto(tmp, path, &[path])
 }
 
 /// A file this module made, taken back when what it was made for failed: the temporary file of a save, or a move's
@@ -460,7 +464,7 @@ pub fn move_file(src: &Path, dst: &Path) -> io::Result<()> {
     let renamed = if fault::ACTIVE.load(Ordering::SeqCst) > 0 && fault::across_drives(src) {
         Err(io::Error::from_raw_os_error(17)) // (ERROR_NOT_SAME_DEVICE)
     } else {
-        rename_onto(src, dst)
+        rename_onto(src, dst, &[src, dst])
     };
     let Err(e) = renamed else { return Ok(()) };
     if !src.is_file() {
@@ -477,11 +481,12 @@ pub fn move_file(src: &Path, dst: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// One rename onto `dst`, replacing it (os.replace: no retries); a read-only `dst` is refused.
+/// One rename onto `dst`, replacing it (os.replace: no retries); a read-only `dst` is refused, unless it is `src`
+/// itself (its name in other capitals, or a hard link of it).
 pub fn replace(src: &Path, dst: &Path) -> io::Result<()> {
     guard::check(src, "rename")?;
     guard::check(dst, "rename")?;
-    rename_onto(src, dst)
+    rename_onto(src, dst, &[src, dst])
 }
 
 /// A folder made with the folders above it; nothing when it is there already (os.makedirs(..., exist_ok=True)).

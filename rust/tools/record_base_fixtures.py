@@ -18,10 +18,11 @@ settings, Equalizer APO or registry) and calls the app's own functions:
 - start's log (the time stamp of each line, the change to app.log.old);
 - the tests' stand-in Equalizer APO files (tests\\helpers\\apo.py), for the Rust test kit's;
 - the characters repr() escapes (str.isprintable), and what Windows lets Python do with a read-only file
-  (os.remove, os.replace and textfile's savers onto one refused, with their words; the file itself renamed and
-  copied).
+  (os.remove, os.replace and textfile's savers onto one refused, with their words; the file itself renamed, also
+  to its own name in other capitals, onto itself and onto its own hard link, and copied).
 The copy goes to the Recycle Bin at the end.
 """
+import functools
 import io
 import json
 import math
@@ -711,9 +712,10 @@ def record_printable():
 # ---------------------------------------------------------------- read-only files
 def record_read_only(textfile, folder):
     """What Windows lets 1.7.17 do with a read-only file: os.remove and os.replace onto it refused, textfile's savers
-    onto it giving up after their tries, the file itself renamed and copied with its mark. Each step on files of its
-    own, then every file in the folder (its text and mark); an error's words with the folder as {folder} and a saver's
-    temporary name as <file>.{tmp}.tmp."""
+    onto it giving up after their tries, the file itself renamed (to its own name in other capitals, onto itself and
+    onto its own hard link too) and copied with its mark. Each step on files of its own, then every file in the folder
+    (its text and mark); an error's words with the folder as {folder} and a saver's temporary name as
+    <file>.{tmp}.tmp."""
     os.makedirs(folder)
     shown = repr(folder)[1:-1]  # (the folder as it shows inside a repr of one of its files)
     steps = []
@@ -779,6 +781,19 @@ def record_read_only(textfile, folder):
         step("move_file of a read-only file to another drive", lambda: textfile.move_file(ro, moved))
     finally:
         os.replace = real_replace
+    # (a rename whose target is the file itself, under its name in other capitals, its own name or a hard link of it:
+    # Windows lets it through, read-only or not; the switcher renames so when only capitals change, with os.rename)
+    for how, rename in (("os.replace", os.replace), ("os.rename", os.rename), ("move_file", textfile.move_file)):
+        ro = made("bass.txt", read_only=True)
+        step(f"{how} of a read-only file to its name in other capitals",
+             functools.partial(rename, ro, os.path.join(folder, "Bass.txt")))
+        if how == "os.rename":
+            continue
+        ro = made("same.txt", read_only=True)
+        step(f"{how} of a read-only file onto itself", functools.partial(rename, ro, ro))
+        ro, link = made("a.txt", read_only=True), os.path.join(folder, "link.txt")
+        os.link(ro, link)
+        step(f"{how} of a read-only file onto its own hard link", functools.partial(rename, ro, link))
     return {"steps": steps}
 
 
