@@ -6,6 +6,13 @@
 //! Python's EQ of the same task and count: a fit is a search, so its EQs are compared by their error, not value by
 //! value (plan.md 6.2, I6 q7: at least 95 % within 0.01 dB of Python's error and none worse by more than 0.05 dB).
 //!
+//! Python's own EQs move as much from one PC to another (measured 2026-12-20: the bench run again in Python on a copy of
+//! python-final with the math-library kernels of other PCs, OpenBLAS's Haswell and Sandybridge, against the recording,
+//! made with this PC's): 96.3 % and 95.5 % within 0.01 dB, 43 and 36 EQs worse by more than 0.05 dB (worst +0.27 and
+//! +0.16 dB), 37 and 47 better. Rust's: 95.7 %, 50 worse (worst +0.25), 30 better. So no port keeps the rule's
+//! "none worse"; most of the spread is problem 2's, in Python's runs too. Rust's one difference of its own is the first
+//! fit of a task with shelves (model.rs says why): problem 6's task 38 at 1 to 4 filters.
+//!
 //! The whole bench (4,992 EQs, about 5 minutes on 8 threads) is a slow test; the sample's own problem and one more,
 //! 6 tasks to 6 filters, run in the normal run.
 

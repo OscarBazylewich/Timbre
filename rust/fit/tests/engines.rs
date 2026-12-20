@@ -7,7 +7,9 @@
 //! The curves are the app's sample target and device as Calculate loads them (fit.json's curves, recorded from
 //! python-final). Fits run on testkit::max_workers() threads.
 
+use std::cell::Cell;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
@@ -256,34 +258,80 @@ fn a_failed_fit_stops_the_others() {
     );
 }
 
-/// A watch that stops its task when the flag is set.
-struct Flag<'a>(&'a AtomicBool);
+/// A watch that answers "stop" at its `at`-th read, counting its reads and the counts its task fitted.
+struct StopsAtRead {
+    at: usize,
+    reads: Cell<usize>,
+    fitted: usize,
+}
 
-impl Watch for Flag<'_> {
+impl StopsAtRead {
+    fn new(at: usize) -> StopsAtRead {
+        StopsAtRead { at, reads: Cell::new(0), fitted: 0 }
+    }
+}
+
+impl Watch for StopsAtRead {
     fn stopped(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
+        self.reads.set(self.reads.get() + 1);
+        self.reads.get() >= self.at
+    }
+
+    fn fitted(&mut self, _n: usize) {
+        self.fitted += 1;
+    }
+}
+
+/// A watch that reads the run's stop and asks for it once its task has fitted a count (the moment noted).
+struct StopsAfterACount<'a> {
+    stop: &'a AtomicBool,
+    asked: &'a OnceLock<Instant>,
+}
+
+impl Watch for StopsAfterACount<'_> {
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::SeqCst)
+    }
+
+    fn fitted(&mut self, _n: usize) {
+        self.asked.get_or_init(Instant::now);
+        self.stop.store(true, Ordering::SeqCst);
     }
 }
 
 #[test]
 fn a_stop_is_read_at_every_step() {
-    // (Cancel: a run's fits read the stop before every least-squares step, so a long run ends within moments)
+    // (Cancel: a run's fits read the stop before every least-squares step, so a long run ends within moments. The
+    // first count's two fits read it at each of their steps: told to stop at the last of those reads, a task ends
+    // there, before its first count is fitted. Then 4 long tasks, asked to stop as soon as one of them has fitted a
+    // count)
     let mut c = checks();
     let data = sample_data([20.0, 10000.0]);
+    let mut first = StopsAtRead::new(usize::MAX);
+    let whole = grow(&data, &sample_task(1, 0.003), Method::Scipy, &mut first);
+    let reads = first.reads.get();
+    let mut told = StopsAtRead::new(reads);
+    let got = grow(&data, &sample_task(32, 0.003), Method::Scipy, &mut told);
+    c.check(
+        "a fit told to stop between two of its least-squares steps ends there, before its first count is fitted",
+        whole.is_ok_and(|b| b.len() == 1)
+            && reads > 2
+            && got == Err(FitError::Stopped)
+            && told.reads.get() == reads
+            && told.fitted == 0,
+        &(reads, got.as_ref().err(), told.reads.get(), told.fitted),
+    );
     let tasks: Vec<Task> = (0..4).map(|i| sample_task(32, 0.003 + 0.001 * i as f64)).collect();
     let stop = AtomicBool::new(false);
-    let started = Instant::now();
-    let got = std::thread::scope(|s| {
-        s.spawn(|| {
-            std::thread::sleep(std::time::Duration::from_millis(200));
-            stop.store(true, Ordering::SeqCst);
-        });
-        grow_all(&data, &tasks, Method::Scipy, testkit::max_workers(), |_| Flag(&stop))
+    let asked = OnceLock::new();
+    let got = grow_all(&data, &tasks, Method::Scipy, testkit::max_workers(), |_| StopsAfterACount {
+        stop: &stop,
+        asked: &asked,
     });
-    let took = started.elapsed();
+    let took = asked.get().map(Instant::elapsed);
     c.check(
         "a run asked to stop ends at its fits' next least-squares step, with no results",
-        got == Err(FitError::Stopped) && took < testkit::seconds(1.0),
+        got == Err(FitError::Stopped) && took.is_some_and(|t| t < testkit::seconds(0.1)),
         &(got.as_ref().err(), took),
     );
 }

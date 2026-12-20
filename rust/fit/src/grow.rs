@@ -123,7 +123,7 @@ fn grow_counted(
     watch: &mut dyn Watch,
     fitted: &mut usize,
 ) -> Result<ByCount, FitError> {
-    let (fb, nb) = (&data.fb, data.nb());
+    let fb = &data.fb;
     let mut out = ByCount::new();
     let Some(&top) = task.counts.iter().max() else { return Ok(out) };
     let lows = usize::from(task.shelves.low);
@@ -132,10 +132,7 @@ fn grow_counted(
     let mut low: Vec<f64> = if task.shelves.low { vec![105f64.log10(), 0.0, 0.7f64.ln()] } else { Vec::new() };
     let mut high: Vec<f64> = if task.shelves.high { vec![10000f64.log10(), 0.0, 0.7f64.ln()] } else { Vec::new() };
     let mut peaks: Vec<f64> = Vec::new();
-    let mut within: Vec<bool> = fb.iter().map(|&f| f >= task.freq_low && f <= task.freq_high.min(PLACE_TOP)).collect();
-    if !within.contains(&true) {
-        within = vec![true; nb];
-    }
+    let within = start_range(fb, task);
     let windows = third_octave(fb);
     let method = if lows + highs > 0 { Method::Scipy } else { method };
     for n in 1..=top {
@@ -199,6 +196,13 @@ fn kinds(lows: usize, n: usize, highs: usize) -> Vec<Kind> {
 /// The types of the filters before the n-th peaking filter.
 fn kinds_before(lows: usize, n: usize, highs: usize) -> Vec<Kind> {
     kinds(lows, n - 1, highs)
+}
+
+/// Where a new filter may start: the scored range's frequencies within Filters from–to and at most 16 kHz; all of
+/// them when none is.
+fn start_range(fb: &[f64], task: &Task) -> Vec<bool> {
+    let within: Vec<bool> = fb.iter().map(|&f| f >= task.freq_low && f <= task.freq_high.min(PLACE_TOP)).collect();
+    if within.contains(&true) { within } else { vec![true; fb.len()] }
 }
 
 /// For each frequency of the scored range, the frequencies within a sixth of an octave of it, and 1 / their number
@@ -288,5 +292,38 @@ mod tests {
         // (90 is out of range; 12 is within half an octave of 10; 31 is the first past it from both)
         assert_eq!(places(&fb, &sm, &within, 2), vec![10, 60]);
         assert_eq!(places(&fb, &sm, &within, 4), vec![10, 60, 31]);
+    }
+
+    fn task(freq_low: f64, freq_high: f64) -> Task {
+        Task {
+            counts: vec![1],
+            freq_low,
+            freq_high,
+            gain_min: -12.0,
+            gain_max: 12.0,
+            q_min: 0.5,
+            q_max: 5.0,
+            shelves: crate::task::Shelves {
+                low: false,
+                high: false,
+                low_freq: [20.0, 400.0],
+                high_freq: [1000.0, 16000.0],
+            },
+            fight: 0.01,
+        }
+    }
+
+    #[test]
+    fn a_new_filter_starts_at_16_khz_at_most() {
+        // (Filters from–to reaches 20 kHz and the error is largest at 18 kHz: the new filter starts where the error is
+        // largest up to 16 kHz. A range wholly above 16 kHz leaves every frequency open, as the app's does)
+        let fb: Vec<f64> = (0..28).map(|i| 4000.0 * 2f64.powf(i as f64 / 12.0)).collect();
+        assert_eq!((fb[24], fb[26].round()), (16000.0, 17959.0));
+        let within = start_range(&fb, &task(20.0, 20000.0));
+        assert_eq!(within, (0..28).map(|i| i <= 24).collect::<Vec<_>>());
+        let mut sm = vec![0.0; 28];
+        (sm[10], sm[24], sm[26]) = (3.0, -5.0, 9.0);
+        assert_eq!(places(&fb, &sm, &within, 2), vec![24, 10]);
+        assert_eq!(start_range(&fb, &task(17000.0, 20000.0)), vec![true; 28]);
     }
 }

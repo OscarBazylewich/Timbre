@@ -119,6 +119,23 @@ fn sums(g: &[f64], n: usize, w: usize, nb: usize) -> (Vec<f64>, Vec<f64>) {
     (total, sizes)
 }
 
+/// The most sweeps the SVD may take; past them it hasn't converged (LAPACK has a limit of its own).
+const SVD_SWEEPS: usize = 500;
+
+/// An SVD's singular values (in no order), U and Vᵀ.
+type SvdParts = (DVector<f64>, DMatrix<f64>, DMatrix<f64>);
+
+/// R's SVD. Trouble when it doesn't converge within `sweeps` (LAPACK's "SVD did not converge", NumPy's LinAlgError,
+/// which the app passes over) or gives a number that isn't finite.
+fn svd_of(r: DMatrix<f64>, sweeps: usize) -> Result<SvdParts, Halt> {
+    let svd = SVD::try_new_unordered(r, true, true, f64::EPSILON, sweeps).ok_or(Halt::Trouble)?;
+    let (Some(u), Some(v_t)) = (svd.u, svd.v_t) else { return Err(Halt::Trouble) };
+    if !svd.singular_values.iter().all(|v| v.is_finite()) {
+        return Err(Halt::Trouble);
+    }
+    Ok((svd.singular_values, u, v_t))
+}
+
 /// J·s, each row's products added in order.
 fn times(j: &DMatrix<f64>, s: &[f64]) -> Vec<f64> {
     let mut out = vec![0.0; j.nrows()];
@@ -170,17 +187,17 @@ impl Fitter for Model<'_> {
         }
         // The SVD of the tall matrix through its QR, as LAPACK's gesdd does it: [J_h; diag] = QR, R = U S Vᵀ, so its
         // Uᵀ[f; 0] is R's Uᵀ times (Qᵀ[f; 0])'s first n rows.
+        // A trap where Python's steps can't be followed: a task's first fit starts its shelves at 0 dB, so their corner
+        // and Q columns are exactly 0. With a low shelf, LAPACK leaves its Q a singular value of about 1e-16 instead of
+        // 0 (the same with 3 math-library kernels), and SciPy's first step then goes nearly all its length along it;
+        // nalgebra leaves far less (1e-38 on the bench), which the step never reaches. Most such fits still end
+        // alike; on the bench, problem 6's task 38 doesn't (0.08 to 0.18 dB worse at 1 to 4 filters; measured
+        // 2026-12-20). Only a port of LAPACK's own SVD would follow it.
         let qr = QR::new(aug);
         let mut qf = DVector::zeros(m + n);
         qf.rows_mut(0, m).copy_from_slice(f);
         qr.q_tr_mul(&mut qf);
-        // (SVD did not converge: LinAlgError)
-        let svd = SVD::try_new_unordered(qr.r(), true, true, f64::EPSILON, 500).ok_or(Halt::Trouble)?;
-        let (Some(u), Some(v_t)) = (svd.u, svd.v_t) else { return Err(Halt::Trouble) };
-        let values = svd.singular_values;
-        if !values.iter().all(|v| v.is_finite()) {
-            return Err(Halt::Trouble);
-        }
+        let (values, u, v_t) = svd_of(qr.r(), SVD_SWEEPS)?;
         let mut order: Vec<usize> = (0..n).collect();
         order.sort_by(|&a, &b| values[b].total_cmp(&values[a]));
         let uf = order.iter().map(|&k| (0..n).fold(0.0, |t, i| t + u[(i, k)] * qf[i])).collect();
@@ -235,4 +252,20 @@ pub(crate) fn error(data: &FitData, kinds: &[Kind], x: &[f64]) -> Vec<f64> {
     let mut f = model.residual(x);
     f.truncate(data.nb());
     f
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_svd_that_does_not_converge_is_numerical_trouble() {
+        // (BE-FIT-08: "SVD did not converge" is numerical trouble, a start the app passes over, as grow passes over a
+        // Halt::Trouble: no_room_is_passed_over. nalgebra gives up after its sweeps: allowed 1, a matrix that needs
+        // more ends there)
+        let r = DMatrix::from_row_slice(3, 3, &[4.0, 1.0, 2.0, 0.0, 3.0, 1.0, 0.0, 0.0, 2.0]);
+        assert_eq!(svd_of(r.clone(), 1).err(), Some(Halt::Trouble));
+        let (s, _, _) = svd_of(r, SVD_SWEEPS).expect("the SVD within its sweeps");
+        assert!(s.iter().all(|v| *v > 0.0), "{s}");
+    }
 }
