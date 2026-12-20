@@ -9,6 +9,7 @@
 mod common;
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use base::clock::FixedClock;
@@ -149,100 +150,121 @@ fn note(wrong: &mut Vec<String>, case: &str, what: &str, got: impl std::fmt::Deb
 /// (base::pyjson's one difference), and switcher.txt, which 1.7.17 then failed to write, is written with it.
 const SURROGATE: &str = "a lone surrogate in a name";
 
+/// `run` over every item on a few threads (testkit's pool size: the cases share nothing, each has its own folder), the
+/// answers in the items' order.
+fn in_parallel<R: Send>(items: &[Value], run: impl Fn(usize, &Value) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let answers: Mutex<Vec<Option<R>>> = Mutex::new((0..items.len()).map(|_| None).collect());
+    std::thread::scope(|scope| {
+        for _ in 0..testkit::max_workers().clamp(1, items.len().max(1)) {
+            scope.spawn(|| {
+                loop {
+                    let i = next.fetch_add(1, Ordering::SeqCst);
+                    let Some(item) = items.get(i) else { break };
+                    let answer = run(i, item);
+                    answers.lock().unwrap()[i] = Some(answer);
+                }
+            });
+        }
+    });
+    answers.into_inner().unwrap().into_iter().map(|a| a.expect("each case ran")).collect()
+}
+
+/// One settings case: what went differently, and the words of a case whose start 1.7.17 couldn't make.
+fn settings_case(i: usize, case: &Value) -> (Vec<String>, Option<String>) {
+    let mut wrong = Vec::new();
+    let name = text(field(case, "name"));
+    let top = folder(&format!("settings {i}"));
+    let forms = Top::new(&top);
+    let conf = fake_apo(&top);
+    let data = top.join("data");
+    files::make_folder(&data).unwrap();
+    let path = data.join("settings.json");
+    if let Some(input) = blob(field(case, "input"), &forms) {
+        put(&path, &input);
+    }
+    if field(case, "aside") == &Value::Bool(true) {
+        let history = put(&data.join("history.json"), b"{ damaged");
+        files::read_json_kept(&history, Kind::List).unwrap();
+    }
+    let held = (field(case, "lock") == &Value::Bool(true)).then(|| files::open_exclusive(&path).unwrap());
+    let playing = field(case, "playing").as_str();
+    let devices = StandIn::new(endpoints(field(case, "endpoints")), playing);
+    let made = Switcher::new(&path, Apo::new(Some(conf.clone()), None), Box::new(devices));
+    drop(held);
+    if let Some(raised) = case.get("raises") {
+        // (1.7.17's start stopped with this error: here the settings are read, the value that stopped it dropped)
+        let said = format!("{name}: 1.7.17 {}, here {}", text(raised), if made.is_ok() { "starts" } else { "fails" });
+        if made.is_err() {
+            note(&mut wrong, name, "the start", made.err(), text(raised));
+        }
+        return (wrong, Some(said));
+    }
+    let mut sw = made.unwrap_or_else(|e| panic!("{name}: the switcher didn't start: {e}"));
+    sw.set_ids(counted());
+    let problem = forms.mask(sw.problem());
+    if problem != text(field(case, "problem")) {
+        note(&mut wrong, name, "the problem's words", &problem, field(case, "problem"));
+    }
+    for (what, got) in [("read_only", sw.read_only()), ("hold", sw.hold())] {
+        if Value::Bool(got) != *field(case, what) {
+            note(&mut wrong, name, what, got, field(case, what));
+        }
+    }
+    if file(&path) != blob(field(case, "after_start"), &forms) {
+        note(&mut wrong, name, "the file after the start", lossy(&file(&path)), field(case, "after_start"));
+    }
+    if !same(&texts(&sw.listed()), field(case, "listed")) {
+        note(&mut wrong, name, "the devices listed", sw.listed(), field(case, "listed"));
+    }
+    if opt(sw.playing_key()) != *field(case, "playing_key") {
+        note(&mut wrong, name, "the device playing", sw.playing_key(), field(case, "playing_key"));
+    }
+    // (the start writes switcher.txt as the settings say, unless they couldn't be read)
+    let start = if sw.problem().is_empty() { Value::Bool(sw.apply(false)) } else { Value::Null };
+    let own = sw.apo().own().join("switcher.txt");
+    let written = file(&own).map(|b| String::from_utf8_lossy(&b).into_owned());
+    if name == SURROGATE {
+        if start != Value::Bool(true) || !written.as_deref().is_some_and(|w| w.contains("# x\u{fffd}y: off")) {
+            note(&mut wrong, name, "switcher.txt written with U+FFFD", &written, "a name with U+FFFD");
+        }
+    } else {
+        if start != *field(case, "start") {
+            note(&mut wrong, name, "the start's switcher.txt written", &start, field(case, "start"));
+        }
+        if opt(written.as_deref()) != *field(case, "switcher") {
+            note(&mut wrong, name, "switcher.txt", &written, field(case, "switcher"));
+        }
+    }
+    if field(case, "first") == &Value::Bool(true) {
+        sw.first_start().unwrap();
+    }
+    let saved = sw.save().map(|()| s("saved"));
+    if saved.as_ref().ok() != Some(field(case, "save")) {
+        note(&mut wrong, name, "the save", saved.map_err(|e| e.to_string()), field(case, "save"));
+    }
+    let mut want = blob(field(case, "saved"), &forms);
+    if name == SURROGATE {
+        want = want.map(|w| String::from_utf8_lossy(&w).replace("\\ud800", "\\ufffd").into_bytes());
+    }
+    if file(&path) != want {
+        note(&mut wrong, name, "the file saved", lossy(&file(&path)), lossy(&want));
+    }
+    let mut names: Vec<String> =
+        std::fs::read_dir(&data).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    if !same(&texts(&names), field(case, "files")) {
+        note(&mut wrong, name, "the data folder's files", names, field(case, "files"));
+    }
+    (wrong, None)
+}
+
 #[test]
 fn settings_files_as_1_7_17_reads_starts_and_saves_them() {
     let mut c = checks();
-    let mut wrong = Vec::new();
-    let mut stopped = Vec::new();
-    for (i, case) in list(part("settings")).iter().enumerate() {
-        let name = text(field(case, "name"));
-        let top = folder(&format!("settings {i}"));
-        let forms = Top::new(&top);
-        let conf = fake_apo(&top);
-        let data = top.join("data");
-        files::make_folder(&data).unwrap();
-        let path = data.join("settings.json");
-        if let Some(input) = blob(field(case, "input"), &forms) {
-            put(&path, &input);
-        }
-        if field(case, "aside") == &Value::Bool(true) {
-            let history = put(&data.join("history.json"), b"{ damaged");
-            files::read_json_kept(&history, Kind::List).unwrap();
-        }
-        let held = (field(case, "lock") == &Value::Bool(true)).then(|| files::open_exclusive(&path).unwrap());
-        let playing = field(case, "playing").as_str();
-        let devices = StandIn::new(endpoints(field(case, "endpoints")), playing);
-        let made = Switcher::new(&path, Apo::new(Some(conf.clone()), None), Box::new(devices));
-        drop(held);
-        if let Some(raised) = case.get("raises") {
-            // (1.7.17's start stopped with this error: here the settings are read, the value that stopped it dropped)
-            stopped.push(format!(
-                "{name}: 1.7.17 {}, here {}",
-                text(raised),
-                if made.is_ok() { "starts" } else { "fails" }
-            ));
-            if made.is_err() {
-                note(&mut wrong, name, "the start", made.err(), text(raised));
-            }
-            continue;
-        }
-        let mut sw = made.unwrap_or_else(|e| panic!("{name}: the switcher didn't start: {e}"));
-        sw.set_ids(counted());
-        let problem = forms.mask(sw.problem());
-        if problem != text(field(case, "problem")) {
-            note(&mut wrong, name, "the problem's words", &problem, field(case, "problem"));
-        }
-        for (what, got) in [("read_only", sw.read_only()), ("hold", sw.hold())] {
-            if Value::Bool(got) != *field(case, what) {
-                note(&mut wrong, name, what, got, field(case, what));
-            }
-        }
-        if file(&path) != blob(field(case, "after_start"), &forms) {
-            note(&mut wrong, name, "the file after the start", lossy(&file(&path)), field(case, "after_start"));
-        }
-        if !same(&texts(&sw.listed()), field(case, "listed")) {
-            note(&mut wrong, name, "the devices listed", sw.listed(), field(case, "listed"));
-        }
-        if opt(sw.playing_key()) != *field(case, "playing_key") {
-            note(&mut wrong, name, "the device playing", sw.playing_key(), field(case, "playing_key"));
-        }
-        // (the start writes switcher.txt as the settings say, unless they couldn't be read)
-        let start = if sw.problem().is_empty() { Value::Bool(sw.apply(false)) } else { Value::Null };
-        let own = sw.apo().own().join("switcher.txt");
-        let written = file(&own).map(|b| String::from_utf8_lossy(&b).into_owned());
-        if name == SURROGATE {
-            if start != Value::Bool(true) || !written.as_deref().is_some_and(|w| w.contains("# x\u{fffd}y: off")) {
-                note(&mut wrong, name, "switcher.txt written with U+FFFD", &written, "a name with U+FFFD");
-            }
-        } else {
-            if start != *field(case, "start") {
-                note(&mut wrong, name, "the start's switcher.txt written", &start, field(case, "start"));
-            }
-            if opt(written.as_deref()) != *field(case, "switcher") {
-                note(&mut wrong, name, "switcher.txt", &written, field(case, "switcher"));
-            }
-        }
-        if field(case, "first") == &Value::Bool(true) {
-            sw.first_start().unwrap();
-        }
-        let saved = sw.save().map(|()| s("saved"));
-        if saved.as_ref().ok() != Some(field(case, "save")) {
-            note(&mut wrong, name, "the save", saved.map_err(|e| e.to_string()), field(case, "save"));
-        }
-        let mut want = blob(field(case, "saved"), &forms);
-        if name == SURROGATE {
-            want = want.map(|w| String::from_utf8_lossy(&w).replace("\\ud800", "\\ufffd").into_bytes());
-        }
-        if file(&path) != want {
-            note(&mut wrong, name, "the file saved", lossy(&file(&path)), lossy(&want));
-        }
-        let mut names: Vec<String> =
-            std::fs::read_dir(&data).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-        names.sort();
-        if !same(&texts(&names), field(case, "files")) {
-            note(&mut wrong, name, "the data folder's files", names, field(case, "files"));
-        }
-    }
+    let answers = in_parallel(list(part("settings")), settings_case);
+    let wrong: Vec<String> = answers.iter().flat_map(|(w, _)| w.clone()).collect();
+    let stopped: Vec<String> = answers.iter().filter_map(|(_, s)| s.clone()).collect();
     c.check(
         "settings: each settings.json that 1.7.17 may find is read, started with and saved as 1.7.17 does it: the \
          problem's words, read-only and hold, the file after the start, the devices listed, switcher.txt at the start, \
@@ -293,71 +315,74 @@ fn alike(got: &Value, want: &Value) -> bool {
     }
 }
 
-#[test]
-fn config_txt_as_1_7_17_sets_it_up_and_takes_it_out() {
-    let mut c = checks();
+/// One config.txt case, set up and taken out, and set up without turning lines off: what went differently.
+fn config_case(i: usize, case: &Value) -> Vec<String> {
     let mut wrong = Vec::new();
-    for (i, case) in list(part("config")).iter().enumerate() {
-        let name = text(field(case, "name"));
-        for way in ["install", "keep"] {
-            let Some(want) = case.get(way) else { continue };
-            let top = folder(&format!("config {i} {way}"));
-            let forms = Top::new(&top);
-            let conf = if name == "no config.txt" {
-                let conf = top.join("apo").join("config");
-                files::make_folder(&conf).unwrap();
-                conf
-            } else {
-                fake_apo(&top)
-            };
-            if name == "includes" {
-                included(&conf);
+    let name = text(field(case, "name"));
+    for way in ["install", "keep"] {
+        let Some(want) = case.get(way) else { continue };
+        let top = folder(&format!("config {i} {way}"));
+        let forms = Top::new(&top);
+        let conf = if name == "no config.txt" {
+            let conf = top.join("apo").join("config");
+            files::make_folder(&conf).unwrap();
+            conf
+        } else {
+            fake_apo(&top)
+        };
+        if name == "includes" {
+            included(&conf);
+        }
+        let a = Apo::new(Some(conf.clone()), None);
+        if let Some(input) = blob(field(case, "input"), &forms) {
+            put(&a.config_txt(), &input);
+        }
+        let backup = conf.join("config.txt.autoeq-studio-backup");
+        // (answers, and files' bytes as they were at that point)
+        let mut got: Vec<(&str, Value)> = Vec::new();
+        let mut files_then: Vec<(&str, Option<Vec<u8>>)> = Vec::new();
+        // (lines and paths with this case's folder written as the recorder wrote it)
+        let lines = |l: Vec<String>| texts(&l.iter().map(|x| forms.mask(x)).collect::<Vec<_>>());
+        if way == "install" {
+            got.push(("found", Value::Bool(a.found())));
+            got.push(("includes", answer(a.includes_studio(), Value::Bool)));
+            got.push(("others", answer(a.read_config().map(|t| Apo::others_on(&t)), lines)));
+            let referenced = a.referenced_files().map(|l| l.iter().map(|p| p.to_string_lossy().into_owned()).collect());
+            got.push(("referenced", answer(referenced, lines)));
+            got.push(("off", answer(a.install_line(true), lines)));
+            files_then.push(("after", file(&a.config_txt())));
+            files_then.push(("backup", file(&backup)));
+            got.push(("again", answer(a.install_line(true), lines)));
+            files_then.push(("after again", file(&a.config_txt())));
+            got.push(("removed", answer(a.remove_line(), |()| s("done"))));
+            files_then.push(("after remove", file(&a.config_txt())));
+        } else {
+            got.push(("off", answer(a.install_line(false), lines)));
+            files_then.push(("after", file(&a.config_txt())));
+        }
+        let case_name = format!("{name} ({way})");
+        for (what, value) in got {
+            let Some(recorded) = want.get(what) else { continue };
+            if !alike(&value, recorded) {
+                note(&mut wrong, &case_name, what, shown_value(&value), shown_value(recorded));
             }
-            let a = Apo::new(Some(conf.clone()), None);
-            if let Some(input) = blob(field(case, "input"), &forms) {
-                put(&a.config_txt(), &input);
-            }
-            let backup = conf.join("config.txt.autoeq-studio-backup");
-            // (answers, and files' bytes as they were at that point)
-            let mut got: Vec<(&str, Value)> = Vec::new();
-            let mut files_then: Vec<(&str, Option<Vec<u8>>)> = Vec::new();
-            // (lines and paths with this case's folder written as the recorder wrote it)
-            let lines = |l: Vec<String>| texts(&l.iter().map(|x| forms.mask(x)).collect::<Vec<_>>());
-            if way == "install" {
-                got.push(("found", Value::Bool(a.found())));
-                got.push(("includes", answer(a.includes_studio(), Value::Bool)));
-                got.push(("others", answer(a.read_config().map(|t| Apo::others_on(&t)), lines)));
-                let referenced =
-                    a.referenced_files().map(|l| l.iter().map(|p| p.to_string_lossy().into_owned()).collect());
-                got.push(("referenced", answer(referenced, lines)));
-                got.push(("off", answer(a.install_line(true), lines)));
-                files_then.push(("after", file(&a.config_txt())));
-                files_then.push(("backup", file(&backup)));
-                got.push(("again", answer(a.install_line(true), lines)));
-                files_then.push(("after again", file(&a.config_txt())));
-                got.push(("removed", answer(a.remove_line(), |()| s("done"))));
-                files_then.push(("after remove", file(&a.config_txt())));
-            } else {
-                got.push(("off", answer(a.install_line(false), lines)));
-                files_then.push(("after", file(&a.config_txt())));
-            }
-            let case_name = format!("{name} ({way})");
-            for (what, value) in got {
-                let Some(recorded) = want.get(what) else { continue };
-                if !alike(&value, recorded) {
-                    note(&mut wrong, &case_name, what, shown_value(&value), shown_value(recorded));
-                }
-            }
-            // (a file's bytes: compared as bytes, the recorded text with this case's folder)
-            for (what, bytes) in files_then {
-                let Some(recorded) = want.get(what) else { continue };
-                let expected = blob(recorded, &forms);
-                if bytes != expected {
-                    note(&mut wrong, &case_name, what, lossy(&bytes), lossy(&expected));
-                }
+        }
+        // (a file's bytes: compared as bytes, the recorded text with this case's folder)
+        for (what, bytes) in files_then {
+            let Some(recorded) = want.get(what) else { continue };
+            let expected = blob(recorded, &forms);
+            if bytes != expected {
+                note(&mut wrong, &case_name, what, lossy(&bytes), lossy(&expected));
             }
         }
     }
+    wrong
+}
+
+#[test]
+fn config_txt_as_1_7_17_sets_it_up_and_takes_it_out() {
+    let mut c = checks();
+    let wrong: Vec<String> = in_parallel(list(part("config")), config_case).concat();
     c.check(
         "config.txt: each config.txt (encodings, line ends, AutoEQ Studio's line in any spelling, lines on and off, \
          includes) is read, set up twice, set up without turning lines off, and taken out as 1.7.17 does it, byte for \
@@ -758,19 +783,7 @@ fn scenario(index: usize, sc: &Value, clock: Arc<FixedClock>) -> Vec<String> {
 fn scenarios_as_1_7_17_runs_them() {
     let mut c = checks();
     let clock = clock();
-    let scenarios = list(part("scenarios"));
-    // (each scenario in its own folder and thread: they share nothing)
-    let wrong: Vec<String> = std::thread::scope(|scope| {
-        let runs: Vec<_> = scenarios
-            .iter()
-            .enumerate()
-            .map(|(i, sc)| {
-                let clock = clock.clone();
-                scope.spawn(move || scenario(i, sc, clock))
-            })
-            .collect();
-        runs.into_iter().flat_map(|r| r.join().expect("a scenario ran")).collect()
-    });
+    let wrong: Vec<String> = in_parallel(list(part("scenarios")), |i, sc| scenario(i, sc, clock.clone())).concat();
     c.check(
         "scenarios: steps on one switcher (EQ files imported, devices plugged in and playing, profiles put on and taken \
          off, EQs switched, Next EQ, both Match loudness settings, a profile's file changed) give 1.7.17's answers, tell \
