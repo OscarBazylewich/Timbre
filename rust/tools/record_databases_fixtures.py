@@ -12,13 +12,13 @@ the fixture too, so the Rust tests serve the same answers through net's StandIn.
 - net: urllib.parse's urljoin, urlsplit, urlparse, urlunparse and quote over a table of addresses (the addresses the
   app makes from a site's words), repr() of texts, net.check's words;
 - the lists: each saved graph site's config (_squig_config) and list (_index_squig), phone-book entries
-  (_phone_variants), JavaScript read as the app reads it (_js_literal_to_json, _strip_comments, _bracketed), target
-  groups (_clean_targets), AutoEq's tree (_index_autoeq) from good and odd answers, squig.link's list (directory) from
-  good and odd answers, entry ids (entry_base, assign_ids) with names outside ASCII, device types, the databases the
-  app knows (with the tests' squigsites.json), added databases, the lists file read (load_cache) and written
-  (_save_cache), json.loads' error words, the list-only marks and links, and whole refreshes (refresh_now) of the
-  tests' lists (tests\\fixtures\\db) with saved answers, errors and marks: the status, every entry with its id and
-  link, and the lists file's text after.
+  (_phone_variants, with prefixes of letters whose case rules are Python's own), JavaScript read as the app reads it
+  (_js_literal_to_json, _strip_comments, _bracketed), target groups (_clean_targets), AutoEq's tree (_index_autoeq)
+  from good and odd answers, squig.link's list (directory) from good and odd answers, entry ids (entry_base,
+  assign_ids) with names outside ASCII, device types, the databases the app knows (with the tests' squigsites.json),
+  added databases, the lists file read (load_cache) and written (_save_cache), json.loads' error words, the list-only
+  marks and links, and whole refreshes (refresh_now) of the tests' lists (tests\\fixtures\\db) with saved answers,
+  errors and marks: the status, every entry with its id and link, and the lists file's text after.
 An error is kept as {"raises": its type's name, "words": str(error)}. Times come from fixed_clock(). The copy goes to
 the Recycle Bin at the end.
 """
@@ -318,7 +318,15 @@ PHONES = [
                                            {"files": [], "samples": {"files": ["s1"]}}, {"files": ["f1"] * 30},
                                            {"file": "", "files": ["g1"]}, {"file": "x", "files": ["g2"]}, 5, "s"]},
     {"name": "V", "variants": [{"suffix": "a", "samples": 10 ** 30}, {"suffix": "b", "samples": {"count": -10 ** 30}}]},
+    {"name": "W", "file": ["p\u3000\x1cx", "p\u200bx", "P \t"], "prefix": "p"},
 ]
+# (re.IGNORECASE as the app took a prefix off its files' names, letter by letter: Python's own case rules, the lower
+# cases it counts as one letter (re._casefix) and characters with no case; each prefix against every letter)
+CASE_LETTERS = ["i", "I", "\u0130", "\u0131", "s", "S", "\u017f", "k", "\u212a", "\u00e5", "\u00c5", "\u212b", "\u00df",
+                "\u1e9e", "\u03c3", "\u03c2", "\u03a3", "\u0345", "\u03b9", "\u0399", "\u1fbe", "\u03b8", "\u03d1",
+                "\u03f4", "\u00b5", "\u03bc", "\u0442", "\u1c84", "\u01c5", "\u0149", "\u10d0", "\u1c90", "\ufb05",
+                "\ufb06", "1", "-"]
+PHONES += [{"name": "C", "file": [t + "x" for t in CASE_LETTERS], "prefix": p} for p in CASE_LETTERS]
 JS = ['[{type: "A", files: ["x", \'y\', `z`,]}, ]', "{a: 1, 'b': [1, 2,], $c_1: true, d : null}",
       '["\\u00e9\\u0041\\n\\t\\x41", "\\q", "\\\\", "\\ud83d\\ude00", "\\ud83d", "\\ude00 x", "\\u12"]',
       '[1, /* c */ 2, // d\n 3]', '[a\u00e9b: 1, \u00e9t\u00e9: 2]', '["a, ]" , ]', '[ "unterminated', "[1e5, -2, .5, x2y]",

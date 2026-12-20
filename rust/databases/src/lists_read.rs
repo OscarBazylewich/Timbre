@@ -14,7 +14,7 @@ use regex::Regex;
 
 use crate::lists_only::entry_link;
 use crate::lists_py::{
-    ListError, S, captures_at_word, ci, ci_text, digits_value, is_alnum, is_alpha, is_space, is_word, json_loads,
+    ListError, S, after_prefix, captures_at_word, ci, digits_value, is_alnum, is_alpha, is_space, is_word, json_loads,
     py_str, text, truthy, type_name,
 };
 use crate::lists_sites::Site;
@@ -501,11 +501,10 @@ pub fn phone_variants(p: &Value) -> Result<Vec<(String, Value)>, ListError> {
                         &format!("decoding to str: need a bytes-like object, {} found", type_name(prefix)),
                     ));
                 };
-                let reg = re(&format!("^{}{S}*", ci_text(prefix)));
                 files
                     .iter()
                     .map(|x| {
-                        let rest = reg.replace(x, "");
+                        let rest = after_prefix(x, prefix).unwrap_or(x);
                         if rest.is_empty() { name.clone() } else { format!("{name} {rest}") }
                     })
                     .collect()

@@ -1,8 +1,9 @@
 //! The online databases (tests\eq\test_databases.py, ported): an entry's device type, the lists kept on this PC read
-//! without being written again, graph-tool sites' settings read (a moved page, comments, modernGraphTool), phone-book
-//! entries, ids that stay the same through a refresh, a refresh asked for during one, squig.link's list (only web
-//! addresses, fetched in the background, a failed try not repeated at once), the errors of a list that fails, and an
-//! added database switched off. Nothing is downloaded: every test fetches through net's stand-in. The checks of
+//! without being written again, graph-tool sites' settings read (a moved page, 3 moves at most, comments,
+//! modernGraphTool), phone-book entries, ids that stay the same through a refresh, a refresh asked for during one (and
+//! its newest settings), 10 databases at a time, squig.link's list (only web addresses, fetched in the background, a
+//! failed try not repeated for 10 minutes, kept 3 days), the errors of a list that fails, and an added database
+//! switched off. Nothing is downloaded: every test fetches through net's stand-in. The checks of
 //! downloads (a site's channel names kept inside its folder, same-named entries' files, a cut-off copy fetched again)
 //! are the downloads' unit's to port.
 
@@ -269,6 +270,39 @@ fn test_moved_page_followed() {
 }
 
 #[test]
+fn a_page_that_moved_is_followed_three_times_at_most() {
+    let mut c = checks();
+    // (BE-DB-08: a meta refresh is followed 3 times at most, as 1.7.17 followed it: the page after a fourth isn't
+    // fetched, and the third's page names no graph)
+    let t = TestLists::new(&testkit::session().folder("moves"));
+    for i in 0..4 {
+        t.stand_in.page(
+            &format!("https://m.test/{i}"),
+            &format!(r#"<meta http-equiv="refresh" content="0; url=/{}">"#, i + 1),
+        );
+    }
+    t.stand_in.page("https://m.test/4", r#"<script src="config.js"></script>"#);
+    t.stand_in.page("https://m.test/config.js", r#"DIR = "data/";"#);
+    let mut seen = Vec::new();
+    for start in [1, 0] {
+        let before = t.stand_in.asked().len();
+        let conf = graph_config(t.lists.net(), &format!("https://m.test/{start}")).map_err(|e| e.0);
+        seen.push((conf.map(|c| c.get("base").cloned()), t.stand_in.asked()[before..].to_vec()));
+    }
+    let asked = |pages: &[u32]| pages.iter().map(|p| format!("https://m.test/{p}")).collect::<Vec<_>>();
+    let mut three = asked(&[1, 2, 3, 4]);
+    three.push("https://m.test/config.js".to_owned());
+    c.check(
+        "lists: a page that moved is followed 3 times at most; after a fourth move its page names no graph",
+        seen == [
+            (Ok(Some(Value::from("https://m.test/data/"))), three),
+            (Err("no squig.link graph found on that page".to_owned()), asked(&[0, 1, 2, 3])),
+        ],
+        &seen,
+    );
+}
+
+#[test]
 fn test_modern_graph_tool_config() {
     let mut c = checks();
     let (_, new) = graph_configs();
@@ -338,29 +372,6 @@ fn test_entry_keeps_its_id() {
     );
 }
 
-/// Waits until the lists aren't loading and `done` says so, woken by each change the lists tell (false after
-/// `limit`).
-fn wait_for(t: &TestLists, news: &mpsc::Receiver<()>, limit: Duration, done: impl Fn() -> bool) -> bool {
-    let end = Instant::now() + limit;
-    while t.lists.status().loading || !done() {
-        let left = end.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return false;
-        }
-        let _ = news.recv_timeout(left);
-    }
-    true
-}
-
-fn listen(t: &TestLists) -> mpsc::Receiver<()> {
-    let (tx, rx) = mpsc::channel();
-    let tx = std::sync::Mutex::new(tx);
-    t.lists.on_change(move |_| {
-        let _ = tx.lock().unwrap().send(());
-    });
-    rx
-}
-
 #[test]
 fn test_refresh_asked_during_one_runs_after() {
     let mut c = checks();
@@ -380,6 +391,111 @@ fn test_refresh_asked_during_one_runs_after() {
         "databases: a refresh asked for during one runs right after it",
         first && waiting.is_ok() && !second && ended && pages() == 2,
         &(first, waiting, second, ended, pages()),
+    );
+}
+
+#[test]
+fn a_refresh_asked_during_one_runs_after_with_the_newest_settings() {
+    let mut c = checks();
+    // (BE-DB-06: the first refresh (database A) waits at the stand-in, at squig.link's list; meanwhile one with A and
+    // B is asked for, then one with B alone: the refresh after it has the newest settings, B alone)
+    let t = TestLists::new(&testkit::session().folder("newest settings"));
+    let news = listen(&t);
+    graph_site(&t.stand_in, "https://a.test/", r#"[{"name": "A", "phones": ["One"]}]"#);
+    graph_site(&t.stand_in, "https://b.test/", r#"[{"name": "B", "phones": ["One", "Two"]}]"#);
+    t.stand_in.hold();
+    let first = t.lists.start_refresh(&only_added(&["https://a.test/"]), false);
+    let waiting = t.stand_in.wait_for_waiting(1, testkit::seconds(5.0));
+    let second = t.lists.start_refresh(&only_added(&["https://a.test/", "https://b.test/"]), false);
+    let third = t.lists.start_refresh(&only_added(&["https://b.test/"]), false);
+    t.stand_in.release();
+    let lines = || t.lists.status().sites.iter().map(|s| s.url.clone()).collect::<Vec<_>>();
+    let ended = wait_for(&t, &news, testkit::seconds(10.0), || lines() == ["https://b.test/"]);
+    let names: Vec<String> = t.lists.items().iter().map(|e| e.name.clone()).collect();
+    c.check(
+        "lists: a refresh asked for during one runs right after it with the newest settings asked for",
+        first && waiting.is_ok() && !second && !third && ended && names == ["B One", "B Two"],
+        &(first, waiting, second, third, ended, lines(), names),
+    );
+}
+
+#[test]
+fn ten_databases_load_at_a_time() {
+    let mut c = checks();
+    // (BE-DB-06: 10 databases at a time, as 1.7.17's pool of 10. The stand-in holds every fetch: 10 wait, and no 11th
+    // starts until one of them ends)
+    let t = TestLists::new(&testkit::session().folder("ten at a time"));
+    let sites: Vec<Site> =
+        (0..15).map(|i| Site::new(&format!("S{i}"), &format!("S{i}"), &format!("https://s{i}.test/"))).collect();
+    for s in &sites {
+        graph_site(&t.stand_in, &s.url, r#"[{"name": "B", "phones": ["One"]}]"#);
+    }
+    t.stand_in.hold();
+    let lists = t.lists.clone();
+    let all = sites.clone();
+    let refresh = std::thread::spawn(move || lists.refresh_now(&all, true));
+    let ten = t.stand_in.wait_for_waiting(10, testkit::seconds(5.0));
+    // (a wait for what must not happen: an 11th fetch would join the 10 at once)
+    let eleven = t.stand_in.wait_for_waiting(11, testkit::seconds(0.2));
+    t.stand_in.release();
+    let ended = refresh.join().is_ok();
+    let st = t.lists.status();
+    c.check(
+        "lists: the databases' lists load 10 at a time",
+        ten.is_ok() && eleven == Err(10) && ended && st.count == 15 && st.sites.iter().all(|s| s.error.is_none()),
+        &(ten, eleven, ended, st.count),
+    );
+}
+
+#[test]
+fn squiglinks_list_kept_three_days_and_asked_again_ten_minutes_after_a_failure() {
+    let mut c = checks();
+    // (BE-DB-03: kept 3 days; after a failed try not asked for again for 10 minutes (each try waits up to 20 s);
+    // offline the saved one is used, and that is no failed try, so going online asks again at once)
+    let t = TestLists::new(&testkit::session().folder("squig.link times"));
+    let url = databases::DIRECTORY_URL;
+    let answer =
+        r#"[{"username": "a", "urlType": "subdomain", "name": "A", "dbs": [{"type": "IEMs", "folder": "/"}]}]"#;
+    t.stand_in.page(url, answer);
+    let mut asks = Vec::new();
+    let mut at = |time: f64, label: &str| {
+        t.clock.set(time);
+        let got = t.lists.directory(false).len();
+        asks.push((label.to_owned(), t.stand_in.asked().iter().filter(|u| *u == url).count(), got));
+    };
+    let day = 24.0 * 3600.0;
+    at(FIXED_TIME, "none saved");
+    at(FIXED_TIME + 3.0 * day - 1.0, "saved 1 s under 3 days ago");
+    at(FIXED_TIME + 3.0 * day + 1.0, "saved 1 s over 3 days ago");
+    let failed = FIXED_TIME + 7.0 * day;
+    t.stand_in.fails(url, Kind::Failed, "<urlopen error no answer>");
+    at(failed, "old, the try fails");
+    at(failed + databases::RETRY_AFTER - 1.0, "1 s under 10 minutes after");
+    at(failed + databases::RETRY_AFTER + 1.0, "1 s over 10 minutes after, fails again");
+    t.lists.net().set_offline(true);
+    let offline = failed + 2.0 * databases::RETRY_AFTER + 2.0;
+    at(offline, "offline, 10 minutes after the last failure");
+    t.lists.net().set_offline(false);
+    t.stand_in.page(url, answer);
+    at(offline + 1.0, "online again a second later");
+    let want: Vec<(String, usize, usize)> = [
+        ("none saved", 1),
+        ("saved 1 s under 3 days ago", 1),
+        ("saved 1 s over 3 days ago", 2),
+        ("old, the try fails", 3),
+        ("1 s under 10 minutes after", 3),
+        ("1 s over 10 minutes after, fails again", 4),
+        ("offline, 10 minutes after the last failure", 4),
+        ("online again a second later", 5),
+    ]
+    .iter()
+    .map(|(label, n)| ((*label).to_owned(), *n, 1))
+    .collect();
+    c.check(
+        "lists: squig.link's list is kept 3 days; after a failed try it isn't asked for again for 10 minutes; offline \
+         the saved one is used, and going online asks again at once",
+        asks == want,
+        &asks,
     );
 }
 

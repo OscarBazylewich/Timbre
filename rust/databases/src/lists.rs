@@ -260,6 +260,15 @@ pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// The words of a fault of the code (a panic), which Sources shows as the error of what failed.
+fn fault_words(fault: &(dyn std::any::Any + Send)) -> String {
+    fault
+        .downcast_ref::<String>()
+        .cloned()
+        .or_else(|| fault.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+        .unwrap_or_default()
+}
+
 /// What one database's refresh got: its record as kept (recent), a new record, or the error that stopped it.
 enum Got {
     Kept,
@@ -469,8 +478,11 @@ impl Lists {
             if !work[i] {
                 return Got::Kept;
             }
-            match self.index_site(&sites[i]) {
-                Ok((items, conf)) => {
+            // (a fault of the code while one database's answer is read is that database's error, as 1.7.17 caught
+            // any error of one database: it keeps its older list, and the others load)
+            let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.index_site(&sites[i])));
+            match read {
+                Ok(Ok((items, conf))) => {
                     let mut record = Dict::new();
                     record.insert("time".to_owned(), Value::Float(self.now()));
                     record.insert("items".to_owned(), Value::List(items));
@@ -478,7 +490,8 @@ impl Lists {
                     record.insert("v".to_owned(), Value::Int(LIST_VERSION));
                     Got::New(Value::Dict(record))
                 }
-                Err(e) => Got::Failed(e.0),
+                Ok(Err(e)) => Got::Failed(e.0),
+                Err(fault) => Got::Failed(fault_words(&*fault)),
             }
         };
         std::thread::scope(|scope| {
@@ -540,18 +553,13 @@ impl Lists {
                 self.refresh_now(&self.sites_for(&cfg), force);
             }));
             if let Err(fault) = done {
-                let words = fault
-                    .downcast_ref::<String>()
-                    .cloned()
-                    .or_else(|| fault.downcast_ref::<&str>().map(|s| (*s).to_owned()))
-                    .unwrap_or_default();
                 let mut st = lock(&self.state);
                 st.loading = false;
                 st.sites = vec![SiteStatus {
                     name: "all".to_owned(),
                     url: String::new(),
                     count: 0,
-                    error: Some(words),
+                    error: Some(fault_words(&*fault)),
                     group: String::new(),
                     extra: false,
                     updated: None,

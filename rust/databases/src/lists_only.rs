@@ -6,6 +6,8 @@
 //! picture of the graph. The marks are read from the file at the first use and kept in memory; each write reads the
 //! file again first, so a mark another process (download_all.py) kept meanwhile isn't lost.
 
+use std::collections::HashSet;
+
 use base::files;
 use base::pyjson::{Dict, Value};
 use net::url;
@@ -50,16 +52,17 @@ pub fn entry_link(site_url: &str, file: Option<&str>, conf: Option<&Value>) -> S
 /// The targets of a list-only database's graph tool (its config) that its list doesn't have as entries yet (an older
 /// list can leave them out), as entries with their links.
 pub(crate) fn site_targets(site: &Site, entries: &[Entry], conf: Option<&Value>) -> Vec<Entry> {
-    let mut have: Vec<String> = entries.iter().filter(|e| e.kind == "target").map(|e| e.name.clone()).collect();
-    let mut out = Vec::new();
     let targets = clean_targets(conf.and_then(|c| c.get("targets")).unwrap_or(&Value::Null));
+    // (a set, as 1.7.17's: each target looked for among all those listed before it took 7 s for 80,000 targets, while
+    // the lists were held)
+    let mut have: HashSet<&str> = entries.iter().filter(|e| e.kind == "target").map(|e| e.name.as_str()).collect();
+    let mut out = Vec::new();
     for group in targets.as_list().into_iter().flatten() {
         let kind = group.get("type").and_then(Value::as_str).unwrap_or("target");
         for t in group.get("files").and_then(Value::as_list).into_iter().flatten().filter_map(Value::as_str) {
-            if have.iter().any(|h| h == t) {
+            if !have.insert(t) {
                 continue;
             }
-            have.push(t.to_owned());
             let mut item = Dict::new();
             item.insert("kind".to_owned(), Value::from("target"));
             item.insert("name".to_owned(), Value::from(t));
@@ -223,5 +226,56 @@ impl Lists {
             out.extend(more);
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn many_targets_are_matched_in_one_pass() {
+        let mut c = testkit::checks();
+        // (a list-only database's graph tool names 100,000 targets, and its list has all but 10 of them: each looked
+        // for among all those listed before it took seconds, while the lists were held)
+        let n = 100_000;
+        let site = Site { browse: true, ..Site::new("List only", "LO", "https://lo.test/") };
+        let mut group = Dict::new();
+        group.insert("type".to_owned(), Value::from("T"));
+        group.insert("files".to_owned(), Value::List((0..n).map(|i| Value::Str(format!("t{i}"))).collect()));
+        let mut conf = Dict::new();
+        conf.insert("targets".to_owned(), Value::List(vec![Value::Dict(group)]));
+        let listed: Vec<Entry> = (0..n)
+            .filter(|i| i % 10_000 != 0)
+            .map(|i| Entry {
+                id: String::new(),
+                h: String::new(),
+                kind: "target".to_owned(),
+                name: format!("t{i}"),
+                sub: "T".to_owned(),
+                tag: "LO".to_owned(),
+                reference: None,
+                link: None,
+                site: site.name.clone(),
+                site_url: site.url.clone(),
+                dup: false,
+                form: None,
+            })
+            .collect();
+        let started = std::time::Instant::now();
+        let more = site_targets(&site, &listed, Some(&Value::Dict(conf)));
+        let took = started.elapsed();
+        let names: Vec<&str> = more.iter().map(|e| e.name.as_str()).collect();
+        let want: Vec<String> = (0..10).map(|k| format!("t{}", k * 10_000)).collect();
+        c.check(
+            "lists: the targets a list-only database's list lacks are found among 100,000 in under 1 s (more on a busy \
+             PC), each with its link",
+            names == want
+                && more
+                    .iter()
+                    .all(|e| e.link.as_deref() == Some(&*format!("https://lo.test/?share={}_Target", e.name)))
+                && took < testkit::seconds(1.0),
+            &(names, took),
+        );
     }
 }

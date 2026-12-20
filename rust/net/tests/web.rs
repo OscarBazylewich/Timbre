@@ -92,6 +92,45 @@ fn test_a_slow_site_ends_within_its_time() {
 }
 
 #[test]
+fn a_server_that_stops_answering_ends_after_one_wait() {
+    let mut c = checks();
+    // (BE-DL-03: each wait for the server is 20 s in the app, 0.3 s here. A server that says nothing, or stops in the
+    // middle of a file, ends the fetch after one wait, with urllib's words: its read's timeout reached the app as it
+    // was)
+    let server = Server::start(|path| match path {
+        "/silent" => Reply::Silent,
+        _ => Reply::Stops { length: 1000, sent: b"half".to_vec() },
+    });
+    let wait = Duration::from_millis(300);
+    let limits = Limits { wait, ..Limits::default() };
+    let net = online();
+    // (both at once: the test takes one wait)
+    let seen: Vec<(&str, String, Duration)> = std::thread::scope(|scope| {
+        let fetches: Vec<_> = ["/silent", "/stops"]
+            .into_iter()
+            .map(|path| {
+                let (net, url) = (net.clone(), server.url(path));
+                scope.spawn(move || {
+                    let started = Instant::now();
+                    let words = said(net.get(&url, &limits));
+                    (path, words, started.elapsed())
+                })
+            })
+            .collect();
+        fetches.into_iter().map(|f| f.join().unwrap()).collect()
+    });
+    c.check(
+        "web: a server that stops answering, before its answer or in the middle of a file, ends the fetch after one \
+         wait (20 s in the app), with urllib's words",
+        Limits::default().wait == Duration::from_secs(20)
+            && seen.iter().all(|(_, words, took)| {
+                words == "timed out" && *took >= wait.mul_f64(0.8) && *took < testkit::seconds(2.0)
+            }),
+        &seen,
+    );
+}
+
+#[test]
 fn test_too_large_file_names_the_limit() {
     let mut c = checks();
     let endless = Server::start(|_| Reply::Endless);

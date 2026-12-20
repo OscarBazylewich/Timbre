@@ -1,7 +1,8 @@
 //! The rules of Python (3.14.7, which 1.7.17 ran on) that reading the online lists depends on, so a site's own words
 //! read here as they read there: what counts as true, str() and repr() of a value, the names of its types in an
 //! error's words, letters and word characters (str.isalpha, str.isalnum, the \w and \b of its regular expressions),
-//! white space (\s, str.isspace), re.IGNORECASE for ASCII words, and json.loads' error words.
+//! white space (\s, str.isspace), re.IGNORECASE (for ASCII words in patterns, and for any text compared character by
+//! character), and json.loads' error words.
 
 use std::sync::LazyLock;
 
@@ -155,20 +156,71 @@ pub(crate) fn ci(words: &str) -> String {
         .collect()
 }
 
-/// A pattern for any text as re.IGNORECASE matches it: ASCII letters as `ci`, other letters in either case (Unicode's
-/// simple case folding), other characters as they are.
-pub(crate) fn ci_text(text: &str) -> String {
-    text.chars()
-        .map(|c| {
-            if c.is_ascii() {
-                ci(&c.to_string())
-            } else if c.to_lowercase().ne(std::iter::once(c)) || c.to_uppercase().ne(std::iter::once(c)) {
-                format!("(?i:{})", regex::escape(&c.to_string()))
-            } else {
-                regex::escape(&c.to_string())
-            }
-        })
-        .collect()
+/// Lower cases that Python's regular expressions count as one letter under re.IGNORECASE, being lower cases of the
+/// same upper case (Python 3.14.7's re._casefix._EXTRA_CASES, each set once).
+const ONE_LETTER: &[&[char]] = &[
+    &['\u{69}', '\u{131}'],
+    &['\u{73}', '\u{17F}'],
+    &['\u{B5}', '\u{3BC}'],
+    &['\u{345}', '\u{3B9}', '\u{1FBE}'],
+    &['\u{390}', '\u{1FD3}'],
+    &['\u{3B0}', '\u{1FE3}'],
+    &['\u{3B2}', '\u{3D0}'],
+    &['\u{3B5}', '\u{3F5}'],
+    &['\u{3B8}', '\u{3D1}'],
+    &['\u{3BA}', '\u{3F0}'],
+    &['\u{3C0}', '\u{3D6}'],
+    &['\u{3C1}', '\u{3F1}'],
+    &['\u{3C2}', '\u{3C3}'],
+    &['\u{3C6}', '\u{3D5}'],
+    &['\u{432}', '\u{1C80}'],
+    &['\u{434}', '\u{1C81}'],
+    &['\u{43E}', '\u{1C82}'],
+    &['\u{441}', '\u{1C83}'],
+    &['\u{442}', '\u{1C84}', '\u{1C85}'],
+    &['\u{44A}', '\u{1C86}'],
+    &['\u{463}', '\u{1C87}'],
+    &['\u{1C88}', '\u{A64B}'],
+    &['\u{1E61}', '\u{1E9B}'],
+    &['\u{FB05}', '\u{FB06}'],
+];
+
+/// One character's case as Python's regular expressions take it: the first character of str.lower()'s or
+/// str.upper()'s ("İ" lowers to "i", "ß" uppers to "S").
+fn re_case(c: char, case: fn(&str) -> String) -> char {
+    let mut buf = [0u8; 4];
+    case(c.encode_utf8(&mut buf)).chars().next().unwrap_or(c)
+}
+
+/// Whether the character `t` of a text matches the character `p` of a pattern under Python's re.IGNORECASE: a `p`
+/// with no case only itself; else any character of the same lower case, or of a lower case Python counts as the same
+/// letter ("ı" and "i", "ſ" and "s", "ς" and "σ").
+pub(crate) fn same_ignoring_case(p: char, t: char) -> bool {
+    if p == t {
+        return true;
+    }
+    if p.is_ascii() && t.is_ascii() {
+        return p.eq_ignore_ascii_case(&t);
+    }
+    let lo = re_case(p, base::words::lower);
+    if lo == p && re_case(p, base::words::upper) == p {
+        return false;
+    }
+    let lt = re_case(t, base::words::lower);
+    lt == lo || ONE_LETTER.iter().any(|set| set.contains(&lo) && set.contains(&lt))
+}
+
+/// The text after `prefix` and the white space after it, when the text starts with `prefix` as re.IGNORECASE matches
+/// it (`re.sub("^" + re.escape(prefix) + r"\s*", "", text, flags=re.I)`); None when it doesn't. Compared character by
+/// character: a pattern made from a site's prefix of 200,000 characters passed the patterns' size limit.
+pub(crate) fn after_prefix<'t>(text: &'t str, prefix: &str) -> Option<&'t str> {
+    let mut rest = text.chars();
+    for p in prefix.chars() {
+        if !same_ignoring_case(p, rest.next()?) {
+            return None;
+        }
+    }
+    Some(rest.as_str().trim_start_matches(is_space))
 }
 
 /// The first match of `re` from `from` whose start follows no word character (Python's \b before a pattern that

@@ -17,6 +17,10 @@ pub enum Reply {
     Drip(Duration),
     /// Bytes as fast as they go, for ever.
     Endless,
+    /// Nothing at all: the connection stays open until the client closes it.
+    Silent,
+    /// The head of a file of `length` bytes and its first bytes, then nothing until the client closes the connection.
+    Stops { length: usize, sent: Vec<u8> },
 }
 
 impl Reply {
@@ -142,6 +146,16 @@ fn serve(mut stream: TcpStream, answer: &Handler, seen: &Mutex<Vec<Request>>, st
             let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n");
             let chunk = vec![b'x'; 1 << 16];
             while !stop.load(Ordering::SeqCst) && stream.write_all(&chunk).is_ok() {}
+        }
+        // (the client sends nothing more: the read ends when it closes the connection, or after the 10 s above)
+        Reply::Silent => {
+            let _ = stream.read(&mut byte);
+        }
+        Reply::Stops { length, sent } => {
+            let head = format!("HTTP/1.1 200 OK\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n");
+            let _ = stream.write_all(head.as_bytes());
+            let _ = stream.write_all(&sent);
+            let _ = stream.read(&mut byte);
         }
     }
 }

@@ -1,6 +1,7 @@
 //! What the online databases send, broken or hostile, for their lists (tests\eq\test_downloads_hostile.py's list
 //! parts, test_more_inputs_hostile.py's AutoEq parts and test_files_survive.py's lists parts, ported): a site's text
-//! can't freeze the app, fields of the wrong type and huge counts are left out or capped, squig.link's list and the
+//! can't freeze the app, a phone book's long prefix and a fault of the code while one list is read stop no other list,
+//! fields of the wrong type and huge counts are left out or capped, squig.link's list and the
 //! lists' file keep their good entries, a site on a local network address is refused, AutoEq's answers of another
 //! form and its names that try to leave its folder; the lists' files through a power cut and damaged. Nothing is
 //! downloaded. (The web client's own checks of the same file, only web addresses and a slow site, are net's; the
@@ -8,11 +9,16 @@
 
 mod lists_kit;
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use base::pyjson::{self, Value};
-use databases::{MAX_CHANNELS, MAX_SAMPLES, Site, graph_config, load_cache, read_autoeq, read_graph_site};
+use databases::{
+    LIST_VERSION, ListFiles, Lists, MAX_CHANNELS, MAX_SAMPLES, Site, graph_config, load_cache, read_autoeq,
+    read_graph_site,
+};
 use lists_kit::*;
+use net::{Net, StandIn};
 use testkit::{checks, saved_under_cut, session};
 
 fn v(json: &str) -> Value {
@@ -43,6 +49,85 @@ fn test_a_sites_text_cant_freeze_the_app() {
         "downloads: a page and a config of 60,000 repeated openings are read in under 2 s each (more on a busy PC)",
         took.iter().all(|(_, d)| *d < testkit::seconds(2.0)),
         &took,
+    );
+}
+
+#[test]
+fn a_phone_books_long_prefix_is_read_and_every_list_loads() {
+    let mut c = checks();
+    // (an entry's "prefix" was taken off its files' names by a pattern made from it, and a prefix of 200,000
+    // characters passed the patterns' size limit: the reading stopped the whole refresh, and every database lost its
+    // new list. 1.7.17 read it, and both lists loaded)
+    let t = TestLists::new(&session().folder("long prefix"));
+    let news = listen(&t);
+    let p = "a".repeat(200_000);
+    graph_site(
+        &t.stand_in,
+        "https://hostile.test/",
+        &format!(r#"[{{"name": "B", "phones": [{{"name": "X", "file": ["{p} one", "two"], "prefix": "{p}"}}]}}]"#),
+    );
+    graph_site(&t.stand_in, "https://good.test/", r#"[{"name": "G", "phones": ["One", "Two"]}]"#);
+    let began = t.lists.start_refresh(&only_added(&["https://hostile.test/", "https://good.test/"]), true);
+    let ended = wait_for(&t, &news, testkit::seconds(10.0), || true);
+    let st = t.lists.status();
+    let mut names: Vec<String> = t.lists.items().iter().map(|e| e.name.clone()).collect();
+    names.sort();
+    c.check(
+        "lists: a phone book's prefix of 200,000 characters is taken off its files' names, and every database's list \
+         loads",
+        began
+            && ended
+            && names == ["B X one", "B X two", "G One", "G Two"]
+            && st.sites.iter().map(|s| (s.url.as_str(), s.error.is_none())).collect::<Vec<_>>()
+                == [("https://hostile.test/", true), ("https://good.test/", true)],
+        &(st, names),
+    );
+}
+
+/// The stand-in's answers, but a fault of the code (a panic) while one address is fetched.
+struct FaultAt {
+    stand_in: Arc<StandIn>,
+    url: &'static str,
+}
+
+impl net::Fetch for FaultAt {
+    fn get(&self, url: &str, limits: &net::Limits, user_agent: &str) -> Result<net::Page, net::NetError> {
+        if url == self.url {
+            panic!("a fault of the code");
+        }
+        net::Fetch::get(&*self.stand_in, url, limits, user_agent)
+    }
+}
+
+#[test]
+fn a_fault_reading_one_list_keeps_the_others() {
+    let mut c = checks();
+    // (a fault of the code while one database's answer was read stopped the whole refresh: every database lost its
+    // new list, and Sources had one line, "all". 1.7.17 caught any error of one database: that one kept its older
+    // list, with its error in its line, and the others loaded)
+    let folder = session().folder("fault in one list");
+    let stand_in = Arc::new(StandIn::new());
+    graph_site(&stand_in, "https://good.test/", r#"[{"name": "G", "phones": ["One"]}]"#);
+    let net = Net::with_fetcher("2.0.0", Arc::new(FaultAt { stand_in, url: "https://bad.test/" }));
+    net.set_offline(false);
+    let lists = Lists::new(ListFiles::in_folder(&folder), net, TestClock::at(FIXED_TIME));
+    let older = format!(
+        r#"{{"https://bad.test/": {{"time": {}, "v": {LIST_VERSION}, "conf": {{}},
+            "items": [{{"kind": "measurement", "name": "Older", "sub": "B", "tag": "Bad", "ref": {{"file": "Older"}}}}]}}}}"#,
+        pyjson::float_repr(FIXED_TIME - 60.0)
+    );
+    base::files::write_atomic(&folder.join("databases.json"), older.as_bytes()).unwrap();
+    let sites = [Site::new("Bad", "Bad", "https://bad.test/"), Site::new("Good", "Good", "https://good.test/")];
+    lists.refresh_now(&sites, true);
+    let lines: Vec<(String, usize, Option<String>)> =
+        lists.status().sites.iter().map(|s| (s.name.clone(), s.count, s.error.clone())).collect();
+    let names: Vec<String> = lists.items().iter().map(|e| e.name.clone()).collect();
+    c.check(
+        "lists: a fault of the code while one database's list is read is that database's error: it keeps its older \
+         list, and the others load",
+        lines == [("Bad".to_owned(), 1, Some("a fault of the code".to_owned())), ("Good".to_owned(), 1, None)]
+            && names == ["Older", "G One"],
+        &(lines, names),
     );
 }
 

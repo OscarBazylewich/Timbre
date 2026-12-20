@@ -1,10 +1,12 @@
 //! What the lists' tests share: lists of their own (a folder of the test's, a stand-in for the internet, a clock the
-//! test sets), databases and entries made from the fixture's forms, and the lists' answers in the fixture's forms.
+//! test sets), the wait for a refresh's end, settings with only added databases, graph sites the stand-in serves,
+//! databases and entries made from the fixture's forms, and the lists' answers in the fixture's forms.
 
 #![allow(dead_code)]
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
+use std::time::{Duration, Instant};
 
 use base::clock::{Clock, Moment};
 use base::pyjson::{Dict, Value};
@@ -65,6 +67,45 @@ impl TestLists {
     pub fn read(&self, name: &str) -> Option<String> {
         std::fs::read(self.folder.join(name)).ok().map(|b| String::from_utf8(b).unwrap())
     }
+}
+
+/// A message at each change the lists tell (loading starts or ends, the entries change), to wait on.
+pub fn listen(t: &TestLists) -> mpsc::Receiver<()> {
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    t.lists.on_change(move |_| {
+        let _ = tx.lock().unwrap().send(());
+    });
+    rx
+}
+
+/// Waits until the lists aren't loading and `done` says so, woken by each change the lists tell (false after
+/// `limit`).
+pub fn wait_for(t: &TestLists, news: &mpsc::Receiver<()>, limit: Duration, done: impl Fn() -> bool) -> bool {
+    let end = Instant::now() + limit;
+    while t.lists.status().loading || !done() {
+        let left = end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return false;
+        }
+        let _ = news.recv_timeout(left);
+    }
+    true
+}
+
+/// Make an EQ's settings with every database of the app's switched off and these databases added.
+pub fn only_added(urls: &[&str]) -> Value {
+    let quoted = |names: Vec<String>| names.iter().map(|n| format!("\"{n}\"")).collect::<Vec<_>>().join(", ");
+    let known = quoted(databases::known_sites().into_iter().map(|s| s.name).collect());
+    let added = quoted(urls.iter().map(|u| (*u).to_owned()).collect());
+    base::pyjson::loads(&format!(r#"{{"databases": {{"disabled": [{known}], "extra": [{added}]}}}}"#)).unwrap()
+}
+
+/// A graph site at `url` that the stand-in serves: its page, a config with its data folder, and this phone book.
+pub fn graph_site(stand_in: &StandIn, url: &str, book: &str) {
+    stand_in.page(url, r#"<script src="config.js"></script>"#);
+    stand_in.page(&format!("{url}config.js"), r#"DIR = "data/";"#);
+    stand_in.page(&format!("{url}data/phone_book.json"), book);
 }
 
 pub fn serve_one(stand_in: &StandIn, url: &str, a: &Value) {
