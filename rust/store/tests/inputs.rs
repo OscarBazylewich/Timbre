@@ -3,7 +3,8 @@
 //! name never replaced: the new set is numbered as one device), files that aren't curves refused, removing and moving
 //! only by a file's name (never the folder) and never onto a different file, and a file in use for a moment still
 //! removed. Also the curve files' parts of tests\eq\test_files_survive.py (a power cut while files are added) and
-//! test_local_files_hostile.py (no free number left), and the settings and records an add, a Use and a move leave.
+//! test_local_files_hostile.py (no free number left; a file you chose of gigabytes, read as a Use reads its files),
+//! and the settings and records an add, a Use and a move leave.
 //!
 //! Each test works in a Targets and Measurements folder pair of its own (tests run side by side).
 
@@ -374,4 +375,26 @@ fn the_lists_and_what_is_in_use() {
             && st.device == "GATe",
         &st,
     );
+}
+
+#[test]
+fn a_chosen_file_of_gigabytes_is_refused_by_its_size() {
+    let mut c = checks();
+    // (a file chosen under "All files" was read whole on the window's thread: the app froze or ran out of memory; a Use
+    // reads its files as one you chose)
+    let folder = session().folder("a file of gigabytes");
+    let big = folder.join("big.txt");
+    files::write_atomic(&big, &vec![b'0'; files::TEXT_LIMIT + 11]).unwrap();
+    let said = inputs::read_text(&big).map_err(|e| e.to_string());
+    c.check(
+        "files: a file over the limit is refused with words, before it is read whole",
+        said.as_ref().is_err_and(|w| w.starts_with("the file is larger than 20 MB")),
+        &said.map(|t| t.len()),
+    );
+    let small = folder.join("small.txt");
+    files::write_atomic(&small, b"20 80\n").unwrap();
+    c.check("files: a file under the limit is read", inputs::read_text(&small).ok().as_deref() == Some("20 80\n"), &());
+    let deep = folder.join("deep.json");
+    files::write_atomic(&deep, "[".repeat(100_000).as_bytes()).unwrap();
+    c.check("files: json of a file nested too deep is the default", files::read_json(&deep).is_none(), &());
 }
