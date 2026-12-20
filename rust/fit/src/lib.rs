@@ -1,1 +1,37 @@
+//! AutoEQ Studio's Best fit (app\eq\engines.py's fitting part): an EQ grown one filter at a time, every filter
+//! count fitted again as a whole, as the Python app 1.7.17 fits it, so its EQs are the app's (checked against
+//! tests\fixtures\fit.json, recorded from python-final).
+//!
+//! - `response`: a filter's response as the fit and the scores work it out (the Audio EQ Cookbook's peak and
+//!   shelves), and an EQ's on any frequencies (`eq_gain`).
+//! - `params`: the fit's parameters (log10 frequency, gain, ln Q a filter): their bounds and scales, the shelves' Q
+//!   range, and the parameters made into filters as the app keeps them (merged, rounded, the 0.1 dB floor).
+//! - `task`: a run's tasks from Best fit's settings (each boost limit × Q limit × penalty, the widest first) and how
+//!   many fits a run makes.
+//! - `data`: what every fit of a run works on: the scored range's curves and the penalties.
+//! - `grow`: one task grown, each new filter where the error is largest; the `Watch` a run follows it with.
+//! - `pool`: a run's tasks on threads; the first that fails stops the others.
+//! - inside: `model` (what a fit makes small and its derivatives, as the app's), `lsq` (SciPy's least_squares as
+//!   the app calls it), `fast` (the trial's faster method, behind `Method::Fast`, which the app doesn't use: the main
+//!   session's T5), `numpy` (NumPy's arithmetic where the numbers depend on it).
+//!
+//! The run around it (the early stop and the shared count, progress, Cancel, scores, the pick, fixed bands) is
+//! `run*`'s: it follows each task through `Watch`.
 
+mod data;
+mod fast;
+mod grow;
+mod lsq;
+mod model;
+mod numpy;
+mod params;
+mod pool;
+mod response;
+mod task;
+
+pub use data::{FitData, Penalties, guard_top};
+pub use grow::{ByCount, Every, FitError, GROW_NFEV, GROW_TRIES, Method, Watch, grow};
+pub use params::{SHELF_Q, bounds, params_to_filters, shelf_q};
+pub use pool::grow_all;
+pub use response::{Kind, biquad, eq_gain, filter_db, phi};
+pub use task::{Shelves, Task, fight_penalties, fit_count, tasks};
