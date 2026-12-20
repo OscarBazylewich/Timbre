@@ -1,9 +1,10 @@
 //! The on/off hotkey's "EQ off for now, to compare", on a stand-in APO folder in each test's own folder: level-matched,
 //! a pre-amp alone turned down to the EQ's loudness (in APO's file for that device); back on; truly off when "Match
 //! loudness when EQ is off" is off; never saved; ended by choosing an EQ for the device and by quitting; with no EQ
-//! on, the one the device had last switched on (kept through a start). Then the words it is said in: the notices
-//! and the window's bar. Ported from tests\switcher\test_compare_off.py (its on/off hotkey's checks; the loudness
-//! measure's are eqtext's) and the word checks of tests\ui\test_onoff_hotkey.py.
+//! on, the one the device had last switched on (kept through a start); refused without APO's config folder. Then the
+//! words it is said in: the notices (none while no device plays) and the window's bar. Ported from
+//! tests\switcher\test_compare_off.py (its on/off hotkey's checks; the loudness measure's are eqtext's) and the word
+//! checks of tests\ui\test_onoff_hotkey.py.
 
 mod common;
 
@@ -12,8 +13,8 @@ use std::sync::{Arc, Mutex};
 
 use base::pyjson::Value;
 use common::*;
-use switcher::compare::{BAR_TITLE, ENABLE_AGAIN, NO_PROFILES, Toggled, compare_text, onoff_notice};
-use switcher::{Compare, OffLevel, StandIn, Switcher, Told, What};
+use switcher::compare::{BAR_TITLE, ENABLE_AGAIN, NO_PROFILES, Notice, Toggled, compare_text};
+use switcher::{Apo, Compare, OffLevel, StandIn, Switcher, Told, What};
 use testkit::checks;
 
 const MINE: &str =
@@ -71,6 +72,11 @@ fn off_of(got: &Option<Toggled>) -> Option<&Compare> {
 
 fn on(name: &str) -> Option<Toggled> {
     Some(Toggled::On { name: Some(name.to_owned()) })
+}
+
+/// The headset's notice with these words.
+fn notice(text: &str) -> Option<Notice> {
+    Some(Notice { title: HEADING.to_owned(), text: text.to_owned() })
 }
 
 #[test]
@@ -225,7 +231,11 @@ fn the_apps_notices() {
     let back_none = compare_text(&Toggled::On { name: None }, hk);
     let no_key = compare_text(&off(false, None, false, true), "");
     // (a device with nothing to switch: the on/off hotkey says so, notices on or off, with the Next EQ hotkey's text)
-    let said = [onoff_notice(&Ok(None), hk, true), onoff_notice(&Ok(None), hk, false)];
+    let top = folder("the app's notices");
+    let mut bare = switcher(&top.join("s.json"), &fake_apo(&top), &StandIn::new(vec![headset()], Some("{5}")));
+    let mut said = vec![bare.on_onoff()];
+    bare.set("notify", Value::Bool(false), false).unwrap();
+    said.push(bare.on_onoff());
     c.check(
         "onoff: the notices say what happened: off for now level-matched (by how much), truly off, an EQ louder than \
          none (it can't be matched) and one that can't be fully measured, back on (its name); a device with nothing \
@@ -238,7 +248,7 @@ fn the_apps_notices() {
             && no_key == "EQ off to compare. Press the on/off hotkey to turn back on."
             && back == "EQ on: Daily"
             && back_none == "EQ on"
-            && said.iter().all(|s| s.as_deref() == Some("No profiles for this device. Open Devices to add one."))
+            && said.iter().all(|s| *s == notice("No profiles for this device. Open Devices to add one."))
             && NO_PROFILES == "No profiles for this device. Open Devices to add one.",
         &(matched, plain, louder, no_key, back, back_none, said),
     );
@@ -347,23 +357,79 @@ fn a_toggle_that_cannot_write_says_why_and_changes_nothing() {
     let mut m = Mine::new("cannot write");
     let before = (bytes(&m.sw.apo().own().join("switcher.txt")), bytes(&m.sw.compare_path()));
     let profiles = m.sw.apo().profiles();
-    let got = testkit::power_cut(&profiles, || m.sw.compare_toggle(Some(EP)));
-    let notice = onoff_notice(&got, "Ctrl+Alt+Space", true);
+    let said = testkit::power_cut(&profiles, || m.sw.on_onoff());
+    m.sw.set("notify", Value::Bool(false), false).unwrap();
+    let said_quiet = testkit::power_cut(&profiles, || m.sw.on_onoff());
     let after = (bytes(&m.sw.apo().own().join("switcher.txt")), bytes(&m.sw.compare_path()));
+    let comparing = m.sw.compare().cloned();
+    // (with notices off, a toggle that works says nothing, off and back on)
+    let quiet = [m.sw.on_onoff(), m.sw.on_onoff()];
     // (read-only settings: refused with the settings' problem, nothing changed either)
     m.sw.stop_writing();
     let refused = m.sw.compare_toggle(Some(EP)).map_err(|e| e.to_string());
-    let quiet = onoff_notice(&Ok(Some(Toggled::On { name: None })), "", false);
+    let cut = notice("Couldn't change EQ: power cut (test)");
     c.check(
         "compare: when APO's files can't be written, the on/off hotkey changes nothing and its notice says why \
          (“Couldn't change EQ: …”), notices on or off; read-only, it is refused; other notices only while notices \
          are on",
-        got.is_err()
-            && notice.as_deref() == Some("Couldn't change EQ: power cut (test)")
+        said == cut
+            && said_quiet == cut
             && after == before
+            && comparing.is_none()
+            && quiet == [None, None]
             && m.sw.compare().is_none()
-            && refused.is_err()
-            && quiet.is_none(),
-        &(notice, refused),
+            && refused.is_err(),
+        &(said, said_quiet, quiet, refused),
+    );
+}
+
+#[test]
+fn the_on_off_hotkey_does_nothing_while_no_device_plays() {
+    // (ui\app.py's on_onoff asks the playing device first and says nothing without one: compare_toggle's empty answer
+    // is "no profiles" only for a device that plays)
+    let mut c = checks();
+    let mut m = Mine::new("no device plays");
+    m.devices.set_playing(None);
+    m.sw.refresh(false).unwrap();
+    let txt = switcher_txt(&m.sw);
+    let silent = m.sw.on_onoff();
+    let unchanged = (m.sw.compare().is_none(), switcher_txt(&m.sw) == txt);
+    m.devices.set_playing(Some("{5}"));
+    m.sw.refresh(false).unwrap();
+    let off = m.sw.on_onoff();
+    let back = m.sw.on_onoff();
+    let lower = format!("EQ off to compare ({:.1} dB lower). Press Ctrl+Alt+Space to turn back on.", -m.want());
+    c.check(
+        "onoff: with no device playing, the on/off hotkey changes nothing and says nothing; on the device that plays, \
+         its notice is titled with the device's name",
+        silent.is_none() && unchanged == (true, true) && off == notice(&lower) && back == notice("EQ on: Mine"),
+        &(silent, unchanged, off, back),
+    );
+}
+
+#[test]
+fn off_for_now_is_refused_without_apo_s_folder() {
+    // (APO not installed, a profile still on from older settings: 1.7.17 made "AutoEQ Studio\profiles" in the folder
+    // the app was started from, for its compare file; here, the test guard refuses that write)
+    let mut c = checks();
+    let Mine { sw, devices, .. } = Mine::new("no APO folder");
+    let path = sw.path().to_path_buf();
+    drop(sw);
+    let mut sw = Switcher::new(&path, Apo::new(None, None), Box::new(devices)).unwrap();
+    let settings = bytes(&path);
+    let started_in = std::env::current_dir().unwrap().join("AutoEQ Studio");
+    let was_there = started_in.exists();
+    let got = sw.compare_toggle(Some(EP)).map(|t| t.is_some()).map_err(|e| e.to_string());
+    let said = sw.on_onoff();
+    let why = "Equalizer APO isn't installed, or its config folder couldn't be found";
+    c.check(
+        "compare: without Equalizer APO's config folder (APO not installed), off for now is refused with why, and \
+         nothing is written (no folder made in the folder the app was started from)",
+        got == Err(why.to_owned())
+            && said == notice(&format!("Couldn't change EQ: {why}"))
+            && sw.compare().is_none()
+            && started_in.exists() == was_there
+            && bytes(&path) == settings,
+        &(got, said),
     );
 }

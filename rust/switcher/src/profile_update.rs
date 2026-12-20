@@ -89,11 +89,19 @@ impl Switcher {
 
     /// A profile's EQ replaced by the EQ file at `path` (a result of Make an EQ, or its EQ by hand begun from it).
     /// `source`: the profile's new "From" file (none: it stays). Returns what Undo needs. A profile that is gone: "This
-    /// profile no longer exists"; refused while read-only, and for a file a profile can't hold (eqfile's words).
+    /// profile no longer exists"; refused without APO's config folder (as an import is), while read-only, and for a
+    /// file a profile can't hold (eqfile's words).
     pub fn update_profile(&mut self, pid: &str, path: &Path, source: Option<&str>) -> Result<Update, Error> {
         let Some(name) = self.profile_file(pid) else {
             return Err(io::Error::other("This profile no longer exists").into());
         };
+        if self.apo.config.is_none() {
+            // (the profiles folder would be relative: 1.7.17 wrote the profile's file in the folder the app was
+            // started from)
+            return Err(
+                io::Error::other("Equalizer APO isn't installed. Install it to import and save profiles.").into()
+            );
+        }
         self.require_writable()?;
         let (raw, info) = read_eq(path)?;
         let file = self.apo.profiles().join(&name);

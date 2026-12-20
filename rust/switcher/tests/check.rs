@@ -256,13 +256,18 @@ fn a_device_is_asked_by_its_endpoint_in_use() {
     let mut c = checks();
     let top = folder("the endpoint asked");
     let conf = fake_apo(&top);
-    // (the earbuds: an old copy not present, the one in use, and their Hands-Free endpoint for calls, first in use)
     let devices = StandIn::new(
         vec![
             headset(),
+            // (the earbuds: their Hands-Free endpoint for calls, an old copy not present, and the one in use)
             Endpoint::new("{7}", "Headphones", "Buds Hands-Free", ACTIVE, false),
             Endpoint::new("{1}", "Headphones", "Buds", NOT_PRESENT, true),
             Endpoint::new("{2}", "Headphones", "Buds", ACTIVE, false),
+            // (other earbuds: in a call, their music endpoint not present and their Hands-Free one in use)
+            Endpoint::new("{11}", "Headphones", "Pods", NOT_PRESENT, true),
+            Endpoint::new("{12}", "Headset", "Pods Hands-Free", ACTIVE, false),
+            // (a Hands-Free endpoint whose music endpoint Windows doesn't list: a device of its own)
+            Endpoint::new("{13}", "Headset", "Car Hands-Free", ACTIVE, true),
         ],
         Some("{5}"),
     );
@@ -271,20 +276,26 @@ fn a_device_is_asked_by_its_endpoint_in_use() {
     let before = sw.check_job(EP).map(|j| (j.guid, j.name, j.file));
     sw.add_to_device(EP, &pid, true, None, false).unwrap();
     let job = sw.check_job(EP).unwrap();
-    let buds = sw.check_job(BUDS).map(|j| (j.guid, j.apo_on_device));
+    let asked = |key: &str| sw.check_job(key).map(|j| (j.guid, j.apo_on_device));
+    let buds = asked(BUDS);
+    let pods = asked("Headphones|Pods");
+    let car = asked("Headset|Car Hands-Free");
     // (unplugged: Windows lists it no more)
     devices.change(|eps| eps.retain(|e| e.guid == "{5}"));
     sw.refresh(false).unwrap();
     let gone = sw.check_job(BUDS);
     c.check(
-        "check: a device is asked by its first endpoint in use that isn't Bluetooth's Hands-Free one, with the EQ on \
-         and its file in the profiles folder; APO on the device as its card says; none when Windows doesn't list it",
+        "check: a device is asked by its first endpoint in use that isn't Bluetooth's Hands-Free one (none in use: its \
+         first that isn't; only a Hands-Free one: that), with the EQ on and its file in the profiles folder; APO on \
+         the device as its card says; none when Windows doesn't list it",
         before == Some(("{5}".to_owned(), None, None))
             && job.guid == "{5}"
             && job.name.as_deref() == Some("EarPods")
             && job.file.as_deref() == Some(sw.apo().profiles().join("EarPods.txt").as_path())
             && job.apo_on_device
             && buds == Some(("{2}".to_owned(), false))
+            && pods == Some(("{11}".to_owned(), true))
+            && car == Some(("{13}".to_owned(), true))
             && gone.is_none()
             && (CHECKING, NOT_CONNECTED, NOT_FOUND)
                 == (
@@ -292,7 +303,7 @@ fn a_device_is_asked_by_its_endpoint_in_use() {
                     "Not connected: connect this device to check its EQ",
                     "Device not found in Windows. Connect it first.",
                 ),
-        &(before, job, buds),
+        &(before, job, buds, pods, car),
     );
 }
 
@@ -373,6 +384,42 @@ fn the_answer_is_asked_again_when_what_it_depends_on_changes() {
          config.txt written",
         same && switched && set_up,
         &(same, switched, set_up),
+    );
+}
+
+#[test]
+fn the_answer_is_asked_again_when_the_device_or_switcher_txt_changes() {
+    let mut c = checks();
+    let top = folder("asked again for the device");
+    let conf = fake_apo(&top);
+    let devices = StandIn::new(vec![headset()], Some("{5}"));
+    let mut sw = switcher(&top.join("s.json"), &conf, &devices);
+    let pid = sw.import_profile(&conf.join("EarPods.txt"), None).unwrap();
+    sw.add_to_device(EP, &pid, true, None, false).unwrap();
+    let mut endpoint = |state, apo| {
+        devices.change(|eps| (eps[0].state, eps[0].apo) = (state, apo));
+        sw.refresh(false).unwrap();
+        sw.check_sig(EP)
+    };
+    let first = endpoint(ACTIVE, true);
+    // (unplugged, still in Windows' list: only "connected" changes)
+    let unplugged = endpoint(NOT_PRESENT, true);
+    let back = endpoint(ACTIVE, true);
+    // (APO taken off the device in its Configurator)
+    let no_apo = endpoint(ACTIVE, false);
+    let apo_back = endpoint(ACTIVE, true);
+    // (switcher.txt dated long ago, so that its writing is seen however soon it comes; then written by EQ off for now,
+    // which leaves the EQ chosen as it is)
+    let long_ago = std::time::UNIX_EPOCH + std::time::Duration::from_secs(86_400);
+    base::files::set_times(&sw.apo().own().join("switcher.txt"), long_ago, long_ago).unwrap();
+    let dated = sw.check_sig(EP);
+    sw.compare_toggle(Some(EP)).unwrap();
+    let written = sw.check_sig(EP);
+    c.check(
+        "check: what a device's answer depends on changes when the device is plugged in or out, when APO is put on it \
+         or taken off, and when switcher.txt is written",
+        unplugged != first && back == first && no_apo != back && apo_back == first && written != dated,
+        &(first, unplugged, no_apo, dated, written),
     );
 }
 

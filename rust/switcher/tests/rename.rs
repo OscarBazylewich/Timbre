@@ -6,11 +6,12 @@
 mod common;
 
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use base::files;
-use base::pyjson::Value;
+use base::pyjson::{Dict, Value};
 use common::*;
-use switcher::{COMPARE_FILE, StandIn, Switcher};
+use switcher::{Apo, COMPARE_FILE, StandIn, Switcher, What};
 use testkit::checks;
 
 /// test_core.py's chain up to its removal and renames: EarPods.txt, Samson.txt and EarPods.txt again imported from
@@ -321,5 +322,138 @@ fn a_profile_deleted_while_it_is_on() {
             && !ear_file.exists()
             && ch.sw.profile(&ch.again).is_some(),
         &(rec, own),
+    );
+}
+
+#[test]
+fn a_deleted_profile_that_was_on_takes_an_older_last_eq_with_it() {
+    // (the EQ the device had on last is then the deleted one: "off" isn't matched to an EQ older than that)
+    let mut c = checks();
+    let mut ch = chain("delete takes the last EQ");
+    // (the headset: Samson on, then off, Samson its last EQ; then EarPods on, Samson still its last EQ)
+    ch.sw.set_active(EP, Some(&ch.sam)).unwrap();
+    ch.sw.set_active(EP, None).unwrap();
+    ch.sw.set_active(EP, Some(&ch.ear)).unwrap();
+    let before = ch.sw.device_record(EP).map(|r| (r.active, r.last));
+    ch.sw.remove_profile(&ch.ear).unwrap();
+    let rec = ch.sw.device_record(EP).unwrap();
+    // (the headset's own lines in switcher.txt, up to the earbuds' part)
+    let lines: Vec<String> = section(&ch.sw, "Headset (EarPods)", true)
+        .into_iter()
+        .take_while(|l| !l.starts_with("# "))
+        .filter(|l| !l.starts_with("Device:"))
+        .collect();
+    let off = (ch.sw.off_level(EP), lines);
+    c.check(
+        "delete: a profile on a device takes the device's last EQ with it, also when that is another profile, so \
+         “off” is not matched to an older EQ",
+        before == Some((Some(ch.ear.clone()), Some(ch.sam.clone())))
+            && rec.active.is_none()
+            && rec.last.is_none()
+            && rec.profiles == [ch.sam.clone()]
+            && off == (None, Vec::new()),
+        &(before, rec, off),
+    );
+}
+
+#[test]
+fn a_rename_puts_the_new_file_in_place_first_and_removes_the_old_one_last() {
+    // (APO never reads a line that names a missing file: the new file is there before switcher.txt names it, and the
+    // old one stays until switcher.txt no longer names it. switcher.txt's write is made to fail here, so a listener
+    // sees both files at that moment)
+    let mut c = checks();
+    let mut ch = chain("rename order");
+    let pid = ch.again.clone();
+    // (on for the earbuds, so that switcher.txt names its file)
+    ch.sw.add_to_device(BUDS, &pid, true, None, false).unwrap();
+    let profiles = ch.sw.apo().profiles();
+    let (old, new) = (profiles.join(file_of(&ch.sw, &pid)), profiles.join("Evening.txt"));
+    let eq = bytes(&old);
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let (keep, at_old, at_new, want) = (seen.clone(), old.clone(), new.clone(), eq.clone());
+    ch.sw.on_change(move |t| {
+        if t.what == What::Apo {
+            keep.lock().unwrap().push((t.error.is_some(), at_old.is_file(), bytes(&at_new) == want));
+        }
+    });
+    let own = ch.sw.apo().own().join("switcher.txt");
+    let renamed = testkit::power_cut(&own, || ch.sw.rename_profile(&pid, "Evening")).unwrap();
+    let at_the_write = seen.lock().unwrap().clone();
+    let after = (old.exists(), bytes(&new) == eq, file_of(&ch.sw, &pid));
+    c.check(
+        "rename: the profile's file is copied under its new name before switcher.txt is written, and the old file is \
+         removed only after that",
+        renamed && at_the_write == [(true, true, true)] && after == (false, true, "Evening.txt".to_owned()),
+        &(at_the_write, after),
+    );
+}
+
+#[test]
+fn other_profiles_made_from_the_same_file_follow_its_new_name() {
+    let mut c = checks();
+    let top = folder("the same From file");
+    let mut sw = switcher(&top.join("data").join("settings.json"), &fake_apo(&top), &StandIn::new(vec![], None));
+    let mine = top.join("mine");
+    let eq = put(&mine.join("Mine.txt"), b"Preamp: -2 dB\r\nFilter 1: ON PK Fc 900 Hz Gain 2 dB Q 1\r\n");
+    let other = put(&mine.join("Other.txt"), b"Preamp: -1 dB\r\n");
+    let a = sw.import_profile(&eq, Some("Mine")).unwrap();
+    let again = sw.import_profile(&eq, Some("Mine again")).unwrap();
+    let capitals = sw.import_profile(&eq, Some("Mine in capitals")).unwrap();
+    let apart = sw.import_profile(&other, None).unwrap();
+    // (the same file named in other capitals: Windows takes it as the same)
+    let upper = source_of(&sw, &capitals).unwrap().to_uppercase();
+    if let Some(Value::Dict(profiles)) = sw.settings_mut().get_mut("profiles")
+        && let Some(Value::Dict(p)) = profiles.get_mut(&capitals)
+    {
+        p.insert("source".to_owned(), Value::from(upper.as_str()));
+    }
+    sw.rename_profile(&a, "Evening").unwrap();
+    let new = Some(mine.join("Evening.txt").to_string_lossy().into_owned());
+    let sources: Vec<Option<String>> = [&a, &again, &capitals, &apart].iter().map(|p| source_of(&sw, p)).collect();
+    c.check(
+        "rename: the other profiles made from the same From file (named in any case) follow its new name; one made \
+         from another file keeps its own",
+        sources == [new.clone(), new.clone(), new, Some(other.to_string_lossy().into_owned())]
+            && names(&mine) == ["Evening.txt", "Other.txt"],
+        &(sources, names(&mine)),
+    );
+}
+
+#[test]
+fn a_rename_and_a_delete_without_apo_s_folder_touch_none_of_apo_s_files() {
+    // (APO not installed, a profile still there from older settings: 1.7.17 deleted any "AutoEQ Studio\profiles\{file}"
+    // in the folder the app was started from, and its rename stopped with an error; here, the test guard refuses any
+    // write or removal there)
+    let mut c = checks();
+    let top = folder("rename and delete without APO");
+    let conf = fake_apo(&top);
+    let devices = StandIn::new(vec![headset()], Some("{5}"));
+    let path = top.join("data").join("settings.json");
+    let mine = top.join("mine");
+    let eq = put(&mine.join("Mine.txt"), b"Preamp: -2 dB\r\n");
+    let (pid, file) = {
+        let mut sw = switcher(&path, &conf, &devices);
+        let pid = sw.import_profile(&eq, None).unwrap();
+        sw.add_to_device(EP, &pid, true, None, false).unwrap();
+        let file = sw.apo().profiles().join(file_of(&sw, &pid));
+        (pid, file)
+    };
+    let mut sw = Switcher::new(&path, Apo::new(None, None), Box::new(devices)).unwrap();
+    let started_in = std::env::current_dir().unwrap().join("AutoEQ Studio");
+    let was_there = started_in.exists();
+    let renamed = sw.rename_profile(&pid, "Evening").unwrap();
+    let after_rename = (sw.profile_name(&pid), file_of(&sw, &pid), names(&mine));
+    sw.remove_profile(&pid).unwrap();
+    let saved = files::read_json(&path).and_then(|s| s.get("profiles").cloned());
+    c.check(
+        "rename and delete: without Equalizer APO's config folder (APO not installed), a profile is renamed (its From \
+         file too) and deleted, and none of APO's files is touched (nothing in the folder the app was started from)",
+        renamed
+            && after_rename == (Some("Evening".to_owned()), "Mine.txt".to_owned(), vec!["Evening.txt".to_owned()])
+            && sw.profile(&pid).is_none()
+            && saved == Some(Value::Dict(Dict::new()))
+            && file.is_file()
+            && started_in.exists() == was_there,
+        &(after_rename, saved),
     );
 }

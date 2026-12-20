@@ -7,8 +7,11 @@
 
 mod common;
 
+use std::fs::{File, OpenOptions};
+use std::os::windows::fs::OpenOptionsExt;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 use base::files;
 use base::pyjson::Value;
@@ -44,34 +47,67 @@ fn apo_is_not_writable_when_its_probe_file_cannot_be_made() {
     );
 }
 
+/// switcher.txt held open as a reader would (others may read and write it, not rename over it): a write's rename onto
+/// it waits, tried again every 25 ms (base::files), until it is let go.
+fn held_against_rename(path: &Path) -> File {
+    OpenOptions::new().read(true).share_mode(0x1 | 0x2).open(path).unwrap()
+}
+
+/// The moment a write's temporary file of switcher.txt in `folder` is written and closed while its rename waits on
+/// `held`, taken before `held` is let go; none when no such file came within 10 s.
+fn moment_the_temporary_file_is_closed(folder: &Path, held: File) -> Option<SystemTime> {
+    let until = Instant::now() + testkit::seconds(10.0);
+    let moment = loop {
+        let tmp = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path()).find(|p| {
+            let name = p.file_name().unwrap_or_default().to_string_lossy();
+            name.starts_with("switcher.txt.") && name.ends_with(".tmp")
+        });
+        // (opened with no sharing at all: Windows allows it only once the writer has closed the file)
+        if let Some(alone) = tmp.and_then(|t| OpenOptions::new().read(true).share_mode(0).open(t).ok()) {
+            let now = SystemTime::now();
+            drop(alone);
+            break Some(now);
+        }
+        if Instant::now() > until {
+            break None;
+        }
+        std::thread::yield_now();
+    };
+    drop(held);
+    moment
+}
+
 #[test]
 fn switcher_txt_is_touched_after_each_write() {
     // (APO reloads when it sees a file in its folder written; the one-step write's temporary file can tell it before
-    // the rename puts the text in place, so switcher.txt's time is set again afterwards. Windows dates a write by its
-    // clock's last tick, a few milliseconds behind the time the clock gives when asked, and the touch dates it by the
-    // time asked after the rename: so the file's time is never before the moment taken just before the write, which a
-    // write alone gives only now and then (33 of 40 plain writes were dated before it, measured 2026-12-20). Five
-    // writes in a row tell the two apart.)
+    // the rename puts the text in place, so switcher.txt's time is set again afterwards. A renamed file keeps the time
+    // its temporary file was written at. So the rename is made to wait here, and a moment taken once the temporary
+    // file is written and closed: written alone, switcher.txt is dated before that moment; touched after the rename,
+    // it is dated after it. Neither depends on how finely Windows' clock counts: a moment taken just before the write
+    // told the two apart only now and then.)
     let mut c = checks();
     let top = folder("touched");
     let conf = fake_apo(&top);
     let mut sw = switcher(&top.join("s.json"), &conf, &StandIn::new(vec![headset()], Some("{5}")));
     let pid = sw.import_profile(&conf.join("EarPods.txt"), None).unwrap();
-    let own = sw.apo().own().join("switcher.txt");
+    sw.add_to_device(EP, &pid, true, None, false).unwrap();
+    let own = sw.apo().own();
+    let path = own.join("switcher.txt");
     let mut dated = Vec::new();
-    for i in 0..5 {
-        let before = SystemTime::now();
-        let switched = if i % 2 == 0 {
-            sw.add_to_device(EP, &pid, true, None, false).map(|()| true)
-        } else {
-            sw.set_active(EP, None)
-        };
-        let modified = std::fs::metadata(&own).and_then(|m| m.modified()).ok();
-        dated.push((switched.is_ok(), modified.is_some_and(|m| m >= before)));
+    for on in [None, Some(pid.as_str())] {
+        let held = held_against_rename(&path);
+        let (switched, moment) = std::thread::scope(|s| {
+            let watch = s.spawn(|| moment_the_temporary_file_is_closed(&own, held));
+            let switched = sw.set_active(EP, on);
+            (switched.ok(), watch.join().unwrap())
+        });
+        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        let plays = eq_lines(&sw, "Headset (EarPods)").contains(&"Include: profiles\\EarPods.txt".to_owned());
+        dated.push((switched, moment.is_some(), moment.zip(modified).is_some_and(|(m, t)| t >= m), plays));
     }
     c.check(
         "switcher.txt: its time is set again after each write, so APO reloads it with the new text in place",
-        dated.iter().all(|d| *d == (true, true)),
+        dated == [(Some(true), true, true, false), (Some(true), true, true, true)],
         &dated,
     );
 }

@@ -124,7 +124,9 @@ impl Switcher {
     }
 
     /// A profile deleted (Profiles' Delete…, no Undo): off every device (a device that had it on goes off, its last EQ
-    /// forgotten, its EQ off for now ended), the settings saved and switcher.txt written, then its file deleted.
+    /// forgotten, its EQ off for now ended), the settings saved and switcher.txt written, then its file deleted (not
+    /// without APO's config folder: 1.7.17 then deleted any "AutoEQ Studio\profiles\{file}" in the folder the app was
+    /// started from).
     pub fn remove_profile(&mut self, pid: &str) -> io::Result<()> {
         let Some(Value::Dict(p)) = self.profiles_mut().shift_remove(pid) else { return Ok(()) };
         if p.is_empty() {
@@ -154,7 +156,9 @@ impl Switcher {
         }
         self.save()?;
         self.apply(false);
-        if let Some(file) = text_of(&p, "file") {
+        if let Some(file) = text_of(&p, "file")
+            && self.apo.config.is_some()
+        {
             let _ = files::remove_file(&self.apo.profiles().join(file));
         }
         self.tell(Told::new(What::Profiles));

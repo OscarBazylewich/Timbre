@@ -3,8 +3,8 @@
 //! the devices that have it and where it's on stay; a file that isn't an EQ, or a profile that's gone, changes
 //! nothing; Undo puts the file back byte for byte with its old record, or says the profile was deleted or its file
 //! changed since; a profile whose file is gone gets it again (and Undo removes it); a source sets the profile's From;
-//! a save that fails puts the update (or its Undo) back. Ported from tests\switcher\test_profile_update.py (its checks
-//! of on_for and of long names are the files' own: tests\core.rs).
+//! a save that fails puts the update (or its Undo) back; without APO's config folder an update is refused. Ported from
+//! tests\switcher\test_profile_update.py (its checks of on_for and of long names are the files' own: tests\core.rs).
 
 mod common;
 
@@ -308,6 +308,38 @@ fn undos_refusals_say_why() {
             Some("Can't undo: “Daily” was modified externally after the update".to_owned()),
             None,
         ],
+        &got,
+    );
+}
+
+#[test]
+fn an_update_without_apo_s_folder_is_refused_as_an_import_is() {
+    // (APO not installed, a profile still there from older settings: 1.7.17 wrote the profile's file in an "AutoEQ
+    // Studio\profiles" folder it made in the folder the app was started from; here, the test guard refuses that write)
+    let mut c = checks();
+    let mut up = Up::new("update without APO");
+    let pid = up.old_profile("Daily");
+    let path = up.sw.path().to_path_buf();
+    let devices = StandIn::new(vec![headset()], Some("{5}"));
+    let mut sw = Switcher::new(&path, switcher::Apo::new(None, None), Box::new(devices)).unwrap();
+    let record = |sw: &Switcher| sw.profiles().get(&pid).and_then(Value::as_dict).cloned();
+    let (settings, before) = (bytes(&path), record(&sw));
+    let started_in = std::env::current_dir().unwrap().join("AutoEQ Studio");
+    let was_there = started_in.exists();
+    let new = up.write("New.txt", NEW);
+    let got = match sw.update_profile(&pid, &new, None) {
+        Err(Error::Io(e)) => Some(e.to_string()),
+        _ => None,
+    };
+    let rec = record(&sw);
+    c.check(
+        "update: without Equalizer APO's config folder (APO not installed), an update is refused with an import's \
+         words, and nothing is written (no folder made in the folder the app was started from)",
+        got.as_deref() == Some("Equalizer APO isn't installed. Install it to import and save profiles.")
+            && rec.is_some()
+            && rec == before
+            && bytes(&path) == settings
+            && started_in.exists() == was_there,
         &got,
     );
 }
