@@ -21,12 +21,17 @@ is pinned in `rust-toolchain.toml`.
 - `eqtext\`: Equalizer APO's filter lines, EQ text from APO, REW and Peace, a profile file's summary, and the
   loudness measure that the on/off hotkey and Listen share.
 - `fit\`: Best fit (a stub until its unit builds it); its recorded results are in `fit\tests\fixtures\fit.json`.
+- `store\`: Make an EQ's own files: Targets, Measurements, History, Listen's EQs, where an added file came from,
+  and the bring-over from AutoEQ Local, each written in 1.7.17's exact bytes.
+- `switcher\`: the device switcher's files: settings.json, profiles, devices, switcher.txt and Equalizer APO's
+  config.txt, with their key order, unknown keys, encodings and line ends kept.
 - `tools\`: the recorders, which run the Python app's own functions on a temporary copy of it and save what they
   give as the fixtures the Rust parts are checked against. `fixtures_common.py` is their shared kit: it always
   takes the Python app as tagged `python-final` from git (`--self-test` checks the kit in about 5 s). The recorders:
   `record_curve_fixtures.py`, `record_base_fixtures.py`, `record_eqset_fixtures.py`, `record_eqtext_fixtures.py`,
-  `record_fit_fixtures.py` (about 8 minutes on 8 processes; `--again <run>` runs chosen runs again and compares them). `make_char_tables.py` and `make_loudness_tables.py`
-  write two generated tables of `curves\src`.
+  `record_fit_fixtures.py` (about 8 minutes on 8 processes; `--again <run>` runs chosen runs again and compares
+  them), `record_store_fixtures.py`, `record_switcher_fixtures.py`. `make_char_tables.py` and
+  `make_loudness_tables.py` write two generated tables of `curves\src`.
 
 Commands (from this folder; Rust from https://rustup.rs):
 
