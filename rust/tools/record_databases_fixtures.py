@@ -10,7 +10,11 @@ place the lists come from, is stood in for by saved answers made by hand (SAVED 
 files and phone books, a modernGraphTool site, a page that moved, AutoEq's file tree, squig.link's list), which go into
 the fixture too, so the Rust tests serve the same answers through net's StandIn. Recorded:
 - net: urllib.parse's urljoin, urlsplit, urlparse, urlunparse and quote over a table of addresses (the addresses the
-  app makes from a site's words), repr() of texts, net.check's words;
+  app makes from a site's words), repr() of texts, net.check's words; the proxy urllib chooses (getproxies_environment
+  and getproxies_registry, proxy_bypass_environment, proxy_bypass_registry and _proxy_bypass_winreg_override, fnmatch,
+  _parse_proxy, unquote, http.client's _get_hostport) over tables of variables and Internet Settings values, and whole
+  requests through databases._OPENER's handlers, stopped where they would connect (nothing is sent). The variables and
+  winreg are stood in for: the PC's own variables and registry are never read;
 - the lists: each saved graph site's config (_squig_config) and list (_index_squig), phone-book entries
   (_phone_variants, with prefixes of letters whose case rules are Python's own), JavaScript read as the app reads it
   (_js_literal_to_json, _strip_comments, _bracketed), target groups (_clean_targets), AutoEq's tree (_index_autoeq)
@@ -22,11 +26,21 @@ the fixture too, so the Rust tests serve the same answers through net's StandIn.
 An error is kept as {"raises": its type's name, "words": str(error)}. Times come from fixed_clock(). The copy goes to
 the Recycle Bin at the end.
 """
+import base64
+import contextlib
+import fnmatch
+import http.client
+import inspect
 import json
 import os
 import shutil
+import socket
+import ssl
+import sys
+import types
 import urllib.error
 import urllib.parse
+import urllib.request
 
 from fixtures_common import FIXED_TIME, ROOT, app_copy, fixed_clock, from_copy, write_fixture
 
@@ -87,6 +101,269 @@ def record_net():
     out["user agent"] = databases.UA
     import paths
     out["version"] = paths.VERSION
+    out["proxy"] = record_proxy(databases)
+    return out
+
+
+# ---------------------------------------------------------------- net: the proxy
+
+# (variables as [name, value], in Windows' order; registry values {name: value}, a value left out is missing)
+ENVIRONMENTS = [
+    [], [["HTTP_PROXY", "http://proxy.test:3128"]], [["http_proxy", "http://proxy.test:3128"]],
+    [["Https_Proxy", "proxy.test:8080"]], [["HTTP_PROXY", ""]], [["ALL_PROXY", "http://a.test:1"], ["NO_PROXY", "*"]],
+    [["REQUEST_METHOD", "GET"], ["HTTP_PROXY", "http://h.test:1"], ["HTTPS_PROXY", "http://s.test:2"]],
+    [["request_method", ""], ["HTTP_PROXY", "http://h.test:1"]], [["_PROXY", "x"]], [["PROXY", "x"]],
+    [["XPROXY", "x"]], [["NPM_CONFIG_PROXY", "http://n.test:1"]],
+    [["http_proxy", "http://a.test:1"], ["HTTP_PROXY", "http://b.test:2"]], [["\u017f_proxy", "x"]],
+    [["\u00ff_Proxy", "x"]], [["NO_PROXY", "a.test"]], [["HTTPS_PROXY", "  http://p.test:1  "]],
+    [["PATH", "C:\\x"], ["HTTPS_PROXY", "http://p.test:1"], ["no_proxy", ".test, b.example"]]]
+REGISTRIES = [
+    {}, {"ProxyEnable": 0, "ProxyServer": "proxy.test:8080"}, {"ProxyEnable": 1},
+    {"ProxyEnable": 1, "ProxyServer": "proxy.test:8080"}, {"ProxyEnable": 2, "ProxyServer": "proxy.test:8080"},
+    {"ProxyEnable": "0", "ProxyServer": "proxy.test:8080"}, {"ProxyEnable": "", "ProxyServer": "proxy.test:8080"},
+    {"ProxyServer": "proxy.test:8080"},
+    {"ProxyEnable": 1, "ProxyServer": "http=h.test:1;https=s.test:2;ftp=f.test:3"},
+    {"ProxyEnable": 1, "ProxyServer": "https=s.test:2"}, {"ProxyEnable": 1, "ProxyServer": "socks=k.test:1080"},
+    {"ProxyEnable": 1, "ProxyServer": "http=h.test:1;socks=k.test:1080"},
+    {"ProxyEnable": 1, "ProxyServer": "socks=socks5://k.test:1080"},
+    {"ProxyEnable": 1, "ProxyServer": "http=h.test:1;https=s.test:2;"},
+    {"ProxyEnable": 1, "ProxyServer": ";http=h.test:1"}, {"ProxyEnable": 1, "ProxyServer": "http=https://h.test:443"},
+    {"ProxyEnable": 1, "ProxyServer": "HTTP=h.test:1"}, {"ProxyEnable": 1, "ProxyServer": ""},
+    {"ProxyEnable": 1, "ProxyServer": "proxy.test"}, {"ProxyEnable": 1, "ProxyServer": "http://proxy.test:8080"},
+    {"ProxyEnable": 1, "ProxyServer": "http=h.test:1;http=h2.test:2"},
+    {"ProxyEnable": 1, "ProxyServer": "gopher=g.test:70"}, {"ProxyEnable": 1, "ProxyServer": "socks=k.test:1080;https="},
+    {"ProxyEnable": 1, "ProxyServer": "  proxy.test:8080  "}, {"ProxyEnable": 1, "ProxyServer": "a=b=c;http=x:1"}]
+BYPASS_ENVIRONMENT = [
+    ["a.test", None], ["a.test", "*"], ["a.test", " * "], ["a.test", "a.test"], ["A.Test", "a.test"],
+    ["a.test", "A.TEST"], ["sub.a.test", "a.test"], ["sub.a.test", ".a.test"], ["a.test", ".a.test"],
+    ["nota.test", "a.test"], ["a.test:8443", "a.test"], ["a.test:8443", "a.test:8443"], ["a.test:8443", "a.test:443"],
+    ["a.test", "b.test, a.test"], ["a.test", ",,"], ["a.test.", "."], ["[::1]:8080", "::1"], ["[::1]", "[::1]"],
+    ["\u00fc.test", "\u00dc.TEST"], ["user@a.test", "a.test"], ["a.test", "a.test\t"], ["a.test", "a.test ,"],
+    ["a.test:", "a.test"], ["a.test:x", "a.test"], ["\u0130.test", "i\u0307.test"]]
+BYPASS_REGISTRY = [
+    ["intranet", {"ProxyEnable": 1, "ProxyOverride": "<local>"}], ["intranet", {"ProxyEnable": 0, "ProxyOverride": "<local>"}],
+    ["intranet", {"ProxyOverride": "<local>"}], ["intranet", {"ProxyEnable": 1}],
+    ["intranet", {"ProxyEnable": 1, "ProxyOverride": ""}], ["a.test", {"ProxyEnable": "x", "ProxyOverride": "*.test"}]]
+OVERRIDES = [
+    ["intranet", "<local>"], ["intranet:8080", "<local>"], ["a.test", "<local>"], ["a.test", "*.test"],
+    ["A.TEST", "*.test"], ["a.test", "*.TEST"], ["a.test:443", "*.test"], ["a.test", " *.test ; b.test"],
+    ["192.168.1.5", "192.168.*"], ["10.0.0.1", "192.168.*"], ["a.test", ";;"], ["", ";"], ["a.test", "<LOCAL>"],
+    ["intranet", "<LOCAL>"], ["test", "*.test"], ["a.b.test", "*.test"], ["[::1]:8080", "<local>"],
+    ["a.test", "b.test;<local>;*.test"]]
+GLOBS = [
+    ["a.test", "a.tes?"], ["a.test", "[ab].test"], ["c.test", "[!ab].test"], ["a.test", "[!ab].test"],
+    ["b.test", "[a-c].test"], ["d.test", "[a-c].test"], ["-.test", "[a-].test"], ["a.test", "[z-a].test"],
+    ["x.test", "[!z-a].test"], ["[.test", "[.test"], ["a/b", "a\\b"], ["a\\b", "a/b"], ["a.test", "*"],
+    ["a.test", ""], ["", ""], ["a.test", "a.test."], ["\u00fc.test", "\u00dc.test"], ["\u1e9e.test", "\u00df.test"],
+    ["a]b.test", "a[]]b.test"], ["a[!]b", "a[!]b"], ["a!b", "a[!]b"], ["-", "[a-c-e]"], ["d", "[a-c-e]"],
+    ["e", "[a-c-e]"], ["b", "[a-c-e]"], ["a\\b", "a[\\]b"], ["z", "[a--z]"], ["a", "[a--z]"], ["-", "[!--z]"],
+    ["!", "[!--z]"], ["c", "[!b-ac-e]"], ["f", "[!b-ac-e]"], ["^", "[^a]"], ["b", "[]-a]"], ["]", "[]-a]"],
+    ["a*b", "a[*]b"], ["axxb", "a**b"], ["ab", "a*?*b"], ["a\nb", "a?b"], ["a\nb", "a*b"], ["x", "[!]"], ["ab", "a[!b"],
+    ["a.TEST", "A.test"], ["\u0130.test", "i\u0307.test"], ["a&&b", "a[&&]&b"]]
+PROXY_URLS = [
+    "http://proxy.test:3128", "http://proxy.test:3128/", "http://proxy.test:3128/path", "proxy.test:3128", "proxy.test",
+    "HTTP://Proxy.Test:3128", "https://p.test:443", "socks5://p.test:1080", "http://user:pass@p.test:3128",
+    "http://user@p.test:3128", "http://user:@p.test:3128", "http://:pass@p.test:3128",
+    "http://us%40er:pa%3Ass@p.test:3128", "http://u@x@p.test/y", "user:pass@p.test:3128", "http:/p.test",
+    "http:p.test:1", "/p.test", "//p.test:1", "http://", "http://[::1]:3128", "", "http://p.test:3128?x",
+    "http://p.test#f/x", "http://a:b:c@p.test:1"]
+UNQUOTES = ["a%2Etest", "a%2etest", "%", "%4", "%zz", "%41%42", "\u00fc%41", "%C3%BC", "%C3", "%FF", "a%2", "%%41",
+            "100%25", "", "%E2%82%AC", "%e2%82", "x%C3%BCy%C3", "%ED%A0%80", "%C3\u00fc%BC", "no escapes"]
+HOST_PORTS = [
+    ["p.test:3128", 80], ["p.test", 80], ["p.test", 443], ["p.test:", 443], ["[::1]:8080", 80], ["[::1]", 443],
+    ["[::1", 80], ["p.test:abc", 80], ["p.test: 81", 80], ["p.test:8_0", 80], ["p.test:\u0668\u0660", 80],
+    ["p.test:70000", 80], ["p.test:-1", 80], ["p.test:+5", 80], ["", 80], ["a:b:c", 80], ["p.test:0x50", 80],
+    ["p.test:2147483648", 80], ["p.test:1099511627776", 80], ["p.test:-2147483649", 80], ["p.test:8__0", 80],
+    ["[]", 80], ["[::1]:", 80]]
+PROXY_ON = {"ProxyEnable": 1, "ProxyServer": "proxy.test:8080"}
+ROUTES = [
+    [[], {}, "https://squig.link/"], [[], PROXY_ON, "https://squig.link/squigsites.json"],
+    [[], PROXY_ON, "http://a.test/x"], [[], PROXY_ON, "HTTPS://A.test/"],
+    [[], dict(PROXY_ON, ProxyOverride="<local>;*.squig.link"), "https://x.squig.link/"],
+    [[], dict(PROXY_ON, ProxyOverride="<local>;*.squig.link"), "https://squig.link/"],
+    [[], dict(PROXY_ON, ProxyOverride="<local>;*.squig.link"), "http://intranet/x"],
+    [[], dict(PROXY_ON, ProxyOverride="<local>;*.squig.link"), "https://a.test:8443/x"],
+    [[], dict(PROXY_ON, ProxyOverride="<local>"), "http://[::1]:8080/"],
+    [[], dict(PROXY_ON, ProxyOverride="192.168.*"), "http://192.168.1.10/"],
+    [[], dict(PROXY_ON, ProxyOverride=""), "http://intranet/"],
+    [[], {"ProxyEnable": 0, "ProxyServer": "proxy.test:8080", "ProxyOverride": "<local>"}, "http://intranet/"],
+    [[["HTTPS_PROXY", "http://user:p%40ss@env.test:3128"]], PROXY_ON, "https://a.test/"],
+    [[["HTTPS_PROXY", "http://env.test:3128"]], PROXY_ON, "http://a.test/"],
+    [[["NO_PROXY", "a.test"]], PROXY_ON, "https://b.test/"],
+    [[["ALL_PROXY", "http://a.test:1"]], PROXY_ON, "https://b.test/"],
+    [[["HTTP_PROXY", "https://tls.test:443"]], {}, "http://a.test/"],
+    [[["HTTP_PROXY", "socks5://k.test:1080"]], {}, "http://a.test/"],
+    [[], {"ProxyEnable": 1, "ProxyServer": "socks=k.test:1080"}, "http://a.test/"],
+    [[], {"ProxyEnable": 1, "ProxyServer": "socks=k.test:1080"}, "https://a.test/"],
+    [[["HTTPS_PROXY", "http:/x"]], {}, "https://a.test/"],
+    [[["HTTPS_PROXY", "http:/x"], ["NO_PROXY", "*"]], {}, "https://a.test/"],
+    [[["HTTPS_PROXY", "http://p.test:abc"]], {}, "https://a.test/"],
+    [[], {"ProxyEnable": 1, "ProxyServer": ""}, "https://a.test/"],
+    [[], {"ProxyEnable": 1, "ProxyServer": ""}, "http://a.test/"],
+    [[["HTTPS_PROXY", "http://p.test"]], {}, "https://a.test/"],
+    [[["HTTP_PROXY", "http://p.test"]], {}, "http://a.test/"],
+    [[["HTTPS_PROXY", "http://p.test:3128"], ["NO_PROXY", "*"]], {}, "https://a.test/"],
+    [[["HTTPS_PROXY", "http://p.test:3128"], ["NO_PROXY", ".test"]], {}, "https://A.TEST/"],
+    [[["HTTPS_PROXY", "http://p.test:3128"], ["NO_PROXY", "a.test"]], {}, "https://a%2Etest/"],
+    [[["REQUEST_METHOD", "GET"], ["HTTP_PROXY", "http://env.test:1"]], PROXY_ON, "http://a.test/"],
+    [[["HTTPS_PROXY", "http://user@p.test:3128"]], {}, "https://a.test/"],
+    [[["HTTPS_PROXY", "http://user:@p.test:3128"]], {}, "https://a.test/"],
+    [[["HTTP_PROXY", "http://:pw@p.test:3128"]], {}, "http://a.test/"],
+    [[["HTTPS_PROXY", "http://[::1]:3128"]], {}, "https://a.test/"],
+    [[], {"ProxyEnable": 1, "ProxyServer": "http=h.test:1;https=s.test:2"}, "http://a.test/"],
+    [[], {"ProxyEnable": 1, "ProxyServer": "http=h.test:1;https=s.test:2"}, "https://a.test/"],
+    [[], {"ProxyEnable": 1, "ProxyServer": "HTTP=h.test:1"}, "http://a.test/"],
+    [[], {"ProxyEnable": 1, "ProxyServer": "http=https://h.test:443"}, "http://a.test/"],
+    [[], {"ProxyEnable": 1, "ProxyServer": "http=h.test:1;HTTP=h2.test:2"}, "http://a.test/"],
+    [[["HTTPS_PROXY", "http://p.test:3128"]], {}, "https://user:pw@a.test/x"],
+    [[["HTTPS_PROXY", "http://p.test:3128"]], {}, "https://a.test:abc/"],
+    [[["HTTPS_PROXY", "p.test:3128"]], {}, "https://a.test/"], [[["HTTP_PROXY", "p.test:3128"]], {}, "http://a.test/"],
+    [[["https_proxy", "http://p.test:3128"]], {}, "https://a.test/"],
+    [[["HTTPS_PROXY", "socks5://k.test:1080"]], {}, "https://a.test/"],
+    [[["HTTP_PROXY", "ftp://f.test:21"]], {}, "http://a.test/"],
+    [[["HTTP_PROXY", "http://p.test:70000"]], {}, "http://a.test/"],
+    [[["HTTP_PROXY", "http://p%2Etest:3128"]], {}, "http://a.test/"],
+    [[["HTTP_PROXY", "http://p test:3128"]], {}, "http://a.test/"],
+    [[["HTTP_PROXY", "http://u%3A:p%40@p.test:3128"]], {}, "http://a.test/"]]
+INTERNET_SETTINGS = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
+
+
+class _StandInWinreg:
+    """winreg as getproxies_registry and proxy_bypass_registry ask it, answering for this user's Internet Settings
+    from `values` ({name: value}; one left out is missing): the PC's own registry is never read."""
+
+    HKEY_CURRENT_USER = object()
+
+    def __init__(self, values):
+        self.values = values
+
+    def OpenKey(self, key, sub_key):  # noqa: N802 - (winreg's names)
+        if key is not self.HKEY_CURRENT_USER or sub_key != INTERNET_SETTINGS:
+            raise FileNotFoundError(2, "The system cannot find the file specified")
+        return self
+
+    def QueryValueEx(self, key, name):  # noqa: N802
+        if name not in self.values:
+            raise FileNotFoundError(2, "The system cannot find the file specified")
+        value = self.values[name]
+        return value, 4 if isinstance(value, int) else 1  # (REG_DWORD, else REG_SZ)
+
+    def Close(self):  # noqa: N802
+        pass
+
+
+@contextlib.contextmanager
+def proxy_settings(variables=(), registry=None):
+    """Inside the block urllib sees these environment variables ([name, value], kept as Python keeps Windows' own:
+    names in upper case, a name met twice with its last value) and these Internet Settings values, nothing of the
+    PC's. Only Python's view is stood in for: the process's own variables stay as they are."""
+    real_environ, real_winreg = os.environ, sys.modules.get("winreg")
+    data = {}
+    for name, value in variables:
+        data[real_environ.encodekey(name)] = value
+    os.environ = os._Environ(data, real_environ.encodekey, real_environ.decodekey,  # noqa: B003 - (see above)
+                             real_environ.encodevalue, real_environ.decodevalue)
+    sys.modules["winreg"] = _StandInWinreg(registry or {})
+    try:
+        yield
+    finally:
+        os.environ = real_environ  # noqa: B003 - (Python's own view back)
+        if real_winreg is None:
+            sys.modules.pop("winreg", None)
+        else:
+            sys.modules["winreg"] = real_winreg
+
+
+class _Captured(Exception):  # noqa: N818 - (no error: where the request would have been sent)
+    """What 1.7.17's opener was about to send: raised in place of the connection."""
+
+
+def _capturing(connection):
+    class Capturing(connection):
+        def request(self, method, url, body=None, headers=None, *, encode_chunked=False):
+            tunnel = self._tunnel_host is not None
+            auth = (self._tunnel_headers if tunnel else headers or {}).get("Proxy-Authorization")
+            # (the port Windows connects to: a lookup of this PC's own number, no name looked up, nothing sent)
+            connect = socket.getaddrinfo("127.0.0.1", self.port, 0, socket.SOCK_STREAM)[0][4][1]
+            raise _Captured({"tls": isinstance(self, http.client.HTTPSConnection), "host": self.host, "port": self.port,
+                             "connect": connect, "tunnel": [self._tunnel_host, self._tunnel_port] if tunnel else None,
+                             "auth": base64.b64decode(auth.split(" ", 1)[1]).decode() if auth else None})
+    return Capturing
+
+
+_CAPTURE_HTTP, _CAPTURE_HTTPS = _capturing(http.client.HTTPConnection), _capturing(http.client.HTTPSConnection)
+_NO_CERTIFICATES = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)  # (nothing is sent: no certificates are needed)
+
+
+class _SendHTTP(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_CAPTURE_HTTP, req)
+
+
+class _SendHTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_CAPTURE_HTTPS, req, context=_NO_CERTIFICATES)
+
+
+def opener_as_the_apps(databases):
+    """databases._OPENER's handlers made again (its ProxyHandler takes the proxies of this moment, as the app's took
+    them as it started), the connection itself stood in for: nothing is sent."""
+    if "urllib.request.ProxyHandler()" not in inspect.getsource(databases):
+        raise SystemExit("databases.py makes its opener without urllib's ProxyHandler(): nothing recorded")
+    # (an opener leaves out a handler with nothing to handle, as the copy's ProxyHandler of no proxies: put back)
+    kinds = [urllib.request.ProxyHandler]
+    kinds += [type(h) for h in databases._OPENER.handlers if type(h) is not urllib.request.ProxyHandler]
+    if not {urllib.request.HTTPHandler, urllib.request.HTTPSHandler} <= set(kinds):
+        raise SystemExit(f"databases._OPENER has {kinds}, not urllib's HTTP handlers: nothing recorded")
+    stand_ins = {urllib.request.HTTPHandler: _SendHTTP, urllib.request.HTTPSHandler: _SendHTTPS}
+    opener = urllib.request.OpenerDirector()
+    for kind in kinds:
+        opener.add_handler(stand_ins.get(kind, kind)())
+    return opener
+
+
+def route(databases, variables, registry, url):
+    """Where 1.7.17's opener would have connected for this address under these settings: {"direct": true}, the
+    connection through the proxy (TLS or not, host, port, the port Windows connects to, the CONNECT tunnel, the
+    user:password sent), or the error that stopped it."""
+    with proxy_settings(variables, registry):
+        req = urllib.request.Request(url, headers={"User-Agent": databases.UA})
+        try:
+            opener_as_the_apps(databases).open(req, timeout=20)
+        except _Captured as sent:
+            return sent.args[0] if req._tunnel_host or req.has_proxy() else {"direct": True}
+        except Exception as e:  # noqa: BLE001 - (every error is recorded, by its type and words)
+            return {"raises": type(e).__name__, "words": str(e)}
+    raise SystemExit(f"{url}: the opener neither sent it nor stopped: nothing recorded")
+
+
+def host_port(text, default):
+    """http.client's _get_hostport, and the port Windows connects to for it."""
+    host, port = http.client.HTTPConnection._get_hostport(types.SimpleNamespace(default_port=default), text, None)
+    return [host, port, socket.getaddrinfo("127.0.0.1", port, 0, socket.SOCK_STREAM)[0][4][1]]
+
+
+def record_proxy(databases):
+    """urllib's own functions over the tables above, and whole requests through databases._OPENER's handlers."""
+    out = {"environment": [], "registry": [], "bypass registry": []}
+    for variables in ENVIRONMENTS:
+        with proxy_settings(variables):
+            out["environment"].append([variables, [list(p) for p in urllib.request.getproxies_environment().items()]])
+    for values in REGISTRIES:
+        with proxy_settings((), values):
+            out["registry"].append([values, [list(p) for p in urllib.request.getproxies_registry().items()]])
+    for host, values in BYPASS_REGISTRY:
+        with proxy_settings((), values):
+            out["bypass registry"].append([host, values, urllib.request.proxy_bypass_registry(host)])
+    out["bypass environment"] = [
+        [host, no, urllib.request.proxy_bypass_environment(host, {} if no is None else {"no": no})]
+        for host, no in BYPASS_ENVIRONMENT]
+    out["override"] = [[h, o, urllib.request._proxy_bypass_winreg_override(h, o)] for h, o in OVERRIDES]
+    out["fnmatch"] = [[name, pattern, fnmatch.fnmatch(name, pattern)] for name, pattern in GLOBS]
+    out["parse"] = [[p, attempt(lambda p=p: list(urllib.request._parse_proxy(p)))] for p in PROXY_URLS]
+    out["unquote"] = [[t, urllib.parse.unquote(t)] for t in UNQUOTES]
+    out["host port"] = [[t, d, attempt(lambda t=t, d=d: host_port(t, d))] for t, d in HOST_PORTS]
+    out["routes"] = [[v, r, u, route(databases, v, r, u)] for v, r, u in ROUTES]
     return out
 
 

@@ -14,9 +14,9 @@ fn says(net: &Net, what: Option<&str>) -> Option<String> {
 #[test]
 fn test_offline_nothing_fetched() {
     let mut c = checks();
-    // (the tests start offline: a Net made while the tests' guard is on is offline until a test goes online. Had the
-    // switch let it through, the only address tried would be 127.0.0.1:9, on this PC, refused at once. The service's
-    // answer to a download asked while offline is the studio's to check: its unit ports that part)
+    // (the tests start offline: every switch is offline until something sets it online. Had the switch let it
+    // through, the only address tried would be 127.0.0.1:9, on this PC, refused at once. The service's answer to a
+    // download asked while offline is the studio's to check: its unit ports that part)
     let stand_in = Arc::new(StandIn::new());
     let net = Net::with_fetcher("2.0.0", stand_in.clone());
     let was_offline = net.offline();

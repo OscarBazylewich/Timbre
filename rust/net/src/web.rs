@@ -1,23 +1,26 @@
 //! The one web client (ureq, with Windows' own TLS and certificate store, as 1.7.17's Python used Windows' store).
 //! Redirects are followed here, one at a time, as urllib followed them (301, 302, 303, 307 and 308; 10 at most, the
 //! same address 4 times at most), each new address checked first: a web address, and while the tests' write guard
-//! is on, an address of this PC. Failures keep 1.7.17's words, which Sources shows as the tooltip of "failed to
-//! load": the app's own sentences, "HTTP Error 404: Not Found", and Windows' words for the connection in urllib's
-//! form ("<urlopen error [WinError 10061] …>").
+//! is on, an address of this PC. Each request goes through the proxy urllib took for its address (`proxy`), never
+//! while the guard is on. Failures keep 1.7.17's words, which Sources shows as the tooltip of "failed to load": the
+//! app's own sentences, "HTTP Error 404: Not Found", and Windows' words for the connection in urllib's form
+//! ("<urlopen error [WinError 10061] …>").
 
 use std::collections::HashMap;
 use std::io::{self, Read};
 use std::time::{Duration, Instant};
 
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
-use ureq::{Agent, Body, Timeout};
+use ureq::{Agent, Body, Proxy, ProxyProtocol, Timeout};
 
+use crate::proxy::{Proxies, Way, WindowsProxy};
 use crate::url;
 use crate::{Fetch, Kind, Limits, NetError, Page};
 
 /// The real web client. Made once and shared: it keeps connections open for the next request to the same site.
 pub struct Web {
     agent: Agent,
+    proxies: Proxies,
 }
 
 impl Default for Web {
@@ -35,11 +38,29 @@ enum Phase {
 }
 
 impl Web {
+    /// The web client through the proxy the environment's variables name (no Windows proxy setting).
     pub fn new() -> Web {
+        Web::with_proxies(Proxies::of_this_process(WindowsProxy::default()))
+    }
+
+    /// The web client through these proxies.
+    pub fn with_proxies(proxies: Proxies) -> Web {
         let tls = TlsConfig::builder().provider(TlsProvider::NativeTls).root_certs(RootCerts::PlatformVerifier).build();
-        // (redirects and the HTTP status are this module's: each address is checked before it is asked for)
-        let config = Agent::config_builder().tls_config(tls).http_status_as_error(false).max_redirects(0).build();
-        Web { agent: config.new_agent() }
+        // (redirects, the HTTP status and the proxy are this module's: each address is checked before it is asked
+        // for, and goes through the proxy urllib took for it, never one ureq reads from the environment itself)
+        let config =
+            Agent::config_builder().tls_config(tls).http_status_as_error(false).max_redirects(0).proxy(None).build();
+        Web { agent: config.new_agent(), proxies }
+    }
+
+    /// The proxy a request for this address goes through (None: straight to the site); never one while the tests'
+    /// guard is on (`guarded`): a proxy is a host other than this PC. Err: urllib's refusal, nothing sent.
+    fn proxy_for(&self, url: &str, guarded: bool) -> Result<Option<Proxy>, NetError> {
+        if guarded {
+            return Ok(None);
+        }
+        let way = self.proxies.way(url).map_err(|words| NetError::new(Kind::Failed, words))?;
+        ureq_proxy(&way)
     }
 
     fn call(
@@ -48,9 +69,9 @@ impl Web {
         limits: &Limits,
         user_agent: &str,
         left: Duration,
+        proxy: Option<Proxy>,
     ) -> Result<ureq::http::Response<Body>, ureq::Error> {
-        let mut config = self
-            .agent
+        self.agent
             .get(url)
             .config()
             .user_agent(user_agent)
@@ -61,13 +82,25 @@ impl Web {
             .timeout_connect(Some(limits.wait))
             .timeout_per_read(Some(limits.wait))
             .timeout_per_write(Some(limits.wait))
-            .timeout_per_call(Some(left));
-        if base::guard::is_on() {
-            // (a proxy from the environment would be a host other than this PC)
-            config = config.proxy(None);
-        }
-        config.build().call()
+            .timeout_per_call(Some(left))
+            .proxy(proxy)
+            .build()
+            .call()
     }
+}
+
+/// The proxy of ureq's for a way of urllib's. ureq asks every proxy with CONNECT, where urllib sent an http address to
+/// the proxy whole: a proxy that refuses CONNECT to port 80 refuses those addresses.
+fn ureq_proxy(way: &Way) -> Result<Option<Proxy>, NetError> {
+    let Way::Proxy { host, port, tls, login, .. } = way else { return Ok(None) };
+    let host = if host.contains(':') { format!("[{host}]") } else { host.clone() };
+    let mut proxy =
+        Proxy::builder(if *tls { ProxyProtocol::Https } else { ProxyProtocol::Http }).host(&host).port(*port);
+    if let Some((user, password)) = login {
+        proxy = proxy.username(user).password(password);
+    }
+    // (a host ureq can't take is one urllib would have looked up in vain)
+    proxy.build().map(Some).map_err(|_| NetError::new(Kind::Failed, "<urlopen error [Errno 11001] getaddrinfo failed>"))
 }
 
 impl Fetch for Web {
@@ -80,12 +113,14 @@ impl Fetch for Web {
             let asked = current.rsplit_once('#').map_or(current.as_str(), |(before, _)| before).to_owned();
             this_pc_only(&asked)?;
             control_characters(&asked)?;
+            let proxy = self.proxy_for(&asked, base::guard::is_on())?;
             let left = deadline.saturating_duration_since(Instant::now());
             if left.is_zero() {
                 return Err(NetError::new(Kind::Failed, limits.too_slow()));
             }
-            let response =
-                self.call(&asked, limits, user_agent, left).map_err(|e| failed(e, Phase::Answer, &asked, limits))?;
+            let response = self
+                .call(&asked, limits, user_agent, left, proxy)
+                .map_err(|e| failed(e, Phase::Answer, &asked, limits))?;
             let status = response.status().as_u16();
             if matches!(status, 301 | 302 | 303 | 307 | 308) {
                 let headers = response.headers();
@@ -287,9 +322,29 @@ fn failed(e: ureq::Error, phase: Phase, url: &str, limits: &Limits) -> NetError 
         ureq::Error::Io(e) => wrapped(os_words(&e)),
         ureq::Error::NativeTls(e) => wrapped(e.to_string()),
         ureq::Error::Protocol(e) => e.to_string(),
+        ureq::Error::ConnectProxyFailed(said) => return proxy_refused(&said, url),
         other => wrapped(other.to_string()),
     };
     NetError::new(Kind::Failed, words)
+}
+
+/// A proxy that refused, or closed without an answer, in urllib's words. urllib sent an http address to the proxy
+/// whole, so the proxy's refusal was that address's HTTP error (its 401 or 403 taken as the site's refusal, as
+/// 1.7.17 took it); an https address went through CONNECT, so it was a tunnel that failed.
+fn proxy_refused(said: &str, url: &str) -> NetError {
+    let https = url.to_ascii_lowercase().starts_with("https:");
+    let code = said
+        .strip_prefix("proxy server responded ")
+        .and_then(|rest| rest.split('/').next())
+        .and_then(|code| code.parse::<u16>().ok());
+    match (code, https) {
+        (Some(code), false) => NetError::new(Kind::Status(code), format!("HTTP Error {code}: {}", reason(code))),
+        (Some(code), true) => {
+            NetError::new(Kind::Failed, format!("<urlopen error Tunnel connection failed: {code} {}>", reason(code)))
+        }
+        (None, true) => NetError::new(Kind::Failed, "<urlopen error Remote end closed connection without response>"),
+        (None, false) => NetError::new(Kind::Failed, "Remote end closed connection without response"),
+    }
 }
 
 #[cfg(test)]
@@ -307,5 +362,74 @@ mod tests {
         // (bytes that aren't UTF-8 left out, as decode("utf-8", "ignore"))
         assert_eq!(utf8_ignoring(b"a\xe2\x82(b\xff\xed\xa0\x80c\xe2\x82"), "a(bc");
         assert_eq!(utf8_ignoring("\u{b7} \u{2206}".as_bytes()), "\u{b7} \u{2206}");
+    }
+
+    /// The proxy of ureq's a request for `url` takes with these variables, while the guard is off; the protocol,
+    /// host, port, user and password, or the refusal's words.
+    fn proxy_of(variables: &[(&str, &str)], url: &str) -> Result<Option<(ProxyProtocol, String, u16, String)>, String> {
+        let web = Web::with_proxies(Proxies::new(variables.iter().copied(), WindowsProxy::default()));
+        web.proxy_for(url, false).map_err(|e| e.words).map(|p| {
+            p.map(|p| {
+                let login = format!("{}:{}", p.username().unwrap_or("-"), p.password().unwrap_or("-"));
+                (p.protocol(), p.host().to_owned(), p.port(), login)
+            })
+        })
+    }
+
+    #[test]
+    fn each_request_through_the_proxy_urllib_took() {
+        let https = [("HTTPS_PROXY", "http://u:p%40ss@p.test:3128"), ("HTTP_PROXY", "https://t.test")];
+        let web = Web::with_proxies(Proxies::new(https.iter().copied(), WindowsProxy::default()));
+        // (the tests' guard: none, whatever the variables say)
+        assert!(web.proxy_for("https://a.test/", true).is_ok_and(|p| p.is_none()));
+        assert_eq!(
+            proxy_of(&https, "https://a.test/"),
+            Ok(Some((ProxyProtocol::Http, "p.test".to_owned(), 3128, "u:p@ss".to_owned())))
+        );
+        assert_eq!(
+            proxy_of(&[("HTTP_PROXY", "https://t.test")], "http://a.test/"),
+            Ok(Some((ProxyProtocol::Https, "t.test".to_owned(), 443, "-:-".to_owned())))
+        );
+        assert_eq!(
+            proxy_of(&[("HTTPS_PROXY", "http://user@[::1]:3128")], "https://a.test/"),
+            Ok(Some((ProxyProtocol::Http, "[::1]".to_owned(), 3128, "-:-".to_owned())))
+        );
+        assert_eq!(
+            proxy_of(&[("HTTPS_PROXY", "http://p.test:3128"), ("NO_PROXY", "a.test")], "https://a.test/"),
+            Ok(None)
+        );
+        assert_eq!(
+            proxy_of(&[("HTTP_PROXY", "socks5://k.test:1080")], "http://a.test/"),
+            Err("<urlopen error unknown url type: socks5>".to_owned())
+        );
+        assert_eq!(
+            proxy_of(&[("HTTP_PROXY", "http://p^test:1")], "http://a.test/"),
+            Err("<urlopen error [Errno 11001] getaddrinfo failed>".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_proxy_that_refuses_in_urllib_s_words() {
+        let words = |said: &str, url: &str| {
+            let e = proxy_refused(said, url);
+            (e.status(), e.words)
+        };
+        // (an http address was the proxy's page: its HTTP error; an https address, a tunnel that failed)
+        assert_eq!(
+            words("proxy server responded 407/407", "http://a.test/"),
+            (Some(407), "HTTP Error 407: Proxy Authentication Required".to_owned())
+        );
+        assert_eq!(
+            words("proxy server responded 403/403", "HTTPS://a.test/"),
+            (None, "<urlopen error Tunnel connection failed: 403 Forbidden>".to_owned())
+        );
+        assert_eq!(
+            words("proxy server did not respond", "https://a.test/"),
+            (None, "<urlopen error Remote end closed connection without response>".to_owned())
+        );
+        assert_eq!(
+            words("proxy server did not respond", "http://a.test/"),
+            (None, "Remote end closed connection without response".to_owned())
+        );
     }
 }

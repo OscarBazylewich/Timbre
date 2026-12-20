@@ -71,9 +71,14 @@ impl TestLists {
 
 /// A message at each change the lists tell (loading starts or ends, the entries change), to wait on.
 pub fn listen(t: &TestLists) -> mpsc::Receiver<()> {
+    listen_to(&t.lists)
+}
+
+/// `listen` for lists a test made itself.
+pub fn listen_to(lists: &Lists) -> mpsc::Receiver<()> {
     let (tx, rx) = mpsc::channel();
     let tx = Mutex::new(tx);
-    t.lists.on_change(move |_| {
+    lists.on_change(move |_| {
         let _ = tx.lock().unwrap().send(());
     });
     rx
@@ -82,8 +87,13 @@ pub fn listen(t: &TestLists) -> mpsc::Receiver<()> {
 /// Waits until the lists aren't loading and `done` says so, woken by each change the lists tell (false after
 /// `limit`).
 pub fn wait_for(t: &TestLists, news: &mpsc::Receiver<()>, limit: Duration, done: impl Fn() -> bool) -> bool {
+    wait_on(&t.lists, news, limit, done)
+}
+
+/// `wait_for` for lists a test made itself.
+pub fn wait_on(lists: &Lists, news: &mpsc::Receiver<()>, limit: Duration, done: impl Fn() -> bool) -> bool {
     let end = Instant::now() + limit;
-    while t.lists.status().loading || !done() {
+    while lists.status().loading || !done() {
         let left = end.saturating_duration_since(Instant::now());
         if left.is_zero() {
             return false;

@@ -2,22 +2,26 @@
 //! without being written again, graph-tool sites' settings read (a moved page, 3 moves at most, comments,
 //! modernGraphTool), phone-book entries, ids that stay the same through a refresh, a refresh asked for during one (and
 //! its newest settings), 10 databases at a time, squig.link's list (only web addresses, fetched in the background, a
-//! failed try not repeated for 10 minutes, kept 3 days), the errors of a list that fails, and an added database
-//! switched off. Nothing is downloaded: every test fetches through net's stand-in. The checks of
+//! failed try not repeated for 10 minutes, kept 3 days), the errors of a list that fails and of a whole refresh that
+//! fails, and an added database switched off. Nothing is downloaded: every test fetches through net's stand-in. The
+//! checks of
 //! downloads (a site's channel names kept inside its folder, same-named entries' files, a cut-off copy fetched again)
 //! are the downloads' unit's to port.
 
 mod lists_kit;
 
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant, SystemTime};
 
+use base::clock::{Clock, Moment};
 use base::pyjson::{self, Dict, Value};
 use databases::{
-    Entry, LIST_VERSION, Site, assign_ids, entry_base, graph_config, load_cache, name_form, phone_variants,
+    Entry, LIST_VERSION, ListFiles, Lists, Site, assign_ids, entry_base, graph_config, load_cache, name_form,
+    phone_variants,
 };
 use lists_kit::*;
-use net::Kind;
+use net::{Kind, Net, StandIn};
 use testkit::checks;
 
 fn v(json: &str) -> Value {
@@ -711,9 +715,13 @@ fn a_refresh_soon_after_another_is_skipped() {
     run(&cfg, false, "31 minutes later");
     t.stand_in.fails("https://fake.squig.link/", Kind::Failed, "<urlopen error no answer>");
     run(&cfg, true, "forced, the site fails");
-    run(&cfg, false, "again with an error, online");
+    // (offline while that error is still the last refresh's: skipped. Online, the refresh after an error runs, and
+    // the list it keeps, recent, clears the error)
     t.lists.net().set_offline(true);
     run(&cfg, false, "again with an error, offline");
+    t.lists.net().set_offline(false);
+    run(&cfg, false, "again with an error, online");
+    t.lists.net().set_offline(true);
     run(
         &cfg_with(r#""https://fake.squig.link/", "https://other.squig.link/""#),
         false,
@@ -722,16 +730,72 @@ fn a_refresh_soon_after_another_is_skipped() {
     let began: Vec<bool> = runs.iter().map(|r| r.1).collect();
     let all_ended = runs.iter().all(|r| r.2);
     let kept = runs.iter().all(|r| r.3 == 2);
+    let error_offline = runs[4].4.clone();
     let last = runs.last().map(|r| r.4.clone()).unwrap_or_default();
     c.check(
         "lists: a refresh asked for within 30 minutes of the last, for the same databases, is skipped when the last had \
          no errors, or offline; it runs when forced, after 30 minutes, online after an error, or for other databases; \
          a list that fails, or can't be fetched offline, keeps the one saved before",
-        began == [true, false, true, true, true, false, true]
+        began == [true, false, true, true, false, true, true]
+            && error_offline == ["<urlopen error no answer>"]
             && all_ended
             && kept
             && last.iter().any(|e| e == "Offline. Untick Offline in Settings to download."),
         &runs,
+    );
+}
+
+/// The lists' clock, which stops the refresh's own thread ("lists") with a fault of the code while `broken`.
+struct BreakingClock {
+    broken: AtomicBool,
+}
+
+impl Clock for BreakingClock {
+    fn now(&self) -> Moment {
+        if self.broken.load(Ordering::SeqCst) && std::thread::current().name() == Some("lists") {
+            panic!("the clock broke");
+        }
+        Moment { unix: FIXED_TIME, year: 2026, month: 12, day: 19, hour: 12, minute: 0, second: 0 }
+    }
+}
+
+#[test]
+fn a_failure_of_the_whole_refresh_is_one_line_all_and_loading_ends() {
+    let mut c = checks();
+    // (BE-DB-07: a fault of the code outside each database's own list, here the clock the refresh asks first, stops
+    // the whole refresh, as any error did in 1.7.17's: Sources has one line "all" with its error, and the loading
+    // ends, so the next refresh isn't held up behind it)
+    let stand_in = Arc::new(StandIn::new());
+    graph_site(&stand_in, "https://a.test/", r#"[{"name": "A", "phones": ["One"]}]"#);
+    let net = Net::with_fetcher("2.0.0", stand_in);
+    net.set_offline(false);
+    let clock = Arc::new(BreakingClock { broken: AtomicBool::new(true) });
+    let folder = testkit::session().folder("whole refresh fails");
+    let lists = Lists::new(ListFiles::in_folder(&folder), net, clock.clone());
+    let news = listen_to(&lists);
+    let cfg = only_added(&["https://a.test/"]);
+    let first = lists.start_refresh(&cfg, false);
+    let ended = wait_on(&lists, &news, testkit::seconds(10.0), || true);
+    let failed = lists.status();
+    clock.broken.store(false, Ordering::SeqCst);
+    let second = lists.start_refresh(&cfg, false);
+    let ended_again = wait_on(&lists, &news, testkit::seconds(10.0), || true);
+    let after = lists.status();
+    let lines = |st: &databases::ListsStatus| {
+        st.sites.iter().map(|s| (s.name.clone(), s.url.clone(), s.error.clone())).collect::<Vec<_>>()
+    };
+    c.check(
+        "lists: a failure of the whole refresh is one line \"all\" with its error, and the loading ends, so the next \
+         refresh runs",
+        first
+            && ended
+            && !failed.loading
+            && lines(&failed) == [("all".to_owned(), String::new(), Some("the clock broke".to_owned()))]
+            && second
+            && ended_again
+            && lines(&after) == [("a.test".to_owned(), "https://a.test/".to_owned(), None)]
+            && after.count == 1,
+        &(first, ended, lines(&failed), second, ended_again, lines(&after), after.count),
     );
 }
 

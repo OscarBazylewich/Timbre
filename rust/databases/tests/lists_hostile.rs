@@ -2,7 +2,8 @@
 //! parts, test_more_inputs_hostile.py's AutoEq parts and test_files_survive.py's lists parts, ported): a site's text
 //! can't freeze the app, a phone book's long prefix and a fault of the code while one list is read stop no other list,
 //! fields of the wrong type and huge counts are left out or capped, squig.link's list and the
-//! lists' file keep their good entries, a site on a local network address is refused, AutoEq's answers of another
+//! lists' file keep their good entries, a long squig.link list is indexed at once, a site on a local network address
+//! is refused, AutoEq's answers of another
 //! form and its names that try to leave its folder; the lists' files through a power cut and damaged. Nothing is
 //! downloaded. (The web client's own checks of the same file, only web addresses and a slow site, are net's; the
 //! downloads' checks are the downloads unit's.)
@@ -213,6 +214,47 @@ fn test_squiglinks_list_of_the_wrong_types() {
     t.stand_in.page(databases::DIRECTORY_URL, r#"{"a": 1}"#);
     let again = t.lists.directory(true);
     c.check("downloads: squig.link's list that is no list gives the saved one", again == got, &again);
+}
+
+#[test]
+fn a_long_squiglinks_list_is_indexed_at_once() {
+    let mut c = checks();
+    // (each database of squig.link's list was looked for among all those before it, its address and its short name:
+    // a time that grew with the square of the list's length, the index's lock held while every entry of the lists
+    // waits to look its database up: 16.7 s for 40,000 (measured on this PC, 2026-12-20), against about 0.5 s with
+    // sets, as 1.7.17 kept them. Two named alike in their first 24 characters, one named as a database the app knows,
+    // an address given twice and the address of one it knows)
+    let n = 40_000;
+    let t = TestLists::new(&session().folder("long squig.link list"));
+    let item =
+        |name: &str, url: &str| format!(r#"{{"name": "{name}", "type": "IEMs", "group": "iem", "url": "{url}"}}"#);
+    let mut items: Vec<String> =
+        (0..n).map(|i| item(&format!("Database {i:06}"), &format!("https://d{i:06}.squig.link/"))).collect();
+    items.push(item("A name of more than 24 characters, one", "https://alike1.squig.link/"));
+    items.push(item("A name of more than 24 characters, two", "https://alike2.squig.link/"));
+    items.push(item("Super", "https://super2.squig.link/"));
+    items.push(item("Twice", "https://D000001.squig.link"));
+    items.push(item("Known", "https://squig.link/"));
+    t.write(
+        "squigsites.json",
+        &format!(r#"{{"time": {}, "items": [{}]}}"#, pyjson::float_repr(FIXED_TIME), items.join(", ")),
+    );
+    let started = Instant::now();
+    let sites = t.lists.directory_sites();
+    let took = started.elapsed();
+    let short_of = |url: &str| sites.iter().find(|s| s.url == url).map(|s| s.short.clone());
+    let shorts: std::collections::HashSet<&str> = sites.iter().map(|s| s.short.as_str()).collect();
+    c.check(
+        "lists: squig.link's list of 40,000 databases is indexed at once, each address once and each short name its \
+         own (a \"+\" for a name taken)",
+        took < testkit::seconds(2.5)
+            && sites.len() == n + 3
+            && short_of("https://alike2.squig.link/").as_deref() == Some("A name of more than 24 c+")
+            && short_of("https://super2.squig.link/").as_deref() == Some("Super+")
+            && !sites.iter().any(|s| s.name == "Twice" || s.name == "Known")
+            && shorts.len() == sites.len(),
+        &(took, sites.len(), short_of("https://alike2.squig.link/"), short_of("https://super2.squig.link/")),
+    );
 }
 
 #[test]

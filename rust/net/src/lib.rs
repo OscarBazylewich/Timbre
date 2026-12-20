@@ -10,6 +10,9 @@
 //! - The app names itself: User-Agent "AutoEQ-Studio/<version> (personal EQ tool)".
 //! - An answer of the server that is no page (HTTP 401, 403, 404 …) keeps its number, so a download can tell a
 //!   refusal from a missing file.
+//! - Every switch starts offline; the app sets the saved one as it starts.
+//! - Each request goes through the proxy 1.7.17's urllib took for its address: the environment's proxy variables,
+//!   else Windows' proxy setting, with their lists of addresses reached without it (`proxy`).
 //! - While the tests' write guard is on (a test, or a test copy of the app), the web client connects to this PC only
 //!   and through no proxy; tests use `StandIn`, which serves recorded answers, or a server on 127.0.0.1.
 //!
@@ -20,10 +23,12 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+pub mod proxy;
 mod stand_in;
 pub mod url;
 mod web;
 
+pub use proxy::{Proxies, Way, WindowsProxy};
 pub use stand_in::{Answer, StandIn};
 pub use web::Web;
 
@@ -148,16 +153,23 @@ struct Inner {
 pub struct Net(Arc<Inner>);
 
 impl Net {
-    /// The internet, for the app of this version (its User-Agent). Offline at first while the tests' write guard is
-    /// on, else online: the app then sets the saved switch as it starts.
+    /// The internet, for the app of this version (its User-Agent), through the proxy the environment's variables name
+    /// (Windows' proxy setting too: `with_windows_proxy`). Offline at first, whatever the tests' guard says, so a
+    /// switch nobody has set reaches nothing: the app sets the saved one as it starts (`set_offline`).
     pub fn new(version: &str) -> Net {
-        Net::with_fetcher(version, Arc::new(Web::new()))
+        Net::with_windows_proxy(version, WindowsProxy::default())
     }
 
-    /// The switch with another fetcher (a test's StandIn).
+    /// The internet through the proxy 1.7.17 took: the environment's proxy variables, else Windows' proxy setting
+    /// (as winsys reads it from the registry: net never reads the registry). Offline at first, as `new`.
+    pub fn with_windows_proxy(version: &str, windows: WindowsProxy) -> Net {
+        Net::with_fetcher(version, Arc::new(Web::with_proxies(Proxies::of_this_process(windows))))
+    }
+
+    /// The switch with another fetcher (a test's StandIn). Offline at first, as `new`.
     pub fn with_fetcher(version: &str, fetcher: Arc<dyn Fetch>) -> Net {
         Net(Arc::new(Inner {
-            offline: AtomicBool::new(base::guard::is_on()),
+            offline: AtomicBool::new(true),
             listeners: Mutex::new(Vec::new()),
             next_listener: AtomicU64::new(0),
             fetcher,

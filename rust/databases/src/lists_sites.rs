@@ -2,6 +2,8 @@
 //! with what is known about each (DATABASES.txt), then every other database in squig.link's own list, then the ones
 //! you add; which of them are on; and what each one measures (IEMs, headphones, earbuds).
 
+use std::collections::HashSet;
+
 use base::pyjson::Value;
 
 use crate::lists_py::{is_word, truthy};
@@ -338,20 +340,20 @@ impl crate::lists::Lists {
         if mtime != idx.mtime || idx.by_url.is_empty() {
             let items = if mtime.is_some() { self.saved_directory() } else { Vec::new() };
             let known = known_sites();
-            let mut have: Vec<String> = known.iter().map(|s| norm_url(&s.url)).collect();
-            let mut shorts: Vec<String> = known.iter().map(|s| s.short.clone()).collect();
+            // (sets, as 1.7.17's: a list searched for each database took a time that grew with the square of
+            // squig.link's list, the index's lock held)
+            let mut have: HashSet<String> = known.iter().map(|s| norm_url(&s.url)).collect();
+            let mut shorts: HashSet<String> = known.iter().map(|s| s.short.clone()).collect();
             let mut out = Vec::new();
             for d in items {
-                let key = norm_url(&d.url);
-                if have.contains(&key) {
+                if !have.insert(norm_url(&d.url)) {
                     continue;
                 }
-                have.push(key);
                 let mut short = base::words::cut(&d.name, 24).to_owned();
                 while shorts.contains(&short) {
                     short.push('+');
                 }
-                shorts.push(short.clone());
+                shorts.insert(short.clone());
                 let rig = match d.kind.as_str() {
                     "5128" => (Some("5128".to_owned()), true),
                     "IEMs" => (Some("711".to_owned()), false),

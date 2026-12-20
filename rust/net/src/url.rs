@@ -326,6 +326,48 @@ pub fn quote_keeping(text: &str, safe: &str) -> String {
     out
 }
 
+/// urllib.parse.unquote: in each run of ASCII characters every %XX (two hexadecimal digits) made its byte and the
+/// bytes read as UTF-8 (a byte that can't be read made "\u{FFFD}"); characters past ASCII stay as they are.
+pub fn unquote(text: &str) -> String {
+    if !text.contains('%') {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while !rest.is_empty() {
+        let ascii = rest.find(|c: char| !c.is_ascii()).unwrap_or(rest.len());
+        let (run, after) = rest.split_at(ascii);
+        let b = run.as_bytes();
+        let mut bytes = Vec::with_capacity(b.len());
+        let mut i = 0;
+        while i < b.len() {
+            if b[i] == b'%'
+                && let Some(byte) = hex_pair(&b[i + 1..])
+            {
+                bytes.push(byte);
+                i += 3;
+            } else {
+                bytes.push(b[i]);
+                i += 1;
+            }
+        }
+        out.push_str(&String::from_utf8_lossy(&bytes));
+        let other = after.find(|c: char| c.is_ascii()).unwrap_or(after.len());
+        out.push_str(&after[..other]);
+        rest = &after[other..];
+    }
+    out
+}
+
+/// The byte two hexadecimal digits at the start of `b` write.
+fn hex_pair(b: &[u8]) -> Option<u8> {
+    let digit = |x: u8| char::from(x).to_digit(16);
+    match b {
+        [hi, lo, ..] => Some((digit(*hi)? * 16 + digit(*lo)?) as u8),
+        _ => None,
+    }
+}
+
 /// What Python's repr() writes for a text, for error words that quote one: in single quotes (double when it holds a
 /// single quote and no double one), with a backslash before the quote and a backslash, and \t, \n, \r, \xNN, \uNNNN
 /// for characters that don't print (control and format characters, spaces other than " ", line separators, private

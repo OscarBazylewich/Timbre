@@ -5,6 +5,7 @@
 
 mod server;
 
+use std::os::windows::process::CommandExt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -238,6 +239,112 @@ fn offline_nothing_connects() {
         "web: while the tests' guard is on, a host that isn't this PC is refused before anything is opened",
         lan == "test guard: a connection outside this PC (192.168.1.1)" && direct == lan,
         &(lan, direct),
+    );
+}
+
+#[test]
+fn no_proxy_while_the_tests_guard_is_on() {
+    let mut c = checks();
+    // (a proxy is a host other than this PC: while the guard is on the client takes none, whatever the variables and
+    // Windows' setting say. The stand-in proxy here is on this PC, so a request it got would show)
+    let site = Server::start(|_| Reply::ok("the page"));
+    let proxy = Server::start(|_| Reply::ok("through the proxy"));
+    let at = format!("http://127.0.0.1:{}", proxy.port);
+    let windows = net::WindowsProxy {
+        proxy_enable: true,
+        proxy_server: Some(format!("127.0.0.1:{}", proxy.port)),
+        proxy_override: None,
+    };
+    let proxies = net::Proxies::new([("HTTP_PROXY", at.as_str()), ("HTTPS_PROXY", at.as_str())], windows.clone());
+    let through = proxies.way(&site.url("/x"));
+    let net = Net::with_fetcher("2.0.0", Arc::new(Web::with_proxies(proxies)));
+    net.set_offline(false);
+    let got = said(net.get(&site.url("/x"), &Limits::default()));
+    let windows_only = Net::with_windows_proxy("2.0.0", windows);
+    windows_only.set_offline(false);
+    let got_too = said(windows_only.get(&site.url("/y"), &Limits::default()));
+    c.check(
+        "web: while the tests' guard is on, no request goes through a proxy, whatever the proxy variables and Windows' \
+         setting say",
+        matches!(through, Ok(net::Way::Proxy { .. }))
+            && got == format!("fetched {}", site.url("/x"))
+            && got_too == format!("fetched {}", site.url("/y"))
+            && site.requests().len() == 2
+            && proxy.requests().is_empty(),
+        &(through, got, got_too, site.requests(), proxy.requests()),
+    );
+}
+
+const SITE_VAR: &str = "AEQ_PROXY_TEST_SITE";
+const PROXY_VAR: &str = "AEQ_PROXY_TEST_PROXY";
+const NO_GUARD_CHILD: &str = "through_the_proxy_with_no_guard_child";
+
+#[test]
+#[ignore = "a helper each_request_goes_through_its_proxy_when_no_guard_is_on starts in a process of its own"]
+fn through_the_proxy_with_no_guard_child() {
+    // (no testkit here, so no guard: as in the app as you run it. Only the addresses on this PC the test that starts
+    // it gives: its site and its proxy)
+    let (Ok(site), Ok(proxy)) = (std::env::var(SITE_VAR), std::env::var(PROXY_VAR)) else { return };
+    let windows = |bypass: Option<&str>| net::WindowsProxy {
+        proxy_enable: true,
+        proxy_server: Some(proxy.clone()),
+        proxy_override: bypass.map(str::to_owned),
+    };
+    let through = Net::with_windows_proxy("2.0.0", windows(None));
+    let past = Net::with_windows_proxy("2.0.0", windows(Some("<local>;127.0.0.*")));
+    println!();
+    for (net, url) in [
+        (&through, format!("http://{site}/x")),
+        (&through, format!("https://{site}/y")),
+        (&past, format!("http://{site}/z")),
+    ] {
+        net.set_offline(false);
+        println!("got {}", said(net.get(&url, &Limits::default())));
+    }
+}
+
+#[test]
+fn each_request_goes_through_its_proxy_when_no_guard_is_on() {
+    let mut c = checks();
+    // (no test may go through a proxy while the guard is on: this one starts a process with no guard, which fetches
+    // from this PC's site through a stand-in proxy on this PC, which refuses. An http address and an https one go
+    // through it, with CONNECT and the login; one in ProxyOverride goes straight to the site)
+    let site = Server::start(|_| Reply::ok("the page"));
+    let proxy = Server::start(|_| Reply::status(407));
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+    child.args([NO_GUARD_CHILD, "--exact", "--ignored", "--nocapture", "--test-threads=1"]);
+    for name in ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "FTP_PROXY", "SOCKS_PROXY", "REQUEST_METHOD"] {
+        child.env_remove(name);
+    }
+    let out = child
+        .env(SITE_VAR, format!("127.0.0.1:{}", site.port))
+        .env(PROXY_VAR, format!("u:p%40ss@127.0.0.1:{}", proxy.port))
+        .env_remove(base::guard::TEST_ROOTS_VAR)
+        .env_remove("AUTOEQSTUDIO_CHECK_LOG")
+        .env_remove("AUTOEQSTUDIO_KEEP_TEST_FOLDER")
+        .creation_flags(0x0800_0000) // (CREATE_NO_WINDOW)
+        .output()
+        .unwrap();
+    let got: Vec<String> =
+        String::from_utf8_lossy(&out.stdout).lines().filter(|l| l.starts_with("got ")).map(str::to_owned).collect();
+    let target = format!("CONNECT 127.0.0.1:{} HTTP/1.1\r\n", site.port);
+    // (u:p@ss, as Basic sends it)
+    let login = "proxy-authorization: basic dtpwqhnz\r\n";
+    let asked = proxy.requests();
+    c.check(
+        "web: with no guard, each request goes through the proxy urllib took for it (CONNECT and the login; a refusal in \
+         urllib's words), and one the proxy's list of exceptions names goes straight to the site",
+        out.status.success()
+            && got
+                == [
+                    "got HTTP Error 407: Proxy Authentication Required".to_owned(),
+                    "got <urlopen error Tunnel connection failed: 407 Proxy Authentication Required>".to_owned(),
+                    format!("got fetched http://127.0.0.1:{}/z", site.port),
+                ]
+            && asked.len() == 2
+            && asked.iter().all(|r| r.head.starts_with(&target) && r.head.to_lowercase().contains(login))
+            && site.requests().iter().map(|r| r.path.as_str()).collect::<Vec<_>>() == ["/z"],
+        &(out.status, got, asked, site.requests(), String::from_utf8_lossy(&out.stderr)),
     );
 }
 
