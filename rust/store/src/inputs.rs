@@ -480,6 +480,17 @@ impl Inputs {
         Ok(())
     }
 
+    /// Files removed for good with their records of where they came from (service.files_remove: Delete, and the Undo
+    /// of an add or a Use): each in turn, the first that can't be removed stopping the rest; the records once all are
+    /// gone.
+    pub fn remove_recorded(&self, kind: Kind, names: &[String], sources: &Sources) -> Result<(), StoreError> {
+        for n in names {
+            self.remove_file(kind, n)?;
+        }
+        sources.forget(names);
+        Ok(())
+    }
+
     /// A file moved to the other folder (inputs.move_file); its name.
     pub fn move_file(&self, kind: Kind, name: &str) -> Result<String, StoreError> {
         let name = plain_name(name)?;

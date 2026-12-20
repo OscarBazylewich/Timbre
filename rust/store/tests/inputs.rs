@@ -345,6 +345,18 @@ fn an_add_keeps_or_forgets_where_its_files_came_from() {
             && odd[1..].iter().all(Option::is_none),
         &odd,
     );
+    // (Delete, and the Undo of an add: the files go for good, and their records with them)
+    let removed = inp.remove_recorded(
+        Kind::Measurement,
+        &["Traced L.txt".to_owned(), "Dropped L.txt".to_owned(), "Never there.txt".to_owned()],
+        &sources,
+    );
+    let left = names(inp.folder(Kind::Measurement));
+    c.check(
+        "inputs: files removed take their records of where they came from with them",
+        removed.is_ok() && left.is_empty() && sources.read().is_empty(),
+        &(removed, left, sources.read()),
+    );
 }
 
 #[test]
