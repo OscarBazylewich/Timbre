@@ -1,0 +1,23 @@
+[package]
+name = "rigs"
+version = "0.1.0"
+edition = "2024"
+description = "AutoEQ Studio's rigs: which ear simulator a measurement comes from or a target is made for, the rig map of the databases, and a target converted to the measurement's rig"
+publish = false
+
+[dependencies]
+base = { workspace = true }
+eqset = { workspace = true }
+eqtext = { workspace = true }
+# (serde: the error figures by band cross to the page in their order)
+indexmap = { workspace = true, features = ["serde"] }
+regex = { workspace = true }
+serde = { workspace = true }
+store = { workspace = true }
+ts-rs = { workspace = true }
+
+[dev-dependencies]
+testkit = { workspace = true }
+
+[lints]
+workspace = true
