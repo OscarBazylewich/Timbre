@@ -23,7 +23,8 @@ settings, Equalizer APO or registry) and calls the app's own functions:
   words, and the words EqSettings.refresh sets around the boxes ("Adjusted: …", a fixed-band app's note, the fit
   range). The app's own methods run on stand-in boxes and widgets without Qt, so no window is made.
 - Python's own rules that these words and values rely on: format(x, "g"), float() of a text, round(x, 6), str()
-  and ==.
+  and ==; and str() and repr() of texts holding characters that don't print (escaped as \\x85, \\u200b,
+  \\U000e0001), quotes of both kinds and lone surrogates, alone and inside lists and objects.
 The CPU cores' ceiling is os.cpu_count() when eq.settings loads: it is recorded as CPUS (12), not this PC's count.
 The copy goes to the Recycle Bin at the end.
 """
@@ -73,6 +74,7 @@ def main():
             "eq_apps": record_apps(settings, layouts, eq_apps),
             "layouts": record_layouts(settings, layouts),
             "forms": record_forms(settings, layouts, forms, eq_settings),
+            "repr": record_repr(),
         })
 
 
@@ -140,6 +142,58 @@ def record_python():
             "round6": [[text(x), text(round(x, 6))] for x in floats if math.isfinite(x)],
             "str": [[text(v), str(v)] for v in STRS],
             "eq": [[text(a), text(b), a == b] for a, b in PAIRS]}
+
+
+# ---------------------------------------------------------------- str() and repr() of texts that don't print
+# (a character of each kind str.isprintable leaves out, which repr() escapes; characters printed as they are beside
+# them; both quotes; and lone surrogates, which a Rust text can't hold: base's JSON reader makes each one U+FFFD)
+NOT_PRINTED = ["\x00", "\x1f", "\x7f", "\x85", "\x9f", "\xa0", "\xad", "\u0378", "\u061c", "\u1680", "\u180e", "\u2000",
+               "\u200b", "\u2028", "\u2029", "\u202a", "\u202f", "\u205f", "\u3000", "\ud7ff", "\ue000", "\uf8ff",
+               "\ufeff", "\ufff9", "\ufffe", "\uffff", "\U0001d173", "\U0001fffe", "\U000e0001", "\U000e007f",
+               "\U000f0000", "\U0010fffd", "\U0010ffff"]
+PRINTED = [" ", "~", "\xa1", "\xe9", "\xff", "\u0100", "\u0300", "e\u0301", "\u2030", "\ufffd", "\U00010000",
+           "\U0001f600", "\U000e0100"]
+QUOTED = ["it's", 'say "x"', "it's \"x\"", "'", '"', "\\", "\\'", "\t\n\r", "a'b\"c\\d\x85"]
+LONE = ["\ud800", "\udfff", "a\udc80b", "\ud83d", "\ude00x"]
+REPR_CASES = [*NOT_PRINTED, *PRINTED, *QUOTED, *LONE, NOT_PRINTED, PRINTED + QUOTED, {t: t for t in NOT_PRINTED[:12]},
+              {"\u2028": ["\ufeff", 1, None, 1.5, True, -0.0]}, [["\U000e0001", {"it's": 'say "x"'}]],
+              {"it's": "x", 'say "x"': "it's \"x\""}, [f"name{t}" for t in NOT_PRINTED], LONE, {"\ud800": "\udfff"},
+              ["\U0001f600\udc80"]]
+
+
+def lone_surrogates(v):
+    """Whether a value holds a lone surrogate somewhere (in a text, a list or a key)."""
+    if isinstance(v, str):
+        return any(0xD800 <= ord(c) <= 0xDFFF for c in v)
+    if isinstance(v, list):
+        return any(lone_surrogates(x) for x in v)
+    if isinstance(v, dict):
+        return any(lone_surrogates(k) or lone_surrogates(x) for k, x in v.items())
+    return False
+
+
+def as_rust_reads(v):
+    """The value with each lone surrogate made U+FFFD, as base's JSON reader reads it."""
+    if isinstance(v, str):
+        return "".join("\ufffd" if 0xD800 <= ord(c) <= 0xDFFF else c for c in v)
+    if isinstance(v, list):
+        return [as_rust_reads(x) for x in v]
+    if isinstance(v, dict):
+        return {as_rust_reads(k): as_rust_reads(x) for k, x in v.items()}
+    return v
+
+
+def record_repr():
+    """[the value as JSON text, str(), repr(), and for a value with lone surrogates str() and repr() of it as the Rust
+    reader reads it]: str() of a text with a lone surrogate isn't kept (no UTF-8 file holds one)."""
+    out = []
+    for v in REPR_CASES:
+        v = json.loads(text(v))  # (as the Rust test reads it: the JSON text's pairs of surrogates make one character)
+        lone = lone_surrogates(v)
+        shown = str(v)
+        out.append([text(v), None if lone and lone_surrogates(shown) else shown, repr(v),
+                    [str(as_rust_reads(v)), repr(as_rust_reads(v))] if lone else None])
+    return out
 
 
 # ---------------------------------------------------------------- the EQ apps' table, exported once

@@ -6,10 +6,12 @@
 //!   Rust's own tables are newer: unicode.rs), and paths' case as os.path.normcase (Windows' own lower case);
 //! - natural order (ui\search_combo.py's natural_key, and the switcher's device order);
 //! - sentences and names joined (eq_page_result.sentences, trace_core.sentences, switcher\check.py's join,
-//!   eq_page_parts.and_list and first_names).
+//!   eq_page_parts.and_list and first_names);
+//! - a text as Python's repr() writes it (in quotes, what doesn't print escaped: printable.rs, from Python 3.14.7).
 
 use std::cmp::Ordering;
 
+use crate::printable::NOT_PRINTABLE;
 use crate::unicode::{CASEFOLD, DIGIT, FORMAT, LOWER_KEPT, NORMCASE, SPACE, UPPER_KEPT};
 
 fn in_ranges(c: char, table: &[(u32, u32)]) -> Option<(u32, u32)> {
@@ -46,6 +48,40 @@ pub fn digit_value(c: char) -> Option<u32> {
 /// A format character (Unicode category Cf), such as a right-to-left override or a zero-width space.
 pub fn is_format(c: char) -> bool {
     in_ranges(c, FORMAT).is_some()
+}
+
+/// Whether Python prints the character as it is (str.isprintable): not a control, format, private-use or unassigned
+/// character, and not a separator but the space.
+pub fn is_printable(c: char) -> bool {
+    in_ranges(c, NOT_PRINTABLE).is_none()
+}
+
+/// Python's repr() of a text: in single quotes, or in double ones when it holds a ' and no "; a backslash and the quote
+/// with a backslash before them; \t, \n and \r; every other character that doesn't print as \xhh, \uhhhh or
+/// \Uhhhhhhhh (Python's words for a file name, its str() of a list or an object).
+pub fn repr(s: &str) -> String {
+    let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push(quote);
+    for c in s.chars() {
+        let cp = c as u32;
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '\t' => out.push_str("\\t"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ if c == quote => {
+                out.push('\\');
+                out.push(c);
+            }
+            _ if is_printable(c) => out.push(c),
+            _ if cp <= 0xFF => out.push_str(&format!("\\x{cp:02x}")),
+            _ if cp <= 0xFFFF => out.push_str(&format!("\\u{cp:04x}")),
+            _ => out.push_str(&format!("\\U{cp:08x}")),
+        }
+    }
+    out.push(quote);
+    out
 }
 
 /// How many characters Python counts in a text (code points).

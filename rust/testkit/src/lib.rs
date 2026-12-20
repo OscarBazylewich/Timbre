@@ -14,7 +14,8 @@
 //!   test binary fail at its end.
 //! - `power_cut` and `saved_under_cut`: a save made to fail just before its rename (base::files::fault).
 //! - `time_factor`, `seconds`, `max_workers`: AUTOEQSTUDIO_TIME_FACTOR (a timed check's limits multiplied, 3 with
-//!   several agents, 4 on GitHub) and AUTOEQSTUDIO_MAX_WORKERS (thread pools' size, 2 by default).
+//!   several agents, 4 on GitHub; a value that can't be one stops the test, saying what to set) and
+//!   AUTOEQSTUDIO_MAX_WORKERS (thread pools' size, 2 by default).
 //! - `fixture`: a crate's recorded fixtures, read once per test binary.
 //! - `clock_at`: a fixed clock; `TruthReader`: a stand-in text reader that knows a picture's true words.
 
@@ -68,13 +69,36 @@ pub fn samples() -> PathBuf {
 pub const SAMPLE_TARGET: &str = "Diffuse field 5128 -1dB per octave (AutoEq).csv";
 pub const SAMPLE_DEVICE: &str = "Truthear GATe - B&K 5128, 10 seatings";
 
-/// AUTOEQSTUDIO_TIME_FACTOR: what a timed check's limit is multiplied by (1 alone; more on a busy PC or GitHub).
+/// The variable that multiplies every timed check's limit.
+pub const TIME_FACTOR_VAR: &str = "AUTOEQSTUDIO_TIME_FACTOR";
+/// The largest time factor taken: a larger one makes a limit no limit at all, and seconds() can't count a time that
+/// large.
+pub const TIME_FACTOR_MAX: f64 = 1000.0;
+
+/// AUTOEQSTUDIO_TIME_FACTOR: what a timed check's limit is multiplied by (1 alone; more on a busy PC or GitHub). A value
+/// that can't be one stops the test with words saying what to set (`factor_of`).
 pub fn time_factor() -> f64 {
-    std::env::var("AUTOEQSTUDIO_TIME_FACTOR")
-        .ok()
-        .and_then(|v| v.trim().parse::<f64>().ok())
-        .filter(|f| *f >= 1.0)
-        .unwrap_or(1.0)
+    match std::env::var(TIME_FACTOR_VAR) {
+        Ok(value) => factor_of(&value).unwrap_or_else(|words| panic!("{words}")),
+        Err(_) => 1.0,
+    }
+}
+
+/// The time factor a value of AUTOEQSTUDIO_TIME_FACTOR gives: 1 for an empty one, the number for one from 1 to 1000, 1
+/// for one between 0 and 1. Anything else (inf, nan, 0, a negative number, past 1000, words) can't multiply a time
+/// limit: Err with words saying what to set instead.
+pub fn factor_of(value: &str) -> Result<f64, String> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(1.0);
+    }
+    match value.parse::<f64>() {
+        Ok(f) if f > 0.0 && f <= TIME_FACTOR_MAX => Ok(f.max(1.0)),
+        _ => Err(format!(
+            "{TIME_FACTOR_VAR} is \"{value}\", which can't multiply a time limit: set it to a number from 1 to 1000 \
+             (3 with several agents at once, 4 as on GitHub), or leave it out for 1"
+        )),
+    }
 }
 
 /// A timed check's limit: these seconds times the time factor.

@@ -214,6 +214,38 @@ fn listen_lists_through_a_power_cut_and_damaged() {
 }
 
 #[test]
+fn many_eqs_have_their_keys_told_apart_at_once() {
+    let mut c = checks();
+    // (listening.py kept the keys in a set; searched through a list for each EQ, 40,000 hand-edited EQs took 4 s.
+    // Every key here 40 characters long, the longest kept, and different only at its end)
+    const EQS: usize = 40_000;
+    let eqs: Vec<(usize, Dict)> = (0..EQS)
+        .map(|i| {
+            let mut eq = Dict::new();
+            eq.insert("key".to_owned(), Value::from(format!("{i:0>40}")));
+            (i, eq)
+        })
+        .collect();
+    let started = std::time::Instant::now();
+    let told = listening::keys_told_apart(eqs);
+    let took = started.elapsed();
+    // (two with one key, and a key that an earlier one got for its place)
+    let same = |key: &str| {
+        let mut eq = Dict::new();
+        eq.insert("key".to_owned(), Value::from(key));
+        eq
+    };
+    let pairs = listening::keys_told_apart([(0, same("a")), (1, same("a")), (3, same("a-1")), (4, same("b"))]);
+    let keys: Vec<&str> = pairs.iter().map(|e| str_of(e, "key")).collect();
+    c.check(
+        "EQs to compare: a hand-edited list of 40,000 EQs has its keys told apart in a moment (kept in a set, as \
+         listening.py kept them), two with one key as listening.py tells them apart",
+        told.len() == EQS && took < testkit::seconds(0.25) && keys == ["a", "a-1", "a-1-3", "b"],
+        &(took, keys),
+    );
+}
+
+#[test]
 fn past_300_lists_the_one_used_longest_ago_goes() {
     let mut c = checks();
     let (l, _) = lists_in("listen 300");

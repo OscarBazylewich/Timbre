@@ -9,6 +9,7 @@
 //! apart). One change of the file at a time; a file that isn't an object is set aside as listen.json.bad and said
 //! once; one another program has open is an error, so nothing is written over it.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -88,6 +89,24 @@ pub fn clean(e: &Value, i: usize, now: f64) -> Result<Dict, StoreError> {
     Ok(out)
 }
 
+/// Cleaned EQs, each with its place in the list, read back with every key different (listening.get): an EQ whose key
+/// one before it has gets "<key>-<place>" (two with one key: ✕ would remove the wrong one). The keys are kept in a set,
+/// as listening.py's, so a hand-edited list of thousands of EQs is checked in a moment.
+pub fn keys_told_apart(eqs: impl IntoIterator<Item = (usize, Dict)>) -> Vec<Value> {
+    let mut keys: HashSet<String> = HashSet::new();
+    let mut out = Vec::new();
+    for (i, mut e) in eqs {
+        let mut key = e.get("key").and_then(Value::as_str).unwrap_or_default().to_owned();
+        if keys.contains(&key) {
+            key = format!("{key}-{i}");
+            e.insert("key".to_owned(), Value::Str(key.clone()));
+        }
+        keys.insert(key);
+        out.push(Value::Dict(e));
+    }
+    out
+}
+
 /// A list's "used" time as the 300-list limit and the once-a-day note read it: a number (true is 1), else 0. An
 /// integer no float holds is past every time.
 fn used_of(list: &Dict) -> f64 {
@@ -146,21 +165,8 @@ impl Listening {
             Some(Value::Dict(l)) => l.get("eqs").and_then(Value::as_list).cloned().unwrap_or_default(),
             _ => Vec::new(),
         };
-        let mut out = Vec::with_capacity(eqs.len());
-        let mut keys: Vec<String> = Vec::new();
-        for (i, e) in eqs.iter().enumerate() {
-            // (1.7.17 stopped the whole list on a hand-edited number no float holds; here that EQ is left out too)
-            let Ok(mut e) = clean(e, i, now) else { continue };
-            let mut key = e.get("key").and_then(Value::as_str).unwrap_or_default().to_owned();
-            if keys.contains(&key) {
-                // (two with one key: ✕ would remove the wrong one)
-                key = format!("{key}-{i}");
-                e.insert("key".to_owned(), Value::Str(key.clone()));
-            }
-            keys.push(key);
-            out.push(Value::Dict(e));
-        }
-        Ok(out)
+        // (1.7.17 stopped the whole list on a hand-edited number no float holds; here that EQ is left out too)
+        Ok(keys_told_apart(eqs.iter().enumerate().filter_map(|(i, e)| clean(e, i, now).ok().map(|e| (i, e)))))
     }
 
     /// This IEM's list replaced (listening.put), checked and cleaned: "EQ list is missing", "Limit of 12 EQs per

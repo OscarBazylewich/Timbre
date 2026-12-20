@@ -3,7 +3,8 @@
 //! names, sequences of adds, removes, moves and lists on a folder pair with every file each step changed; filters
 //! checked; History's entries cleaned, its sequences with history.json after each step, damaged files set aside and
 //! said, the page's History keys; EQs to compare cleaned and their sequences with listen.json after each step;
-//! sources.json through records and forgets; AutoEQ Local brought over and its records merged.
+//! sources.json through records and forgets; AutoEQ Local brought over and its records merged; texts with characters
+//! that don't print, in the filters' words, history.json and listen.json; Delete and Move of a read-only file.
 //!
 //! Results are compared as their JSON text (json.dumps', so key order and 20 against 20.0 count) and files byte for
 //! byte. Where 1.7.17 is at fault the check says what this app does instead (a CRLF file added again; a hand-edited
@@ -12,10 +13,12 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use base::clock::{Clock, Moment};
 use base::files;
 use base::pyjson::{self, Style, Value};
+use base::words;
 use sha1::{Digest, Sha1};
 use store::StoreError;
 use store::bring_over::{self, Destinations};
@@ -694,5 +697,125 @@ fn bring_over_as_recorded() {
         "bring over: records merged as recorded (the app's own first; nothing for a file of another form)",
         wrong.is_empty(),
         &wrong,
+    );
+}
+
+#[test]
+fn texts_that_dont_print_as_recorded() {
+    let mut c = checks();
+    // (str() of a list or an object writes a text's characters that don't print as Python escapes them: \x85,
+    // \u200b, \U000e0001; each in its quotes as Python picks them)
+    let odd = fx().get("odd_characters").expect("odd_characters");
+    let cases = list(odd.get("filters").unwrap());
+    let wrong: Vec<String> = cases
+        .iter()
+        .filter_map(|case| {
+            let case = list(case);
+            let ours = clean_filters(Some(&loads(text(&case[0])))).map(Value::List);
+            (!same_outcome(&case[1], &ours)).then(|| format!("{}: {}", text(&case[0]), shown(&ours)))
+        })
+        .collect();
+    c.check(
+        "filters: a type that is a list or an object of texts with characters that don't print, or quotes, is refused \
+         with its words as recorded (Python's escapes)",
+        wrong.is_empty() && cases.len() > 15,
+        &wrong,
+    );
+    let clock = Arc::new(StepClock(Mutex::new(base_time())));
+    let problems: Vec<String> =
+        list(odd.get("history").unwrap()).iter().flat_map(|seq| history_sequence(seq, &clock)).collect();
+    c.check(
+        "history: measurement files, words and a method that are lists or objects of such texts kept as recorded, \
+         history.json byte for byte",
+        problems.is_empty(),
+        &problems,
+    );
+    let problems: Vec<String> =
+        list(odd.get("listening").unwrap()).iter().flat_map(|seq| listening_sequence(seq, &clock)).collect();
+    c.check(
+        "EQs to compare: names, keys and notes that are lists or objects of such texts kept as recorded, listen.json \
+         byte for byte",
+        problems.is_empty(),
+        &problems,
+    );
+}
+
+/// An error's words with the folder `top` (as Python's repr shows it inside a file's name) written {top}, as the
+/// recorder wrote them.
+fn worded(e: &StoreError, top: &Path) -> String {
+    let shown = words::repr(&top.to_string_lossy());
+    e.to_string().replace(&shown[1..shown.len() - 1], "{top}")
+}
+
+#[test]
+fn a_read_only_file_as_recorded() {
+    let mut c = checks();
+    // (Rust's own remove takes a file's read-only mark off and removes it: 1.7.17's Delete was refused by Windows)
+    let top = session().folder("read only");
+    let inp = Inputs::new(top.join("Targets"), top.join("Measurements"));
+    let mut before = snapshot(&top);
+    let mut problems = Vec::new();
+    let mut delete = None;
+    for (i, step) in list(part("read_only", "steps")).iter().enumerate() {
+        let op = step.get("op").and_then(Value::as_str).unwrap_or_default();
+        let started = Instant::now();
+        let ours = match op {
+            "mark" => {
+                let name = step.get("name").and_then(Value::as_str).unwrap_or_default();
+                files::set_read_only(&inp.folder(kind_of(step)).join(name), true)
+                    .map(|()| Value::Null)
+                    .map_err(Into::into)
+            }
+            _ => inputs_step(&inp, &top, step),
+        };
+        let took = started.elapsed();
+        let recorded = step.get("result").unwrap();
+        let fine = match (&ours, recorded.get("words").and_then(Value::as_str)) {
+            (Err(e @ StoreError::Io(io)), Some(words)) => {
+                if op == "remove" {
+                    delete = Some((worded(e, &top), took));
+                }
+                io.kind() == std::io::ErrorKind::PermissionDenied
+                    && recorded.get("error").and_then(Value::as_str) == Some("PermissionError")
+                    && worded(e, &top) == words
+            }
+            _ => same_outcome(recorded, &ours),
+        };
+        if !fine {
+            problems.push(format!("{i} {op}: {} recorded {}", shown(&ours), dumps(recorded)));
+        }
+        let after = snapshot(&top);
+        if let Err(e) = same_changes(step.get("changes").unwrap(), &before, &after) {
+            problems.push(format!("{i} {op}: {e}"));
+        }
+        let mut marked: Vec<String> = after
+            .iter()
+            .filter(|(p, bytes)| {
+                bytes.is_some() && std::fs::metadata(top.join(p)).is_ok_and(|m| m.permissions().readonly())
+            })
+            .map(|(p, _)| p.clone())
+            .collect();
+        marked.sort();
+        let recorded_marked: Vec<&str> = list(step.get("read_only").unwrap()).iter().map(text).collect();
+        if marked != recorded_marked {
+            problems.push(format!("{i} {op}: read-only {marked:?}"));
+        }
+        before = after;
+    }
+    c.check(
+        "inputs: Delete of a read-only file is refused, the file kept; Move of one is allowed, its mark kept (as recorded, \
+         every file each step changed)",
+        problems.is_empty(),
+        &problems,
+    );
+    // (the file is tried 11 times, 0.1 s apart, before its words are said)
+    c.check(
+        "inputs: Delete of a read-only file says 1.7.17's words after a second of tries: \"[WinError 5] Access is \
+         denied: '<file>'\"",
+        delete.as_ref().is_some_and(|(words, took)| {
+            words == "[WinError 5] Access is denied: '{top}\\\\Measurements\\\\RO L.txt'"
+                && *took >= Duration::from_millis(1000)
+        }),
+        &delete,
     );
 }
