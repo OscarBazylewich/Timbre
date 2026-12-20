@@ -1,0 +1,22 @@
+[package]
+name = "s8-pictures"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Spike S8: pictures read as 1.7.17's tracer reads them (Qt 6.11), with the image crate"
+
+# Its own project, outside rust\ (plan 3.3): the empty table keeps cargo from looking for a workspace above it.
+[workspace]
+
+[dependencies]
+# (plan 1.3's features; ico, pnm and tga only to measure the kinds the tracer's file dialog doesn't list)
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico", "pnm", "tga"] }
+crc32fast = "=1.5.6"
+adler2 = "=2.0.1"
+
+[dev-dependencies]
+serde_json = "=1.0.157"
+
+# (as rust\Cargo.toml: the checks run on optimised code, so the 16 MP timing is a real one)
+[profile.test]
+opt-level = 3
