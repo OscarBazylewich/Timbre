@@ -5,12 +5,21 @@
 import type { Page } from "playwright";
 import { type Checks, type Ended, type Run, TIME_FACTOR, type Wins } from "./harness.ts";
 
-export const VK = { F1: 0x70, F24: 0x87, SPACE: 0x20, ESCAPE: 0x1b };
+export const VK = { F1: 0x70, F4: 0x73, F24: 0x87, SPACE: 0x20, ESCAPE: 0x1b, A: 0x41 };
 
 /** A click on a button of `page` (by its name), then the page of the window it opens, once ready. */
 export async function openBy(run: Run, page: Page, button: string, label: string): Promise<Page> {
   await page.getByRole("button", { name: button, exact: true }).click();
   return run.window(label);
+}
+
+/** Stands in for the person's pointer at the middle of an element of a window's page (Windows then finds that window
+ * under it); on a desktop of its own the real pointer is elsewhere. Gives the element's box. */
+export async function pointAt(run: Run, page: Page, label: string, selector: string) {
+  const box = await page.locator(selector).boundingBox();
+  if (!box) throw new Error(`no ${selector} in the ${label} page`);
+  await run.call("stand_in_pointer", { at: [label, box.x + box.width / 2, box.y + box.height / 2] });
+  return box;
 }
 
 /** Waits until Windows has a window shown, taking input, active and with the keyboard in its web view. */
@@ -27,9 +36,15 @@ export function isInFront(w: Wins, label: string): boolean {
   return !!x?.shown && x.enabled && w.active === label && w.keyboard === label;
 }
 
-/** The keys a page got so far (its own log). */
+/** The keys a page acted on so far (its own log). */
 export function keysOf(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as unknown as { __keys: { key: string }[] }).__keys.map((k) => k.key));
+}
+
+/** The keys a page dropped so far: those that reached it while it asked for a window that makes its own window wait
+ * (none on a test build without that rule). */
+export function droppedOf(page: Page): Promise<string[]> {
+  return page.evaluate(() => ((window as unknown as { __dropped?: string[] }).__dropped ?? []).slice());
 }
 
 /** The Help entries a page asked for so far (its F1 rule's log). */
@@ -173,8 +188,11 @@ export async function escape(run: Run, page: Page, label: string, then: string):
 
 /** Closes every window but the main one (the top blocking window first, then Help, the tracer and Adjust the target),
  * then makes the main window the one in use, with the main page's pointer on no setting (the driver's pointer of
- * each page stays where a test left it; a real pointer is in one window only): each test starts from there. */
+ * each page stays where a test left it; a real pointer is in one window only) and no stand-in for the person's pointer:
+ * each test starts from there. */
 export async function settle(run: Run): Promise<Wins> {
+  // (a test build without the stand-in has nothing to clear)
+  await run.call("stand_in_pointer", { at: null }).catch(() => {});
   for (let i = 0; i < 12; i++) {
     const w = await run.wins();
     const top = w.stack.at(-1);

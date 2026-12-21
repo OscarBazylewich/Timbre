@@ -159,6 +159,8 @@ export interface WinState {
   z: number;
   /** How often it became the active window (WM_ACTIVATE). */
   activations: number;
+  /** The keys Windows sent to the window itself while it waited, dropped (none had the keyboard then). */
+  keys_dropped: number;
   /** Its inside, and the smallest inside the person can drag its frame to (WM_GETMINMAXINFO), in logical pixels. */
   inner: [number, number];
   smallest_inner: [number, number];
@@ -186,6 +188,8 @@ export interface Wins {
   stack: string[];
   /** The setting under the pointer in each window's page, as the page told it: [label, Help entry], the latest last. */
   hover: [string, string][];
+  /** The window of the app Windows finds under the person's pointer (on a desktop of its own: its stand-in), or "". */
+  pointer: string;
   /** The active window's label, and the label of the window whose web view has the keyboard ("" for none). */
   active: string;
   keyboard: string;

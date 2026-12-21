@@ -2,7 +2,8 @@
 // will. Each window has S2's F1 rule; it asks Rust for Help with the entry of the setting under the pointer, else of
 // the control with the focus (GH-F01). Each page also tells Rust which setting the pointer is over, so F1 in another
 // window can use it, as 1.7.17 looks under the pointer anywhere in the app; Rust leaves out a window that waits
-// behind a blocking one (GH-F03).
+// behind a blocking one (GH-F03). A page that asks for a window that makes its own window wait drops keys until Rust
+// has answered (rule 3).
 // The page says ready (html[data-ready]) once its view is made and Rust has shown its window.
 
 const { invoke } = window.__TAURI__.core;
@@ -11,10 +12,36 @@ const label = window.__TAURI_INTERNALS__.metadata.currentWindow.label;
 document.documentElement.dataset.window = label;
 
 const el = (id) => document.getElementById(id);
-const open = (target, args) => invoke("win_open", { label: target, from: label, args: args ?? null });
+
+// The windows that block the others: while one is open, every other window waits (rule 3).
+const BLOCKING = ["find", "sources", "others", "results", "history", "wait"];
+
+// From the moment this page asks for a window that makes its own window wait, it drops keys until Rust has answered.
+// By then Rust has taken the keyboard from its window; a key typed in the few ms before (F1 then Esc at once) would
+// otherwise reach a window that waits. Listened first, so no other listener of the page sees such a key.
+let asking = 0;
+const dropped = [];
+window.__dropped = dropped;
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (!asking) return;
+    dropped.push(e.key);
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  },
+  true,
+);
+const ask = (command, args, makesThisWait) => {
+  if (!makesThisWait) return invoke(command, args);
+  asking++;
+  return invoke(command, args).finally(() => asking--);
+};
+const open = (target, args) =>
+  ask("win_open", { label: target, from: label, args: args ?? null }, BLOCKING.includes(target));
 const close = () => invoke("win_close", { label });
 
-// Every key the page gets, and every Help this page asked for (the tests read them).
+// Every key the page acts on, and every Help this page asked for (the tests read them).
 const keys = [];
 const helps = [];
 window.__keys = keys;
@@ -54,11 +81,12 @@ window.addEventListener("keydown", (e) => {
   const at = under ?? (document.activeElement instanceof Element ? document.activeElement.closest("[data-help]") : null);
   const entry = at?.dataset.help ?? null;
   helps.push(entry);
-  invoke("help_open", { entry, from: label });
+  // (Help goes over a window that blocks the others, which then waits)
+  ask("help_open", { entry, from: label }, BLOCKING.includes(label));
 });
 
 // Esc closes the windows that block the others and Adjust the target, as today (the title bar's X too).
-const ESC_CLOSES = ["find", "sources", "others", "results", "history", "wait", "adjust"];
+const ESC_CLOSES = [...BLOCKING, "adjust"];
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && ESC_CLOSES.includes(label)) close();
 });
@@ -71,7 +99,7 @@ const STEPS = [
   "Type in Help's search box: the letters go there. Close Help with its ✕. Press Space: Known rig changes (Find has the keys again).",
   "Click Sources: it opens over Find. With the pointer on the list of folders (not on the word Folders above it), press F1: Help opens over Sources at set-library-folders. Close Help, then press Esc: Sources closes; press Space: Known rig changes.",
   "Click Trace on the Truthear Gate row: the wait opens over Find. Click \"Stand-in: the picture comes in 10 s\", then Paste the image, and press F1: Help opens over the wait. 10 seconds later the wait and Find close by themselves; Help stays open, and this window takes clicks again.",
-  "Click Trace a graph image: the tracer opens with a taskbar button of its own. With the pointer on Target of the graph (don't open its list), press F1: Help comes in front at tr-target-line; the tracer and this window still take clicks.",
+  "Click Trace a graph image: the tracer opens with a taskbar button of its own. With the pointer on Target of the graph (don't open its list), press F1: Help comes in front at tr-target-line; the tracer and this window still take clicks. Close Help and click this window's top bar; with the windows moved apart if this one covers it, rest the pointer on the tracer's Target of the graph without clicking, and press F1: Help opens at tr-target-line again.",
   "Click Adjust: Adjust the target opens in front of this window, with no taskbar button; this window still takes clicks.",
   "Each window opened within the screen, above the taskbar. Close the windows, then this one with its ✕ at the top right.",
 ];

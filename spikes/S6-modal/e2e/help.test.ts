@@ -11,6 +11,7 @@ import {
   VK,
   closeByApp,
   closeByX,
+  droppedOf,
   endChecks,
   f1,
   f1On,
@@ -20,6 +21,8 @@ import {
   keysOf,
   keysReady,
   openBy,
+  pointAt,
+  poll,
   press,
   same,
   settle,
@@ -233,8 +236,8 @@ describe("Help over the windows that block the others, on a test build shown on 
     const find = await openFind(run);
     // (the driver's pointer reaches the main window's page though Windows blocks that window: S1. So the main page
     // believes the pointer is over its setting, as a stale hover would)
-    const box = await main.locator("#filters").boundingBox();
-    if (box) await main.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const box = await pointAt(run, main, "main", "#filters");
+    await main.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     const hovered = await main.evaluate(() => document.getElementById("filters")?.matches(":hover") ?? false);
     const [mainKeys, mainHelps] = [(await keysOf(main)).length, (await helpsOf(main)).length];
     const { entry, to } = await f1(run, find, "#sure");
@@ -260,13 +263,20 @@ describe("Help over the windows that block the others, on a test build shown on 
     const main = await run.window("main");
     const tracer = await openBy(run, main, "Trace a graph image", "tracer");
     await inFront(run, "tracer");
+    // (the person puts a smaller main window to the left of the tracer, so the pointer can rest on the tracer's
+    // setting while the main window is in front; put back at the end)
+    const was = (await run.wins()).windows.main;
+    await run.call("win_resize", { label: "main", w: 480, h: 400 });
+    await run.call("place", { label: "main", x: 0, y: 0 });
+    await run.call("place", { label: "tracer", x: 520, y: 0 });
     // (the pointer leaves the main window's settings and rests on the tracer's Target of the graph: with a real
-    // pointer each page sees that; the driver moves each page's pointer itself)
+    // pointer each page sees that; the driver moves each page's pointer itself, and the person's pointer is stood in
+    // where Windows finds the tracer)
     await main.mouse.move(2, 2);
-    const box = await tracer.locator("#graph-target").boundingBox();
-    if (box) await tracer.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    let w = await run.until((x) => same(x.hover, [["tracer", "tr-target-line"]]));
-    const told = same(w.hover, [["tracer", "tr-target-line"]]);
+    const box = await pointAt(run, tracer, "tracer", "#graph-target");
+    await tracer.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    let w = await run.until((x) => same(x.hover, [["tracer", "tr-target-line"]]) && x.pointer === "tracer");
+    const told = same(w.hover, [["tracer", "tr-target-line"]]) && w.pointer === "tracer";
     await run.call("activate", { label: "main" });
     await inFront(run, "main");
     const r = await f1(run, main, "#filters", "tr-target-line");
@@ -278,6 +288,25 @@ describe("Help over the windows that block the others, on a test build shown on 
     );
     await closeByX(run, "help");
     await inFront(run, "main");
+    // (the pointer moves onto the main window, while the tracer's page still says it is over Target of the graph, as a
+    // page that never heard the pointer leave)
+    await pointAt(run, main, "main", ".brand");
+    await main.locator("#filters").focus();
+    await keysReady(run, main);
+    const moved = await run.wins();
+    const n = (await helpEvents(run)).length;
+    const to = await press(run, VK.F1);
+    const chosen = (await poll(() => helpEvents(run), (e) => e.length > n)).slice(n).map((e) => e.entry);
+    w = await inFront(run, "help");
+    c.check(
+      "F1: with the pointer moved off the tracer onto the main window, the tracer's last setting under the pointer counts no more, though its page never heard the pointer leave: Help at the main window's control with the focus (Windows says which window is under the pointer)",
+      to === "main" && same(chosen, ["set-best-fit-filter-counts"]) && same(moved.hover, [["tracer", "tr-target-line"]]) && moved.pointer === "main" &&
+        isInFront(w, "help"),
+      { to, chosen, hover: moved.hover, pointer: moved.pointer },
+    );
+    await closeByX(run, "help");
+    await inFront(run, "main");
+    await pointAt(run, tracer, "tracer", "#graph-target");
     const find = await openFind(run);
     const behind = await f1(run, find, "#sure");
     c.check(
@@ -286,6 +315,8 @@ describe("Help over the windows that block the others, on a test build shown on 
       { to: behind.to, entry: behind.entry },
     );
     await settle(run);
+    await run.call("win_resize", { label: "main", w: was.inner[0], h: was.inner[1] });
+    await run.call("place", { label: "main", x: (was.frame[0] - was.area[0]) / was.scale, y: (was.frame[1] - was.area[1]) / was.scale });
     c.done();
   });
 
@@ -347,17 +378,26 @@ describe("Help over the windows that block the others, on a test build shown on 
     const find = await openFind(run);
     await find.locator("#sure").focus();
     await keysReady(run, find);
-    const f1Keys = async () => (await keysOf(find)).filter((k) => k === "F1").length;
-    const [keys, helps, events] = [await f1Keys(), (await helpsOf(find)).length, (await helpEvents(run)).length];
+    // (the F1 keydowns that reach Find's page: the press it acts on, and repeats it drops while it asks for Help; once
+    // Find waits it has no keyboard, so later repeats reach no page, as Qt drops them in a blocked window)
+    const f1Keys = async () => [...(await keysOf(find)), ...(await droppedOf(find))].filter((k) => k === "F1").length;
+    const acted = async () => (await keysOf(find)).filter((k) => k === "F1").length;
+    const [keys, actedBefore, helps, events] = [await f1Keys(), await acted(), (await helpsOf(find)).length, (await helpEvents(run)).length];
     const to = await press(run, VK.F1, 3);
-    await find.waitForFunction(
-      (n) => (window as unknown as { __keys: { key: string }[] }).__keys.filter((k) => k.key === "F1").length >= n,
-      keys + 4,
-    );
     await run.window("help");
     await inFront(run, "help");
-    const got = { to, f1Keys: (await f1Keys()) - keys, helps: (await helpsOf(find)).length - helps, opens: (await helpEvents(run)).length - events };
-    c.check("F1: a held F1 in Find (its repeats) opens Help once", same(got, { to: "find", f1Keys: 4, helps: 1, opens: 1 }), got);
+    const got = {
+      to,
+      reached: (await f1Keys()) - keys,
+      actedOn: (await acted()) - actedBefore,
+      helps: (await helpsOf(find)).length - helps,
+      opens: (await helpEvents(run)).length - events,
+    };
+    c.check(
+      "F1: a held F1 in Find (its repeats) opens Help once",
+      got.to === "find" && got.reached >= 1 && got.reached <= 4 && got.actedOn === 1 && got.helps === 1 && got.opens === 1,
+      got,
+    );
     await settle(run);
     c.done();
   });

@@ -14,7 +14,8 @@
 //! - S6_NEVER_READY: labels (comma-separated) whose page's "ready" is ignored, for that limit's test;
 //! - S6_WRONG_ORDER: "1" gives the windows under a closing window their input back only after it has gone, for the
 //!   test that shows why the order matters;
-//! - S6_NO_ACTIVATE: "1" leaves the activation after a close to Windows alone (what Windows does by itself);
+//! - S6_NO_ACTIVATE: "1" leaves the activation after a close, and the keyboard, to Windows alone (what Windows does
+//!   by itself);
 //! - WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: the driver's `--remote-debugging-port=0`, read by WebView2 itself.
 // (no console window either: a console program would open one)
 #![windows_subsystem = "windows"]
@@ -101,6 +102,9 @@ struct State {
     hover: Vec<(String, String)>,
     /// A stand-in for the monitor's free room, in logical pixels (the tests' small screens), at the real one's corner.
     stand_in: Option<(f64, f64)>,
+    /// A stand-in for the person's pointer on the screen (physical pixels): on a desktop of its own the real one is on
+    /// another desktop.
+    stand_in_pointer: Option<(i32, i32)>,
     log: Vec<Value>,
 }
 
@@ -108,7 +112,8 @@ struct Conf {
     webview: PathBuf,
     look: bool,
     wrong_order: bool,
-    /// Windows alone gives the activation back after a close (S6_NO_ACTIVATE=1: measured against the app's own).
+    /// Windows alone gives the activation back after a close, and moves the keyboard (S6_NO_ACTIVATE=1: measured
+    /// against the app's own).
     no_activate: bool,
     ready_limit: Duration,
     never_ready: Vec<String>,
@@ -199,8 +204,8 @@ fn sync_owners(app: &AppHandle) {
 }
 
 /// Every window takes input or waits as the stack says: Windows' EnableWindow, as its own dialogs do to their owner.
-/// A window that waits takes no click and no key, and Windows brings the blocking window forward when it is clicked.
-/// A window whose close is under way is left as it is.
+/// A window that waits takes no click, and Windows brings the blocking window forward when it is clicked; the keyboard
+/// follows (keyboard_follows). A window whose close is under way is left as it is.
 fn apply_inputs(app: &AppHandle) {
     let conf = app.state::<Conf>();
     let stack = st(&conf).stack.clone();
@@ -215,6 +220,31 @@ fn apply_inputs(app: &AppHandle) {
             win::enable(hwnd(h), want);
             note(&conf, json!({"event": if want { "takes input" } else { "waits" }, "window": s.label}));
         }
+    }
+    if !conf.no_activate {
+        keyboard_follows(app);
+    }
+}
+
+/// The keyboard follows the inputs, on the window thread. Windows leaves the keyboard with a window it disables, so
+/// until the blocking window shows (about 0.1 s, its web view being made) a key typed reached the page of the window
+/// that waits (measured: Esc in Find closed Find and the window being made). So the active window that waits gives
+/// the keyboard up: a key typed then goes to that window itself, whose watch drops it (win.rs). The active window that
+/// takes input again with no keyboard gets it back, and wry passes it on to its web view (a failed making's undo;
+/// Windows does this itself when it activates a window).
+fn keyboard_follows(app: &AppHandle) {
+    let Some(a) = win::active().map(raw) else { return };
+    let label = label_of(app, Some(a));
+    if label == "another window" {
+        return;
+    }
+    let has = win::keyboard().is_some();
+    if !win::enabled(hwnd(a)) && has {
+        win::give_keyboard(None);
+        note(&app.state::<Conf>(), json!({"event": "keyboard taken", "window": label}));
+    } else if win::enabled(hwnd(a)) && !has && win::shown(hwnd(a)) && !win::minimized(hwnd(a)) {
+        win::give_keyboard(Some(hwnd(a)));
+        note(&app.state::<Conf>(), json!({"event": "keyboard given back", "window": label}));
     }
 }
 
@@ -316,7 +346,7 @@ fn make(app: &AppHandle, label: &str, owner: Option<&str>, near: &str) -> Result
     let over = owner.and_then(|o| hwnd_of(app, o));
     let handle = app.clone();
     let (hidden, at_build) = on_main(app, move || {
-        win::count_shows(hwnd(h));
+        win::watch(hwnd(h));
         let hidden = !win::shown(hwnd(h));
         let (frame, whole) = (win::frame(hwnd(h)), win::window_rect(hwnd(h)));
         let over = over.map_or(frame, |o| win::frame(hwnd(o)));
@@ -400,8 +430,10 @@ fn show_now(app: &AppHandle, label: &str) -> Result<(), String> {
         // (tao's show is SW_SHOW, which activates the window, also one made WS_EX_NOACTIVATE for the time of its show
         // (measured): a window that waits is the active one for a moment, in this step only, as under 1.7.17's Qt)
         let shown = w.show().map_err(|e| e.to_string());
-        // (tao writes a window's styles anew at each show, hide and maximize, which takes Windows' WS_DISABLED away:
-        // tao 0.38.0 window_state.rs apply_diff. So the stack's inputs again)
+        note(&handle.state::<Conf>(), json!({"event": "shown", "window": label_of(&handle, Some(h))}));
+        // (tao writes a window's styles anew at each change of its flags, a show, hide or maximize among them (only a
+        // minimize or a restore from it alone doesn't), which takes Windows' WS_DISABLED away: tao 0.38.0
+        // window_state.rs apply_diff. So the stack's inputs again)
         apply_inputs(&handle);
         if let Some(t) = top.filter(|&t| win::shown(hwnd(t))) {
             win::activate(hwnd(t));
@@ -472,6 +504,7 @@ enum Step {
 /// (async: a window made in a plain command never comes, as the command holds the thread that makes windows: S1)
 #[tauri::command]
 async fn win_open(app: AppHandle, label: String, from: String, args: Option<Value>) -> Result<String, String> {
+    note(&app.state::<Conf>(), json!({"event": "request", "window": label, "from": from}));
     let answer = if label == "help" {
         let entry = args.as_ref().and_then(|a| a["entry"].as_str()).map(str::to_owned);
         open_help(&app, entry, &from)
@@ -549,21 +582,32 @@ fn open(app: &AppHandle, label: &str, from: &str, args: Option<Value>) -> Result
     Ok("made".into())
 }
 
+/// The window of the app that Windows finds under the pointer. On a desktop of its own the person's pointer is on
+/// another desktop, so only the tests' stand-in counts there (none: no window).
+fn pointer_window(app: &AppHandle) -> Option<String> {
+    let at = if win::on_own_desktop() { st(&app.state::<Conf>()).stand_in_pointer } else { win::pointer() }?;
+    let label = label_of(app, win::window_at(at).map(raw));
+    (label != "another window").then_some(label)
+}
+
 /// The setting under the pointer when the pointer is over another window of the app that takes input: the entry that
-/// window's page told last (help_hover). 1.7.17 asks Qt for the widget under the pointer anywhere in the app
-/// (window.py help_here), but not in a window that waits behind a blocking one (GH-F03). None when the pointer is over
-/// `from` itself (its page's own entry counts then) or over no setting.
+/// window's page told last (help_hover), counted only while Windows finds that window under the pointer, so an entry
+/// left by a page that never heard the pointer leave (it waited, or another window came over it) doesn't count.
+/// 1.7.17 asks Qt for the widget under the pointer anywhere in the app (window.py help_here), but not in a window
+/// that waits behind a blocking one (GH-F03). None when the pointer is over `from` itself (its page's own entry
+/// counts then), over no setting, or over no window of the app.
 fn pointer_entry(app: &AppHandle, from: &str) -> Option<String> {
+    let under = pointer_window(app).filter(|u| u != from)?;
     let conf = app.state::<Conf>();
     let (hover, stack) = {
         let s = st(&conf);
         (s.hover.clone(), s.stack.clone())
     };
-    if hover.iter().any(|(l, _)| l == from) {
+    let usable = hwnd_of(app, &under).is_some_and(|h| win::shown(hwnd(h)) && !win::minimized(hwnd(h)));
+    if !usable || !stack.takes_input(&under) {
         return None;
     }
-    let usable = |l: &str| hwnd_of(app, l).is_some_and(|h| win::shown(hwnd(h)) && !win::minimized(hwnd(h)));
-    hover.into_iter().rev().find(|(l, _)| stack.takes_input(l) && usable(l)).map(|(_, e)| e)
+    hover.into_iter().find(|(l, _)| *l == under).map(|(_, e)| e)
 }
 
 /// What a request for Help does, decided under the lock.
@@ -580,6 +624,7 @@ enum HelpStep {
 /// win_open; the log keeps each answer.
 #[tauri::command]
 async fn help_open(app: AppHandle, entry: Option<String>, from: String) -> Result<String, String> {
+    note(&app.state::<Conf>(), json!({"event": "request", "window": "help", "from": from}));
     let answer = open_help(&app, entry, &from);
     note(
         &app.state::<Conf>(),
@@ -901,6 +946,7 @@ fn wins(app: AppHandle, conf: tauri::State<'_, Conf>) -> Value {
                 "shows": shows.shows,
                 "hides": shows.hides,
                 "activations": shows.activations,
+                "keys_dropped": shows.keys_dropped,
                 "first_show_ms": shows.first_show_ms,
                 "fit": o.and_then(|o| o.fit).map(|f| json!({"open": [f.open.0, f.open.1], "smallest": [f.smallest.0, f.smallest.1]})),
                 "created_ms": o.and_then(|o| o.created_ms),
@@ -915,9 +961,11 @@ fn wins(app: AppHandle, conf: tauri::State<'_, Conf>) -> Value {
     let active = main_thread.and_then(win::active_of).map(raw);
     let keyboard = browser_thread(&app).and_then(win::keyboard_of).map(|k| raw(win::root(k)));
     let (desktop, input_desktop) = win::desktops();
+    let pointer = pointer_window(&app).unwrap_or_default();
     let s = st(&conf);
     json!({
         "windows": out,
+        "pointer": pointer,
         "stack": s.stack.labels(),
         "hover": s.hover,
         "active": label_of(&app, active),
@@ -931,16 +979,38 @@ fn refuse_on_the_person_s_desktop() -> Result<(), String> {
     if win::on_own_desktop() { Ok(()) } else { Err("refused: not on a desktop of its own".into()) }
 }
 
-/// A key pressed (F1 by default) where Windows sends keys now, held for `repeats` repeats: answers the window that
-/// got it.
+/// A key pressed (F1 by default) where Windows sends keys now, held for `repeats` repeats, and `then` a second key
+/// pressed right after it in the same step (two keys typed before the app can act on the first): answers the window
+/// that got it, with ", then <label>" for the second. When no window has the keyboard, Windows sends a key to the
+/// active window itself: the answer is then that window's label with " (no keyboard)", and `alt` holds Alt.
 #[tauri::command]
-fn post_key(app: AppHandle, vk: Option<u16>, repeats: Option<u32>) -> Result<String, String> {
+fn post_key(
+    app: AppHandle,
+    vk: Option<u16>,
+    repeats: Option<u32>,
+    then: Option<u16>,
+    alt: Option<bool>,
+) -> Result<String, String> {
     refuse_on_the_person_s_desktop()?;
-    let k = browser_thread(&app).and_then(win::keyboard_of).ok_or("no window has the keyboard")?;
-    if !win::press(k, vk.unwrap_or(VK_F1), repeats.unwrap_or(0)) {
+    let vk = vk.unwrap_or(VK_F1);
+    let (to, posted) = if let Some(k) = browser_thread(&app).and_then(win::keyboard_of) {
+        if alt == Some(true) {
+            return Err("Alt needs the browser thread's key state (S2's way) while a web view has the keyboard".into());
+        }
+        let posted = win::press(k, vk, repeats.unwrap_or(0)) && then.is_none_or(|t| win::press(k, t, 0));
+        (label_of(&app, Some(raw(win::root(k)))), posted)
+    } else {
+        let main_thread = hwnd_of(&app, "main").map(|h| win::thread_of(hwnd(h)));
+        let a = main_thread.and_then(win::active_of).ok_or("no window has the keyboard, and none is active")?;
+        let alt = alt == Some(true);
+        let posted =
+            win::press_with_no_keyboard(a, vk, alt) && then.is_none_or(|t| win::press_with_no_keyboard(a, t, alt));
+        (format!("{} (no keyboard)", label_of(&app, Some(raw(a)))), posted)
+    };
+    if !posted {
         return Err("the key wasn't posted".into());
     }
-    Ok(label_of(&app, Some(raw(win::root(k)))))
+    Ok(if then.is_some() { format!("{to}, then {to}") } else { to })
 }
 
 /// Text typed where Windows sends keys now: answers the window that got it.
@@ -999,12 +1069,52 @@ async fn win_resize(app: AppHandle, label: String, w: f64, h: f64) -> Result<[f6
     Ok([size.width, size.height])
 }
 
+/// Moves a window's frame (what shows of it) to a point of its monitor's work area (logical pixels from the area's
+/// top-left), as the person drags it there; answers the frame Windows then gives it (physical pixels).
+#[tauri::command]
+async fn place(app: AppHandle, label: String, x: f64, y: f64) -> Result<[i32; 4], String> {
+    refuse_on_the_person_s_desktop()?;
+    let w = app.get_webview_window(&label).ok_or_else(|| format!("no window {label}"))?;
+    let scale = w.scale_factor().map_err(|e| e.to_string())?;
+    let h = raw(w.hwnd().map_err(|e| e.to_string())?);
+    let (area, _) = area_of(&app, &label);
+    let to = (area.x + (x * scale).round() as i32, area.y + (y * scale).round() as i32);
+    on_main(&app, move || {
+        let (frame, whole) = (win::frame(hwnd(h)), win::window_rect(hwnd(h)));
+        win::move_to(hwnd(h), to.0 - (frame.x - whole.x), to.1 - (frame.y - whole.y));
+        let f = win::frame(hwnd(h));
+        [f.x, f.y, f.w, f.h]
+    })
+    .ok_or_else(|| "the window thread didn't answer".to_owned())
+}
+
 /// A stand-in for the monitor's free room (logical pixels), as the Python tests stand in QScreen.availableGeometry;
 /// None: the real one.
 #[tauri::command]
 fn stand_in(size: Option<[f64; 2]>, conf: tauri::State<'_, Conf>) -> Result<(), String> {
     refuse_on_the_person_s_desktop()?;
     st(&conf).stand_in = size.map(|[w, h]| (w, h));
+    Ok(())
+}
+
+/// A stand-in for the person's pointer at a point of a window's page (CSS pixels from its top-left), or nowhere.
+#[tauri::command]
+fn stand_in_pointer(
+    app: AppHandle,
+    at: Option<(String, f64, f64)>,
+    conf: tauri::State<'_, Conf>,
+) -> Result<(), String> {
+    refuse_on_the_person_s_desktop()?;
+    let point = match at {
+        None => None,
+        Some((label, x, y)) => {
+            let w = app.get_webview_window(&label).ok_or_else(|| format!("no window {label}"))?;
+            let scale = w.scale_factor().map_err(|e| e.to_string())?;
+            let h = w.hwnd().map_err(|e| e.to_string())?;
+            Some(win::on_screen(h, ((x * scale).round() as i32, (y * scale).round() as i32)))
+        }
+    };
+    st(&conf).stand_in_pointer = point;
     Ok(())
 }
 
@@ -1073,7 +1183,9 @@ fn main() {
             set_state,
             activate,
             win_resize,
+            place,
             stand_in,
+            stand_in_pointer,
             drop_help,
             log,
             quit

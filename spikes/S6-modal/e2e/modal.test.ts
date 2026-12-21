@@ -8,8 +8,10 @@ import { after, before, describe, it } from "node:test";
 import type { Page } from "playwright";
 import { Checks, Run, TIME_FACTOR, type WinState, type Wins } from "./harness.ts";
 import {
+  VK,
   closeByApp,
   closeByX,
+  droppedOf,
   endChecks,
   escape,
   f1,
@@ -21,7 +23,9 @@ import {
   openBy,
   placedOver,
   poll,
+  press,
   same,
+  settle,
 } from "./steps.ts";
 
 /** Each window as Windows first showed it in front, for the taskbar check at the end; Help also once owned. */
@@ -39,6 +43,18 @@ async function counts(run: Run, label: string): Promise<{ made: number; asked: n
   const log = await run.log();
   const of = (event: string) => log.filter((e) => e.event === event && e.window === label).length;
   return { made: of("made"), asked: of("asked") };
+}
+
+/** A command called from `page` without waiting for its answer, and without the page's own rules (a page asking for a
+ * window drops keys until the answer; this request doesn't): Rust's side alone. */
+function fire(page: Page, command: string, args: Record<string, unknown>): Promise<void> {
+  return page.evaluate(
+    ([c, a]) => {
+      const inv = (window as unknown as { __TAURI__: { core: { invoke: (c: string, a: unknown) => Promise<unknown> } } }).__TAURI__.core.invoke;
+      void inv(c as string, a).catch(() => {});
+    },
+    [command, args] as const,
+  );
 }
 
 /** Two requests for a window from `page` at the same moment, as a page that asks twice does: their answers. */
@@ -298,6 +314,124 @@ describe("the windows that block the others, on a test build shown on a desktop 
       outcomes,
     );
     await escape(run, find, "find", "main");
+    c.done();
+  });
+
+  it("a key typed before a blocking window shows reaches no window: Esc after Sources and after Trace, F1 then Esc, a key on the main window after Find is asked for (EW-F02, rule 3)", async (t) => {
+    const c = new Checks(t.fullName);
+    const main = await run.window("main");
+    /** Only the main window open, then Find over it, in front: each part starts there, whatever the last part left. */
+    const findAgain = async (): Promise<Page> => {
+      await settle(run);
+      const page = await openBy(run, main, "Find", "find");
+      await inFront(run, "find");
+      return page;
+    };
+    /** The moment's end: the window asked for in front, or Find gone (closed by a key that reached it). */
+    const outcome = (label: string) => run.until((x) => isInFront(x, label) || !x.windows.find);
+    /** The keys a page acted on since the `n`th, or why they can't be read. */
+    const since = (page: Page, n: number) => keysOf(page).then((k) => k.slice(n), () => "its page is gone");
+
+    let n = 0;
+    let w: Wins;
+
+    // (a key on the main window: posted once it waits for Find, then at once after a click on Find)
+    await settle(run);
+    await main.locator("#filters").focus();
+    await keysReady(run, main);
+    const text = await main.locator("#filters").inputValue();
+    n = (await keysOf(main)).length;
+    await fire(main, "win_open", { label: "find", from: "main", args: { kind: "measurement" } });
+    w = await run.until((x) => x.windows.main.enabled === false);
+    const mainWaits = { find: !!w.windows.find?.shown, active: w.active, keyboard: w.keyboard };
+    const typed = await press(run, VK.A);
+    w = await inFront(run, "find");
+    const after = { keys: (await keysOf(main)).slice(n), text: await main.locator("#filters").inputValue() };
+    await settle(run);
+    n = (await keysOf(main)).length;
+    await main.getByRole("button", { name: "Find", exact: true }).click();
+    const typedAtOnce = await press(run, VK.A);
+    const w2 = await inFront(run, "find");
+    const atOnceKeys = (await keysOf(main)).slice(n);
+    c.check(
+      "a key typed on the main window after Find is asked for reaches no window: the main page acts on none (its box keeps its text), and Find opens in front",
+      !mainWaits.find && mainWaits.keyboard === "" && typed === "main (no keyboard)" && after.keys.length === 0 && after.text === text && isInFront(w, "find") &&
+        atOnceKeys.length === 0 && isInFront(w2, "find"),
+      { mainWaits, typed, after, text, typedAtOnce, atOnceKeys, dropped_by_page: await droppedOf(main) },
+    );
+
+    // (a request that doesn't drop keys in its page: Rust's side alone; the keys are posted once Find waits, while
+    // Sources' web view is being made)
+    let find = await findAgain();
+    await keysReady(run, find);
+    n = (await keysOf(find)).length;
+    await fire(find, "win_open", { label: "sources", from: "find" });
+    w = await run.until((x) => x.windows.find?.enabled === false);
+    const moment = { sources: !!w.windows.sources?.shown, active: w.active, keyboard: w.keyboard };
+    const esc = await press(run, VK.ESCAPE);
+    const altF4 = await run.call<string>("post_key", { vk: VK.F4, alt: true }).catch((e) => `refused: ${e}`);
+    w = await outcome("sources");
+    let acted = await since(find, n);
+    c.check(
+      "while Sources is being made, Find waits with no keyboard: an Esc then reaches no page and an Alt+F4 closes nothing; Sources opens over Find",
+      !moment.sources && moment.active === "find" && moment.keyboard === "" && esc === "find (no keyboard)" && altF4 === "find (no keyboard)" &&
+        isInFront(w, "sources") && same(w.stack, ["find", "sources"]) && Array.isArray(acted) && !acted.includes("Escape") && w.windows.find.keys_dropped >= 2,
+      { moment, esc, altF4, stack: w.stack, active: w.active, keyboard: w.keyboard, acted, dropped_by_find: w.windows.find?.keys_dropped },
+    );
+
+    // (the page's own request: Esc posted at once after the click)
+    find = await findAgain();
+    n = (await keysOf(find)).length;
+    await find.getByRole("button", { name: "Trace Truthear Gate", exact: true }).click();
+    const escWait = await press(run, VK.ESCAPE);
+    w = await outcome("wait");
+    acted = await since(find, n);
+    c.check(
+      "Esc pressed at once after Trace on a row: Find, which asked for the wait, doesn't act on it (its page drops it, or no window has the keyboard); the wait opens over Find",
+      isInFront(w, "wait") && same(w.stack, ["find", "wait"]) && Array.isArray(acted) && !acted.includes("Escape"),
+      { escWait, stack: w.stack, active: w.active, acted, dropped_by_page: await droppedOf(find).catch(() => "its page is gone") },
+    );
+
+    // (Help made anew, its longest wait: F1 and Esc posted in one step, two keys typed before the app can act on the
+    // first, so both reach Find's page before Rust's step)
+    await settle(run);
+    await run.call("drop_help");
+    await run.until((x) => !x.windows.help);
+    find = await findAgain();
+    await find.locator("#sure").focus();
+    await keysReady(run, find);
+    n = (await keysOf(find)).length;
+    const atOnce = await run.call<string>("post_key", { vk: VK.F1, then: VK.ESCAPE });
+    w = await outcome("help");
+    acted = await since(find, n);
+    c.check(
+      "F1 then Esc at once in Find: Help opens over Find, and Find stays open (its page asked for Help, so it drops the Esc)",
+      atOnce === "find, then find" && isInFront(w, "help") && same(w.stack, ["find", "help"]) && w.windows.help.owner === "find" &&
+        Array.isArray(acted) && !acted.includes("Escape"),
+      { atOnce, stack: w.stack, acted, dropped_by_page: await droppedOf(find).catch(() => "its page is gone") },
+    );
+
+    // (Help made anew again: Esc posted once Find waits for it)
+    await settle(run);
+    await run.call("drop_help");
+    await run.until((x) => !x.windows.help);
+    find = await findAgain();
+    await keysReady(run, find);
+    n = (await keysOf(find)).length;
+    await press(run, VK.F1);
+    w = await run.until((x) => x.windows.find?.enabled === false);
+    const waiting = { help: !!w.windows.help?.shown, active: w.active, keyboard: w.keyboard };
+    const escHelp = await press(run, VK.ESCAPE);
+    w = await outcome("help");
+    acted = await since(find, n);
+    c.check(
+      "Esc pressed once Find waits for Help, before Help shows: no window has the keyboard, Find stays open and Help opens over it",
+      !waiting.help && waiting.keyboard === "" && escHelp === "find (no keyboard)" && isInFront(w, "help") && same(w.stack, ["find", "help"]) &&
+        w.windows.help.owner === "find" && Array.isArray(acted) && !acted.includes("Escape"),
+      { waiting, escHelp, stack: w.stack, acted },
+    );
+
+    await settle(run);
     c.done();
   });
 

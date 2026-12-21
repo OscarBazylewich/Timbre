@@ -1,6 +1,7 @@
 // Timed runs of the windows' main path, each a whole start, the path and a clean end: Find over the main window, F1
 // in Find (Help over Find), Help's X (Find back in front), Sources over Find and Esc, Esc in Find (the main window back
-// in front). Each step is timed from the action to Windows' state that ends it; then the totals, and the results as
+// in front). Each step is timed from the action to Windows' state that ends it; the moment before Find and Help show
+// (the window under them waits with no keyboard) from the test build's own log; then the totals, and the results as
 // JSON. Exit code 1 when any run failed.
 //   node e2e/soak.ts [--runs 20] [--parallel 1] [--out <file.json>]
 
@@ -36,14 +37,44 @@ interface Steps {
   findClosed: number;
 }
 
+/** From the test build's own log (its clock): a request for a blocking window to the window under it giving up the
+ * keyboard (keys before that reach the page that asked, which drops them), and from then to the window shown (keys
+ * then go to the waiting window itself, which drops them). Find's first opening, and Help's first making over Find. */
+interface Moments {
+  findRequestToKeyboardTaken: number;
+  findKeyboardTakenToShown: number;
+  helpRequestToKeyboardTaken: number;
+  helpKeyboardTakenToShown: number;
+}
+
 interface Result {
   i: number;
   ok: boolean;
   error?: string;
   start?: StartTimes;
   steps?: Partial<Steps>;
+  moments?: Partial<Moments>;
   stop?: number;
   total: number;
+}
+
+type Entry = Record<string, unknown> & { event: string; ms: number };
+
+/** The ms of the first log entry of `event` for `window` after `from` ms. */
+function at(log: Entry[], event: string, window: string, from: number): number | undefined {
+  return log.find((e) => e.event === event && e.window === window && e.ms >= from)?.ms;
+}
+
+function moments(log: Entry[]): Partial<Moments> {
+  const m: Partial<Moments> = {};
+  for (const [asked, under, key] of [["find", "main", "find"], ["help", "find", "help"]] as const) {
+    const request = at(log, "request", asked, 0);
+    const taken = request === undefined ? undefined : at(log, "keyboard taken", under, request);
+    const shown = taken === undefined ? undefined : at(log, "shown", asked, taken);
+    if (request !== undefined && taken !== undefined) m[`${key}RequestToKeyboardTaken`] = taken - request;
+    if (taken !== undefined && shown !== undefined) m[`${key}KeyboardTakenToShown`] = shown - taken;
+  }
+  return m;
 }
 
 async function timed(steps: Partial<Steps>, name: keyof Steps, work: () => Promise<unknown>): Promise<void> {
@@ -95,12 +126,13 @@ async function one(i: number): Promise<Result> {
       const w = await r.until((x) => !x.windows.find && isInFront(x, "main"));
       c.check("the main window in front again", isInFront(w, "main") && w.windows.main.enabled, w);
     });
+    const m = moments(await r.log() as Entry[]);
     const t = performance.now();
     const ended = await r.stop();
     const stop = performance.now() - t;
     endChecks(c, ended);
     c.done();
-    return { i, ok: true, start: r.times, steps, stop, total: performance.now() - t0 };
+    return { i, ok: true, start: r.times, steps, moments: m, stop, total: performance.now() - t0 };
   } catch (e) {
     await run?.stop().catch(() => undefined);
     return { i, ok: false, error: e instanceof Error ? e.message : String(e), steps, total: performance.now() - t0 };
@@ -126,7 +158,8 @@ await Promise.all(
 );
 results.sort((a, b) => a.i - b.i);
 
-function stat(name: string, pick: (r: Result) => number | undefined): void {
+/** The median, fastest and slowest of the runs that passed: in seconds, or in ms (`ms`) for the short moments. */
+function stat(name: string, pick: (r: Result) => number | undefined, ms = false): void {
   const v = results
     .filter((r) => r.ok)
     .map(pick)
@@ -135,7 +168,8 @@ function stat(name: string, pick: (r: Result) => number | undefined): void {
   if (!v.length) return;
   const mid = v.length / 2;
   const median = v.length % 2 ? v[Math.floor(mid)] : (v[mid - 1] + v[mid]) / 2;
-  console.log(`${name.padEnd(44)} median ${sec(median)} s, fastest ${sec(v[0])} s, slowest ${sec(v[v.length - 1])} s`);
+  const f = (x: number) => (ms ? `${x.toFixed(1)} ms` : `${sec(x)} s`);
+  console.log(`${name.padEnd(52)} median ${f(median)}, fastest ${f(v[0])}, slowest ${f(v[v.length - 1])}`);
 }
 stat("start to the main page ready", (r) => r.start?.ready);
 stat("a click on Find to Find in front", (r) => r.steps?.findOpen);
@@ -144,6 +178,10 @@ stat("Help's X to Find in front again", (r) => r.steps?.helpClosed);
 stat("a click on Sources to Sources in front", (r) => r.steps?.sourcesOpen);
 stat("Esc in Sources to Find in front again", (r) => r.steps?.sourcesClosed);
 stat("Esc in Find to the main window in front", (r) => r.steps?.findClosed);
+stat("a request for Find to the main window's keyboard taken", (r) => r.moments?.findRequestToKeyboardTaken, true);
+stat("then to Find shown (keys dropped meanwhile)", (r) => r.moments?.findKeyboardTakenToShown, true);
+stat("a request for Help (made) to Find's keyboard taken", (r) => r.moments?.helpRequestToKeyboardTaken, true);
+stat("then to Help shown (keys dropped meanwhile)", (r) => r.moments?.helpKeyboardTakenToShown, true);
 stat("the end (quit, processes gone)", (r) => r.stop);
 stat("a whole run", (r) => r.total);
 const failed = results.filter((r) => !r.ok).length;
