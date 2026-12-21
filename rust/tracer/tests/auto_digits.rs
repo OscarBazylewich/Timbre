@@ -20,7 +20,7 @@ use tracer::Rgb;
 use tracer::auto::digits::{Digits, Drawer, DrawnNumbers, FONTS};
 use tracer::auto::labels::{drawn_labels, labels_ok, read_db};
 use tracer::auto::plot::distance;
-use tracer::auto::{DRAWN, Found, Grid, Rules, Strip, StripWord, Strips, find_plot};
+use tracer::auto::{Axes, DRAWN, Found, Grid, Rules, Strip, StripWord, Strips, Want, axes, find_plot};
 
 /// Windows' font folder from the session's places (WINDIR\Fonts), and the fonts it lacks.
 fn fonts() -> (Option<PathBuf>, Vec<&'static str>) {
@@ -387,4 +387,63 @@ fn drawn_labels_as_1_7_17_with_the_same_numbers() {
             c.check(names[1], wrong.is_empty(), &wrong);
         }
     }
+}
+
+/// A white picture 400 × 560 px of a small graph (its grid 270 px wide from x = 60, lines gray 200; 15 dB grid lines
+/// 30 px apart from y = 60) with its dB labels from `top` down by 5 dB, drawn dark in Arial at 11 px at the grid's
+/// left edge, 3 px above their lines.
+fn small_graph(d: &Drawer, top: i64) -> Rgb {
+    let (w, h) = (400, 560);
+    let mut data = vec![255u8; w * h * 3];
+    let mut ink = |x: usize, y: usize, v: u8| {
+        for c in &mut data[(y * w + x) * 3..(y * w + x) * 3 + 3] {
+            *c = (*c).min(v);
+        }
+    };
+    let (x0, x1, y0, gap, rows) = (60usize, 330usize, 60usize, 30usize, 15usize);
+    for t in tracer::auto::LOGT.iter() {
+        let x = (x0 as f64 + (x1 - x0) as f64 * t / 3.0).round() as usize;
+        for y in y0..=y0 + gap * (rows - 1) {
+            ink(x, y, 200);
+        }
+    }
+    for j in 0..rows {
+        let y = y0 + gap * j;
+        for x in x0..=x1 {
+            ink(x, y, 200);
+        }
+        let label = d.number(&(top - 5 * j as i64).to_string(), "Arial", 11).expect("a drawn label");
+        for (k, v) in label.ink.iter().enumerate() {
+            ink(x0 + 2 + k % label.width, y - 3 - label.height + k / label.width, 255 - v);
+        }
+    }
+    Rgb::new(w, h, data)
+}
+
+#[test]
+fn three_digit_labels_wider_than_their_part() {
+    let mut c = checks();
+    let names = [
+        "automatic read: a small graph with dB labels from 110 dB, the best axis's \"110\" wider than the part \
+         drawn_labels compares, the reader reading none: no drawn axis and no crash, and the dB label check asks for \
+         a larger image",
+        "the same graph with dB labels from 80 dB (2 digits): the drawn axis",
+    ];
+    let numbers = match drawn() {
+        Ok(d) => d,
+        Err(why) => return c.skipped(&why, &names),
+    };
+    let d = numbers.drawer().expect("the fonts read");
+    let none = Always(Vec::new());
+    let read = |top: i64| axes(&small_graph(d, top), Some(&none), Want::Any, &Rules::default(), Some(numbers));
+    let db_words = |a: &Axes| a.checks.iter().find(|k| k.name == "axes_db_labels").map(|k| k.reason.clone());
+    let wide = read(110);
+    c.check(
+        names[0],
+        wide.db.as_ref().is_some_and(|b| b.drawn.is_none())
+            && db_words(&wide).as_deref() == Some("Couldn't read dB labels. Try a larger image."),
+        &db_words(&wide),
+    );
+    let narrow = read(80);
+    c.check(names[1], narrow.db.as_ref().is_some_and(|b| b.drawn.is_some()), &db_words(&narrow));
 }

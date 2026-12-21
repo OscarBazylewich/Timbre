@@ -20,7 +20,7 @@ use tracer::auto::labels::{
     votes,
 };
 use tracer::auto::{
-    Axes, Check, Found, Grid, LABEL_COPIES, Reading, Rules, Strip, StripWord, Strips, TREATMENTS, Treatment, Want,
+    Axes, Check, Fit, Found, Grid, LABEL_COPIES, Reading, Rules, Strip, StripWord, Strips, TREATMENTS, Treatment, Want,
     axes, find_plot,
 };
 use tracer::labels::{Part, Reader, db_num, hz_num};
@@ -770,6 +770,50 @@ fn one_wrong_db_value_at_two_rows() {
     );
     let off = Rules { same_once: false, ..Rules::default() };
     c.check("without the rule the two rows count twice", db_fit(&[right, wrong].concat(), gap, &off).against == 2, &"");
+}
+
+#[test]
+fn minus_zero_read_as_zero() {
+    let mut c = checks();
+    let rows = [100.0, 130.0, 160.0, 190.0, 220.0];
+    let grid = Grid {
+        x0: 100.0,
+        x1: 1000.0,
+        y0: 90,
+        y1: 230,
+        fit: Fit { a: 100.0, b: 300.0, hits: 25, extra: 0, err: 0.0, resid: Vec::new(), few: false },
+        vx: Vec::new(),
+        hy: rows.iter().map(|&r| (r, 1.0)).collect(),
+        bg: [255.0; 3],
+        noise: 0.0,
+        d: std::sync::Arc::new(Vec::new()),
+        width: 1100,
+        height: 300,
+    };
+    let at = |text: &str, r: f64| StripWord {
+        word: Word { text: text.into(), x0: 103.0, y0: r - 12.0, x1: 113.0, y1: r - 2.0 },
+        copy: 0,
+    };
+    let reads = Mutex::new(0);
+    // (the reader gives the 0 dB label as "0", then as "-0", then as "5")
+    let reader = With(|_: &Rgb, _: Strip| {
+        let mut n = reads.lock().expect("the count of reads");
+        *n += 1;
+        match *n {
+            1 => vec![at("10", 100.0), at("0", 160.0)],
+            2 => vec![at("-0", 160.0)],
+            3 => vec![at("5", 160.0), at("-5", 190.0)],
+            _ => Vec::new(),
+        }
+    });
+    let best = read_db(&Rgb::new(1, 1, vec![255; 3]), &reader, &grid, &rules(), None).expect("words").expect("lines");
+    let pairs: Vec<(f64, f64)> = best.pairs.iter().map(|q| (q.p, q.v)).collect();
+    c.check(
+        "automatic read: a dB label read as \"-0\" counts with the readings of \"0\" at its grid line, as in 1.7.17 (3 \
+         labels match after the third read)",
+        pairs == [(100.0, 10.0), (160.0, 0.0), (190.0, -5.0)] && best.against == 0 && best.tries == 3,
+        &(pairs, best.against, best.tries),
+    );
 }
 
 #[test]

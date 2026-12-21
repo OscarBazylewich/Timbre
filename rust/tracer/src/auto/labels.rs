@@ -419,7 +419,8 @@ pub fn read_db(
                 continue;
             };
             let strict = db_num(&w.text).is_some();
-            let key = (r.round_ties_even() as i64, v.to_bits());
+            // (+ 0.0: "-0" and "0" are one reading, as 1.7.17's dict keys count them)
+            let key = (r.round_ties_even() as i64, (v + 0.0).to_bits());
             match got.iter_mut().find(|(k, _)| *k == key) {
                 Some((_, q)) => q.strict = q.strict || strict,
                 None => got.push((key, Cand { p: r, v, w, strict, n: 0 })),
@@ -719,7 +720,8 @@ struct Mark<'a> {
 /// reader gave "EPZ" and "ss"): numbers drawn in DRAWN_FONTS are compared with the part above each grid line (the
 /// largest normalized correlation at any place in the part), and each possible axis has the mean of its labels'
 /// scores. The axes: 5 or 10 dB for each grid line, the top line at 10 to 140 dB, a label at each line or at each
-/// second one, nothing under -40 dB. The best axis is taken when DRAWN allows it. None without drawn numbers.
+/// second one, nothing under -40 dB. The best axis is taken when DRAWN allows it. None without drawn numbers, or when
+/// a label of the best axis is not drawn or is larger than its part.
 pub fn drawn_labels(
     grid: &Grid,
     lines: &[f64],
@@ -861,7 +863,10 @@ pub fn drawn_labels(
             (0..looks.len()).fold(0, |b, n| if s[n][i] > s[b][i] { n } else { b })
         });
         let (font, px) = looks[look];
-        let t = drawer.number(&v.to_string(), font, px)?;
+        // (a number larger than the part, as the scores leave out: no drawn axis, as for a number not drawn. 1.7.17's
+        // NumPy raised an error there, and the dB label check said "Couldn't read dB labels. Windows OCR returned an
+        // error")
+        let t = drawer.number(&v.to_string(), font, px).filter(|t| t.height <= hh && t.width <= ww)?;
         let m = &parts.matches(&t.values(), t.height, t.width)[i];
         let pw_places = ww - t.width + 1;
         let first = m.iter().enumerate().fold(0, |b, (j, s)| if *s > m[b] { j } else { b });
