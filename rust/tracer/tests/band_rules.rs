@@ -587,6 +587,18 @@ fn db_grid_line_with_two_peaks() {
 }
 
 #[test]
+fn tip_near_the_fitted_edge_row() {
+    let mut c = checks();
+    let track = [(0, 900, 975), (1, 860, 975), (2, 820, 975), (3, 780, 975)];
+    c.check(
+        "comes_in: a steep line's last row 2.05 rows before the bottom edge's fitted row: it comes in",
+        comes_in(&track, (34.8, 976.05)),
+        &"",
+    );
+    c.check("comes_in: the same line 3 rows before it: not", !comes_in(&track, (34.8, 977.0)), &"");
+}
+
+#[test]
 fn light_grid_lines() {
     let mut c = checks();
     // 25 ticks from column 20, 200 columns for each decade: 10 heavy (100 high), 9 of 30, 6 of `light`
