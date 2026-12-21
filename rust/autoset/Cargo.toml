@@ -1,0 +1,22 @@
+[package]
+name = "autoset"
+version = "0.1.0"
+edition = "2024"
+description = "AutoEQ Studio's automatic settings: the curves analysed, Best fit's values and their reasons, a run's time"
+publish = false
+
+[dependencies]
+base = { workspace = true }
+curves = { workspace = true }
+eqset = { workspace = true }
+fit = { workspace = true }
+serde = { workspace = true }
+# (the analysis's key, as 1.7.17 makes it: sha1 of the curves' texts and the settings that shape them)
+sha1 = { workspace = true }
+ts-rs = { workspace = true }
+
+[dev-dependencies]
+testkit = { workspace = true }
+
+[lints]
+workspace = true
