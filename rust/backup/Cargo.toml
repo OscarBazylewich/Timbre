@@ -1,0 +1,20 @@
+[package]
+name = "backup"
+version = "0.1.0"
+edition = "2024"
+description = "AutoEQ Studio's backup (Save a backup, Load a backup: everything of yours in one .zip) and your files' folder (older places, moves that never replace a file, the first start's samples)"
+publish = false
+
+[dependencies]
+base = { workspace = true }
+eqtext = { workspace = true }
+serde = { workspace = true }
+switcher = { workspace = true }
+ts-rs = { workspace = true }
+zip = { workspace = true }
+
+[dev-dependencies]
+testkit = { workspace = true }
+
+[lints]
+workspace = true

@@ -1,0 +1,375 @@
+//! Load a backup (backup.read and backup.restore): a backup's manifest read and checked, then the backup put in place.
+//!
+//! A backup may come from anywhere (made by hand or by another program), so nothing is written before every file of it
+//! is read and checked: a damaged file found halfway left a restore half done. A file over 50 MB unpacked, or files
+//! over 500 MB together, are refused whatever their headers say (a zip bomb unpacked whole ran out of memory); a name
+//! that is a file and a folder too is damage. Only names inside a backup's own parts are ever written (never "/" at
+//! the start, "..", ":", "\", Windows' device names, a part ending in a dot or a space, control characters), and a
+//! profile's file must be an EQ file as one imported in Profiles: one with an Include: or a Device: line would make
+//! Equalizer APO read any file, or apply it to other devices.
+//!
+//! Restoring keeps a backup of how things are now first (data\backups\before restore YYYY-MM-DD HHMMSS.zip), then
+//! writes the backup's files, each in one step: files of the same names are replaced, nothing else is deleted. The
+//! main settings keep this PC's folder for your files (or none), and their profiles lose the file each was made from:
+//! renaming a profile renames that file, and a backup's settings could name any file of this PC there (the owner,
+//! 2026-12-18).
+
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::io::{BufReader, Read};
+use std::path::{Path, PathBuf};
+
+use base::clock::Clock;
+use base::files;
+use base::places::{FILES_KEY, read_chosen};
+use base::pyjson::{self, Style, Value};
+use base::words;
+use eqtext::apoline;
+use eqtext::py::splitlines;
+use serde::Serialize;
+use switcher::py::Call;
+use ts_rs::TS;
+use zip::ZipArchive;
+
+use crate::make::make;
+use crate::py::worded;
+use crate::{
+    DATA_FILES, Error, FOLDERS, FORMAT, MANIFEST, MAX_FILE, MAX_MANIFEST, MAX_TOTAL, PROFILES, SOURCES, Yours,
+};
+
+/// Load a backup's refusals, said as they are in the box "Load a backup".
+pub const NOT_A_BACKUP: &str = "This file isn't an AutoEQ Studio backup";
+pub const NEWER: &str = "This backup was created by a newer version of AutoEQ Studio. Update the app first.";
+pub const DAMAGED: &str = "This backup is damaged or incomplete, so nothing was restored";
+/// A manifest's date when it has none (a backup made by hand), for the question before a restore.
+pub const UNKNOWN_DATE: &str = "an unknown date";
+
+/// Windows' names of its devices (textfile.RESERVED): a file of such a name is the device itself.
+const RESERVED: &[&str] = &[
+    "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8",
+    "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "COM¹", "COM²", "COM³", "LPT¹",
+    "LPT²", "LPT³",
+];
+
+/// A backup's manifest, checked: when it was made, how many files and profiles it says it holds (a backup made by hand
+/// can leave them out: "an unknown date", 0), and the names of its files that may be restored, in its order.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct Manifest {
+    pub made: String,
+    pub files: i64,
+    pub profiles: i64,
+    #[serde(skip)]
+    #[ts(skip)]
+    pub names: Vec<String>,
+}
+
+/// What a restore did: the files written (and how many of them are profiles' EQ files), where how things were before
+/// was kept, the backup's files left out (a profile's file that isn't an EQ file, one of no folder of the app's, the
+/// profiles without Equalizer APO), and of those the profiles' files left out because Equalizer APO isn't installed.
+#[derive(Clone, Debug, PartialEq, Serialize, TS)]
+pub struct Restored {
+    pub files: usize,
+    pub profiles: usize,
+    pub kept: String,
+    pub skipped: Vec<String>,
+    pub no_apo: Vec<String>,
+}
+
+fn words_of(w: &str) -> Error {
+    Error::Words(w.to_owned())
+}
+
+/// The archive of a backup file: a file that can't be opened in Python's open() words, one that isn't a .zip as `bad`.
+fn archive(src: &Path, bad: &str) -> Result<ZipArchive<BufReader<File>>, Error> {
+    let file = File::open(src).map_err(worded(Call::Open, src))?;
+    ZipArchive::new(BufReader::new(file)).map_err(|_| words_of(bad))
+}
+
+/// The names of an archive's files, in its order (a name given twice counts once: its last file).
+fn names_of(z: &ZipArchive<BufReader<File>>) -> Option<Vec<String>> {
+    (0..z.len()).map(|i| z.name_for_index(i).and_then(Result::ok).map(|n| n.into_owned())).collect()
+}
+
+/// Why a file of a backup couldn't be unpacked.
+enum Unpack {
+    TooLarge,
+    Bad,
+}
+
+/// A file of the archive, unpacked, refused past `most` bytes whatever its header says (its header saying more is
+/// refused before anything is unpacked). Its checksum is checked as its end is read.
+fn unpacked(z: &mut ZipArchive<BufReader<File>>, at: usize, most: u64) -> Result<Vec<u8>, Unpack> {
+    let file = z.by_index(at).map_err(|_| Unpack::Bad)?;
+    if file.size() > most {
+        return Err(Unpack::TooLarge);
+    }
+    let mut raw = Vec::new();
+    file.take(most + 1).read_to_end(&mut raw).map_err(|_| Unpack::Bad)?;
+    if raw.len() as u64 > most {
+        return Err(Unpack::TooLarge);
+    }
+    Ok(raw)
+}
+
+/// A manifest's whole number as Python's isinstance(x, int) takes it: a bool counts (True is 1), an integer past 64
+/// bits is kept at the nearest end.
+fn whole(v: &Value) -> Option<i64> {
+    match v {
+        Value::Int(i) => Some(*i),
+        Value::Bool(b) => Some(i64::from(*b)),
+        Value::BigInt(t) => Some(if t.starts_with('-') { i64::MIN } else { i64::MAX }),
+        _ => None,
+    }
+}
+
+/// A backup's manifest, checked (backup.read). Refused with NOT_A_BACKUP (not a .zip, no manifest, a manifest that
+/// isn't AutoEQ Studio's or is past 1 MB) or NEWER; a file that can't be opened gives Python's words.
+pub fn read(src: &Path) -> Result<Manifest, Error> {
+    let not_a_backup = || words_of(NOT_A_BACKUP);
+    let mut z = archive(src, NOT_A_BACKUP)?;
+    let all = names_of(&z).ok_or_else(not_a_backup)?;
+    let at = all.iter().position(|n| n == MANIFEST).ok_or_else(not_a_backup)?;
+    let raw = unpacked(&mut z, at, MAX_MANIFEST).map_err(|_| not_a_backup())?;
+    let text = std::str::from_utf8(&raw).map_err(|_| not_a_backup())?;
+    let Ok(Value::Dict(info)) = pyjson::loads(text) else { return Err(not_a_backup()) };
+    if info.get("app").and_then(Value::as_str) != Some("AutoEQ Studio") {
+        return Err(not_a_backup());
+    }
+    let format = info.get("format").and_then(whole).ok_or_else(not_a_backup)?;
+    if format > FORMAT {
+        return Err(words_of(NEWER));
+    }
+    // (a bool is no count here, as Python's check left it out)
+    let count = |k: &str| match info.get(k) {
+        Some(Value::Bool(_)) | None => 0,
+        Some(v) => whole(v).unwrap_or(0),
+    };
+    Ok(Manifest {
+        made: info.get("made").and_then(Value::as_str).unwrap_or(UNKNOWN_DATE).to_owned(),
+        files: count("files"),
+        profiles: count("profiles"),
+        names: all.into_iter().filter(|n| restorable(n)).collect(),
+    })
+}
+
+/// Whether a name of a backup may be restored (backup._safe): one of its parts, never outside them. A part may not be
+/// Windows' device name ("inputs/target/NUL" is the NUL device), end in a dot or a space (Windows changes such a
+/// name), or hold a control character. A profile's file is a .txt in the profiles folder itself; data/ holds the
+/// four data files only.
+pub fn restorable(name: &str) -> bool {
+    let parts: Vec<&str> = name.split('/').collect();
+    if name.is_empty()
+        || name.ends_with('/')
+        || name.starts_with('/')
+        || parts.contains(&"..")
+        || name.contains(':')
+        || name.contains('\\')
+    {
+        return false;
+    }
+    let odd = |p: &&str| {
+        let first = p.split('.').next().unwrap_or("");
+        RESERVED.contains(&words::upper(words::strip(first)).as_str())
+            || *p != p.trim_end_matches(['.', ' '])
+            || p.chars().any(|c| (c as u32) < 32)
+    };
+    if parts.iter().any(odd) {
+        return false;
+    }
+    if parts[0] == PROFILES {
+        return parts.len() == 2 && words::lower(parts[1]).ends_with(".txt");
+    }
+    if let Some(rest) = name.strip_prefix("data/") {
+        return DATA_FILES.contains(&rest);
+    }
+    FOLDERS.contains(&parts[0]) && parts.len() >= 2 && parts.iter().all(|p| !p.is_empty())
+}
+
+/// Where a backup's file of yours goes on this PC (backup._dest), None for a name of no folder of the app's (an older
+/// app's file, say).
+pub fn destination(name: &str, yours: &Yours) -> Option<PathBuf> {
+    if name == SOURCES {
+        return Some(yours.sources.clone());
+    }
+    yours.folders().into_iter().find_map(|(arc, folder)| {
+        let rest = name.strip_prefix(arc)?.strip_prefix('/')?;
+        Some(rest.split('/').fold(folder.to_path_buf(), |p, part| p.join(part)))
+    })
+}
+
+/// Whether a profile's file has an Include: or a Device: line, which a profile can't have (eqfile's summary refuses
+/// them on import): APO would read another file, or apply it to other devices.
+pub fn runs_other_files(text: &str) -> bool {
+    splitlines(text)
+        .into_iter()
+        .any(|line| apoline::command(words::strip(line)).is_some_and(|(cmd, _)| cmd == "include" || cmd == "device"))
+}
+
+/// A backup's main settings as they are restored (backup._folder_here): this PC's folder for your files (`here`), not
+/// the backup's, and each profile without the file it was made from, written as json.dumps(…, indent=1) writes them.
+/// Settings that aren't an object, or can't be read, are restored as they are (the app reads them as damaged). Read
+/// in any encoding, as this app reads its settings (1.7.17 read only plain UTF-8 here, so a backup's settings saved
+/// with a byte-order mark kept the backup's folder and the profiles' sources).
+pub fn settings_here(raw: &[u8], here: Option<&str>) -> Vec<u8> {
+    let Ok(Value::Dict(mut s)) = pyjson::loads(&files::decode(raw)) else { return raw.to_vec() };
+    if let Some(Value::Dict(profiles)) = s.get_mut("profiles") {
+        for p in profiles.values_mut() {
+            if let Value::Dict(p) = p {
+                p.shift_remove("source");
+            }
+        }
+    }
+    s.shift_remove(FILES_KEY);
+    if let Some(here) = here.filter(|h| !h.is_empty()) {
+        s.insert(FILES_KEY.to_owned(), Value::from(here));
+    }
+    pyjson::dumps(&Value::Dict(s), &Style::indent(1)).into_bytes()
+}
+
+/// {name: its bytes} of every file to restore, all read and checked before anything is written (backup._checked).
+/// A profile's file that isn't an EQ file is left out here (the restore skips it).
+fn checked(src: &Path, names: &[String]) -> Result<HashMap<String, Vec<u8>>, Error> {
+    checked_within(src, names, MAX_FILE, MAX_TOTAL)
+}
+
+/// checked, with the largest file and the largest total given (in bytes).
+fn checked_within(
+    src: &Path,
+    names: &[String],
+    max_file: u64,
+    max_total: u64,
+) -> Result<HashMap<String, Vec<u8>>, Error> {
+    let damaged = || words_of(DAMAGED);
+    let all: HashSet<&str> = names.iter().map(String::as_str).collect();
+    let folders: HashSet<String> = names
+        .iter()
+        .flat_map(|n| {
+            let parts: Vec<&str> = n.split('/').collect();
+            (1..parts.len()).map(move |k| parts[..k].join("/"))
+        })
+        .collect();
+    // (a name that is a file and a folder too: the second could not be written)
+    if folders.iter().any(|f| all.contains(f.as_str())) {
+        return Err(damaged());
+    }
+    let mut z = archive(src, DAMAGED)?;
+    let index: HashMap<String, usize> =
+        names_of(&z).ok_or_else(damaged)?.into_iter().enumerate().map(|(i, n)| (n, i)).collect();
+    let (mut out, mut total) = (HashMap::new(), 0u64);
+    for name in names {
+        let at = *index.get(name).ok_or_else(damaged)?;
+        let raw = match unpacked(&mut z, at, max_file) {
+            Ok(raw) => raw,
+            Err(Unpack::TooLarge) => {
+                return Err(Error::Words(format!("{DAMAGED}: {name} is larger than {} MB", max_file / 1_000_000)));
+            }
+            Err(Unpack::Bad) => return Err(damaged()),
+        };
+        total += raw.len() as u64;
+        if total > max_total {
+            return Err(Error::Words(format!(
+                "{DAMAGED}: its files are larger than {} MB together",
+                max_total / 1_000_000
+            )));
+        }
+        if name.starts_with(&format!("{PROFILES}/")) && runs_other_files(&files::decode(&raw)) {
+            continue;
+        }
+        out.insert(name.clone(), raw);
+    }
+    Ok(out)
+}
+
+/// A backup put in place (backup.restore), after keeping how things are now: in `keep_dir` (data\backups unless
+/// another is given). Nothing is written before every file is read and checked.
+pub fn restore(src: &Path, yours: &Yours, keep_dir: Option<&Path>, clock: &dyn Clock) -> Result<Restored, Error> {
+    let info = read(src)?;
+    let contents = checked(src, &info.names)?;
+    let keep_dir = keep_dir.map_or_else(|| yours.data.join("backups"), Path::to_path_buf);
+    let kept = keep_dir.join(format!("before restore {}.zip", clock.now().file_stamp()));
+    make(&kept, yours, clock)?;
+    // (your files go into this PC's folders: its settings keep pointing there)
+    let here = read_chosen(&yours.settings());
+    let mut done =
+        Restored { files: 0, profiles: 0, kept: kept.display().to_string(), skipped: Vec::new(), no_apo: Vec::new() };
+    for name in &info.names {
+        let Some(raw) = contents.get(name) else {
+            done.skipped.push(name.clone());
+            continue;
+        };
+        let parts: Vec<&str> = name.split('/').collect();
+        let join = |top: &Path| parts[1..].iter().fold(top.to_path_buf(), |p, part| p.join(part));
+        let dest = if parts[0] == "data" {
+            join(&yours.data)
+        } else if parts[0] == PROFILES {
+            match &yours.apo_profiles {
+                Some(profiles) => join(profiles),
+                None => {
+                    done.skipped.push(name.clone());
+                    done.no_apo.push(name.clone());
+                    continue;
+                }
+            }
+        } else {
+            match destination(name, yours) {
+                Some(dest) => dest,
+                None => {
+                    done.skipped.push(name.clone());
+                    continue;
+                }
+            }
+        };
+        if let Some(folder) = dest.parent() {
+            files::make_folder(folder).map_err(worded(Call::Windows, folder))?;
+        }
+        let raw = if name == "data/settings.json" { settings_here(raw, here.as_deref()) } else { raw.clone() };
+        // (whole or not at all, on the disk before the rename)
+        files::write_atomic(&dest, &raw).map_err(worded(Call::Windows, &dest))?;
+        done.files += 1;
+        if parts[0] == PROFILES {
+            done.profiles += 1;
+        }
+    }
+    Ok(done)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Cursor, Write};
+
+    use testkit::checks;
+    use zip::ZipWriter;
+    use zip::write::SimpleFileOptions;
+
+    use super::*;
+
+    #[test]
+    fn files_larger_than_the_limit_together_are_refused() {
+        let mut c = checks();
+        // (the limits made small: 500 MB together is too slow to build in a test; the rule is the same)
+        let folder = testkit::session().folder("together too large");
+        let mut z = ZipWriter::new(Cursor::new(Vec::new()));
+        let names: Vec<String> = (1..=3).map(|i| format!("inputs/target/{i}.txt")).collect();
+        for n in &names {
+            z.start_file(n.as_str(), SimpleFileOptions::default()).unwrap();
+            z.write_all(&[b'1'; 40]).unwrap();
+        }
+        let src = folder.join("b.zip");
+        files::write_atomic(&src, &z.finish().unwrap().into_inner()).unwrap();
+        let two = checked_within(&src, &names[..2], 50, 80).map(|f| f.len()).map_err(|e| e.to_string());
+        let three = checked_within(&src, &names, 50, 100).map(|f| f.len()).map_err(|e| e.to_string());
+        let one_too_large = checked_within(&src, &names[..1], 39, 100).map(|f| f.len()).map_err(|e| e.to_string());
+        let at_the_limit = checked_within(&src, &names[..1], 40, 40).map(|f| f.len()).map_err(|e| e.to_string());
+        c.check(
+            "backup: files larger than the limit together are refused whole as damaged; up to the limit they are \
+             read (a file past its own limit is refused too, one at it is read)",
+            two == Ok(2)
+                && at_the_limit == Ok(1)
+                && three.as_ref().is_err_and(|w| w.starts_with(&format!("{DAMAGED}: its files are larger than")))
+                && one_too_large
+                    .as_ref()
+                    .is_err_and(|w| w.starts_with(&format!("{DAMAGED}: inputs/target/1.txt is larger than"))),
+            &(&two, &three, &one_too_large, &at_the_limit),
+        );
+    }
+}
