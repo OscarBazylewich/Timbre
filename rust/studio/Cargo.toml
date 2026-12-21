@@ -9,9 +9,30 @@ publish = false
 serde = { workspace = true }
 serde_json = { workspace = true }
 ts-rs = { workspace = true }
+indexmap = { workspace = true }
+# (every part of the app the commands call: R25's, and R26a's and R26b's, so neither of those units edits this file,
+# plan 3.2)
+audio = { workspace = true }
+autoset = { workspace = true }
+backup = { workspace = true }
+base = { workspace = true }
+compare = { workspace = true }
+curves = { workspace = true }
+databases = { workspace = true }
+eqset = { workspace = true }
+eqtext = { workspace = true }
+exports = { workspace = true }
+find = { workspace = true }
+fit = { workspace = true }
+library = { workspace = true }
+net = { workspace = true }
+rigs = { workspace = true }
+store = { workspace = true }
+switcher = { workspace = true }
+tracer = { workspace = true }
+winsys = { workspace = true }
 
 [dev-dependencies]
-base = { workspace = true }
 testkit = { workspace = true }
 
 # (writes the page's types: cargo run -p studio --example write_types)
