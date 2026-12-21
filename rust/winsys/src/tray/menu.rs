@@ -203,9 +203,10 @@ pub fn eq_notice(sw: &Switcher, key: &str) -> Option<switcher::compare::Notice> 
     Some(switcher::compare::Notice { title: switcher::shown(sw.record(key)), text })
 }
 
-/// The menu's items, top to bottom (app.py build_menu).
-pub fn items(state: &TrayState) -> Vec<Item> {
-    let mut m = vec![Item { default: true, ..Item::command("Open AutoEQ Studio", Action::Open) }];
+/// The menu's items, top to bottom (app.py build_menu), with the app's shown name (the program's, names.rs) in Open
+/// and Exit.
+pub fn items(state: &TrayState, app_name: &str) -> Vec<Item> {
+    let mut m = vec![Item { default: true, ..Item::command(&format!("Open {app_name}"), Action::Open) }];
     m.push(Item::of(Kind::Separator, ""));
     match &state.playing {
         Some(p) => {
@@ -235,7 +236,7 @@ pub fn items(state: &TrayState) -> Vec<Item> {
         None => m.push(Item::of(Kind::Note, "No active device")),
     }
     m.push(Item::of(Kind::Separator, ""));
-    m.push(Item::command("Exit AutoEQ Studio", Action::Exit));
+    m.push(Item::command(&format!("Exit {app_name}"), Action::Exit));
     for (place, item) in m.iter_mut().enumerate() {
         if item.action.is_some() {
             item.id = place as u32 + 1;

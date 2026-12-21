@@ -1,7 +1,7 @@
 //! The tray live (spike S7's checks): the real tray thread, its window, icon, balloons, menu and keys, on a Windows
 //! desktop of the check's own with a stand-in taskbar there (tests\desk), so nothing reaches your screen, taskbar,
 //! notifications, keys or focus; a watch on your desktop checks that throughout. Skipped, with the reason, where
-//! Windows makes no desktop. The icon's pictures are G5's (rust\app\icons), the fonts the page's.
+//! Windows makes no desktop. The icon's pictures are G5's (rust\app\icons), the fonts the page's, built in.
 
 mod desk;
 
@@ -13,19 +13,27 @@ use std::time::{Duration, Instant};
 use desk::*;
 use testkit::checks;
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN, WM_CONTEXTMENU, WM_HOTKEY};
-use winsys::hotkey::Which;
-use winsys::tray::{Action, Assets, Config, Event, Level, Mode, Playing, Profile, Tray, TrayState, WM_TRAY, words};
+use winsys::hotkey::{OnThread, Registrar, Which, to_windows};
+use winsys::tray::{
+    Action, Assets, Config, Event, Level, Mode, Playing, Profile, Tray, TrayState, WM_TRAY, icon, words,
+};
 
 const NIN_SELECT: u32 = 0x400;
 const NIN_KEYSELECT: u32 = 0x401;
 const BLUE: [u8; 3] = [0x2f, 0x6f, 0xde];
 const GREY: [u8; 3] = [0x7a, 0x7f, 0x87];
 
+/// G5's icon pictures (rust\app\icons), given as the program gives them.
 fn assets() -> Arc<Assets> {
-    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let icons = here.join("..").join("app").join("icons");
-    let fonts = here.join("..").join("..").join("web").join("src").join("theme").join("fonts");
-    Arc::new(Assets::from_folders(&icons, &fonts).expect("G5's icon pictures"))
+    let icons = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("app").join("icons");
+    let pictures = icon::SIZES
+        .iter()
+        .flat_map(|&size| [(size, true, "blue"), (size, false, "grey")])
+        .map(|(size, on, colour)| {
+            (size, on, std::fs::read(icons.join(format!("{colour}-{size}.png"))).expect("G5's icon pictures"))
+        })
+        .collect();
+    Arc::new(Assets::new(pictures))
 }
 
 fn profile(id: &str, name: &str) -> Profile {
@@ -131,7 +139,7 @@ fn close_menu(l: &mut Live, menu: isize) {
     l.events.wait(limit(5.0), |e| matches!(e, Event::MenuClosed | Event::Chosen(_)));
 }
 
-const NAMES: [&str; 12] = [
+const NAMES: [&str; 13] = [
     "tray: the icon goes in with Windows' version 4, 1.7.17's id 0 and no GUID, asks for the plain tooltip \
      (NIF_SHOWTIP), and is the blue icon at the small icon size of the tray's DPI, drawn per monitor",
     "tray: a tooltip longer than Windows' 127 UTF-16 units is cut at the end of a whole letter or emoji (a family \
@@ -151,7 +159,23 @@ const NAMES: [&str; 12] = [
     "tray: the hotkeys live on the tray's window and its thread; WM_HOTKEY there is the app's hotkey",
     "tray: Explorer starting again (\u{201c}TaskbarCreated\u{201d}) puts the icon back; at the stop the icon goes \
      (NIM_DELETE) and nothing of the tray was on your desktop or took your focus",
+    "tray: a hotkey on the tray's window is the tray's while it runs and let go at its stop (Exit): then any program \
+     can take it",
 ];
+
+/// Whether a key (Qt's text) is free: registered for a moment by a thread of the check's own, then let go.
+fn key_free(text: &str) -> bool {
+    let Some((mods, vk)) = to_windows(text) else { return false };
+    std::thread::spawn(move || {
+        let free = OnThread.register(0xBEE, mods, vk).is_ok();
+        if free {
+            OnThread.unregister(0xBEE);
+        }
+        free
+    })
+    .join()
+    .unwrap_or(false)
+}
 
 #[test]
 fn the_tray_on_a_desktop_of_its_own() {
@@ -415,6 +439,18 @@ fn the_tray_on_a_desktop_of_its_own() {
         &(on_thread, pressed),
     );
 
+    // a test key on the tray's window until the stop (the first one free: other programs may hold some)
+    let held = l
+        .tray
+        .hotkeys(|h| {
+            let mut keys = ["Ctrl+Alt+Shift+", "Ctrl+Alt+", "Meta+", ""]
+                .into_iter()
+                .flat_map(|mods| (13..=24).rev().map(move |n| format!("{mods}F{n}")));
+            keys.find(|text| h.set(Which::Next, text))
+        })
+        .flatten();
+    let free_while_held = held.as_deref().map(key_free);
+
     // Explorer again, then the stop
     let taskbar_created =
         unsafe { windows::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW(windows::core::w!("TaskbarCreated")) };
@@ -425,6 +461,7 @@ fn the_tray_on_a_desktop_of_its_own() {
     let Live { tray, mut events, shell, desk } = l;
     tray.stop();
     let stopped = events.wait(limit(5.0), |e| matches!(e, Event::Stopped { .. }));
+    let free_after = held.as_deref().map(key_free);
     let deleted = shell.records().last().is_some_and(|r| r.message == 2);
     drop(shell);
     drop(desk);
@@ -440,6 +477,12 @@ fn the_tray_on_a_desktop_of_its_own() {
             && focus == 0,
         &(readded, again, stopped, deleted, looks, windows, focus),
     );
+    match held {
+        Some(key) => {
+            c.check(NAMES[12], free_while_held == Some(false) && free_after == Some(true), &(key, free_after));
+        }
+        None => c.skipped("every test key (F13 to F24) is held by another program here", &[NAMES[12]]),
+    }
 }
 
 #[test]

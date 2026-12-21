@@ -11,10 +11,12 @@ use switcher::devices::ACTIVE;
 use switcher::{Apo, Endpoint, StandIn, Switcher};
 use testkit::checks;
 use winsys::registry::{self, Hive};
-use winsys::tray::menu::{self, eq_notice, eq_text, items};
+use winsys::tray::menu::{self, eq_notice, eq_text};
 use winsys::tray::theme::{self, DARK, LIGHT, Rgb};
 use winsys::tray::words::{self, cut, eq_line, tooltip};
-use winsys::tray::{Action, Assets, Item, Kind, Level, Mode, Playing, Profile, TrayState, item_picture};
+use winsys::tray::{
+    Action, Assets, Config, Item, Kind, Level, Mode, POPPINS, Playing, Profile, Tray, TrayState, icon, item_picture,
+};
 
 const KEY: &str = "Headset|EarPods";
 const MINE: &[u8] =
@@ -61,6 +63,11 @@ impl Setup {
     }
 }
 
+/// The menu's items as the app shows them (its name from names.rs).
+fn items(state: &TrayState) -> Vec<Item> {
+    menu::items(state, "AutoEQ Studio")
+}
+
 fn texts(m: &[Item]) -> Vec<String> {
     m.iter().map(|i| if i.kind == Kind::Separator { "-".into() } else { i.text.clone() }).collect()
 }
@@ -105,6 +112,14 @@ fn the_tray_menu_open_first_quit_last() {
             && matches!(&m[4].action, Some(Action::Choose { device, profile: Some(_) }) if device == KEY)
             && m[3].action == Some(Action::Choose { device: KEY.into(), profile: None }),
         &texts(&m),
+    );
+    let renamed = menu::items(&s.state(), "AutoEQ Test");
+    c.check(
+        "tray: the menu's Open and Exit name the app by the name the program gives (names.rs: a new name is one \
+         change)",
+        renamed.first().map(|i| i.text.as_str()) == Some("Open AutoEQ Test")
+            && renamed.last().map(|i| i.text.as_str()) == Some("Exit AutoEQ Test"),
+        &texts(&renamed),
     );
 }
 
@@ -424,10 +439,17 @@ fn the_tray_says_1717s_words_and_cuts_them_at_whole_letters() {
 
 // ---------------------------------------------------------------- the look
 
+/// G5's icon pictures (rust\app\icons), given as the program gives them, and the built-in fonts.
 fn assets() -> Assets {
-    let here = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let fonts = here.join("..").join("..").join("web").join("src").join("theme").join("fonts");
-    Assets::from_folders(&here.join("..").join("app").join("icons"), &fonts).expect("G5's pictures")
+    let icons = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("app").join("icons");
+    let pictures = icon::SIZES
+        .iter()
+        .flat_map(|&size| [(size, true, "blue"), (size, false, "grey")])
+        .map(|(size, on, colour)| {
+            (size, on, std::fs::read(icons.join(format!("{colour}-{size}.png"))).expect("G5's icon pictures"))
+        })
+        .collect();
+    Assets::new(pictures)
 }
 
 /// How much of a row is dark (test_app.py's ink: pixels whose darkest channel is under 110).
@@ -492,6 +514,40 @@ fn the_menu_is_drawn_in_the_demos_colours_with_poppins() {
         }) && poppins == ("Poppins", None)
             && winsys::tray::item_fonts(&Assets::default()).0 == "Segoe UI",
         &(got, poppins),
+    );
+}
+
+#[test]
+fn the_trays_pictures_and_fonts_are_built_into_the_program() {
+    let mut c = checks();
+    let fonts = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..").join("web").join("src").join("theme");
+    let page = ["Poppins-Regular.woff2", "Poppins-SemiBold.woff2"]
+        .map(|f| std::fs::read(fonts.join("fonts").join(f)).unwrap_or_default());
+    let given = Assets::new(Vec::new());
+    c.check(
+        "tray: the menu's Poppins is built into the program from the page's own files (web\\src\\theme\\fonts, no \
+         second copy, no folder read when the app runs)",
+        POPPINS == [page[0].as_slice(), page[1].as_slice()]
+            && !page[0].is_empty()
+            && given.font_files() == POPPINS
+            && winsys::tray::item_fonts(&given) == ("Poppins", None),
+        &(POPPINS.map(<[u8]>::len), page.map(|p| p.len())),
+    );
+    let (tx, _rx) = std::sync::mpsc::channel();
+    let cfg =
+        Config { app_name: "AutoEQ Studio".into(), mode: None, assets: std::sync::Arc::new(given), desktop: None };
+    let nothing = TrayState { playing: None, onoff_hotkey: String::new(), notify: false };
+    let refused = Tray::start(cfg, nothing, tx).err().map(|e| (e.kind(), e.to_string()));
+    let blocked = base::guard::take_blocked("tray");
+    let full = assets();
+    c.check(
+        "tray: a tray without the icon's pictures (blue and grey, given by the program) is refused at its start, \
+         before any window",
+        refused.as_ref().is_some_and(|(kind, _)| *kind == std::io::ErrorKind::InvalidInput)
+            && blocked.is_empty()
+            && full.has_icons()
+            && full.icons.len() == 18,
+        &(refused, blocked.len()),
     );
 }
 

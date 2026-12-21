@@ -3,8 +3,7 @@
 //!
 //! `Clipboard` is what the rest of the app asks; `Windows` is the real one and `StandIn` keeps the clipboard in memory
 //! for tests. The clipboard is shared by every program and every Windows desktop of your session: the tests never
-//! read or write yours. `Windows` refuses, while the tests' guard is on, unless the program runs on a window station
-//! other than yours (WinSta0).
+//! read or write it. `Windows` refuses every call while the tests' guard is on.
 //!
 //! The wait for a picture (picture_wait.py, TR-1110 and 1111): `PictureWait` hears every new copy by any program (a
 //! picture that was there before does not count), reads the clipboard SETTLE after it, and tries again up to
@@ -269,7 +268,11 @@ impl PictureWait {
 
     fn stop_now(&mut self) {
         let _ = self.tell.send(Heard::Stop);
-        if let Some(t) = self.thread.take() {
+        if let Some(t) = self.thread.take()
+            // (stopped from its own thread, by `got` say: that thread ends by itself once it returns, and a join
+            // would wait for itself for ever)
+            && t.thread().id() != std::thread::current().id()
+        {
             let _ = t.join();
         }
     }
@@ -401,19 +404,16 @@ impl Clipboard for StandIn {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Windows;
 
-/// Ok when the real clipboard may be used: always in the app; while the tests' guard is on, only on a window station
-/// of the program's own (not "WinSta0", whose clipboard is yours). Else refused and recorded, so the test fails.
+/// Ok when the real clipboard may be used: in the app. While the tests' guard is on it is refused and recorded, so the
+/// test fails, on every window station: a program can't make one of its own here, and the one Windows makes for a
+/// program that asks without a name ("Service-0x0-…$") is shared by every such program of your sign-in (measured).
 fn may_use(what: &str) -> io::Result<()> {
     if !base::guard::is_on() {
         return Ok(());
     }
-    // SAFETY: plain call; the process's window station needs no closing.
-    let station =
-        unsafe { GetProcessWindowStation() }.map(|s| crate::system::object_name(HANDLE(s.0))).unwrap_or_default();
-    if !station.is_empty() && !station.eq_ignore_ascii_case("WinSta0") {
-        return Ok(());
-    }
-    Err(base::guard::refuse(&format!("{what} your clipboard (a test uses a window station of its own)")))
+    Err(base::guard::refuse(&format!(
+        "{what} the clipboard, which every program of your sign-in shares (a test uses the stand-in)"
+    )))
 }
 
 /// The clipboard open until dropped. Another program may hold it a moment: tried a few times.
@@ -441,12 +441,17 @@ impl Drop for Open {
     }
 }
 
-/// The bytes of a clipboard format as Windows holds them (memory of its own, read under its lock).
+/// The bytes of a clipboard format as Windows holds them.
 fn bytes_of(format: u32) -> Option<Vec<u8>> {
-    // SAFETY: the clipboard is open; the memory is Windows', locked while it is copied.
+    // SAFETY: the clipboard is open; the handle is Windows' memory, which stays the clipboard's.
+    global_bytes(HGLOBAL(unsafe { GetClipboardData(format) }.ok()?.0))
+}
+
+/// The whole of a block of Windows' memory (a clipboard format's data), copied under its lock; None when it can't
+/// be locked.
+pub fn global_bytes(global: HGLOBAL) -> Option<Vec<u8>> {
+    // SAFETY: Windows checks the handle; the memory is read only while it is locked, and not freed here.
     unsafe {
-        let handle = GetClipboardData(format).ok()?;
-        let global = HGLOBAL(handle.0);
         let size = GlobalSize(global);
         let at = GlobalLock(global);
         if at.is_null() {
@@ -468,19 +473,54 @@ fn available(format: u32) -> bool {
     unsafe { IsClipboardFormatAvailable(format) }.is_ok()
 }
 
-/// Whether CF_DIBV5 was put there by the program, not made by Windows from a CF_DIB: Windows lists the formats a
-/// program gave first, then those it can make.
-fn original_dibv5() -> bool {
+/// The formats the open clipboard lists, in Windows' order: those the program gave first, then those Windows can
+/// make from them.
+fn listed_formats() -> Vec<u32> {
+    let mut out = Vec::new();
     let mut format = 0;
     loop {
         // SAFETY: the clipboard is open.
         format = unsafe { EnumClipboardFormats(format) };
-        match format {
-            0 => return false,
-            f if f == u32::from(CF_DIBV5.0) => return true,
-            f if f == u32::from(CF_DIB.0) => return false,
-            _ => {}
+        if format == 0 {
+            return out;
         }
+        out.push(format);
+    }
+}
+
+/// The clipboard's picture data from the formats it lists (`listed`, in Windows' order) in Qt 6's order: a CF_DIBV5
+/// listed before CF_DIB (the program's own, not one Windows made from a CF_DIB, which loses the see-through parts),
+/// then PNG (`png`: the number Windows gives the format "PNG"), then CF_DIB, which Windows makes from any bitmap.
+/// `read` gives a format's bytes.
+pub fn picture_of(listed: &[u32], png: u32, read: impl Fn(u32) -> Option<Vec<u8>>) -> Option<Data> {
+    let (dib, dibv5) = (u32::from(CF_DIB.0), u32::from(CF_DIBV5.0));
+    if listed.iter().find(|&&f| f == dib || f == dibv5) == Some(&dibv5)
+        && let Some(bmp) = read(dibv5).and_then(|d| bmp_file(&d))
+    {
+        return Some(Data::Bmp(bmp));
+    }
+    if listed.contains(&png)
+        && let Some(bytes) = read(png)
+    {
+        return Some(Data::Png(bytes));
+    }
+    read(dib).and_then(|d| bmp_file(&d)).map(Data::Bmp)
+}
+
+/// The paths of copied files (CF_HDROP: a DROPFILES block of wide or ANSI names) as Windows reads them
+/// (DragQueryFileW).
+pub fn dropped_files(drop: HDROP) -> Vec<String> {
+    // SAFETY: Windows checks the handle and reads the block; it is not freed here (its owner frees it).
+    unsafe {
+        let count = DragQueryFileW(drop, u32::MAX, None);
+        (0..count)
+            .filter_map(|i| {
+                let n = DragQueryFileW(drop, i, None) as usize;
+                let mut buf = vec![0u16; n + 1];
+                let got = DragQueryFileW(drop, i, Some(&mut buf)) as usize;
+                (got > 0).then(|| String::from_utf16_lossy(&buf[..got]))
+            })
+            .collect()
     }
 }
 
@@ -575,7 +615,10 @@ impl Drop for WindowsListening {
     fn drop(&mut self) {
         // SAFETY: plain call to the listener's window.
         let _ = unsafe { PostMessageW(Some(HWND(self.hwnd as *mut _)), WM_CLOSE, WPARAM(0), LPARAM(0)) };
-        if let Some(t) = self.thread.take() {
+        // (dropped from its own `changed`: as PictureWait's stop)
+        if let Some(t) = self.thread.take()
+            && t.thread().id() != std::thread::current().id()
+        {
             let _ = t.join();
         }
     }
@@ -592,18 +635,7 @@ impl Clipboard for Windows {
     fn picture(&self) -> Option<Data> {
         may_use("a read of").ok()?;
         let _open = Open::new(None).ok()?;
-        if available(u32::from(CF_DIBV5.0))
-            && original_dibv5()
-            && let Some(bmp) = bytes_of(u32::from(CF_DIBV5.0)).and_then(|d| bmp_file(&d))
-        {
-            return Some(Data::Bmp(bmp));
-        }
-        if available(png_format())
-            && let Some(png) = bytes_of(png_format())
-        {
-            return Some(Data::Png(png));
-        }
-        bytes_of(u32::from(CF_DIB.0)).and_then(|d| bmp_file(&d)).map(Data::Bmp)
+        picture_of(&listed_formats(), png_format(), bytes_of)
     }
 
     fn files(&self) -> Vec<String> {
@@ -611,19 +643,10 @@ impl Clipboard for Windows {
             return Vec::new();
         }
         let Ok(_open) = Open::new(None) else { return Vec::new() };
-        // SAFETY: the clipboard is open; Windows' HDROP is read, not freed (the clipboard owns it).
-        unsafe {
-            let Ok(handle) = GetClipboardData(u32::from(CF_HDROP.0)) else { return Vec::new() };
-            let drop = HDROP(handle.0);
-            let count = DragQueryFileW(drop, u32::MAX, None);
-            (0..count)
-                .filter_map(|i| {
-                    let n = DragQueryFileW(drop, i, None) as usize;
-                    let mut buf = vec![0u16; n + 1];
-                    let got = DragQueryFileW(drop, i, Some(&mut buf)) as usize;
-                    (got > 0).then(|| String::from_utf16_lossy(&buf[..got]))
-                })
-                .collect()
+        // SAFETY: the clipboard is open; its HDROP stays the clipboard's.
+        match unsafe { GetClipboardData(u32::from(CF_HDROP.0)) } {
+            Ok(handle) => dropped_files(HDROP(handle.0)),
+            Err(_) => Vec::new(),
         }
     }
 

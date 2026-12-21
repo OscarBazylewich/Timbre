@@ -256,10 +256,12 @@ fn live_reads() {
     const SIDE: &str = "reader: Windows refuses a side over 10,000 px (OcrEngine.MaxImageDimension) with its own words, \
                         given as 1.7.17 gave them; a side of 10,000 px is read";
     const HZ: &str = "reader: a row of frequency labels is read word by word (20 to 20k)";
+    const ODD: &str = "reader: a picture whose rows aren't a round number of bytes (333 px wide) is read as drawn: its \
+                       rows go into Windows' bitmap at the bitmap's own row length";
     let mut c = checks();
     let shared = match reader() {
         Ok(r) => r,
-        Err(why) => return c.skipped(&why, &[SIX, ONCE, SIDE, HZ]),
+        Err(why) => return c.skipped(&why, &[SIX, ONCE, SIDE, HZ, ODD]),
     };
     let labels = ["90", "80", "70", "60", "50", "40"];
     let (w, h) = (120u32, 520u32);
@@ -297,5 +299,13 @@ fn live_reads() {
         hz.as_ref()
             .is_ok_and(|words| texts(words) == ["20", "50", "100", "200", "500", "1k", "2k", "5k", "10k", "20k"]),
         &hz.as_ref().map(|w| texts(w).join(" ")),
+    );
+
+    let (ow, oh) = (333u32, 77u32);
+    let odd = shared.words(&drawn(&["1k     2k"], 19, ow, oh), ow, oh);
+    c.check(
+        ODD,
+        odd.as_ref().is_ok_and(|words| texts(words) == ["1k", "2k"]),
+        &odd.as_ref().map(|w| texts(w).join(" ")),
     );
 }

@@ -9,9 +9,12 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use testkit::checks;
+use windows::Win32::Foundation::{GlobalFree, HGLOBAL};
+use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
+use windows::Win32::UI::Shell::HDROP;
 use winsys::clipboard::{
     self, Clipboard, Data, Found, MIN_SIZE, PictureWait, SETTLE, SETTLE_TRIES, StandIn, big_enough, bmp_file,
-    clipboard_picture, picture_files, windows_line_ends,
+    clipboard_picture, dropped_files, global_bytes, picture_files, picture_of, windows_line_ends,
 };
 
 /// Windows' bitmap of w x h pixels, 24 bits, rows from the bottom (CF_DIB: a 40-byte header, then the pixels).
@@ -131,7 +134,12 @@ fn the_waits_reads_of_the_clipboard() {
     let cb = Arc::new(StandIn::new());
     let (_wait, rx) = wait_on(&cb);
     cb.copy_picture(Data::Png(png(800, 600)), 99);
-    let never = rx.recv_timeout(SETTLE * (SETTLE_TRIES + 3)).ok();
+    // (its 6 reads waited for, however busy the PC; then two more SETTLEs for a 7th that must not come)
+    let until = std::time::Instant::now() + testkit::seconds(1.0 + (SETTLE * (SETTLE_TRIES + 1)).as_secs_f64());
+    while cb.reads() < 1 + SETTLE_TRIES && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let never = rx.recv_timeout(SETTLE * 2).ok();
     let never_reads = cb.reads();
     c.check(
         "clipboard: a clipboard that gives its picture only at the third read ends the wait (150 ms after the copy, \
@@ -163,6 +171,45 @@ fn the_waits_reads_of_the_clipboard() {
             && big_enough((300, 200))
             && !big_enough((300, 199)),
         &(small, file),
+    );
+}
+
+#[test]
+fn a_wait_dropped_from_its_own_answer() {
+    let mut c = checks();
+    // (the app keeps the wait in its state and clears it when the picture comes: from the wait's own thread)
+    let cb = Arc::new(StandIn::new());
+    let slot: Arc<Mutex<Option<PictureWait>>> = Arc::new(Mutex::new(None));
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let cleared = slot.clone();
+    let wait = PictureWait::start(
+        cb.clone(),
+        open,
+        |p: &((u32, u32), String)| p.0,
+        move |p, _| {
+            let taken = cleared.lock().map(|mut s| s.take()).ok().flatten();
+            let had = taken.is_some();
+            drop(taken);
+            let _ = tx.lock().map(|t| t.send((p.0, had)));
+        },
+    )
+    .expect("the wait starts");
+    if let Ok(mut s) = slot.lock() {
+        *s = Some(wait);
+    }
+    cb.copy_picture(Data::Png(png(800, 600)), 0);
+    let answered = rx.recv_timeout(testkit::seconds(2.0)).ok();
+    let until = std::time::Instant::now() + testkit::seconds(2.0);
+    while cb.listeners() > 0 && std::time::Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let listeners = cb.listeners();
+    c.check(
+        "clipboard: a wait dropped from its own answer (the app clearing it when the picture comes) ends without \
+         waiting for itself, and stops listening",
+        answered == Some(((800, 600), true)) && listeners == 0,
+        &(answered, listeners),
     );
 }
 
@@ -253,6 +300,84 @@ fn the_pictures_the_clipboard_gives() {
         windows_line_ends("Preamp: -3 dB\nFilter 1: ON\r\nFilter 2: ON\n")
             == "Preamp: -3 dB\r\nFilter 1: ON\r\nFilter 2: ON\r\n",
         &(),
+    );
+}
+
+/// `f` given a block of Windows' memory of the check's own holding `bytes` (as a program hands the clipboard its
+/// data; the clipboard itself is never touched), freed after.
+fn with_memory<R>(bytes: &[u8], f: impl FnOnce(HGLOBAL) -> R) -> R {
+    unsafe {
+        let global = GlobalAlloc(GMEM_MOVEABLE, bytes.len()).expect("memory");
+        let at = GlobalLock(global);
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), at.cast::<u8>(), bytes.len());
+        let _ = GlobalUnlock(global);
+        let got = f(global);
+        let _ = GlobalFree(Some(global));
+        got
+    }
+}
+
+/// A list of copied files as File Explorer puts it on the clipboard (CF_HDROP: DROPFILES, its names from byte 20, each
+/// ended by a 0, the list by one more), wide (UTF-16) or ANSI.
+fn drop_files(paths: &[&str], wide: bool) -> Vec<u8> {
+    let mut out = Vec::new();
+    for v in [20u32, 0, 0, 0, u32::from(wide)] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    for p in paths {
+        if wide {
+            p.encode_utf16().chain([0]).for_each(|u| out.extend_from_slice(&u.to_le_bytes()));
+        } else {
+            out.extend(p.bytes().chain([0]));
+        }
+    }
+    out.extend_from_slice(if wide { &[0, 0] } else { &[0] });
+    out
+}
+
+#[test]
+fn windows_reads_of_copied_files_and_picture_data() {
+    let mut c = checks();
+    let wide =
+        ["C:\\Users\\Me\\Pictures\\graph-640x480.JPG", "D:\\Mes images\\Écran ✓\\shot.png", "\\\\server\\s\\z.png"];
+    let read_wide = with_memory(&drop_files(&wide, true), |m| dropped_files(HDROP(m.0)));
+    let read_ansi =
+        with_memory(&drop_files(&["C:\\a\\graph.png", "C:\\a\\notes.txt"], false), |m| dropped_files(HDROP(m.0)));
+    c.check(
+        "clipboard: copied files are read as Windows lists them (CF_HDROP with wide or ANSI names, through Windows' \
+         DragQueryFileW), and of them only pictures of this PC count",
+        read_wide == wide
+            && read_ansi == ["C:\\a\\graph.png", "C:\\a\\notes.txt"]
+            && picture_files(&read_wide) == [(wide[0].to_owned(), true), (wide[1].to_owned(), false)],
+        &(read_wide, read_ansi),
+    );
+
+    let block: Vec<u8> = (0..=255u8).cycle().take(5000).collect();
+    let whole = with_memory(&block, global_bytes);
+    // (CF_DIB 8, CF_DIBV5 17, CF_BITMAP 2; "PNG" is a number Windows gives each sign-in)
+    let png_id = 0xC0DE;
+    let read = |f: u32| match f {
+        17 => Some(dibv5(5, 4)),
+        8 => Some(dib(3, 2)),
+        f if f == png_id => Some(png(640, 480)),
+        _ => None,
+    };
+    let size = |d: Option<Data>| d.map(|d| (matches!(d, Data::Png(_)), d.size()));
+    let own_v5 = size(picture_of(&[17, png_id, 8], png_id, read));
+    let made_v5 = size(picture_of(&[8, png_id, 17], png_id, read));
+    let no_png = size(picture_of(&[8, 17], png_id, read));
+    let any_bitmap = size(picture_of(&[2, 8, 17], png_id, read));
+    let none = picture_of(&[1], png_id, |_| None);
+    c.check(
+        "clipboard: picture data is read whole from Windows' memory, and taken in Qt 6's order: the program's own \
+         CF_DIBV5 first (not one Windows made from a CF_DIB), then PNG, then CF_DIB",
+        whole.as_deref() == Some(block.as_slice())
+            && own_v5 == Some((false, Some((5, 4))))
+            && made_v5 == Some((true, Some((640, 480))))
+            && no_png == Some((false, Some((3, 2))))
+            && any_bitmap == Some((false, Some((3, 2))))
+            && none.is_none(),
+        &(whole.map(|w| w.len()), own_v5, made_v5, no_png, any_bitmap),
     );
 }
 

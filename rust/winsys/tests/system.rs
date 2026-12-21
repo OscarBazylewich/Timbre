@@ -1,9 +1,10 @@
 //! The shell's small calls to Windows (ui\winsys.py, ui\tour.py, start.py and the taskbar flash): idle time, the
-//! memory given back, the animation effects, the words of a failed start, and the taskbar flash, live on a Windows
-//! desktop of the check's own (tests\desk) where a window listens as Windows' taskbar does.
+//! memory given back, the animation effects, the kind of a failed start's box, and the taskbar flash, live on a
+//! Windows desktop of the check's own (tests\desk) where a window listens as Windows' taskbar does.
 //!
 //! The failed start's box itself is never shown here: an error box plays Windows' "Critical Stop" sound wherever it
-//! shows (from memory), and no check plays a sound; its words, kind and the variable that holds it back are checked.
+//! shows (from memory), and no check plays a sound. Its kind is checked here; its title, words and the variable that
+//! holds it back are the program's (rust\app's start.rs and its checks).
 
 mod desk;
 
@@ -20,7 +21,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WNDCLASSEXW, WS_OVERLAPPEDWINDOW,
 };
 use windows::core::{PCWSTR, w};
-use winsys::system::{self, FAILED_START_STYLE, FAILED_START_TITLE, failed_start_box_wanted, failed_start_words};
+use winsys::system::{self, FAILED_START_STYLE};
 
 #[test]
 fn idle_ms_loads_kernel32_once() {
@@ -74,25 +75,48 @@ fn animation_effects_as_windows_says_unless_the_tests_say() {
 #[test]
 fn the_box_of_a_failed_start() {
     let mut c = checks();
-    let log = Path::new(r"C:\Users\Someone\AppData\Local\AutoEQ Studio\data\app.log");
-    let words = failed_start_words("panicked at src\\main.rs:10:5:\nno settings", log);
     c.check(
-        "start: a failed start's box says “AutoEQ Studio couldn't start:”, the error and where the log is, titled \
-         “AutoEQ Studio” with Windows' error icon (start.py's words; the error with its line end, as Python's \
-         traceback ended)",
-        words
-            == "AutoEQ Studio couldn't start:\n\npanicked at src\\main.rs:10:5:\nno settings\n\n\nCheck \
-                C:\\Users\\Someone\\AppData\\Local\\AutoEQ Studio\\data\\app.log for details."
-            && failed_start_words("x\n", log) == failed_start_words("x", log)
-            && FAILED_START_TITLE == "AutoEQ Studio"
-            && FAILED_START_STYLE.0 == 0x10,
-        &words,
+        "start: a failed start's box is Windows' message box with its error icon and an OK button (start.py's \
+         0x10); its title and words are the program's",
+        FAILED_START_STYLE.0 == 0x10,
+        &FAILED_START_STYLE.0,
     );
+}
+
+/// The lines (from 1) that write the app's shown name as code, not in a comment.
+fn name_in_code(text: &str) -> Vec<usize> {
+    text.lines()
+        .enumerate()
+        .filter(|(_, line)| line.split("//").next().unwrap_or_default().contains("AutoEQ Studio"))
+        .map(|(n, _)| n + 1)
+        .collect()
+}
+
+#[test]
+fn the_app_s_name_comes_from_the_program() {
+    let mut c = checks();
+    // (a comment, a menu item, a comment after code, a title: the 2nd and the 4th write it)
+    let planted = "/// \"Open AutoEQ Studio\": the window.\nlet a = Item::command(\"Open AutoEQ Studio\", Open);\n\
+                   let b = format!(\"{name} couldn't start\"); // \"AutoEQ Studio couldn't start\"\n\
+                   pub const TITLE: &str = \"AutoEQ Studio\";";
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files: Vec<_> = ["clipboard.rs", "ocr.rs", "system.rs"].map(|f| src.join(f)).to_vec();
+    files.extend(std::fs::read_dir(src.join("tray")).into_iter().flatten().flatten().map(|e| e.path()));
+    let read: Vec<_> = files.iter().map(|f| (f, std::fs::read_to_string(f).ok())).collect();
+    let found: Vec<String> = read
+        .iter()
+        .flat_map(|(f, t)| {
+            name_in_code(t.as_deref().unwrap_or_default()).into_iter().map(move |n| format!("{}:{n}", f.display()))
+        })
+        .collect();
     c.check(
-        "start: no failed start's box when AUTOEQSTUDIO_NO_MESSAGE_BOX is set (the tests' copies: a box nobody clicks \
-         would hold them); an empty value counts as not set, as in start.py",
-        failed_start_box_wanted(None) && failed_start_box_wanted(Some("")) && !failed_start_box_wanted(Some("1")),
-        &(),
+        "winsys: the app's shown name is the program's (names.rs, one place for a new name): the tray, its menu, the \
+         clipboard, the text reader and the failed start's box never write it themselves",
+        name_in_code(planted) == [2, 4]
+            && found.is_empty()
+            && read.len() == 11
+            && read.iter().all(|(_, t)| t.is_some()),
+        &(name_in_code(planted), found, read.len()),
     );
 }
 

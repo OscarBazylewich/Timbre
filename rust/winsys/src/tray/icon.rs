@@ -1,46 +1,33 @@
 //! The app's icon in the tray and on its balloons (SH-TR-01, SH-IC-01): three white sliders on a rounded square, blue
 //! while the playing device has an EQ on, grey otherwise. The pictures are 1.7.17's own, recorded once from
-//! python-final's icons.app_icon by G5 (rust\app\icons, blue and grey at 16 to 256 px): the tray takes them as
-//! `Assets` from the program, with the menu's fonts, and hands Windows the size it asks for.
-
-use std::io;
-use std::path::Path;
+//! python-final's icons.app_icon by G5 (rust\app\icons, blue and grey at 16 to 256 px). The program builds them in
+//! (the installed app has no such folder; the app's own crate may, winsys may not) and gives them as `Assets`; the
+//! tray refuses to start without them, and hands Windows the size it asks for.
 
 use windows::Win32::UI::WindowsAndMessaging::{CreateIconFromResourceEx, HICON, LR_DEFAULTCOLOR};
 
 /// The sizes recorded (px): Windows' small icon at 100 % to 300 % scaling, and the large ones.
 pub const SIZES: [u32; 9] = [16, 20, 24, 32, 40, 48, 64, 128, 256];
 
-/// What the tray draws with, given by the program: the icon's PNG pictures and Poppins' .woff2 files.
+/// What the tray draws with: the icon's PNG pictures, given by the program, and the menu's fonts.
 #[derive(Clone, Debug, Default)]
 pub struct Assets {
     /// (size in px, on: blue, the PNG file's bytes).
     pub icons: Vec<(u32, bool, Vec<u8>)>,
-    /// Poppins Regular and SemiBold (web\src\theme\fonts); none: the menu is drawn in Segoe UI.
-    pub fonts: Vec<Vec<u8>>,
+    /// The menu's fonts, .woff2 files: Poppins Regular and SemiBold, built in (`new`); none: Segoe UI.
+    pub fonts: Vec<&'static [u8]>,
 }
 
 impl Assets {
-    /// The pictures read from a folder of G5's files ("blue-20.png", "grey-20.png", …) and the two fonts from the
-    /// page's fonts folder. A missing picture or font is left out.
-    pub fn from_folders(icons: &Path, fonts: &Path) -> io::Result<Assets> {
-        let mut out = Assets::default();
-        for size in SIZES {
-            for (on, colour) in [(true, "blue"), (false, "grey")] {
-                if let Ok(bytes) = std::fs::read(icons.join(format!("{colour}-{size}.png"))) {
-                    out.icons.push((size, on, bytes));
-                }
-            }
-        }
-        for name in ["Poppins-Regular.woff2", "Poppins-SemiBold.woff2"] {
-            if let Ok(bytes) = std::fs::read(fonts.join(name)) {
-                out.fonts.push(bytes);
-            }
-        }
-        if out.icons.is_empty() {
-            return Err(io::Error::new(io::ErrorKind::NotFound, format!("no icon pictures in {}", icons.display())));
-        }
-        Ok(out)
+    /// The icon's pictures the program gives (G5's files: "blue-20.png" is (20, true, its bytes)), with the built-in
+    /// Poppins for the menu.
+    pub fn new(icons: Vec<(u32, bool, Vec<u8>)>) -> Assets {
+        Assets { icons, fonts: super::font::POPPINS.to_vec() }
+    }
+
+    /// Whether there is a picture of each colour: the tray starts only then.
+    pub fn has_icons(&self) -> bool {
+        [true, false].iter().all(|on| self.icons.iter().any(|(_, o, _)| o == on))
     }
 
     /// The picture for a place `size` px wide: that size, else the next larger one (Windows makes it smaller), else
@@ -53,7 +40,7 @@ impl Assets {
     }
 
     pub fn font_files(&self) -> Vec<&[u8]> {
-        self.fonts.iter().map(Vec::as_slice).collect()
+        self.fonts.clone()
     }
 }
 

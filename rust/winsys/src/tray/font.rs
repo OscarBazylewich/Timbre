@@ -1,7 +1,8 @@
 //! The menu's font: Poppins, the page's own (web\src\theme\fonts, SIL Open Font License), so the tray menu has the
-//! demos' letters. The page's .woff2 files are opened by DirectWrite itself (IDWriteFactory5's UnpackFontFile,
-//! Windows 10 1703 and later) into a font collection of this process only: nothing is installed, nothing written.
-//! Without them (an older Windows, a damaged file, none given) the menu falls back to Segoe UI, Windows' own.
+//! demos' letters. The page's .woff2 files are built into the program (`POPPINS`) and opened by DirectWrite itself
+//! (IDWriteFactory5's UnpackFontFile, Windows 10 1703 and later) into a font collection of this process only: nothing
+//! is installed, nothing written, no folder read. Without them (an older Windows, none given) the menu falls back to
+//! Segoe UI, Windows' own.
 
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_CONTAINER_TYPE_WOFF2, DWRITE_FACTORY_TYPE_ISOLATED, DWRITE_FONT_METRICS, DWRITE_FONT_STRETCH_NORMAL,
@@ -9,6 +10,14 @@ use windows::Win32::Graphics::DirectWrite::{
     IDWriteFontCollection, IDWriteFontFile,
 };
 use windows::core::{HSTRING, Interface};
+
+/// Poppins Regular and SemiBold, the page's own files built in: the installed app has no web\src folder, and the
+/// main session chose (2026-12-21) that winsys reads them from there, which the rules allow it, so there is no second
+/// copy.
+pub const POPPINS: [&[u8]; 2] = [
+    include_bytes!("../../../../web/src/theme/fonts/Poppins-Regular.woff2"),
+    include_bytes!("../../../../web/src/theme/fonts/Poppins-SemiBold.woff2"),
+];
 
 pub struct Fonts {
     pub factory: IDWriteFactory,

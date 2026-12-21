@@ -10,15 +10,15 @@
 //! A read waits for Windows (0.5 to 40 ms measured, more for a large part): never on a window's thread. Nothing needs
 //! setting up on the tracer's worker threads (the windows crate starts COM there by itself).
 
+use std::ffi::c_void;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 pub use base::text_reader::{ReadError, TextReader, Word};
 use windows::Globalization::Language;
-use windows::Graphics::Imaging::{BitmapPixelFormat, SoftwareBitmap};
+use windows::Graphics::Imaging::{BitmapBufferAccessMode, BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
-use windows::Storage::Streams::DataWriter;
-use windows::core::{Error, HRESULT, HSTRING};
+use windows::core::{Error, GUID, HRESULT, HSTRING, IUnknown, IUnknown_Vtbl, Interface};
 
 /// ocr.py's words when Windows has no text reader for the languages of your profile.
 pub const UNAVAILABLE: &str = "Windows OCR unavailable. In Windows Settings > Time & language > Language, add English \
@@ -166,10 +166,17 @@ impl Engine for Windows {
         let (Ok(w), Ok(h)) = (i32::try_from(width), i32::try_from(height)) else {
             return Err(ReadError::Failed(format!("a picture of {width} x {height} pixels is too large")));
         };
-        let writer = DataWriter::new().map_err(failed)?;
-        writer.WriteBytes(bgra).map_err(failed)?;
-        let buffer = writer.DetachBuffer().map_err(failed)?;
-        let bitmap = SoftwareBitmap::CreateCopyFromBuffer(&buffer, BitmapPixelFormat::Bgra8, w, h).map_err(failed)?;
+        if width == 0 || height == 0 {
+            return Ok(Vec::new());
+        }
+        if bgra.len() != width * height * 4 {
+            return Err(ReadError::Failed(format!(
+                "a picture of {width} x {height} pixels has {} bytes, not {}",
+                bgra.len(),
+                width * height * 4
+            )));
+        }
+        let bitmap = bitmap_of(bgra, w, h)?;
         let result = engine.RecognizeAsync(&bitmap).and_then(|op| op.join()).map_err(failed)?;
         let mut out = Vec::new();
         for line in result.Lines().map_err(failed)? {
@@ -181,6 +188,59 @@ impl Engine for Windows {
         }
         Ok(out)
     }
+}
+
+// Windows' IMemoryBufferByteAccess (MemoryBuffer.h): the bytes behind a locked bitmap. Declared here as the windows
+// crate declares it (its Win32_System_WinRT part), so the picture goes into Windows' bitmap with no stream of
+// Windows.Storage (which the rules keep to the file savers) and no more parts of the windows crate.
+#[repr(transparent)]
+#[derive(Clone)]
+struct ByteAccess(IUnknown);
+
+#[repr(C)]
+struct ByteAccessVtbl {
+    base: IUnknown_Vtbl,
+    get_buffer: unsafe extern "system" fn(*mut c_void, *mut *mut u8, *mut u32) -> HRESULT,
+}
+
+// SAFETY: MemoryBuffer.h's interface: its id, and IUnknown's three methods then GetBuffer.
+unsafe impl Interface for ByteAccess {
+    type Vtable = ByteAccessVtbl;
+    const IID: GUID = GUID::from_u128(0x5b0d3235_4dba_4d44_865e_8f1d0e4fd04d);
+}
+
+/// A BGRA picture (w x h, at least 1 each, rows from the top) as Windows' bitmap: its rows copied in at the bitmap's
+/// own row stride.
+fn bitmap_of(bgra: &[u8], w: i32, h: i32) -> Result<SoftwareBitmap, ReadError> {
+    let bitmap = SoftwareBitmap::Create(BitmapPixelFormat::Bgra8, w, h).map_err(failed)?;
+    let locked = bitmap.LockBuffer(BitmapBufferAccessMode::Write).map_err(failed)?;
+    let plane = locked.GetPlaneDescription(0).map_err(failed)?;
+    let reference = locked.CreateReference().map_err(failed)?;
+    let access: ByteAccess = reference.cast().map_err(failed)?;
+    let (mut at, mut capacity) = (std::ptr::null_mut(), 0u32);
+    // SAFETY: a live interface of Windows' own; it writes the two values the call is given.
+    unsafe { (access.vtable().get_buffer)(access.as_raw(), &mut at, &mut capacity) }.ok().map_err(failed)?;
+    let (start, stride, row) = (plane.StartIndex as usize, plane.Stride as usize, w as usize * 4);
+    if at.is_null()
+        || plane.StartIndex < 0
+        || plane.Stride < 0
+        || stride < row
+        || start + stride * (h as usize - 1) + row > capacity as usize
+    {
+        return Err(ReadError::Failed(format!(
+            "Windows' bitmap of {w} x {h} pixels has {capacity} bytes from {start}, {stride} a row"
+        )));
+    }
+    // SAFETY: the bitmap's bytes, `capacity` of them, Windows' until `reference` is closed below; only this code
+    // holds them meanwhile.
+    let bytes = unsafe { std::slice::from_raw_parts_mut(at, capacity as usize) };
+    for (y, from) in bgra.chunks_exact(row).enumerate() {
+        bytes[start + y * stride..][..row].copy_from_slice(from);
+    }
+    // (the bitmap is read only once both are closed: Windows' rule for a locked bitmap)
+    reference.Close().map_err(failed)?;
+    locked.Close().map_err(failed)?;
+    Ok(bitmap)
 }
 
 /// A word as ocr.py keeps it: white space off its ends (Python's str.strip), none when nothing else is left; its box

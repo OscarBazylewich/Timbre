@@ -57,6 +57,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR};
 
 use self::draw::{EDGE_TO_ROW, Look, Painter};
+pub use self::font::POPPINS;
 pub use self::frame::Report as FrameReport;
 pub use self::icon::Assets;
 pub use self::menu::{Action, Item, Kind, Playing, Profile, TrayState};
@@ -81,11 +82,11 @@ pub const TRAY_CLASS: &str = "AutoEQStudioTray";
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// The tooltip's first line: "AutoEQ Studio" (1.7.17's words; the app's names are in one place).
+    /// The app's shown name (the program's, names.rs): the tooltip's first line, and the menu's Open and Exit.
     pub app_name: String,
     /// The menu's colours: None follows Windows (app mode, contrast themes) at each opening.
     pub mode: Option<Mode>,
-    /// The icon's pictures and the menu's fonts.
+    /// The icon's pictures (the program's, built in: `Assets::new`) and the menu's fonts.
     pub assets: Arc<Assets>,
     /// The Windows desktop the tray's thread goes on first (a handle, as a number): a test's desktop of its own.
     /// None: the program's own.
@@ -144,9 +145,16 @@ pub struct Tray {
 }
 
 impl Tray {
-    /// Starts the tray's thread; returns once its window exists and its icon was asked for. Refused while the tests'
-    /// guard is on unless the thread is on a desktop of its own.
+    /// Starts the tray's thread; returns once its window exists and its icon was asked for. Refused without the
+    /// icon's pictures (a tray of no icon), and while the tests' guard is on unless the thread is on a desktop of its
+    /// own.
     pub fn start(cfg: Config, state: TrayState, events: Sender<Event>) -> io::Result<Tray> {
+        if !cfg.assets.has_icons() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the tray has no icon pictures: the program gives G5's (rust\\app\\icons), built in",
+            ));
+        }
         let shared = Arc::new(Mutex::new(Shared { state, balloon: None, mode: cfg.mode, jobs: Vec::new() }));
         let (made_tx, made_rx) = std::sync::mpsc::channel::<io::Result<(isize, u32)>>();
         let for_thread = shared.clone();
@@ -554,7 +562,7 @@ fn show_menu(hwnd: HWND, x: i32, y: i32) {
     let prepared = with_ctx(|ctx| {
         let shared = lock(&ctx.shared);
         let mode = shared.mode.unwrap_or_else(|| theme::windows_mode(&crate::registry::Windows));
-        let items = menu::items(&shared.state);
+        let items = menu::items(&shared.state, &ctx.cfg.app_name);
         drop(shared);
         if ctx.painter.is_none() {
             ctx.painter = Painter::new(&ctx.cfg.assets.font_files()).ok();

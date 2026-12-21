@@ -4,7 +4,6 @@
 //! desktop a thread is on, so that nothing a test shows can reach your screen.
 
 use std::io;
-use std::path::Path;
 
 use windows::Win32::Foundation::{HANDLE, HWND};
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, K32EmptyWorkingSet, PROCESS_MEMORY_COUNTERS};
@@ -16,7 +15,7 @@ use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{GetCurrentProcess, GetCurrentThreadId};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::{
-    FLASHW_TRAY, FLASHWINFO, FlashWindowEx, GetCaretBlinkTime, GetWindowThreadProcessId, MB_ICONERROR,
+    FLASHW_TRAY, FLASHWINFO, FlashWindowEx, GetCaretBlinkTime, GetWindowThreadProcessId, MB_ICONERROR, MB_OK,
     MESSAGEBOX_STYLE, MessageBoxW, SPI_GETCLIENTAREAANIMATION, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
     SystemParametersInfoW,
 };
@@ -174,35 +173,18 @@ pub fn may_show_here(what: &str) -> io::Result<()> {
 
 // ---------------------------------------------------------------- a failed start
 
-/// The words of the box of a failed start (start.py's): "AutoEQ Studio couldn't start:", the error (the program's
-/// panic and its place, where 1.7.17 gave Python's last 3 frames), and where the log is.
-pub fn failed_start_words(error: &str, log: &Path) -> String {
-    // (Python's traceback text ends with a line break, so a blank line and then one more came before "Check")
-    let error = if error.ends_with('\n') { error.to_owned() } else { format!("{error}\n") };
-    format!("AutoEQ Studio couldn't start:\n\n{error}\n\nCheck {} for details.", log.display())
-}
+/// The box's kind: Windows' error icon and an OK button (start.py's MessageBoxW style 0x10, MB_ICONERROR | MB_OK).
+pub const FAILED_START_STYLE: MESSAGEBOX_STYLE = MESSAGEBOX_STYLE(MB_ICONERROR.0 | MB_OK.0);
 
-/// The box's title and kind: "AutoEQ Studio", Windows' error icon and an OK button (MB_ICONERROR, 0x10).
-pub const FAILED_START_TITLE: &str = "AutoEQ Studio";
-pub const FAILED_START_STYLE: MESSAGEBOX_STYLE = MB_ICONERROR;
-
-/// Whether the box shows: not when AUTOEQSTUDIO_NO_MESSAGE_BOX is set to anything but "" (the tests' copies: a box
-/// nobody clicks would hold them).
-pub fn failed_start_box_wanted(no_message_box: Option<&str>) -> bool {
-    no_message_box.is_none_or(str::is_empty)
-}
-
-/// The box of a failed start, shown until it is closed (start.py: MessageBoxW with no owner window); Ok(false) when
-/// AUTOEQSTUDIO_NO_MESSAGE_BOX holds it back. While the tests' guard is on it shows only on a desktop of its own.
-pub fn failed_start_box(error: &str, log: &Path) -> io::Result<bool> {
-    if !failed_start_box_wanted(std::env::var("AUTOEQSTUDIO_NO_MESSAGE_BOX").ok().as_deref()) {
-        return Ok(false);
-    }
+/// The box of a failed start, shown until it is closed (start.py: MessageBoxW with no owner window). Its title and
+/// words are the program's (the app's name and start.rs's failed_start_words), and so is the choice to hold it back
+/// for the tests' copies (AUTOEQSTUDIO_NO_MESSAGE_BOX). While the tests' guard is on it shows only on a desktop of its
+/// own.
+pub fn failed_start_box(title: &str, words: &str) -> io::Result<()> {
     may_show_here("the box of a failed start")?;
-    let text = HSTRING::from(failed_start_words(error, log));
     // SAFETY: plain call; it returns once the box is closed.
-    unsafe { MessageBoxW(None, &text, &HSTRING::from(FAILED_START_TITLE), FAILED_START_STYLE) };
-    Ok(true)
+    unsafe { MessageBoxW(None, &HSTRING::from(words), &HSTRING::from(title), FAILED_START_STYLE) };
+    Ok(())
 }
 
 // ---------------------------------------------------------------- the taskbar flash
