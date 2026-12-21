@@ -29,6 +29,12 @@ mod pool;
 #[cfg(test)]
 mod recorded;
 mod response;
+mod run;
+mod run_bands;
+mod run_check;
+mod run_grow;
+mod run_pick;
+mod run_score;
 mod task;
 
 pub use data::{FitData, Penalties, guard_top};
@@ -36,4 +42,9 @@ pub use grow::{ByCount, Every, FitError, GROW_NFEV, GROW_TRIES, Method, Watch, g
 pub use params::{SHELF_Q, bounds, params_to_filters, shelf_q};
 pub use pool::grow_all;
 pub use response::{Kind, biquad, eq_gain, filter_db, phi};
+pub use run::{Engine, Progress, Run, RunCurves, RunError, RunResult, run, threads, threads_of};
+pub use run_check::{MAX_FITS, check_run};
+pub use run_grow::{PLATEAU_COUNTS, PLATEAU_DB, PLATEAU_FROM};
+pub use run_pick::{PickCase, pick};
+pub use run_score::{Scores, band_problem, ear_error, ear_smooth, rms_error, score};
 pub use task::{Shelves, Task, fight_penalties, fit_count, tasks};
