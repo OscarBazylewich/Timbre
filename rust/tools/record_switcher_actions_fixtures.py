@@ -13,6 +13,9 @@ and counted profile ids, and calls the app's own functions:
   made at random (seeded): after each step its answer, what the listeners were told, the state the screens read,
   switcher.txt's text, settings.json's bytes, the compare file, and the files of the profiles folder and of the
   folder the EQ files came from;
+- scenarios decided: the scenarios whose steps go otherwise with the owner's decision of 2026-12-21 (a profile switched
+  on ends its device's EQ off for now, as choosing an EQ does; 1.7.17 kept it off until the hotkey), run again with
+  that one change put into the copy's switcher (decided()) and recorded the same way;
 - check: Benchmark's lines read, the answers said plainly (each kind of finding, with and without APO on the device,
   with the card saying so), sentences joined, the device's one-line answer and its look, and the ids refused before
   Benchmark could run (Benchmark itself is never run: check.py's subprocess is a stand-in that refuses);
@@ -104,7 +107,8 @@ def hand_scenarios():
             imp("Quiet.txt", "quiet", "Quiet"), add(EP, pid(2), on=False), {"do": "profiles_matched", "on": True},
             {"do": "compare", "key": EP}, {"do": "take_off", "key": EP, "pid": pid(1)},
             {"do": "set_active", "key": EP, "pid": None}, {"do": "compare", "key": EP}, {"do": "compare", "key": EP},
-            # (an EQ added while off for now: it stays off for now until pressed again)
+            # (an EQ added while off for now: 1.7.17 keeps it off for now until pressed again; the owner's decision of
+            # 2026-12-21 ends it, in scenarios decided)
             imp("Loud.txt", "louder than none", "Loud"), add(EP, pid(3)), {"do": "compare", "key": EP},
             {"do": "compare", "key": EP}, {"do": "compare", "key": EP}, {"do": "profiles_matched", "on": False},
             {"do": "compare", "key": EP}, {"do": "compare_end"},
@@ -427,6 +431,33 @@ def record_scenarios(r):
     return [run_scenario(r, *s) for s in hand_scenarios() + random_scenarios(12, 2051)]
 
 
+def decided(core):
+    """(1.7.17's add_to_device, the same with the owner's decision of 2026-12-21): a profile switched on (by switch_on, or
+    as a device's only one with none on: 1.7.17's own rule) ends its device's EQ off for now, quietly, before 1.7.17's
+    code saves, writes switcher.txt and tells, as the new app does."""
+    plain = core.Switcher.add_to_device
+
+    def add_to_device(self, key, pid, switch_on=True, at=None, last=False):
+        d = self.record(key)
+        if d and pid in self.s["profiles"]:
+            count = len(d["profiles"]) + (pid not in d["profiles"])
+            if switch_on or at is None and d["active"] is None and count == 1:
+                self._clear_compare(key)
+        return plain(self, key, pid, switch_on, at, last)
+    return plain, add_to_device
+
+
+def record_decided(r, recorded):
+    """The scenarios again with the owner's decision; those that go otherwise, by name, with their steps."""
+    plain, changed = decided(r.core)
+    r.core.Switcher.add_to_device = changed
+    try:
+        again = [run_scenario(r, *s) for s in hand_scenarios() + random_scenarios(12, 2051)]
+    finally:
+        r.core.Switcher.add_to_device = plain
+    return [{"name": a["name"], "steps": a["steps"]} for a, was in zip(again, recorded) if a["steps"] != was["steps"]]
+
+
 # ---------------------------------------------------------------- the check
 
 def record_check(r):
@@ -526,7 +557,9 @@ def record(app):
     r = Actions(app)
     with fixed_clock():
         stamp = time.strftime("%Y-%m-%d %H:%M")
-        return {"stamp": stamp, "scenarios": record_scenarios(r), "check": record_check(r), "words": record_words(r)}
+        out = {"stamp": stamp, "scenarios": record_scenarios(r), "check": record_check(r), "words": record_words(r)}
+        out["scenarios decided"] = record_decided(r, out["scenarios"])
+        return out
 
 
 def main():

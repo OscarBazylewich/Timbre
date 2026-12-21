@@ -4,7 +4,9 @@
 //! settings brought over, read-only settings), each step's answer, what was told, what the screens read, and
 //! switcher.txt, settings.json, the compare file and the files of the profiles folder and of the folder the EQ files
 //! came from compared byte for byte; Benchmark's lines read and its answers said; the on/off hotkey's notices. Each
-//! case runs in a folder of its own ("{TOP}" in the recording).
+//! case runs in a folder of its own ("{TOP}" in the recording). A scenario that goes otherwise with the owner's
+//! decision of 2026-12-21 (a profile switched on ends its device's EQ off for now; 1.7.17 kept it off until the
+//! hotkey) is replayed against its recording with that decision ("scenarios decided").
 
 mod common;
 
@@ -577,13 +579,26 @@ fn scenario(index: usize, sc: &Value, clock: Arc<FixedClock>) -> Vec<String> {
     wrong
 }
 
-/// The recorded scenarios made by hand, or at random, each run; what went differently.
+/// A scenario's recording with the owner's decision, when it goes otherwise with it.
+fn decided(name: &str) -> Option<&'static Value> {
+    list(part("scenarios decided")).iter().find(|d| text(field(d, "name")) == name)
+}
+
+/// The recorded scenarios made by hand, or at random, each run (with the owner's decision, see the top); what went
+/// differently.
 fn scenarios(at_random: bool) -> Vec<String> {
     let clock = clock();
     let chosen: Vec<Value> = list(part("scenarios"))
         .iter()
         .filter(|sc| text(field(sc, "name")).starts_with("random ") == at_random)
-        .cloned()
+        .map(|sc| match (decided(text(field(sc, "name"))), sc) {
+            (Some(d), Value::Dict(sc)) => {
+                let mut sc = sc.clone();
+                sc.insert("steps".to_owned(), field(d, "steps").clone());
+                Value::Dict(sc)
+            }
+            _ => sc.clone(),
+        })
         .collect();
     // (each its own folder: the random ones numbered after the hand-made ones)
     let first = if at_random { 100 } else { 0 };
@@ -601,9 +616,39 @@ fn the_actions_as_1_7_17_does_them() {
          put back, renamed with the files they were made from, deleted, a profile's file changed or gone, EQ \
          Switcher's settings brought over, read-only settings) give 1.7.17's answers, tell the same, show the same and \
          write switcher.txt, settings.json, the compare file and the files of each folder as 1.7.17 (recorded from \
-         1.7.17, hand-made)",
+         1.7.17, hand-made; a profile switched on ends its device's EQ off for now: the owner, 2026-12-21)",
         wrong.is_empty(),
         &wrong,
+    );
+}
+
+#[test]
+fn only_a_profile_switched_on_while_off_for_now_goes_otherwise() {
+    let mut c = checks();
+    // (each scenario recorded with the owner's decision: the first step that went otherwise switched a profile on
+    // while its device's EQ was off for now, which 1.7.17 kept off and the decision ends)
+    let mut seen = Vec::new();
+    for d in list(part("scenarios decided")) {
+        let name = text(field(d, "name"));
+        let was = list(part("scenarios")).iter().find(|sc| text(field(sc, "name")) == name).expect("the scenario");
+        let (old, new) = (list(field(was, "steps")), list(field(d, "steps")));
+        let first = old.iter().zip(new).position(|(a, b)| a != b);
+        let fits = first.is_some_and(|n| {
+            let st = field(&old[n], "step");
+            let compare_of = |s: &Value| field(field(s, "state"), "compare").get("key").cloned();
+            text(field(st, "do")) == "add"
+                && compare_of(&old[n]) == Some(field(st, "key").clone())
+                && compare_of(&new[n]).is_none()
+        });
+        seen.push((name.to_owned(), first, fits));
+    }
+    c.check(
+        "actions: with the owner's decision, a scenario goes otherwise from 1.7.17 only from a step that switched a \
+         profile on while its device's EQ was off for now: 1.7.17 kept it off for now, the new app ends it",
+        !seen.is_empty()
+            && seen.iter().all(|(_, _, fits)| *fits)
+            && seen.len() == list(part("scenarios decided")).len(),
+        &seen,
     );
 }
 
@@ -614,7 +659,8 @@ fn the_actions_at_random_as_1_7_17_does_them() {
     c.check(
         "actions: steps chosen at random on one switcher (imports, devices' profiles, EQ off for now, devices removed \
          and put back, profiles updated, put back, renamed and deleted) give 1.7.17's answers, tell the same, show the \
-         same and write the same files as 1.7.17 (recorded from 1.7.17, at random)",
+         same and write the same files as 1.7.17 (recorded from 1.7.17, at random; a profile switched on ends its \
+         device's EQ off for now: the owner, 2026-12-21)",
         wrong.is_empty(),
         &wrong,
     );
