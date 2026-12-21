@@ -112,12 +112,17 @@ pub fn is_on() -> bool {
 /// part that exists resolved by Windows (short names, links), the rest added as written. A path Windows reads as a
 /// device (\\.\nul: on this PC "nul" in any folder, on some Windows NUL.txt too) stays one.
 pub fn long_path(path: &Path) -> PathBuf {
+    spelled(path, plain)
+}
+
+/// long_path, the final path that Windows gives of the deepest part that exists written by `write`.
+fn spelled(path: &Path, write: fn(PathBuf) -> PathBuf) -> PathBuf {
     let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let mut base = full.as_path();
     let mut rest: Vec<&std::ffi::OsStr> = Vec::new();
     let resolved = loop {
         if let Ok(p) = std::fs::canonicalize(base) {
-            break plain(p);
+            break write(p);
         }
         match (base.parent(), base.file_name()) {
             (Some(parent), Some(name)) => {
@@ -138,32 +143,38 @@ pub fn long_path(path: &Path) -> PathBuf {
 /// spelling as the same file, as Python's os.path.realpath decides (1.7.17's guard compared that). dunce's rule alone
 /// kept \\?\ before a name such as NUL.txt, COM1.txt or lpt1 (some Windows read its plain spelling as a device) and
 /// before a path past 260 characters: so such a file in a test session was refused once it existed, though its save
-/// had passed. A plain spelling that reaches anything else keeps \\?\, which no allowed folder matches.
+/// had passed. A plain spelling that reaches anything else keeps \\?\: used as a path, it still names the file.
 fn plain(verbatim: PathBuf) -> PathBuf {
     let simple = dunce::simplified(&verbatim);
     if simple != verbatim.as_path() {
         return simple.to_path_buf();
     }
-    let text = verbatim.to_string_lossy();
-    let spelled = if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
-        format!(r"\\{share}")
-    } else if let Some(local) = text.strip_prefix(r"\\?\")
-        && local.as_bytes().get(1..3) == Some(b":\\")
-    {
-        local.to_owned()
-    } else {
-        return verbatim;
-    };
+    let spelled = without_mark(verbatim.clone());
     match std::fs::canonicalize(&spelled) {
-        Ok(again) if again == verbatim => PathBuf::from(spelled),
+        Ok(again) if again == verbatim => spelled,
         _ => verbatim,
     }
 }
 
+/// Windows' final path of a file without its \\?\ (\\?\C:\x as C:\x, \\?\UNC\server\share\x as
+/// \\server\share\x): where the file is, to be compared and never opened (a real file named nul, made through \\?\,
+/// is C:\x\nul here, which Windows opens as the device). Any other path stays as it is.
+fn without_mark(verbatim: PathBuf) -> PathBuf {
+    let text = verbatim.to_string_lossy();
+    let spelled = match (text.strip_prefix(r"\\?\UNC\"), text.strip_prefix(r"\\?\")) {
+        (Some(share), _) => Some(PathBuf::from(format!(r"\\{share}"))),
+        (None, Some(local)) if local.as_bytes().get(1..3) == Some(b":\\") => Some(PathBuf::from(local)),
+        _ => None,
+    };
+    spelled.unwrap_or_else(|| verbatim.clone())
+}
+
 /// long_path as os.path.normcase writes it (Windows' lower case, "\" between its parts): how the guard compares
-/// paths (Windows ignores case), as tests\helpers\guard.py did.
+/// paths (Windows ignores case), as tests\helpers\guard.py did. For comparing only: a file that exists is written
+/// without \\?\ whatever its name, so one named nul counts by the folder it is in once it exists, as before; the
+/// name nul alone is still the device (\\.\nul), in no folder.
 pub fn long_form(path: &Path) -> String {
-    crate::words::normcase(&long_path(path).to_string_lossy())
+    crate::words::normcase(&spelled(path, without_mark).to_string_lossy())
 }
 
 fn allowed(full: &str) -> bool {
