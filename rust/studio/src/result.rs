@@ -34,6 +34,9 @@ pub struct Copied {
     pub apo: String,
     pub preamp: f64,
     pub history: Option<HistAdded>,
+    /// History's words when it couldn't keep the entry: the text is copied all the same, and the page says
+    /// "Couldn't add EQ to History: <words>" for 8 s (EQ-HIST-07).
+    pub history_error: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
@@ -109,11 +112,14 @@ pub fn apo_text(
 pub fn eq_copy(s: &Studio, a: CopyArgs) -> Result<Copied, CmdError> {
     let (apo, preamp) = apo_text(s, a.settings.as_ref(), a.filters.as_ref(), a.preamp.as_ref())?;
     s.clipboard.set_text(&apo).map_err(|e| words(e.to_string()))?;
-    let history = match &a.entry {
-        Some(entry @ Value::Dict(_)) => Some(crate::history::added(s, entry)?),
-        _ => None,
+    let (history, history_error) = match &a.entry {
+        Some(entry @ Value::Dict(_)) => match crate::history::added(s, entry) {
+            Ok(kept) => (Some(kept), None),
+            Err(e) => (None, Some(e.to_string())),
+        },
+        _ => (None, None),
     };
-    Ok(Copied { apo, preamp, history })
+    Ok(Copied { apo, preamp, history, history_error })
 }
 
 /// Save filters (/api/export): each format into Saved EQs, in one step each; files of those names there already are

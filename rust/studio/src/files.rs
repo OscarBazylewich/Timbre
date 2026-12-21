@@ -21,8 +21,8 @@ pub struct NamedText {
 }
 
 /// files_add's request: one file (name and content), several as one set ("files": a traced device's channels), or
-/// files of this PC by path ("paths", each read within 20 MB); into "target", "measurement", or by its name ("auto"
-/// or none); "source": the database entry a trace came from.
+/// files of this PC by path ("paths": Add…'s From this PC…, each read within 20 MB); into "target", "measurement", or
+/// by its name ("auto" or none); "source": the database entry a trace came from.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 pub struct AddArgs {
     #[serde(default)]
@@ -48,8 +48,8 @@ pub struct AddArgs {
     pub source: Option<Value>,
 }
 
-/// What an add, a Use or an average answers: where the files went, their names as stored, and the settings and lists
-/// with them in use.
+/// What an add or an average answers: where the files went, their names as stored (`name`: the first; with targets
+/// added by path, the last, the one in use), and the settings and lists with them in use.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct FilesAdded {
     #[ts(type = "\"target\" | \"measurement\"")]
@@ -59,6 +59,9 @@ pub struct FilesAdded {
     #[ts(type = "Record<string, unknown>")]
     pub settings: Value,
     pub inputs: InputsRigs,
+    /// An add by paths: each file that couldn't be read or added, as the box titled "Add" says it (EQ-FILES-09), while
+    /// the others are added. The other adds answer an error instead.
+    pub said: Vec<String>,
 }
 
 /// files_remove's and files_move's request: the folder the files are in now, and their names (or one name).
@@ -193,7 +196,7 @@ fn entry_record(e: &databases::Entry) -> Dict {
     d
 }
 
-/// The files of an add: one file, a set, or files of this PC read by path.
+/// The files of an add sent with their text: one file, or a set.
 fn files_of(a: &AddArgs) -> Result<Vec<(String, String)>, CmdError> {
     if let Some(Value::List(many)) = &a.files
         && !many.is_empty()
@@ -204,18 +207,28 @@ fn files_of(a: &AddArgs) -> Result<Vec<(String, String)>, CmdError> {
             .collect();
         return pairs.ok_or_else(|| words("Each file must have a name and content"));
     }
-    if let Some(Value::List(paths)) = &a.paths
-        && !paths.is_empty()
-    {
-        let mut out = Vec::new();
-        for p in paths {
-            let p = Path::new(p.as_str().ok_or_else(|| words("Missing paths"))?);
-            let text = crate::eq::read_curve_text(p).map_err(|e| words(format!("{}: {e}", base_name(p))))?;
-            out.push((base_name(p), text));
-        }
-        return Ok(out);
-    }
     Ok(vec![(args::text(a.name.as_ref(), "name")?, args::text(a.content.as_ref(), "content")?)])
+}
+
+/// Where an add goes: the kind asked for, or by the first file's name.
+fn add_kind(a: &AddArgs, first: &str) -> Result<Kind, CmdError> {
+    match a.kind.as_ref() {
+        None | Some(Value::Null) => Ok(store::inputs::guess_kind(first)),
+        Some(Value::Str(k)) if k.is_empty() || k == "auto" => Ok(store::inputs::guess_kind(first)),
+        other => args::kind(other),
+    }
+}
+
+/// Add's words for a file or a set that couldn't be added (ui\eq_page_files.py add_files): one file's name isn't
+/// said twice when the reason starts with it; a set's names all come first.
+fn could_not_add(batch: &[(String, String)], reason: &str) -> String {
+    if let [(one, _)] = batch
+        && (reason.starts_with(&format!("{one}: ")) || reason.starts_with(&format!("{one}.txt: ")))
+    {
+        return format!("Couldn't add {reason}");
+    }
+    let names: Vec<&str> = batch.iter().map(|(n, _)| n.as_str()).collect();
+    format!("Couldn't add {}: {reason}", names.join(", "))
 }
 
 /// A dropped, pasted, browsed or traced file into the app (/api/files/add): a target becomes the target in use, a
@@ -224,14 +237,17 @@ fn files_of(a: &AddArgs) -> Result<Vec<(String, String)>, CmdError> {
 /// ignored and the add goes on); without one, a new file loses an old record of its name (BE-FILE-08, 09).
 pub fn files_add(s: &Studio, a: AddArgs) -> Result<FilesAdded, CmdError> {
     let mut cfg = s.cfg_from(a.settings.as_ref())?;
-    let files = files_of(&a)?;
-    let kind = match a.kind.as_ref() {
-        None | Some(Value::Null) => store::inputs::guess_kind(&files[0].0),
-        Some(Value::Str(k)) if k.is_empty() || k == "auto" => store::inputs::guess_kind(&files[0].0),
-        other => args::kind(other)?,
-    };
     let source = store::inputs::source_of(a.source.as_ref())
         .filter(|src| src.get("site_url").and_then(Value::as_str).is_some_and(|u| s.lists.find_site(u).is_some()));
+    let by_path = !matches!(&a.files, Some(Value::List(many)) if !many.is_empty());
+    if by_path
+        && let Some(Value::List(paths)) = &a.paths
+        && !paths.is_empty()
+    {
+        return add_paths(s, &a, cfg, paths, source.as_ref());
+    }
+    let files = files_of(&a)?;
+    let kind = add_kind(&a, &files[0].0)?;
     let added = s.store.inputs.add_recorded(kind, &files, source.as_ref(), &s.store.sources)?;
     store::inputs::use_added(&mut cfg, kind, &added.names);
     s.save_settings(&cfg)?;
@@ -242,6 +258,63 @@ pub fn files_add(s: &Studio, a: AddArgs) -> Result<FilesAdded, CmdError> {
         names: added.names,
         inputs: s.inputs(&cfg)?,
         settings: cfg,
+        said: Vec::new(),
+    })
+}
+
+/// Add…'s From this PC… (ui\eq_page_files.py add_files): the picked files read within 20 MB, a measurement's as one
+/// set, targets each on its own (the last one added is in use). A file that can't be read, or a set or a target that
+/// can't be added, is said, and the others are added all the same.
+fn add_paths(
+    s: &Studio,
+    a: &AddArgs,
+    mut cfg: Value,
+    paths: &[Value],
+    source: Option<&Dict>,
+) -> Result<FilesAdded, CmdError> {
+    let paths: Vec<&Path> = paths
+        .iter()
+        .map(|p| p.as_str().map(Path::new).ok_or_else(|| words("Missing paths")))
+        .collect::<Result<_, _>>()?;
+    let kind = add_kind(a, &base_name(paths[0]))?;
+    let mut said = Vec::new();
+    let mut read = Vec::new();
+    for p in paths {
+        match crate::eq::read_curve_text(p) {
+            Ok(text) => read.push((base_name(p), text)),
+            Err(e) => said.push(format!("Couldn't add {}: {e}", base_name(p))),
+        }
+    }
+    let batches: Vec<&[(String, String)]> = match kind {
+        _ if read.is_empty() => Vec::new(),
+        Kind::Measurement => vec![&read[..]],
+        Kind::Target => read.chunks(1).collect(),
+    };
+    let mut names = Vec::new();
+    for batch in batches {
+        match s.store.inputs.add_recorded(kind, batch, source, &s.store.sources) {
+            Ok(added) => {
+                store::inputs::use_added(&mut cfg, kind, &added.names);
+                names.extend(added.names);
+            }
+            Err(e) => said.push(could_not_add(batch, &e.to_string())),
+        }
+    }
+    if !names.is_empty() {
+        s.save_settings(&cfg)?;
+        s.library.refresh_app();
+    }
+    let name = match kind {
+        Kind::Target => names.last(),
+        Kind::Measurement => names.first(),
+    };
+    Ok(FilesAdded {
+        kind,
+        name: name.cloned().unwrap_or_default(),
+        names,
+        inputs: s.inputs(&cfg)?,
+        settings: cfg,
+        said,
     })
 }
 

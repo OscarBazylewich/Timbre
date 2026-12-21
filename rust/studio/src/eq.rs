@@ -144,8 +144,8 @@ impl Databases for ListsForRigs {
 
 // ---------------------------------------------------------------- the Studio
 
-/// The curves the graph shows now (the last eq_curves): eq_numbers and eq_edit work the EQ's numbers out on them, as
-/// 1.7.17's page did on the curves it held.
+/// The curves the graph shows now: eq_numbers, eq_edit and the Guide's example work on them, as 1.7.17's page did on
+/// the curves it held.
 #[derive(Clone, Debug)]
 pub(crate) struct Shown {
     pub(crate) f: Vec<f64>,
@@ -153,6 +153,29 @@ pub(crate) struct Shown {
     pub(crate) target: Vec<f64>,
     pub(crate) band: [f64; 2],
     pub(crate) rate: f64,
+}
+
+/// The curves shown and the page's number of the request they answer.
+#[derive(Default)]
+pub(crate) struct ShownNow {
+    pub(crate) curves: Option<Shown>,
+    seq: Option<f64>,
+}
+
+impl ShownNow {
+    /// An eq_curves answer (none: it failed, and the graph shows no curves) kept as the curves shown, unless the page
+    /// has already had the answer to a newer request: it drops an older one that arrives late (EQ-GRAPH-22). A
+    /// request with no number is always kept.
+    fn answered(&mut self, seq: Option<&Value>, curves: Option<Shown>) {
+        let seq = seq.and_then(Value::as_f64);
+        if let (Some(n), Some(newest)) = (seq, self.seq)
+            && n < newest
+        {
+            return;
+        }
+        self.curves = curves;
+        self.seq = seq.or(self.seq);
+    }
 }
 
 /// Make an EQ's state, one for the app.
@@ -170,7 +193,7 @@ pub struct Studio {
     pub clipboard: Arc<dyn Clipboard>,
     pub emit: Arc<dyn Emitter>,
     pub(crate) run: Arc<crate::run::RunShared>,
-    pub(crate) shown: Mutex<Option<Shown>>,
+    pub(crate) shown: Mutex<ShownNow>,
     notices: Mutex<Vec<String>>,
     session: Mutex<Option<serde_json::Value>>,
     profile_files: RwLock<Option<Arc<dyn ProfileFiles>>>,
@@ -209,7 +232,7 @@ impl Studio {
             clipboard,
             emit,
             run: Arc::new(crate::run::RunShared::default()),
-            shown: Mutex::new(None),
+            shown: Mutex::new(ShownNow::default()),
             notices: Mutex::new(Vec::new()),
             session: Mutex::new(None),
             profile_files: RwLock::new(None),
@@ -809,7 +832,8 @@ impl Studio {
     }
 
     /// Opening Make an EQ (EQ-OPEN-03 to 05, 09; BE-OPEN-01 to 05): a new copy's samples and lists, AutoEQ Local's
-    /// files brought over once, the online lists start loading, then the state and History.
+    /// files brought over once, the online lists start loading, then the state and History (empty when it can't be
+    /// read).
     pub fn eq_open(&self) -> Result<EqOpened, CmdError> {
         if let Err(e) = backup::first_start::first_start(&self.places) {
             base::log::say(&format!("The first start's files couldn't be put in place: {e}"));
@@ -824,8 +848,14 @@ impl Studio {
         let cfg = self.load_settings()?;
         self.lists.start_refresh(&cfg, false);
         let state = self.state_of(cfg)?;
-        let history = self.store.history.entries()?;
+        // (1.7.17 opened with History empty when it couldn't be read: its words went to the log only)
+        let history = self.store.history.entries().unwrap_or_else(|e| {
+            base::log::say(&format!("History couldn't be read: {}", crate::history::failed(self, e)));
+            Vec::new()
+        });
         notices.set_aside = self.notices_take();
+        // (a page made again counts its curve requests from 1)
+        lock(&self.shown).seq = None;
         Ok(EqOpened { state, history, notices })
     }
 
@@ -837,8 +867,15 @@ impl Studio {
     }
 
     /// The measurement and target as the graph shows them, the error without EQ and the rig note (/api/curves); kept
-    /// as the curves shown, for the EQ's numbers.
+    /// as the curves shown when no newer request has been answered, for the EQ's numbers.
     pub fn eq_curves(&self, a: CurvesArgs) -> Result<CurvesAnswer, CmdError> {
+        let curves = self.curves_of(&a);
+        let shown = curves.as_ref().ok().map(|(_, shown)| shown.clone());
+        lock(&self.shown).answered(a.seq.as_ref(), shown);
+        curves.map(|(answer, _)| answer)
+    }
+
+    fn curves_of(&self, a: &CurvesArgs) -> Result<(CurvesAnswer, Shown), CmdError> {
         let cfg = self.cfg_from(a.settings.as_ref())?;
         let l = self.load_selected(&cfg)?;
         let band = band_of(&cfg);
@@ -850,15 +887,15 @@ impl Studio {
             *values = self.rigs.data().on_grid(values, &c.f).into_iter().map(|v| py::round_places(v, 2)).collect();
         }
         let names: Vec<String> = l.measurements.iter().map(|p| base_name(p)).collect();
-        *lock(&self.shown) = Some(Shown {
+        let shown = Shown {
             f: c.f.clone(),
             meas: c.meas.clone(),
             target: c.target.clone(),
             band,
             rate: site_of(&cfg).sample_rate,
-        });
-        Ok(CurvesAnswer {
-            seq: a.seq.unwrap_or_default(),
+        };
+        let answer = CurvesAnswer {
+            seq: a.seq.clone().unwrap_or_default(),
             f: c.f.clone(),
             meas: c.meas.clone(),
             target: c.target.clone(),
@@ -869,7 +906,8 @@ impl Studio {
             no_eq_rms,
             band_problem: problem,
             rig: RigNote { status, names: rigs::rig_names() },
-        })
+        };
+        Ok((answer, shown))
     }
 
     /// The files of a row of Find… or of the app (service._source_files): (paths, name, kind). A database entry is
@@ -936,7 +974,7 @@ impl Studio {
 
     /// The EQ's numbers on the curves shown (no side effect: History, the Guide).
     pub fn eq_numbers(&self, a: NumbersArgs) -> Result<Numbers, CmdError> {
-        let shown = lock(&self.shown).clone();
+        let shown = lock(&self.shown).curves.clone();
         let sent = match a.settings.as_ref() {
             Some(v @ Value::Dict(_)) => Some(self.rules.with_auto(v)),
             _ => None,
@@ -967,7 +1005,7 @@ impl Studio {
     /// Example filters for your measurement (the Guide's example result before a run, guide_demos.demo_filters): up
     /// to 8 peaking filters, each where the measurement is furthest from the target, levelled at 300 Hz to 3 kHz.
     pub fn eq_example_filters(&self, a: WithSettings) -> Result<Vec<PageFilter>, CmdError> {
-        let Some(shown) = lock(&self.shown).clone() else { return Ok(Vec::new()) };
+        let Some(shown) = lock(&self.shown).curves.clone() else { return Ok(Vec::new()) };
         let cfg = self.cfg_from(a.settings.as_ref())?;
         Ok(example_filters(&shown.f, &shown.meas, &shown.target, band_of(&cfg)[1], site_of(&cfg).sample_rate))
     }

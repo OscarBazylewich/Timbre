@@ -189,6 +189,11 @@ pub struct ReadArgs {
     #[serde(default)]
     #[ts(optional, type = "Record<string, unknown>")]
     pub settings: Option<Value>,
+    /// The file is read for Listen's EQs to compare, which words a file it can't read "Couldn't read file: …"
+    /// (Manual's words are "Couldn't read the file: …").
+    #[serde(default)]
+    #[ts(optional, type = "boolean")]
+    pub listen: Option<Value>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
@@ -526,10 +531,8 @@ fn readable(mut eq: eqtext::EqText) -> eqtext::EqText {
 pub fn eq_read_filters(s: &Studio, a: ReadArgs) -> Result<eqtext::EqText, CmdError> {
     let text = match a.path.as_ref().and_then(Value::as_str).filter(|p| !p.is_empty()) {
         Some(p) => base::files::read_limited(Path::new(p), base::files::TEXT_LIMIT).map_err(|e| {
-            words(format!(
-                "Couldn't read the file: {}",
-                base::words::os_words(&e, base::words::Call::Open, Path::new(p))
-            ))
+            let said = if args::on(a.listen.as_ref()) { "Couldn't read file" } else { "Couldn't read the file" };
+            words(format!("{said}: {}", base::words::os_words(&e, base::words::Call::Open, Path::new(p))))
         })?,
         None => args::text(a.text.as_ref(), "text")?,
     };

@@ -77,16 +77,26 @@ fn copy_folder(src: &Path, dst: &Path) {
 /// AUTOEQSTUDIO_ROOT and AUTOEQSTUDIO_DATA give a test copy): the sample target in Targets, the sample device's
 /// measurements in Measurements, the small database lists; no settings yet; offline, the internet a stand-in.
 pub fn studio(name: &str) -> Test {
+    studio_from(name, None, true)
+}
+
+/// A studio as `studio` makes it, its program in this folder of the test's when one is named (AutoEQ Local and the
+/// first start's folder are then looked for there, in the test's own folder); without the samples: a new copy, with
+/// no Targets or Measurements folder.
+pub fn studio_from(name: &str, program: Option<&str>, samples: bool) -> Test {
     let session = testkit::session();
     let made = session.studio();
     let folder = session.folder(name);
-    copy_folder(&made.join("Targets"), &folder.join("Targets"));
-    copy_folder(&made.join("Measurements"), &folder.join("Measurements"));
+    if samples {
+        copy_folder(&made.join("Targets"), &folder.join("Targets"));
+        copy_folder(&made.join("Measurements"), &folder.join("Measurements"));
+    }
     copy_folder(&made.join("data").join("eq").join("cache"), &folder.join("data").join("eq").join("cache"));
     let mut env = session.env();
     env.set("AUTOEQSTUDIO_ROOT", &folder.to_string_lossy());
     env.set("AUTOEQSTUDIO_DATA", &folder.join("data").to_string_lossy());
-    let places = base::places::Places::locate(&env, &folder.join("app"), &folder, &session.system());
+    let program = program.map_or_else(|| folder.clone(), |p| folder.join(p));
+    let places = base::places::Places::locate(&env, &folder.join("app"), &program, &session.system());
     let events = Arc::new(Events::default());
     let shell = Arc::new(winsys::programs::Recorder::new());
     let clipboard = Arc::new(winsys::clipboard::StandIn::new());

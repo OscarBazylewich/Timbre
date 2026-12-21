@@ -9,7 +9,8 @@ settings, Equalizer APO or registry; the tests' small database lists; offline) h
 sample device's measurements, as the Rust test kit's studio does, with the clock fixed. Each request goes through
 JSON text both ways, as the page's did. What is kept:
 - the chain's requests in test_service.py's order, on settings S (/api/state's, 2 CPU cores): the state, the
-  curves, the analysis, the automatic values, Save filters in every format (each file's text; a WAV's length),
+  curves (and the Guide's example filters on them, ui\\guide_demos.py's demo_filters), the analysis, the automatic
+  values, Save filters in every format (each file's text; a WAV's length),
   your own file name and the question before replacing, the filters as text, a dropped target added and moved, a set
   of files numbered as one, and the plain words of wrong requests;
 - the direct calls of its other checks: Use refusing an unknown "as", Preview unsmoothed, History's answer to a Save,
@@ -18,8 +19,10 @@ Not kept: a run's results (the app's Best fit is the fit-method study's, not 1.7
 and the time estimate's seconds (Rust's fits cost less: R6's costs). Paths are written with "{studio}" for the copy's
 folder; times are left out. The copy goes to the Recycle Bin at the end.
 """
+import ast
 import json
 import os
+from types import SimpleNamespace
 
 from fixtures_common import ROOT, app_copy, fixed_clock, from_copy, write_fixture
 
@@ -30,6 +33,18 @@ F = [{"type": "PK", "freq": 1000, "gain": -2, "q": 1}, {"type": "PK", "freq": 30
 FORMATS = ("apo", "graphic", "poweramp", "uapp", "soundsource", "voicemeeter", "rockbox", "convolution")
 HANGOUT = "https://graph.hangout.audio/iem/5128/"
 DROPPED = "Frequency;dB\n" + "".join(f"{20 * 1.1 ** i:.2f};{80 + i % 5},5\n".replace(".", ",", 1) for i in range(80))
+
+
+def demo_filters_of(app_folder):
+    """ui\\guide_demos.py's demo_filters, taken from the copy's file alone: its module brings in the window toolkit,
+    which a recorder has no need of."""
+    path = os.path.join(app_folder, "ui", "guide_demos.py")
+    with open(path, encoding="utf-8") as fh:
+        tree = ast.parse(fh.read(), path)
+    fn = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "demo_filters")
+    found = {}
+    exec(compile(ast.Module(body=[fn], type_ignores=[]), path, "exec"), found)
+    return found["demo_filters"]
 
 
 def main():
@@ -62,6 +77,8 @@ def main():
         s["performance"]["cores"] = 2
         out["settings_saved"] = ask("/api/settings", {"settings": s})
         out["curves"] = ask("/api/curves", {"settings": s})
+        demo = demo_filters_of(os.path.dirname(os.path.dirname(service.__file__)))
+        out["example_filters"] = plain(demo(SimpleNamespace(curves=out["curves"], S=s)))
         an = ask("/api/analysis", {"settings": s})
         out["analysis"] = an
         out["auto"] = ask("/api/auto", {"settings": s, "analysis": an})

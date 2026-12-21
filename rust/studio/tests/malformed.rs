@@ -44,7 +44,7 @@ fn malformed_requests_get_plain_words() {
             json!({ "settings": "x", "name": 5, "kind": [], "filters": "x", "id": { "a": 1 }, "mode": 7, "preamp": "x",
                     "files": 3, "content": 9, "names": 4, "device": [], "eqs": "x", "text": 5, "keys": "x", "query": 3,
                     "src": 2, "as": 1, "entry": "x", "entries": "x", "what": [], "form": 3, "path": [], "choice": 4,
-                    "analysis": "x", "seq": "x", "paths": 6, "source": 7, "unsmoothed": "x" }),
+                    "analysis": "x", "seq": "x", "paths": 6, "source": 7, "unsmoothed": "x", "listen": [] }),
         ),
     ];
     let mut faults = Vec::new();

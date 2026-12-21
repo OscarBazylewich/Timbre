@@ -1,6 +1,8 @@
-//! Make an EQ's other commands, each on a studio of its test's own: the opening (notices, a damaged History, the
-//! lists), the EQ's numbers and what follows an edit, the Guide's example, an EQ file's and a profile's EQ, the
-//! settings boxes, Use, Save as a target, the move from older copies' places, Copy into History, the run's state and
+//! Make an EQ's other commands, each on a studio of its test's own: the opening (notices, a damaged History, the lists,
+//! AutoEQ Local's files brought over, a new copy's samples), the EQ's numbers on the newest curves and what follows an
+//! edit, the Guide's example (and 1.7.17's, from the fixture), an EQ file's and a profile's EQ, the settings boxes, Use
+//! (of a database entry too), Save as a target, the move from older copies' places, Add… by path, This PC's list after
+//! a change, Copy into History, a History that can't be read, curves and a run that can't be made, the run's state and
 //! the main page's snapshot.
 
 mod common;
@@ -11,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use common::{curve, filters, studio};
 use serde_json::{Value as J, json};
 use studio::eq::{Edit, EditFollower, LiveWrite, ProfileFiles, Studio};
+use winsys::clipboard::Clipboard;
 
 #[test]
 fn opening_make_an_eq() {
@@ -129,6 +132,56 @@ fn the_eq_s_numbers_and_an_edit() {
     c.done();
 }
 
+/// Two numbers of the answers, the same within 1e-9.
+fn near(a: &J, b: &J) -> bool {
+    a.as_f64().zip(b.as_f64()).is_some_and(|(x, y)| (x - y).abs() < 1e-9)
+}
+
+#[test]
+fn the_curves_shown_are_the_newest_asked_for() {
+    let mut c = testkit::checks();
+    let t = studio("newest curves");
+    let st = t.must("eq_state", json!({}));
+    let all = st["settings"].clone();
+    let names: Vec<J> =
+        st["inputs"]["measurements"].as_array().into_iter().flatten().map(|m| m["name"].clone()).collect();
+    let mut one = all.clone();
+    one["files"]["excluded"] = J::Array(names[1..].to_vec());
+    let newer = t.must("eq_curves", json!({ "settings": one, "seq": 2 }));
+    let late = t.must("eq_curves", json!({ "settings": all, "seq": 1 }));
+    let numbers = t.must("eq_numbers", json!({ "filters": [], "settings": one }));
+    let edited = t.must("eq_edit", json!({ "filters": [], "settings": one }));
+    c.check(
+        "curves: an older request answered after a newer one is not the curves shown, so the EQ's numbers stay on \
+         the newest (EQ-GRAPH-22)",
+        late["seq"] == 1
+            && newer["no_eq_rms"] != late["no_eq_rms"]
+            && near(&numbers["rms"], &newer["no_eq_rms"])
+            && near(&edited["rms"], &newer["no_eq_rms"])
+            && numbers["with_eq"] == newer["meas"],
+        &(&newer["no_eq_rms"], &late["no_eq_rms"], &numbers["rms"]),
+    );
+    let mut none = all.clone();
+    none["files"]["excluded"] = J::Array(names.clone());
+    let failed = t.ask("eq_curves", json!({ "settings": none, "seq": 3 }));
+    let after = t.must("eq_numbers", json!({ "filters": [], "settings": one }));
+    let example = t.must("eq_example_filters", json!({ "settings": one }));
+    c.check(
+        "curves: when the newest request fails, the graph shows no curves, and the EQ's numbers have no error",
+        failed.is_err() && after["rms"].is_null() && after["with_eq"].is_null() && example == json!([]),
+        &(&failed, &after["rms"]),
+    );
+    t.must("eq_open", json!({}));
+    let again = t.must("eq_curves", json!({ "settings": one, "seq": 1 }));
+    let reopened = t.must("eq_numbers", json!({ "filters": [], "settings": one }));
+    c.check(
+        "curves: a page made again counts its requests from 1 after it opens Make an EQ",
+        near(&reopened["rms"], &again["no_eq_rms"]),
+        &(&again["no_eq_rms"], &reopened["rms"]),
+    );
+    c.done();
+}
+
 /// A profile of the switcher's, as eq_read_profile asks for it.
 struct OneProfile(PathBuf);
 
@@ -174,6 +227,17 @@ fn an_eq_file_pasted_text_and_a_profile() {
             && huge["preamp"].is_null()
             && huge["left_out"] == json!(["a Preamp line too large to use"]),
         &(missing, no_text, &huge),
+    );
+    let gone = t.folder.join("none.txt");
+    let for_listen = t.ask("eq_read_filters", json!({ "path": gone.to_string_lossy(), "listen": true }));
+    c.check(
+        "EQ text: an EQ file that can't be read for Listen's EQs to compare is said in Listen's words",
+        for_listen
+            == Err(format!(
+                "Couldn't read file: [Errno 2] No such file or directory: {}",
+                base::words::repr(&gone.to_string_lossy())
+            )),
+        &for_listen,
     );
     let before = t.must("eq_read_profile", json!({ "id": "p1" }));
     let profile = testkit::session().apo_config.join("EarPods.txt");
@@ -415,22 +479,311 @@ fn files_added_by_their_path() {
     base::files::write_atomic(&file, curve().as_bytes()).unwrap();
     let added = t.must("files_add", json!({ "paths": [file.to_string_lossy()], "settings": s }));
     let gone = t.folder.join("Gone.txt");
-    let missing = t.ask("files_add", json!({ "paths": [gone.to_string_lossy()], "settings": s }));
+    let missing = t.must("files_add", json!({ "paths": [gone.to_string_lossy()], "settings": s }));
     let not_text = t.ask("files_add", json!({ "paths": [5], "settings": s }));
+    let not_read = |p: &std::path::Path, name: &str| {
+        format!("Couldn't add {name}: [Errno 2] No such file or directory: {}", base::words::repr(&p.to_string_lossy()))
+    };
     c.check(
         "add: files of this PC added by their path (a target by its name, put in use); one that can't be read is said \
          with its name in Python's words",
         added["kind"] == "target"
             && added["names"] == json!(["Picked target.txt"])
             && added["inputs"]["active_target"] == "Picked target.txt"
-            && missing.as_ref().is_err_and(|e| {
-                *e == format!(
-                    "Gone.txt: [Errno 2] No such file or directory: '{}'",
-                    gone.to_string_lossy().replace('\\', "\\\\")
-                )
-            })
+            && added["said"] == json!([])
+            && missing["names"] == json!([])
+            && missing["said"] == json!([not_read(&gone, "Gone.txt")])
+            && missing["name"] == ""
             && not_text.as_ref().is_err_and(|e| e == "Missing paths"),
-        &(&added["names"], missing, not_text),
+        &(&added["names"], &missing["said"], not_text),
+    );
+    let picked = t.folder.join("Picked IEM L.txt");
+    base::files::write_atomic(&picked, curve().as_bytes()).unwrap();
+    let gone_r = t.folder.join("Gone R.txt");
+    let set = t.must(
+        "files_add",
+        json!({ "kind": "measurement", "paths": [picked.to_string_lossy(), gone_r.to_string_lossy()], "settings": s }),
+    );
+    let m = t.folder.join("Measurements");
+    c.check(
+        "add: of measurement files picked together, those that can be read are added as one set and ticked; each \
+         other one is said (EQ-FILES-08, 09)",
+        set["names"] == json!(["Picked IEM L.txt"])
+            && set["said"] == json!([not_read(&gone_r, "Gone R.txt")])
+            && m.join("Picked IEM L.txt").is_file()
+            && set["inputs"]["measurements"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|r| r["name"] == "Picked IEM L.txt" && r["included"] == true),
+        &(&set["names"], &set["said"]),
+    );
+    let few = t.folder.join("Few target.txt");
+    base::files::write_atomic(&few, b"20 80\n1000 80\n").unwrap();
+    let other = t.folder.join("Other target.txt");
+    base::files::write_atomic(&other, curve().as_bytes()).unwrap();
+    let targets = t.must(
+        "files_add",
+        json!({ "kind": "target", "paths": [few.to_string_lossy(), other.to_string_lossy()], "settings": s }),
+    );
+    let (a, b) = (t.folder.join("A IEM L.txt"), t.folder.join("A IEM R.txt"));
+    base::files::write_atomic(&a, b"20 80\n1000 80\n").unwrap();
+    base::files::write_atomic(&b, curve().as_bytes()).unwrap();
+    let bad_set = t.must(
+        "files_add",
+        json!({ "kind": "measurement", "paths": [a.to_string_lossy(), b.to_string_lossy()], "settings": s }),
+    );
+    c.check(
+        "add: targets picked together are added each on its own, the last one in use; one that can't be added is said \
+         once with its name, a set with all its names",
+        targets["names"] == json!(["Other target.txt"])
+            && targets["inputs"]["active_target"] == "Other target.txt"
+            && targets["said"]
+                == json!(["Couldn't add Few target.txt: only 2 frequency/dB points found (at least 32 required)"])
+            && bad_set["names"] == json!([])
+            && bad_set["said"]
+                == json!([
+                    "Couldn't add A IEM L.txt, A IEM R.txt: A IEM L.txt: only 2 frequency/dB points found (at least \
+                     32 required)"
+                ])
+            && !m.join("A IEM R.txt").exists(),
+        &(&targets["said"], &bad_set["said"]),
+    );
+    c.done();
+}
+
+#[test]
+fn a_history_that_cant_be_read() {
+    let mut c = testkit::checks();
+    let t = studio("history unreadable");
+    let history = t.folder.join("data").join("eq").join("history.json");
+    base::files::make_folder(&history).unwrap();
+    let opened = t.ask("eq_open", json!({}));
+    c.check(
+        "opening: a History that can't be read opens Make an EQ all the same, with History empty (as 1.7.17)",
+        opened.as_ref().is_ok_and(|o| o["history"] == json!([]) && o["state"]["inputs"]["targets"].is_array()),
+        &opened,
+    );
+    let said = format!("[Errno 13] Permission denied: {}", base::words::repr(&history.to_string_lossy()));
+    let listed = t.ask("hist_list", json!({}));
+    let added = t.ask("hist_add", json!({ "entry": { "key": "k-1", "filters": filters() } }));
+    c.check(
+        "History: one that can't be read is said in Python's words, naming the file",
+        listed.as_ref().err() == Some(&said) && added.as_ref().err() == Some(&said),
+        &(listed, added),
+    );
+    let entry = json!({ "key": "copy-1", "filters": filters(), "device": "IEM", "saved": true });
+    let copied = t.ask("eq_copy", json!({ "filters": filters(), "preamp": -3, "entry": entry }));
+    let apo = "Preamp: -3.0 dB\r\nFilter 1: ON PK Fc 1000 Hz Gain -2.0 dB Q 1.000\r\n";
+    let refused =
+        t.ask("eq_copy", json!({ "filters": [filters()[0].clone()], "preamp": -3, "entry": { "filters": "x" } }));
+    c.check(
+        "copy: the text is copied when History can't keep it, and History's words come with the answer",
+        copied.as_ref().is_ok_and(|a| a["history"].is_null() && a["history_error"] == json!(said))
+            && refused.as_ref().is_ok_and(|a| a["history"].is_null() && a["history_error"] == "EQ has no name")
+            && t.clipboard.text().as_deref() == Some(apo),
+        &(copied, refused, t.clipboard.text()),
+    );
+    c.done();
+}
+
+#[test]
+fn the_curves_and_a_run_that_cant_be_made() {
+    let mut c = testkit::checks();
+    let t = studio("curves refused");
+    let s = t.must("eq_state", json!({}))["settings"].clone();
+    let mut high = common::small(s.clone());
+    high["scoring"]["band_hz"] = json!([19900, 19950]);
+    let curves = t.must("eq_curves", json!({ "settings": high }));
+    let no_mode = t.ask("run_start", json!({ "settings": high }));
+    let started = t.must("run_start", json!({ "mode": "best_fit", "settings": high }));
+    let ended = t.ended(&started["id"], testkit::seconds(30.0));
+    let state = t.must("run_state", json!({}));
+    c.check(
+        "curves: a fit range between two points of the curves is said on the graph and by Calculate in the same \
+         words, which a run ends with (BE-CURV-04, BE-RUN-06); a run without its method is refused (BE-RUN-01)",
+        curves["band_problem"]
+            == "Frequency range (19900–19950 Hz) is too narrow and needs at least 2 curve points. Widen the range."
+            && curves["no_eq_rms"].is_null()
+            && no_mode.as_ref().err().map(String::as_str) == Some("Missing EQ method")
+            && ended.as_ref().is_some_and(|e| e["status"] == "error" && e["message"] == curves["band_problem"])
+            && state["status"] == "error"
+            && state["message"] == curves["band_problem"],
+        &(&curves["band_problem"], &no_mode, &ended),
+    );
+    let m = t.folder.join("Measurements");
+    let mut absurd = String::new();
+    for k in 0..40 {
+        absurd.push_str(&format!("{} 1e308\n", 20 * (k + 1)));
+    }
+    base::files::write_atomic(&m.join("Absurd.txt"), absurd.as_bytes()).unwrap();
+    base::files::write_atomic(&m.join("Huge.txt"), &vec![b'1'; 20_000_001]).unwrap();
+    let only = |name: &str| {
+        let mut one = s.clone();
+        let names = t.must("eq_state", json!({}))["inputs"]["measurements"].clone();
+        one["files"]["excluded"] =
+            J::Array(names.as_array().into_iter().flatten().map(|r| r["name"].clone()).filter(|n| n != name).collect());
+        t.ask("eq_curves", json!({ "settings": one }))
+    };
+    let (absurd, huge) = (only("Absurd.txt"), only("Huge.txt"));
+    c.check(
+        "curves: a file whose values overflow is invalid measurement data (BE-CURV-05); one over 20 MB is refused by \
+         its size (BE-CURV-06)",
+        absurd.as_ref().err().map(String::as_str)
+            == Some("Invalid measurement data. Check that the file contains valid frequency/dB pairs.")
+            && huge
+                .as_ref()
+                .is_err_and(|e| e.contains("the file is larger than 20 MB, so it isn't a curve or an EQ file")),
+        &(&absurd, &huge),
+    );
+    c.done();
+}
+
+/// This PC's rows of the app's own files (their paths).
+fn in_app(t: &common::Test) -> Vec<String> {
+    t.studio.library.items().iter().filter(|g| g.in_app).flat_map(|g| g.files.clone()).collect()
+}
+
+#[test]
+fn this_pc_s_list_follows_your_files() {
+    let mut c = testkit::checks();
+    let t = studio("this pc follows");
+    let s = t.must("eq_state", json!({}))["settings"].clone();
+    let picked = t.folder.join("Followed IEM.txt");
+    base::files::write_atomic(&picked, curve().as_bytes()).unwrap();
+    let added =
+        t.must("files_add", json!({ "kind": "measurement", "paths": [picked.to_string_lossy()], "settings": s }));
+    let as_measurement = t.folder.join("Measurements").join("Followed IEM.txt").to_string_lossy().into_owned();
+    let after_add = in_app(&t);
+    let moved = t.must(
+        "files_move",
+        json!({ "kind": "measurement", "name": "Followed IEM.txt", "settings": added["settings"] }),
+    );
+    let as_target = t.folder.join("Targets").join("Followed IEM.txt").to_string_lossy().into_owned();
+    let after_move = in_app(&t);
+    t.must("files_remove", json!({ "kind": "target", "name": "Followed IEM.txt", "settings": moved["settings"] }));
+    let after_remove = in_app(&t);
+    c.check(
+        "This PC: its list has an add, a move and a delete of your files at once (BE-FILE-15)",
+        after_add.contains(&as_measurement)
+            && !after_move.contains(&as_measurement)
+            && after_move.contains(&as_target)
+            && !after_remove.contains(&as_target)
+            && !after_remove.is_empty(),
+        &(after_add, after_move, after_remove),
+    );
+    c.done();
+}
+
+#[test]
+fn a_database_entry_used_is_recorded_with_its_database() {
+    let mut c = testkit::checks();
+    let t = studio("database use");
+    let s = t.must("eq_state", json!({}))["settings"].clone();
+    let lists = &t.studio.lists;
+    lists.refresh_now(&lists.sites_for(&s_value(&s)), false);
+    let entry = lists
+        .items()
+        .iter()
+        .find(|e| {
+            e.kind == "measurement"
+                && e.link.as_deref().is_none_or(str::is_empty)
+                && lists.find_site(&e.site_url).is_some()
+        })
+        .cloned();
+    let Some(e) = entry else {
+        c.check("use: the small lists have an entry to download", false, &lists.items().len());
+        return c.done();
+    };
+    lists.net().set_offline(false);
+    // (the stand-in internet first answers nothing, which names the files' addresses; then each is a curve)
+    let unserved = t.ask("files_use", json!({ "src": "db", "id": e.id, "settings": s }));
+    for url in t.web.asked() {
+        t.web.page(&url, &curve());
+    }
+    let used = t.must("files_use", json!({ "src": "db", "id": e.id, "settings": s }));
+    let record = t.studio.store.sources.read();
+    let names: Vec<String> =
+        used["names"].as_array().into_iter().flatten().filter_map(|n| n.as_str()).map(str::to_owned).collect();
+    let expected = base::pyjson::Value::Dict(
+        [("site_url", &e.site_url), ("site", &e.site), ("sub", &e.sub), ("name", &e.name)]
+            .into_iter()
+            .map(|(k, v)| (k.to_owned(), base::pyjson::Value::from(v.as_str())))
+            .collect(),
+    );
+    c.check(
+        "use: a database entry used is downloaded, put in use and recorded with the database it came from (its site, \
+         its address, its group and its name: BE-FILE-13)",
+        unserved.is_err()
+            && !names.is_empty()
+            && names.iter().all(|n| record.get(n) == Some(&expected))
+            && used["created"] == used["names"],
+        &(&unserved, &used["names"], &record),
+    );
+    c.done();
+}
+
+#[test]
+fn the_guide_s_example_as_1_7_17_worked_it_out() {
+    let mut c = testkit::checks();
+    let t = studio("guide example");
+    let fx = common::fx();
+    let mut s = fx["state"]["settings"].clone();
+    s["performance"]["cores"] = json!(2);
+    t.must("eq_curves", json!({ "settings": s }));
+    let example = t.must("eq_example_filters", json!({ "settings": s }));
+    let d = common::differ("example_filters", &example, &fx["example_filters"], 1e-6);
+    c.check(
+        "the Guide's example result: the filters 1.7.17 worked out from the same curves (guide_demos.demo_filters, \
+         GH-D21)",
+        d.is_empty(),
+        &(d, &example),
+    );
+    c.done();
+}
+
+#[test]
+fn autoeq_local_s_files_brought_over_once() {
+    let mut c = testkit::checks();
+    let t = common::studio_from("bring over", Some("AutoEQ Studio"), true);
+    let local = t.folder.join("AutoEQ Local");
+    for (file, text) in [
+        (local.join("data").join("settings.json"), "{}".to_owned()),
+        (local.join("inputs").join("measurement").join("Brought IEM L.txt"), curve()),
+        (local.join("inputs").join("target").join("Brought target.txt"), curve()),
+    ] {
+        base::files::make_folder(file.parent().unwrap()).unwrap();
+        base::files::write_atomic(&file, text.as_bytes()).unwrap();
+    }
+    let opened = t.must("eq_open", json!({}));
+    let again = t.must("eq_open", json!({}));
+    c.check(
+        "opening: AutoEQ Local's files are brought over once and said on the status line (BE-OPEN-02)",
+        opened["notices"]["imported"] == store::bring_over::imported_words(3)
+            && t.folder.join("Measurements").join("Brought IEM L.txt").is_file()
+            && t.folder.join("Targets").join("Brought target.txt").is_file()
+            && again["notices"]["imported"].is_null(),
+        &(&opened["notices"], &again["notices"]),
+    );
+    c.done();
+}
+
+#[test]
+fn a_new_copy_gets_the_first_start_s_samples() {
+    let mut c = testkit::checks();
+    let t = common::studio_from("first start", Some("AutoEQ Studio"), false);
+    let seed = t.folder.join("AutoEQ Studio").join("first-start");
+    for file in [seed.join("Targets").join("Sample target.txt"), seed.join("Measurements").join("Sample IEM L.txt")] {
+        base::files::make_folder(file.parent().unwrap()).unwrap();
+        base::files::write_atomic(&file, curve().as_bytes()).unwrap();
+    }
+    let opened = t.must("eq_open", json!({}));
+    c.check(
+        "opening: a new copy gets the sample IEM and target from the program's first-start folder (BE-OPEN-03)",
+        opened["state"]["inputs"]["targets"] == json!(["Sample target.txt"])
+            && opened["state"]["inputs"]["measurements"][0]["name"] == "Sample IEM L.txt"
+            && seed.join("Targets").join("Sample target.txt").is_file(),
+        &opened["state"]["inputs"],
     );
     c.done();
 }
