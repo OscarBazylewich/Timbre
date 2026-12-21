@@ -559,7 +559,9 @@ impl Switcher {
 
     /// A profile on a device's list: at its end, switched on when `switch_on` (or when it's the device's only one and
     /// none is on); `at` (Undo after taking it off): back in its place, on only if it was, and the EQ the device had
-    /// last again if it was (`last`: the on/off hotkey's way back), so the device is exactly as it was.
+    /// last again if it was (`last`: the on/off hotkey's way back), so the device is exactly as it was. A profile
+    /// switched on ends the device's EQ off for now, as choosing an EQ does (the owner, 2026-12-21: 1.7.17 kept it off
+    /// until the on/off hotkey).
     pub fn add_to_device(
         &mut self,
         key: &str,
@@ -585,11 +587,15 @@ impl Switcher {
         }
         let only = ids.len() == 1;
         let none_on = d.get("active").is_none_or(Value::is_null);
-        if switch_on || (at.is_none() && none_on && only) {
+        let switched_on = switch_on || (at.is_none() && none_on && only);
+        if switched_on {
             d.insert("active".to_owned(), id.clone());
         }
         if last {
             d.insert("last".to_owned(), id);
+        }
+        if switched_on {
+            self.clear_compare(key);
         }
         self.save()?;
         self.apply(false);

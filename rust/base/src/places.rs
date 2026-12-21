@@ -6,10 +6,12 @@
 //! - Installed (installed.txt beside the program): settings, History and the log in %APPDATA%\AutoEQ Studio; what can
 //!   be fetched again (downloads, caches) in %LOCALAPPDATA%\AutoEQ Studio. Run from its folder: data\ and downloads\
 //!   in that folder. The test build (test-build.txt) has "AutoEQ Studio (test)" folders of its own.
+//! - Windows' Fonts folder (%WINDIR%\Fonts): the tracer's drawn numbers read their fonts there, read only.
 //! - The tests' stand-ins: AUTOEQSTUDIO_ROOT (your files' folder, and data\ in it), AUTOEQSTUDIO_DATA (the data
 //!   folder, your files in its files\), AUTOEQSTUDIO_DOCUMENTS and AUTOEQSTUDIO_DOWNLOADS (Windows' folders, whose own
 //!   answers ignore a stand-in home), AUTOEQSTUDIO_APO_CONFIG and AUTOEQSTUDIO_APO_INSTALL (Equalizer APO's folders)
-//!   and AUTOEQSTUDIO_OLD_SETTINGS (EQ Switcher's settings). An empty variable counts as not set.
+//!   and AUTOEQSTUDIO_OLD_SETTINGS (EQ Switcher's settings); a test gives its own WINDIR. An empty variable counts as
+//!   not set.
 //!
 //! Worked out once, at start (`Places::locate`): a folder for your files chosen later counts after the restart that
 //! Settings makes. Paths are joined as Python's os.path did, character for character (a folder given with a "\" at
@@ -51,6 +53,7 @@ pub const VARS: &[&str] = &[
     "TMPDIR",
     "TEMP",
     "TMP",
+    "WINDIR",
 ];
 
 /// The variables the places are worked out from: a copy taken once (from this process at start, or made by a test,
@@ -178,6 +181,8 @@ pub struct Places {
     pub eq_switcher_settings: PathBuf,
     /// The folder for the app's temporary files (TMPDIR, TEMP, TMP, as Python's tempfile looks).
     pub temp: PathBuf,
+    /// Windows' Fonts folder (%WINDIR%\Fonts), read only; none without WINDIR.
+    pub fonts: Option<PathBuf>,
     /// The one-copy channel: "AutoEQStudio-<user>", and "-test<crc32>" for a test copy or the test build, so
     /// nothing a test starts can reach the copy you run.
     pub channel: String,
@@ -277,6 +282,7 @@ impl Places {
             data: PathBuf::from(data),
             local: local.map(PathBuf::from),
             temp,
+            fonts: env.get("WINDIR").map(|w| PathBuf::from(ntpath::join(w, "Fonts"))),
             channel,
             mutex,
             env: env.clone(),

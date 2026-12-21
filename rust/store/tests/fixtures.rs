@@ -771,6 +771,11 @@ fn a_read_only_file_as_recorded() {
         let took = started.elapsed();
         let recorded = step.get("result").unwrap();
         let fine = match (&ours, recorded.get("words").and_then(Value::as_str)) {
+            // (the owner, 2026-12-21: Delete says so in plain words; 1.7.17's refusal, as recorded, said Windows')
+            (Err(StoreError::Words(w)), Some(_)) if op == "remove" => {
+                delete = Some((w.clone(), took));
+                recorded.get("error").and_then(Value::as_str) == Some("PermissionError")
+            }
             (Err(e @ StoreError::Io(io)), Some(words)) => {
                 if op == "remove" {
                     delete = Some((worded(e, &top), took));
@@ -808,13 +813,12 @@ fn a_read_only_file_as_recorded() {
         problems.is_empty(),
         &problems,
     );
-    // (the file is tried 11 times, 0.1 s apart, before its words are said)
+    // (1.7.17 tried the file 11 times, 0.1 s apart, then said "[WinError 5] Access is denied: '<file>'")
     c.check(
-        "inputs: Delete of a read-only file says 1.7.17's words after a second of tries: \"[WinError 5] Access is \
-         denied: '<file>'\"",
+        "inputs: Delete of a read-only file says so in plain words, without a second of tries: \"Couldn't delete \
+         <name>: the file is read-only.\" (the owner, 2026-12-21)",
         delete.as_ref().is_some_and(|(words, took)| {
-            words == "[WinError 5] Access is denied: '{top}\\\\Measurements\\\\RO L.txt'"
-                && *took >= Duration::from_millis(1000)
+            words == "Couldn't delete RO L.txt: the file is read-only." && *took < Duration::from_millis(1000)
         }),
         &delete,
     );

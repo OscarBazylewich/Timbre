@@ -10,7 +10,7 @@ use std::sync::LazyLock;
 
 use base::files;
 use base::pyjson::{Dict, Value};
-use base::words;
+use base::words::{self, SPACE_CLASS as S};
 use eqtext::{NotAnEqFile, Summary};
 use regex::Regex;
 use serde::Serialize;
@@ -89,7 +89,7 @@ pub fn read_eq(path: &Path) -> Result<(Vec<u8>, Summary), Error> {
 
 /// A name with the number of a second name of the same words at its end ("EarPods (2)").
 static NUMBERED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?s)^(.*[^\s\x1C-\x1F])( \(\d+\))$").expect("a valid pattern"));
+    LazyLock::new(|| Regex::new(&format!(r"(?s)^(.*[^{S}])( \(\d+\))$")).expect("a valid pattern"));
 
 /// What a cut name may not end in: "…A (" of "…A (2)", a dash or a comma left alone.
 const CUT_END: &[char] = &[' ', '.', '-', ',', '(', '['];

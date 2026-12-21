@@ -521,6 +521,7 @@ pub fn run(o: &Options) -> i32 {
     }
     let mut chosen = every.clone();
     let mut page_since = None;
+    let mut described = None;
     if let Some(reference) = &o.since {
         let changes = match changes::since(&root, reference) {
             Ok(c) => c,
@@ -534,13 +535,11 @@ pub fn run(o: &Options) -> i32 {
             return 0;
         }
         let choice = chooser::choose(&changes, &ws);
-        for line in chooser::describe(&choice, &ws, reference) {
-            println!("{line}");
-        }
         chosen = choice.chosen(&ws);
         if choice.everything.is_empty() {
             page_since = Some(reference.clone());
         }
+        described = Some((choice, reference));
     }
     if !o.only.is_empty() {
         chosen.retain(|p| o.only.contains(p));
@@ -561,10 +560,16 @@ pub fn run(o: &Options) -> i32 {
         left_out.e2e = would_run(E2E);
         chosen.retain(|p| p != LAYOUT && p != E2E);
     }
+    // (said once the options have had their say: the parts counted are the ones that run)
+    if let Some((choice, reference)) = &described {
+        for line in chooser::describe_run(choice, &ws, reference, &chosen) {
+            println!("{line}");
+        }
+    }
     let full = o.since.is_none() && o.only.is_empty() && !o.bench;
     let plan = Plan { parts: chosen, left_out, full, page_since };
     if o.list {
-        if o.since.is_none() || !o.only.is_empty() {
+        if o.since.is_none() {
             let parts = if plan.parts.is_empty() { "none".to_owned() } else { plan.parts.join(", ") };
             println!("Parts to run: {parts}");
         }

@@ -15,8 +15,9 @@
 //! What it plays (1.7.17's rules): every version through its own filters all the time, so a switch is instant and
 //! fades over one block; a version whose filters change crossfades from its old filters to its new ones over one
 //! block (with its filters' state when it has as many); Same level puts every version at the same loudness (eqtext's
-//! measure: A-weighted pink noise), then one shared cut so none can clip, and without it each version is turned down
-//! by its own highest boost; the volume (-60 to 0 dB) comes last and glides over one block.
+//! measure: A-weighted pink noise, of the filters the card plays: the owner, 2026-12-21), then one shared cut so none
+//! can clip, and without it each version is turned down by its own highest boost; the volume (-60 to 0 dB) comes last
+//! and glides over one block.
 
 mod filters;
 mod render;
@@ -278,7 +279,7 @@ impl Engine {
                         filters: v.filters.clone(),
                         generation: self.generation,
                         sections: sections(&v.filters, self.rate),
-                        levels: listen_levels(&v.filters, self.rate),
+                        levels: listen_levels(&filters::heard(&v.filters, self.rate), self.rate),
                         gain_db: 0.0,
                     }
                 }

@@ -873,3 +873,16 @@ fn the_bench_tests() {
         &(bench, timed, refused),
     );
 }
+
+#[test]
+fn help_says_how_the_bench_tests_run() {
+    let mut c = checks();
+    let usage = cli::USAGE.split_whitespace().collect::<Vec<_>>().join(" ");
+    c.check(
+        "runner: --help says how --bench runs the bench tests: one program and one test at a time, every processor a \
+         worker",
+        usage.contains("--bench only the bench tests")
+            && usage.contains("one program and one test at a time with every processor as a worker"),
+        &usage,
+    );
+}

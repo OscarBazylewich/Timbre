@@ -51,10 +51,6 @@ impl std::fmt::Display for ListError {
     }
 }
 
-/// Python's \s in a pattern of text (str.isspace): Unicode's white space and the separators \x1c to \x1f, which
-/// Rust's \s leaves out.
-pub(crate) const S: &str = r"[\s\x1C-\x1F]";
-
 /// Whether Python counts a value as true: not None, False, 0, 0.0, "", [] or {}.
 pub(crate) fn truthy(v: &Value) -> bool {
     match v {

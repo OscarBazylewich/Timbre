@@ -1,8 +1,9 @@
 //! The on/off hotkey's "EQ off for now, to compare", on a stand-in APO folder in each test's own folder: level-matched,
 //! a pre-amp alone turned down to the EQ's loudness (in APO's file for that device); back on; truly off when "Match
-//! loudness when EQ is off" is off; never saved; ended by choosing an EQ for the device and by quitting; with no EQ
-//! on, the one the device had last switched on (kept through a start); refused without APO's config folder. Then the
-//! words it is said in: the notices (none while no device plays) and the window's bar. Ported from
+//! loudness when EQ is off" is off; never saved; ended by choosing an EQ for the device, by switching a profile on
+//! from Devices > Add a profile (the owner's decision of 2026-12-21) and by quitting; with no EQ on, the one the device
+//! had last switched on (kept through a start); refused without APO's config folder. Then the words it is said in: the
+//! notices (none while no device plays) and the window's bar. Ported from
 //! tests\switcher\test_compare_off.py (its on/off hotkey's checks; the loudness measure's are eqtext's) and the word
 //! checks of tests\ui\test_onoff_hotkey.py.
 
@@ -178,6 +179,29 @@ fn another_choice_ends_it() {
     m.sw.set_active(EP, Some(&pid)).unwrap();
     let first = (m.sw.compare().cloned(), section(&m.sw, HEADING, true).iter().any(|l| l.contains("Mine.txt")));
     c.check("compare: choosing an EQ for the device ends it (the same one too)", first == (None, true), &first);
+}
+
+#[test]
+fn a_profile_switched_on_from_add_a_profile_ends_it() {
+    let mut c = checks();
+    let mut m = Mine::new("add a profile");
+    let mut import = |name: &str| {
+        let path =
+            put(&m.top.join(format!("{name}.txt")), b"Preamp: -2 dB\r\nFilter 1: ON PK Fc 200 Hz Gain 3 dB Q 1\r\n");
+        m.sw.import_profile(&path, Some(name)).unwrap()
+    };
+    let (other, third) = (import("Other"), import("Third"));
+    m.sw.compare_toggle(Some(EP)).unwrap();
+    m.sw.add_to_device(EP, &third, false, None, false).unwrap();
+    let added = m.sw.compare().is_some();
+    m.sw.add_to_device(EP, &other, true, None, false).unwrap();
+    let on = (m.sw.compare().cloned(), section(&m.sw, HEADING, true).iter().any(|l| l.contains("Other.txt")));
+    c.check(
+        "compare: a profile switched on from Devices > Add a profile ends it, as choosing an EQ does (the owner, \
+         2026-12-21; 1.7.17 kept the EQ off until the hotkey); one added without switching it on leaves it",
+        added && on == (None, true),
+        &(added, on),
+    );
 }
 
 #[test]

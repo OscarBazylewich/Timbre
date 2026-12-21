@@ -27,8 +27,8 @@ use std::sync::LazyLock;
 use std::time::SystemTime;
 
 use base::files::{self, Encoding, Errors, Newline, TextOptions};
-use base::words;
-use eqtext::py::{S, ci, splitlines};
+use base::words::{self, SPACE_CLASS as S};
+use eqtext::py::{ci, splitlines};
 use regex::Regex;
 
 use crate::py::{self, Call, worded};
@@ -57,12 +57,18 @@ pub(crate) const RESERVED: &[&str] = &[
 
 /// AutoEQ Studio's line in config.txt, in any case, with \ or /, with spaces around the colon and at the ends.
 static OURS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r"^{S}*{}{S}*:{S}*{}[\\/]{}{S}*$", ci("Include"), ci("AutoEQ Studio"), ci("switcher.txt")))
-        .expect("a valid pattern")
+    Regex::new(&format!(
+        r"^[{S}]*{}[{S}]*:[{S}]*{}[\\/]{}[{S}]*$",
+        ci("Include"),
+        ci("AutoEQ Studio"),
+        ci("switcher.txt")
+    ))
+    .expect("a valid pattern")
 });
 /// An Include, on or off: "# Include: x.txt", and "# (EQ Switcher) Include: x.txt" (a line another app turned off).
 static INCLUDE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r"^{S}*#*{S}*(?:\([^)]*\){S}*)?{}{S}*:{S}*(.+?){S}*$", ci("Include"))).expect("a valid pattern")
+    Regex::new(&format!(r"^[{S}]*#*[{S}]*(?:\([^)]*\)[{S}]*)?{}[{S}]*:[{S}]*(.+?)[{S}]*$", ci("Include")))
+        .expect("a valid pattern")
 });
 static DEVICE_ID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\{?[0-9A-Za-z][0-9A-Za-z.\-]{0,100}\}?$").expect("a valid pattern"));

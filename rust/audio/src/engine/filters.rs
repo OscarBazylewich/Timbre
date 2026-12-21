@@ -23,9 +23,20 @@ pub fn sections(filters: &[EqFilter], rate: f64) -> Vec<Section> {
     filters.iter().filter_map(|f| section(f, rate)).collect()
 }
 
-fn section(f: &EqFilter, rate: f64) -> Option<Section> {
+/// The filters the card plays at this rate, the ones `sections` keeps: Same level measures these only (the owner,
+/// 2026-12-21: 1.7.17 also counted a filter at or above 49 % of the rate, which a card slower than about 41 kHz
+/// doesn't play).
+pub fn heard(filters: &[EqFilter], rate: f64) -> Vec<EqFilter> {
+    filters.iter().filter(|f| plays(f, rate)).cloned().collect()
+}
+
+fn plays(f: &EqFilter, rate: f64) -> bool {
     let left_out = !f.enabled || f.freq == 0.0 || f.q == 0.0 || f.freq.is_nan() || f.freq >= rate * 0.49;
-    if left_out || !matches!(f.kind.as_str(), "PK" | "LSQ" | "HSQ") || f.q.is_nan() || f.gain.is_nan() {
+    !left_out && matches!(f.kind.as_str(), "PK" | "LSQ" | "HSQ") && !f.q.is_nan() && !f.gain.is_nan()
+}
+
+fn section(f: &EqFilter, rate: f64) -> Option<Section> {
+    if !plays(f, rate) {
         return None;
     }
     if f.gain == 0.0 {

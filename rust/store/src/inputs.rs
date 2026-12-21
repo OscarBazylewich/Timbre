@@ -471,10 +471,16 @@ impl Inputs {
         Ok(())
     }
 
-    /// A file removed for good (inputs.remove_file); nothing when it isn't there.
+    /// A file removed for good (inputs.remove_file); nothing when it isn't there. A read-only one is refused at once
+    /// in plain words, "Couldn't delete <name>: the file is read-only." (the owner, 2026-12-21: 1.7.17 tried it for a
+    /// second, then said Windows' "[WinError 5] Access is denied: '<file>'").
     pub fn remove_file(&self, kind: Kind, name: &str) -> Result<(), StoreError> {
-        let path = self.folder(kind).join(plain_name(name)?);
+        let name = plain_name(name)?;
+        let path = self.folder(kind).join(name);
         if path.is_file() {
+            if std::fs::metadata(&path).is_ok_and(|m| m.permissions().readonly()) {
+                return Err(StoreError::words(format!("Couldn't delete {name}: the file is read-only.")));
+            }
             in_use_retry(|| files::remove_file(&path))?;
         }
         Ok(())

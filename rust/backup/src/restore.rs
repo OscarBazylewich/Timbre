@@ -2,15 +2,15 @@
 //!
 //! A backup may come from anywhere (made by hand or by another program), so nothing is written before every file of it
 //! is read and checked, and its place on this PC with it: that some part of its path is there (its drive is connected),
-//! that no file is where one of its folders goes, that this Windows user may add to the folder it goes in, and that
-//! what is there can be replaced now (not a folder, a read-only file, or a file another program holds open as Excel
-//! holds a .csv). A place that fails is refused in the words its write gives. A restore that stopped halfway had
-//! written the copy kept before it, settings.json and the files before the one it stopped at, while the running app
-//! kept its old settings. What changes after the checks (a file opened meanwhile, a disk that fills up or is
-//! unplugged), a file name too long for the save's temporary file (about 240 to 255 characters), or a folder link whose
-//! folder is gone where a folder of the backup goes, can still stop it, as in 1.7.17. The checks take memory and time
-//! in step with the backup's size, however deep its names go (1.7.17's check for a name that is a file and a folder too
-//! grew with the square of a name's depth).
+//! that no file, and no folder link (a junction) whose folder is gone, is where one of its folders goes, that this
+//! Windows user may add to the folder it goes in, and that what is there can be replaced now (not a folder, a
+//! read-only file, or a file another program holds open as Excel holds a .csv). A place that fails is refused in the
+//! words its write gives. A restore that stopped halfway had written the copy kept before it, settings.json and the
+//! files before the one it stopped at, while the running app kept its old settings. What changes after the checks (a
+//! file opened meanwhile, a disk that fills up or is unplugged) or a file name too long for the save's temporary file
+//! (about 240 to 255 characters) can still stop it, as in 1.7.17. The checks take memory and time in step with the
+//! backup's size, however deep its names go (1.7.17's check for a name that is a file and a folder too grew with the
+//! square of a name's depth).
 //!
 //! A file over 50 MB unpacked, or files over 500 MB together, are refused whatever their headers say (a zip bomb
 //! unpacked whole ran out of memory); a name that is a file and a folder too, in any capitals, is damage. Names are
@@ -330,10 +330,10 @@ fn place_of(name: &str, yours: &Yours) -> Result<PathBuf, bool> {
 
 /// Why a file can't be written at its place on this PC, found before the first write, in the words its write gives
 /// there (1.7.17 found out only as it wrote, after the files before it): no part of its path is there (its drive isn't
-/// connected), a file is where one of its folders goes, this Windows user may not add to the folder it goes in
-/// (Equalizer APO's, when its installer didn't let every user write there), or what is at its place can't be replaced
-/// now: a folder, a read-only file, a file another program holds open as Excel holds a .csv (asked again for about a
-/// second, as the write tries again).
+/// connected), a file or a folder link whose folder is gone is where one of its folders goes, this Windows user may not
+/// add to the folder it goes in (Equalizer APO's, when its installer didn't let every user write there), or what is at
+/// its place can't be replaced now: a folder, a read-only file, a file another program holds open as Excel holds a
+/// .csv (asked again for about a second, as the write tries again).
 fn blocked(dest: &Path) -> Option<Error> {
     let refused = |e: io::Error, path: &Path| Some(Error::Io(worded(Call::Windows, path)(e)));
     let folder = dest.parent()?;
@@ -342,6 +342,11 @@ fn blocked(dest: &Path) -> Option<Error> {
     let mut there = None;
     for part in folder.ancestors().filter(|a| !a.as_os_str().is_empty()).collect::<Vec<_>>().into_iter().rev() {
         if !part.exists() {
+            // (something is there all the same: a folder link (a junction) whose folder is gone. No folder can be made
+            // in its place: making the folders gives ERROR_ALREADY_EXISTS, as for a file where a folder goes)
+            if std::fs::symlink_metadata(part).is_ok() {
+                return refused(io::Error::from_raw_os_error(183), folder);
+            }
             break;
         }
         there = Some(part);

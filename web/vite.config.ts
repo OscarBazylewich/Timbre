@@ -4,6 +4,9 @@ import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { svelteTesting } from "@testing-library/svelte/vite";
 import { playwright } from "@vitest/browser-playwright";
 
+// The variables of the process that runs the tests (this file runs in Node; the page's types know no `process`).
+const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env ?? {};
+
 // The layout tests' own commands, run by Playwright beside the page: Windows' app mode and its contrast themes
 // stood in for by the engine's media emulation (Windows' own settings are never changed).
 const colorScheme: BrowserCommand<["light" | "dark"]> = async (ctx, scheme) => {
@@ -33,6 +36,10 @@ const pointerAway: BrowserCommand<[]> = async (ctx) => {
 const picture: BrowserCommand<[string]> = async (ctx, selector) => {
   return (await ctx.iframe.locator(selector).first().screenshot({ animations: "disabled" })).toString("base64");
 };
+// (one of the app's own variables of the run, AUTOEQSTUDIO_*, as Node has it: null for any other name)
+const variable: BrowserCommand<[string]> = async (_ctx, name) => {
+  return name.startsWith("AUTOEQSTUDIO_") ? (env[name] ?? null) : null;
+};
 
 export default defineConfig({
   plugins: [svelte()],
@@ -61,6 +68,9 @@ export default defineConfig({
         // (Svelte's own build for the page is the engine's: testing-library's plugin would set the resolve
         // conditions to none here)
         plugins: [svelteTesting({ resolveBrowser: false })],
+        // (the page in Edge can't read the process's variables: the timed checks get the time factor this way,
+        // tests\kit\time.ts)
+        define: { __AUTOEQSTUDIO_TIME_FACTOR__: JSON.stringify(env.AUTOEQSTUDIO_TIME_FACTOR ?? "") },
         // (bundled before the first test: found later, Vite reloads the test page and the whole run fails)
         optimizeDeps: {
           include: [
@@ -81,7 +91,16 @@ export default defineConfig({
             provider: playwright({ launchOptions: { channel: "msedge" } }),
             instances: [{ browser: "chromium" }],
             viewport: { width: 1040, height: 760 },
-            commands: { colorScheme, forcedColors, reducedMotion, holdPointer, releasePointer, pointerAway, picture },
+            commands: {
+              colorScheme,
+              forcedColors,
+              reducedMotion,
+              holdPointer,
+              releasePointer,
+              pointerAway,
+              picture,
+              variable,
+            },
             screenshotFailures: false,
           },
         },

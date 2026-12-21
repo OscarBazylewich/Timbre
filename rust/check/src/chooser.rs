@@ -180,6 +180,12 @@ pub fn choose(changes: &Changes, ws: &Workspace) -> Choice {
 /// What the chooser says before a run, and with --list: what changed, then the parts to run with their reasons (or
 /// every part, with why; or none, with why).
 pub fn describe(choice: &Choice, ws: &Workspace, since: &str) -> Vec<String> {
+    describe_run(choice, ws, since, &choice.chosen(ws))
+}
+
+/// describe's words for the parts that `run` keeps of the choice: what the options (--only, --bench, --quick) leave
+/// of it, counted and listed after them.
+pub fn describe_run(choice: &Choice, ws: &Workspace, since: &str, run: &[String]) -> Vec<String> {
     let total = all_parts(ws).len();
     let mut out = vec![format!("Changed since {since}: {}", crate::report::plural(choice.changed.len(), "file"))];
     out.extend(choice.changed.iter().map(|f| format!("  {f}")));
@@ -187,13 +193,23 @@ pub fn describe(choice: &Choice, ws: &Workspace, since: &str) -> Vec<String> {
         let shown: Vec<&str> = choice.everything.iter().take(3).map(String::as_str).collect();
         let more = choice.everything.len().saturating_sub(3);
         let more = if more > 0 { format!(" (and {more} more)") } else { String::new() };
-        out.push(format!("Every part (why: {}{more}): {}", shown.join("; "), crate::report::plural(total, "part")));
+        let parts = crate::report::plural(total, "part");
+        out.push(if run.len() == total {
+            format!("Every part (why: {}{more}): {parts}", shown.join("; "))
+        } else {
+            format!(
+                "Every part (why: {}{more}): {parts}; with these options {}: {}",
+                shown.join("; "),
+                run.len(),
+                run.join(", ")
+            )
+        });
     } else if !choice.parts.is_empty() {
-        out.push(format!("Parts to run: {} of {total}", choice.parts.len()));
-        let chosen = choice.chosen(ws);
-        let width = chosen.iter().map(|p| p.chars().count()).max().unwrap_or(0);
-        for part in &chosen {
-            out.push(format!("  {part:width$}   ({})", choice.parts[part]));
+        out.push(format!("Parts to run: {} of {total}", run.len()));
+        let width = run.iter().map(|p| p.chars().count()).max().unwrap_or(0);
+        for part in run {
+            let why = choice.parts.get(part).map_or("the chosen crates' tests", String::as_str);
+            out.push(format!("  {part:width$}   ({why})"));
         }
         out.extend(choice.none.iter().map(|n| format!("Nothing for {n}")));
     } else {

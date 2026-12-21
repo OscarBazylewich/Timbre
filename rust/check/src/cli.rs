@@ -12,8 +12,9 @@ AutoEQ Studio's checks in one command. From the rust folder:
 --quick         leave out the slow tests: Rust tests marked #[ignore = \"slow: ...\"], the page's layout tests
                 and the e2e tests (the summary says how many)
 --bench         only the bench tests, marked #[ignore = \"bench: ...\"]: measurements run on demand, which other
-                runs leave out (their summary says how many); one test at a time with every processor as a worker
-                (RUST_TEST_THREADS and AUTOEQSTUDIO_MAX_WORKERS, unless set), no time limit unless --timeout
+                runs leave out (their summary says how many); one program and one test at a time with every
+                processor as a worker (RUST_TEST_THREADS and AUTOEQSTUDIO_MAX_WORKERS, unless set), no time limit
+                unless --timeout
 --since REF     only the parts that the changes since this branch left REF need, committed or not (e.g. main)
 --only PARTS    only these parts, by name: fmt, build, clippy, a crate's name, svelte-check, page, layout, e2e
                 (several: --only base,rules)

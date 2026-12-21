@@ -286,6 +286,17 @@ fn an_old_mark_stays_when_only_the_copies_on_this_pc_are_used() {
 }
 
 #[test]
+fn an_old_mark_stays_when_the_site_answers_only_a_failure() {
+    let mut c = checks();
+    check_group(
+        &mut c,
+        "old mark, a copy and a failure",
+        "list only: a mark 8 days old stays when a download takes one channel from a whole copy on this PC and the \
+         site answers HTTP 404 for the other, as 1.7.17 keeps it (the copy's channel is the download)",
+    );
+}
+
+#[test]
 fn a_whole_curve_is_32_points() {
     let mut c = checks();
     check_group(

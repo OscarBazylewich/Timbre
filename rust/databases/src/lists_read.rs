@@ -9,12 +9,13 @@
 use std::sync::LazyLock;
 
 use base::pyjson::{Dict, Style, Value};
+use base::words::SPACE_CLASS as S;
 use net::{Limits, Net, url};
 use regex::Regex;
 
 use crate::lists_only::entry_link;
 use crate::lists_py::{
-    ListError, S, after_prefix, captures_at_word, ci, digits_value, is_alnum, is_alpha, is_space, is_word, json_loads,
+    ListError, after_prefix, captures_at_word, ci, digits_value, is_alnum, is_alpha, is_space, is_word, json_loads,
     py_str, text, truthy, type_name,
 };
 use crate::lists_sites::Site;
@@ -98,7 +99,7 @@ pub fn bracketed(src: &str, i: usize) -> Result<&str, ListError> {
 /// A plain JavaScript array or object (keys quoted or bare, strings in ' " or `, comments, commas before a closing
 /// bracket) as JSON text.
 pub fn js_literal_to_json(src: &str) -> String {
-    static TRAILING_COMMA: LazyLock<Regex> = LazyLock::new(|| re(&format!(r",({S}*[\]}}])")));
+    static TRAILING_COMMA: LazyLock<Regex> = LazyLock::new(|| re(&format!(r",([{S}]*[\]}}])")));
     let b = src.as_bytes();
     let n = b.len();
     let mut out = String::with_capacity(n + 16);
@@ -245,7 +246,7 @@ fn fetch_page(net: &Net, page_url: &str) -> Result<(String, String), ListError> 
     static CONFIG_SCRIPT: LazyLock<Regex> = LazyLock::new(|| re(r#"src=["'][^"']*config[^/"']*\.js"#));
     static REFRESH: LazyLock<Regex> = LazyLock::new(|| re(&format!(r#"{}["']?{}"#, ci("http-equiv="), ci("refresh"))));
     static TO: LazyLock<Regex> =
-        LazyLock::new(|| re(&format!(r#"{}["']?{S}*\d*{S}*;?{S}*{}([^"'>\s\x1C-\x1F]+)"#, ci("content="), ci("url="))));
+        LazyLock::new(|| re(&format!(r#"{}["']?[{S}]*\d*[{S}]*;?[{S}]*{}([^"'>{S}]+)"#, ci("content="), ci("url="))));
     let page = net.get(page_url, &Limits::default())?;
     let (mut html, mut fin) = (page.text, page.url);
     for _ in 0..3 {
@@ -273,13 +274,13 @@ fn quoted_after(cfg: &str, pattern: &Regex) -> Option<String> {
 pub fn graph_config(net: &Net, page_url: &str) -> Result<Value, ListError> {
     static SRC: LazyLock<Regex> = LazyLock::new(|| re(r#"src=["']([^"']+)["']"#));
     static CONFIG_JS: LazyLock<Regex> = LazyLock::new(|| re(r"config[^/]*\.js"));
-    static CONFIG_OBJECT: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"CONFIG{S}*={S}*\{{")));
-    static DIR_SET: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"DIR{S}*=")));
-    static DIR: LazyLock<Regex> = LazyLock::new(|| re(&format!(r#"DIR{S}*={S}*["']([^"']*)["']"#)));
-    static BOOK: LazyLock<Regex> = LazyLock::new(|| re(&format!(r#"PHONE_BOOK{S}*={S}*["']([^"']*)["']"#)));
-    static SAMPLES: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"num_samples{S}*={S}*(\d{{1,30}})")));
-    static CHANNELS: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"default_channels{S}*={S}*\[")));
-    static TARGETS: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"targets{S}*={S}*\[")));
+    static CONFIG_OBJECT: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"CONFIG[{S}]*=[{S}]*\{{")));
+    static DIR_SET: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"DIR[{S}]*=")));
+    static DIR: LazyLock<Regex> = LazyLock::new(|| re(&format!(r#"DIR[{S}]*=[{S}]*["']([^"']*)["']"#)));
+    static BOOK: LazyLock<Regex> = LazyLock::new(|| re(&format!(r#"PHONE_BOOK[{S}]*=[{S}]*["']([^"']*)["']"#)));
+    static SAMPLES: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"num_samples[{S}]*=[{S}]*(\d{{1,30}})")));
+    static CHANNELS: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"default_channels[{S}]*=[{S}]*\[")));
+    static TARGETS: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"targets[{S}]*=[{S}]*\[")));
     static QUOTED: LazyLock<Regex> = LazyLock::new(|| re(r#"["']([^"']+)["']"#));
     let (html, fin) = fetch_page(net, page_url)?;
     let scripts: Vec<String> = script_tags(&html)
@@ -336,10 +337,10 @@ pub fn graph_config(net: &Net, page_url: &str) -> Result<Value, ListError> {
 /// PHONE_BOOK}, TARGET_MANIFEST: [...] or {default: [...]}}`; measurements "<file> L.txt" in their own folder,
 /// targets "<name> Target.txt" in theirs.
 fn modern_config(cfg: &str, fin: &str) -> Result<Value, ListError> {
-    static MANIFEST: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"TARGET_MANIFEST{S}*:{S}*([\[{{])")));
-    static DEFAULT: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"default{S}*:{S}*\[")));
+    static MANIFEST: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"TARGET_MANIFEST[{S}]*:[{S}]*([\[{{])")));
+    static DEFAULT: LazyLock<Regex> = LazyLock::new(|| re(&format!(r"default[{S}]*:[{S}]*\[")));
     let val = |key: &str, default: &str| {
-        let pattern = re(&format!(r#"{key}{S}*:{S}*["']([^"']*)["']"#));
+        let pattern = re(&format!(r#"{key}[{S}]*:[{S}]*["']([^"']*)["']"#));
         quoted_after(cfg, &pattern).unwrap_or_else(|| default.to_owned())
     };
     let folder = |key: &str, default: &str| url::join(fin, &format!("{}/", val(key, default).trim_end_matches('/')));

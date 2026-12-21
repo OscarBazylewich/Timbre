@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::SystemTime;
 
-use eqtext::py::{S, splitlines};
+use base::words::SPACE_CLASS as S;
+use eqtext::py::splitlines;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -53,14 +54,14 @@ const NOT_ON_DEVICE: &str = "Equalizer APO isn't installed on this device, so EQ
                              Configurator, then restart Windows.";
 
 static LOADED: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!("Loading configuration from (.+?){S}*$")).expect("a valid pattern"));
+    LazyLock::new(|| Regex::new(&format!("Loading configuration from (.+?)[{S}]*$")).expect("a valid pattern"));
 static MATCHED: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"Matching pattern "(.*?)" with device"#).expect("a valid pattern"));
 /// A name in “ ” within an answer (a profile's name, kept whole on the line).
 static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new("“[^”]*”").expect("a valid pattern"));
 /// A closing "(…)" remark, with a period after it.
 static REMARK: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"{S}*\([^()]*\)\.?$")).expect("a valid pattern"));
+    LazyLock::new(|| Regex::new(&format!(r"[{S}]*\([^()]*\)\.?$")).expect("a valid pattern"));
 
 /// Benchmark's -v lines read: the files loaded, the sections matched.
 pub fn parse(out: &str) -> Found {
