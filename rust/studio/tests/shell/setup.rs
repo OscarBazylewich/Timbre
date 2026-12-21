@@ -211,6 +211,101 @@ fn set_up_leaves_config_txt_while_nothing_takes_its_eqs_place() {
 }
 
 #[test]
+fn set_up_opened_while_another_program_holds_the_enabled_eq_file() {
+    let mut c = testkit::checks();
+    let setup = || Setup { linked: false, ..Setup::default() };
+    let hold = |k: &Kit| base::files::open_exclusive(&k.conf.join("EarPods.txt")).unwrap();
+    let config = |k: &Kit| std::fs::read(k.conf.join("config.txt")).unwrap();
+    let why = |w: &str| w.starts_with("EarPods.txt: [Errno 13] Permission denied: ");
+
+    let k = kit_with("setup opened held", setup());
+    let was = config(&k);
+    let held = hold(&k);
+    let i = info(&k);
+    let args = json!({ "files": files(&i), "turn_off": true });
+    let refused = k.ask("apo_add", args.clone());
+    let (_, here, on, line) = now(&k);
+    c.check(
+        "set up: opened while another program holds the EQ file that is on, it doesn't say that the file becomes the \
+         device's EQ, and Add to APO says why the file can't be read and stops, with config.txt and the device's EQ as \
+         they were",
+        i["files"].as_array().is_some_and(|f| f.len() == 1 && f[0]["name"] == "Samson.txt")
+            && i["others"] == json!(["Include: EarPods.txt"])
+            && i["playing_note"].is_null()
+            && refused.as_ref().is_err_and(|w| why(w))
+            && config(&k) == was
+            && here.is_empty()
+            && on.is_none()
+            && line
+            && !k.switcher_txt().contains("Include: profiles"),
+        &(now(&k), &refused, k.switcher_txt(), &i),
+    );
+    // (the dialog still open: the same request again)
+    drop(held);
+    let answer = k.must("apo_add", args);
+    c.check(
+        "set up: once the program lets go of the file, the next try puts it on the device, though the dialog couldn't \
+         offer it",
+        answer["problems"] == json!([]) && now(&k) == done() && plays(&k),
+        &(&answer, now(&k)),
+    );
+
+    // (its line stays on: nothing is lost)
+    let k = kit_with("setup held line stays", setup());
+    let held = hold(&k);
+    let answer = k.must("apo_add", json!({ "files": files(&info(&k)), "turn_off": false }));
+    drop(held);
+    c.check(
+        "set up: with “Disable them” unticked, a file that another program holds stays on in config.txt, and nothing is \
+         said",
+        answer["problems"] == json!([]) && now(&k) == (texts(&["Samson"]), Vec::new(), None, true),
+        &(&answer, now(&k)),
+    );
+
+    // (a profile already, made from it: Add to APO needs no read of it)
+    let k = kit_with("setup held profile", setup());
+    k.must("sw_import_profiles", json!({ "paths": [k.conf.join("EarPods.txt").to_string_lossy()] }));
+    let held = hold(&k);
+    let i = info(&k);
+    let answer = k.must("apo_add", json!({ "files": files(&i), "turn_off": true }));
+    drop(held);
+    c.check(
+        "set up: an enabled file that another program holds, but is a profile already, becomes the device's EQ, as it \
+         says",
+        i["playing_note"] == json!("The enabled EQ file becomes the active EQ for Headset (EarPods)")
+            && answer["problems"] == json!([])
+            && now(&k) == done()
+            && plays(&k),
+        &(&i, &answer, now(&k)),
+    );
+
+    // (no device to put it on: as a ticked file that can't be read)
+    let k = kit_with("setup held nothing playing", Setup { playing: None, ..setup() });
+    let held = hold(&k);
+    let answer = k.must("apo_add", json!({ "files": files(&info(&k)), "turn_off": true }));
+    drop(held);
+    c.check(
+        "set up: with no device playing, the enabled file that couldn't be read is said at the end, the rest done",
+        answer["problems"].as_array().is_some_and(|p| p.len() == 1 && p[0].as_str().is_some_and(why))
+            && now(&k) == (texts(&["Samson"]), Vec::new(), None, false),
+        &(&answer, now(&k)),
+    );
+
+    // (offered, then unticked: yours to turn off, held or not)
+    let k = kit_with("setup held unticked", setup());
+    let samson: Vec<String> = files(&info(&k)).into_iter().filter(|f| f.ends_with("Samson.txt")).collect();
+    let held = hold(&k);
+    let answer = k.must("apo_add", json!({ "files": samson, "turn_off": true }));
+    drop(held);
+    c.check(
+        "set up: a file left unticked goes off without a word, also while another program holds it",
+        answer["problems"] == json!([]) && now(&k) == (texts(&["Samson"]), Vec::new(), None, false),
+        &(&answer, now(&k)),
+    );
+    c.done();
+}
+
+#[test]
 fn set_up_tried_again_with_two_files_the_same_and_nothing_playing() {
     let mut c = testkit::checks();
     let folder = testkit::session().folder("setup twins");
