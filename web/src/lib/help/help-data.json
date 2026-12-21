@@ -1,0 +1,3867 @@
+{
+ "about": "Help's words and the Guide's, exported once from python-final (d8313c9) by rust/tools/export_help.py; from then on this file is their source (plan 1.5, T10). help: each Help key's tooltip line (empty: no tooltip, the key kept for the entry it opens, the screen-reader name and the Related links) and its Related ids. guide: each step's words; a part that the page fills in is {code} (with its number's format, Python's, if any), a choice of words {if, then, else}. A step's demo shows words of these kinds, each in the code's order: says (in the card), notes (under a control), typed (over a field), labels (a drag's words while it goes), lines (written on a control, or a picture's name), curves (a demo curve's name), menus (a mock menu's or list's rows, one list each), keys (key caps); buttons: the card's own buttons. demo_words: the same for each function a step uses, by name; guide.demo_words for guide_demos.py's helpers and the Guide's start. guide.named: the tables of words and the functions that give words back, by file, for a {code} that only names them.",
+ "help": {
+  "slot:target": {
+   "line": "",
+   "see": [
+    "target",
+    "rig"
+   ]
+  },
+  "slot:measurement": {
+   "line": "",
+   "see": [
+    "measurement",
+    "seatings",
+    "compare-measurements"
+   ]
+  },
+  "eq_app": {
+   "line": "Sets the filter limits and the file type",
+   "see": [
+    "eq-app",
+    "fixed-bands",
+    "file-formats"
+   ]
+  },
+  "sa": {
+   "line": "",
+   "see": [
+    "speed-accuracy",
+    "best-fit"
+   ]
+  },
+  "#auto-on": {
+   "line": "Sets every setting here back to its default",
+   "see": [
+    "automatic-settings",
+    "q-yours"
+   ]
+  },
+  "rig_convert.enabled": {
+   "line": "Compensates for rig differences so the EQ corrects the device, not the rig",
+   "see": [
+    "rig-conversion",
+    "rig",
+    "q-rigs"
+   ]
+  },
+  "target_adjust.tilt": {
+   "line": "Tilts the full target: − gives more bass, + gives more treble",
+   "see": [
+    "target-adjustments"
+   ]
+  },
+  "target_adjust.bass_gain": {
+   "line": "",
+   "see": [
+    "target-adjustments",
+    "shelf"
+   ]
+  },
+  "target_adjust.bass_freq": {
+   "line": "",
+   "see": [
+    "shelf"
+   ]
+  },
+  "target_adjust.bass_q": {
+   "line": "",
+   "see": [
+    "shelf",
+    "q"
+   ]
+  },
+  "target_adjust.halftilt_gain": {
+   "line": "Gradually boosts (+) or cuts (−) everything above the set frequency",
+   "see": [
+    "target-adjustments"
+   ]
+  },
+  "target_adjust.halftilt_freq": {
+   "line": "",
+   "see": []
+  },
+  "target_adjust.ear_gain": {
+   "line": "",
+   "see": [
+    "target-adjustments"
+   ]
+  },
+  "target_adjust.ear_freq": {
+   "line": "",
+   "see": []
+  },
+  "target_adjust.ear_q": {
+   "line": "",
+   "see": [
+    "q"
+   ]
+  },
+  "target_adjust.treble_gain": {
+   "line": "",
+   "see": [
+    "target-adjustments",
+    "shelf"
+   ]
+  },
+  "target_adjust.treble_freq": {
+   "line": "",
+   "see": []
+  },
+  "target_adjust.treble_q": {
+   "line": "",
+   "see": [
+    "shelf"
+   ]
+  },
+  "target_adjust.air_gain": {
+   "line": "Boosts (+) or cuts (−) upper treble (“air”) above ~10 kHz",
+   "see": [
+    "treble-limit"
+   ]
+  },
+  "target_adjust.air_freq": {
+   "line": "",
+   "see": []
+  },
+  "target_adjust.air_q": {
+   "line": "",
+   "see": [
+    "shelf"
+   ]
+  },
+  "best_fit.filter_counts": {
+   "line": "",
+   "see": [
+    "simplest",
+    "peaking-filter",
+    "q-filters"
+   ]
+  },
+  "best_fit.low_shelf": {
+   "line": "",
+   "see": [
+    "shelf"
+   ]
+  },
+  "best_fit.freq_range": {
+   "line": "",
+   "see": [
+    "scored-range"
+   ]
+  },
+  "best_fit.gain_min": {
+   "line": "",
+   "see": [
+    "peaking-filter"
+   ]
+  },
+  "best_fit.gain_max": {
+   "line": "",
+   "see": [
+    "preamp"
+   ]
+  },
+  "best_fit.q_min": {
+   "line": "",
+   "see": [
+    "q"
+   ]
+  },
+  "best_fit.q_max": {
+   "line": "",
+   "see": [
+    "q",
+    "unit-variation"
+   ]
+  },
+  "best_fit.bands.freqs": {
+   "line": "",
+   "see": [
+    "fixed-bands"
+   ]
+  },
+  "best_fit.bands.q": {
+   "line": "",
+   "see": [
+    "q",
+    "fixed-bands"
+   ]
+  },
+  "best_fit.bands.gain_min": {
+   "line": "",
+   "see": []
+  },
+  "best_fit.bands.gain_max": {
+   "line": "",
+   "see": []
+  },
+  "best_fit.bands.step": {
+   "line": "Each gain is a whole number of steps",
+   "see": [
+    "fixed-bands"
+   ]
+  },
+  "scoring.band_hz": {
+   "line": "The error is measured only in this range",
+   "see": [
+    "scored-range",
+    "q-treble"
+   ]
+  },
+  "scoring.pick": {
+   "line": "",
+   "see": [
+    "simplest"
+   ]
+  },
+  "scoring.ear_db": {
+   "line": "Smaller differences count as the same sound",
+   "see": [
+    "simplest"
+   ]
+  },
+  "res.error": {
+   "line": "",
+   "see": [
+    "error",
+    "q-error"
+   ]
+  },
+  "res.preamp": {
+   "line": "",
+   "see": [
+    "preamp",
+    "q-preamp"
+   ]
+  },
+  "res.maxq": {
+   "line": "",
+   "see": [
+    "q"
+   ]
+  },
+  "res.boost": {
+   "line": "",
+   "see": [
+    "preamp"
+   ]
+  },
+  "fcounts": {
+   "line": "",
+   "see": [
+    "simplest",
+    "q-filters"
+   ]
+  },
+  "x_name": {
+   "line": "",
+   "see": [
+    "file-formats"
+   ]
+  },
+  "export.apo": {
+   "line": "",
+   "see": [
+    "file-formats"
+   ]
+  },
+  "export.graphic": {
+   "line": "",
+   "see": [
+    "file-formats"
+   ]
+  },
+  "export.poweramp": {
+   "line": "",
+   "see": [
+    "file-formats"
+   ]
+  },
+  "export.uapp": {
+   "line": "",
+   "see": [
+    "file-formats"
+   ]
+  },
+  "export.soundsource": {
+   "line": "",
+   "see": [
+    "file-formats"
+   ]
+  },
+  "export.voicemeeter": {
+   "line": "",
+   "see": [
+    "file-formats",
+    "preamp"
+   ]
+  },
+  "export.rockbox": {
+   "line": "",
+   "see": [
+    "file-formats"
+   ]
+  },
+  "export.convolution": {
+   "line": "",
+   "see": [
+    "impulse-response"
+   ]
+  },
+  "#opt-view": {
+   "line": "",
+   "see": [
+    "error"
+   ]
+  },
+  "#opt-y": {
+   "line": "",
+   "see": []
+  },
+  "#opt-files": {
+   "line": "Select which files Channels shows",
+   "see": []
+  },
+  "#curve-names": {
+   "line": "Click a name to hide or show its curve",
+   "see": []
+  },
+  "#opt-ch": {
+   "line": "Each file (L, R, seatings) behind the average",
+   "see": [
+    "seatings"
+   ]
+  },
+  "#snd-src": {
+   "line": "",
+   "see": []
+  },
+  "#tone-from": {
+   "line": "",
+   "see": []
+  },
+  "#snd-vol": {
+   "line": "",
+   "see": []
+  },
+  "#snd-lm": {
+   "line": "",
+   "see": [
+    "match-loudness"
+   ]
+  },
+  "#snd-blind": {
+   "line": "",
+   "see": [
+    "blind-test"
+   ]
+  },
+  "snd_list": {
+   "line": "",
+   "see": [
+    "eqs-to-compare"
+   ]
+  },
+  "#pk-src": {
+   "line": "",
+   "see": [
+    "databases"
+   ]
+  },
+  "#pk-anykind": {
+   "line": "",
+   "see": []
+  },
+  "pk_filters": {
+   "line": "",
+   "see": [
+    "rig-tags",
+    "databases"
+   ]
+  },
+  "#pk-f-sure": {
+   "line": "Hide entries with an unknown, guessed, or mixed rig",
+   "see": [
+    "rig-tags"
+   ]
+  },
+  "#pk-f-dl": {
+   "line": "",
+   "see": []
+  },
+  "#pw-paste": {
+   "line": "",
+   "see": [
+    "tracer",
+    "databases"
+   ]
+  },
+  "#cmp-q": {
+   "line": "All words must match the measurement name",
+   "see": []
+  },
+  "#cmp-rig": {
+   "line": "",
+   "see": [
+    "rig",
+    "rig-conversion"
+   ]
+  },
+  "#hist-this": {
+   "line": "",
+   "see": [
+    "history"
+   ]
+  },
+  "history.keep": {
+   "line": "",
+   "see": [
+    "history"
+   ]
+  },
+  "history.eqd_before": {
+   "line": "",
+   "see": [
+    "history"
+   ]
+  },
+  "site.sample_rate": {
+   "line": "",
+   "see": [
+    "sample-rate"
+   ]
+  },
+  "library.folders": {
+   "line": "",
+   "see": [
+    "databases"
+   ]
+  },
+  "databases": {
+   "line": "",
+   "see": [
+    "databases",
+    "rig-tags"
+   ]
+  },
+  "performance.cores": {
+   "line": "",
+   "see": []
+  },
+  "#target-adjust": {
+   "line": "Adjust target tilt, bass, half-tilt, ear gain, treble, and air",
+   "see": [
+    "target-adjustments"
+   ]
+  },
+  "#target-save": {
+   "line": "",
+   "see": []
+  },
+  "#live-graph": {
+   "line": "Only when the graph is scrolled out of view",
+   "see": [
+    "by-hand"
+   ]
+  },
+  "#live-apply": {
+   "line": "Restore the EQ from before the changes, here and on the device",
+   "see": [
+    "set-use-device",
+    "set-prof-edit"
+   ]
+  },
+  "#eq-graph": {
+   "line": "Drag handle: frequency & gain · Scroll on handle: Q · Right-click: filter type or remove · Double-click graph: add filter",
+   "see": [
+    "by-hand",
+    "q"
+   ]
+  },
+  "#sliders": {
+   "line": "",
+   "see": [
+    "by-hand",
+    "peaking-filter",
+    "shelf",
+    "q"
+   ]
+  },
+  "#make-way": {
+   "line": "",
+   "see": [
+    "by-hand"
+   ]
+  },
+  "#by-hand": {
+   "line": "",
+   "see": [
+    "by-hand",
+    "peaking-filter",
+    "shelf"
+   ]
+  },
+  "#hand-start": {
+   "line": "",
+   "see": [
+    "by-hand"
+   ]
+  },
+  "#hand-add": {
+   "line": "Add a 1 kHz peak (starts a manual EQ if needed)",
+   "see": [
+    "by-hand"
+   ]
+  },
+  "#hand-paste": {
+   "line": "",
+   "see": [
+    "by-hand"
+   ]
+  },
+  "#hand-close": {
+   "line": "Return to previous EQ (edits stay in the list)",
+   "see": [
+    "by-hand"
+   ]
+  },
+  "#use-device": {
+   "line": "",
+   "see": [
+    "set-use-update"
+   ]
+  },
+  "#use-update": {
+   "line": "",
+   "see": [
+    "set-use-device",
+    "set-prof-edit"
+   ]
+  },
+  "#dev-check": {
+   "line": "",
+   "see": [
+    "q-applies"
+   ]
+  },
+  "#backup": {
+   "line": "Loading a backup restarts AutoEQ Studio",
+   "see": []
+  },
+  "#files-folder": {
+   "line": "",
+   "see": [
+    "q-files"
+   ]
+  },
+  "#dev-rename": {
+   "line": "",
+   "see": []
+  },
+  "#dev-eq-rename": {
+   "line": "",
+   "see": []
+  },
+  "#dev-remove": {
+   "line": "",
+   "see": []
+  },
+  "#prof-edit": {
+   "line": "",
+   "see": [
+    "by-hand",
+    "set-use-update"
+   ]
+  },
+  "#hotkey": {
+   "line": "Goes through its EQs, then Off; works in all apps",
+   "see": []
+  },
+  "#onoff-hotkey": {
+   "line": "Active device; works in all apps",
+   "see": [
+    "match-loudness"
+   ]
+  },
+  "#onoff-matched": {
+   "line": "",
+   "see": [
+    "match-loudness"
+   ]
+  },
+  "#profiles-matched": {
+   "line": "",
+   "see": [
+    "match-loudness"
+   ]
+  },
+  "#offline": {
+   "line": "Stops every connection to the internet",
+   "see": []
+  },
+  "#features": {
+   "line": "Shows the basic steps, all features, or your selection",
+   "see": []
+  },
+  "#features-select": {
+   "line": "Shows or hides each feature",
+   "see": []
+  },
+  "#features-defaults": {
+   "line": "Hidden features work with their default values, and your values come back when they show",
+   "see": []
+  },
+  "#tr-auto-on": {
+   "line": "",
+   "see": [
+    "automatic-settings"
+   ]
+  },
+  "#tr-d1": {
+   "line": "",
+   "see": []
+  },
+  "#tr-d2": {
+   "line": "",
+   "see": []
+  },
+  "#tr-f1": {
+   "line": "",
+   "see": []
+  },
+  "#tr-f2": {
+   "line": "",
+   "see": []
+  },
+  "#tr-snap": {
+   "line": "",
+   "see": []
+  },
+  "#tr-every": {
+   "line": "For axes with uneven spacing",
+   "see": []
+  },
+  "#tr-tol": {
+   "line": "Higher = matches noisier or softer curve edges",
+   "see": []
+  },
+  "#tr-ppo": {
+   "line": "",
+   "see": []
+  },
+  "#tr-fmin": {
+   "line": "",
+   "see": []
+  },
+  "#tr-name": {
+   "line": "",
+   "see": []
+  },
+  "#tr-dashed": {
+   "line": "",
+   "see": []
+  },
+  "#tr-shows": {
+   "line": "",
+   "see": [
+    "compensated"
+   ]
+  },
+  "#tr-comp": {
+   "line": "Reference target for a relative graph; added back to the traced curve",
+   "see": [
+    "compensated"
+   ]
+  },
+  "#tr-target-line": {
+   "line": "",
+   "see": [
+    "tracer",
+    "databases"
+   ]
+  }
+ },
+ "intro": "Every setting and term in AutoEQ Studio, and answers to common problems.",
+ "steps": [
+  "Select a Target: the sound that you want (for example, a Harman or diffuse-field curve).",
+  "Select a Measurement: your IEM or headphone, from the app, this PC or the online databases.",
+  "Select Your EQ app: the app or device that will play the EQ. The EQ stays in its limits, and the app saves its file.",
+  "Click Calculate. The app adjusts the automatic settings for your files. The line Settings to try shows the number of EQs that it tries (its tooltip shows the settings).",
+  "Check the result on the graph. If necessary, edit the filters. Listen to the EQ. Click Save filters."
+ ],
+ "terms": [
+  {
+   "title": "Curves and sound",
+   "terms": [
+    {
+     "id": "frequency-response",
+     "title": "Frequency response (FR)",
+     "body": [
+      "The graph shows each frequency response from 20 Hz to 20 kHz. Your EQ changes the sound of your IEM or headphone to bring its response closer to the target."
+     ],
+     "see": [
+      "target",
+      "measurement",
+      "hz"
+     ]
+    },
+    {
+     "id": "target",
+     "title": "Target",
+     "body": [
+      "The curve that your EQ aims for. A target is for one rig. If your measurement comes from another rig, a line below the graph tells you. Rig change adjusts the target for that rig."
+     ],
+     "see": [
+      "measurement",
+      "rig",
+      "rig-conversion",
+      "target-adjustments"
+     ]
+    },
+    {
+     "id": "measurement",
+     "title": "Measurement",
+     "body": [
+      "The online databases have about 54,500 measurements. Most have a file for each channel (L, R), and some one for each seating. AutoEQ Studio uses the average of the selected files."
+     ],
+     "see": [
+      "seatings",
+      "unit-variation",
+      "rig",
+      "databases"
+     ]
+    },
+    {
+     "id": "hz",
+     "title": "Octaves",
+     "body": [
+      "Each octave (100 to 200 Hz, 1 to 2 kHz) has the same width on the graph. Normalization Hz~, the tilt of Adjust… and the width of a filter (Q) also count in octaves."
+     ],
+     "see": [
+      "frequency-response",
+      "q"
+     ]
+    },
+    {
+     "id": "level-matching",
+     "title": "Normalization (same level)",
+     "body": [
+      "Each curve has a different volume. So, before the app compares curves, it changes their levels to make them the same. Only the height of a curve changes, not its shape.",
+      "The curves get the same average across the 4 octaves around 500 Hz."
+     ],
+     "see": []
+    },
+    {
+     "id": "smoothing",
+     "title": "Smoothing",
+     "body": [
+      "Smoothing removes the small peaks and notches of a curve. A graph website does the same before it shows the curve."
+     ],
+     "see": []
+    },
+    {
+     "id": "target-adjustments",
+     "title": "Target adjustments (Custom DF)",
+     "body": [
+      "Adjust… (on the Target row) has the controls of listener800 that change a target as you want. It has a tilt for the full curve (dB in each octave: a value below 0 = less treble). It also has a half-tilt. Shelves or peaks change the bass, the ear gain (2-5 kHz), the treble and the air above 10 kHz.",
+      "Each has a gain (how much), a frequency (where) and, for most, a Q (how sharp the change is). They change the target before the app adjusts the EQ. The app calculates them as the website does."
+     ],
+     "see": [
+      "target",
+      "shelf",
+      "q"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "EQ and filters",
+   "terms": [
+    {
+     "id": "eq",
+     "title": "EQ: parametric and graphic",
+     "body": [
+      "Best fit makes both types, within the limits of your EQ app. For a graphic EQ, it sets only the gains of the sliders."
+     ],
+     "see": [
+      "peaking-filter",
+      "fixed-bands",
+      "eq-app"
+     ]
+    },
+    {
+     "id": "peaking-filter",
+     "title": "Peaking filter (Peak, PK)",
+     "body": [
+      "Most filters of AutoEQ Studio are peaking filters. EQ apps also call them “Peak”, “PK”, “Bell” or “Parametric”."
+     ],
+     "see": [
+      "q",
+      "shelf"
+     ]
+    },
+    {
+     "id": "q",
+     "title": "Q (filter width)",
+     "body": [
+      "Q 1.41 is about one octave wide, and Q 4.3 about 1/3 octave. A sharp peak moves with the fit and the tips. So, a very high Q can miss it in your ears. The Q limits stop where a higher Q didn't help in tests."
+     ],
+     "see": [
+      "peaking-filter",
+      "shelf",
+      "unit-variation"
+     ]
+    },
+    {
+     "id": "shelf",
+     "title": "Shelf filter (low shelf, high shelf)",
+     "body": [
+      "Best fit can add a low shelf for the bass (Settings › Low shelf). Equalizer APO files write shelves as LSC and HSC; 0.707 is the usual Q."
+     ],
+     "see": [
+      "peaking-filter",
+      "q"
+     ]
+    },
+    {
+     "id": "preamp",
+     "title": "Pre-amp and clipping",
+     "body": [
+      "Digital audio cannot go above full scale. If an EQ increases the level of music that has a high volume, it causes clipping (distortion). So, an EQ with gains above 0 dB must first decrease the volume by its highest gain. This is the pre-amp, for example −6.3 dB.",
+      "The app sets it from the highest point of the EQ. Most saved files include it. In other apps, you must set it. The music has a lower volume: increase the volume of your player. The app rounds it down to 0.1 dB, to prevent clipping."
+     ],
+     "see": [
+      "eq-app"
+     ]
+    },
+    {
+     "id": "fixed-bands",
+     "title": "Graphic EQ (layout)",
+     "body": [
+      "For an EQ with sliders at specified frequencies. Best fit adjusts only their gains. It keeps them in the range of the sliders and in their steps (1 dB, 0.5 dB…). So, the app calculates the error with the values that you set on the sliders.",
+      "Your EQ app sets this for graphic EQ apps. For another graphic EQ, select “Other graphic EQ” with 10, 15 or 31 bands, or your own bands. For FxSound, the app calculates one EQ for each band count: select one in Number of filters."
+     ],
+     "see": [
+      "eq",
+      "eq-app"
+     ]
+    },
+    {
+     "id": "impulse-response",
+     "title": "Impulse response and convolution",
+     "body": [
+      "A different method to save an EQ: a short sound file (.wav) that is the EQ. Convolution EQs (Viper4Android, JamesDSP, the Convolver of EasyEffects, Roon, foobar2000, HQPlayer, Equalizer APO) play music through it.",
+      "It keeps all the filters of an EQ accurately, with no limit on their number. Its sample rate is 48000 Hz, the usual rate of a device."
+     ],
+     "see": [
+      "sample-rate",
+      "file-formats"
+     ]
+    },
+    {
+     "id": "sample-rate",
+     "title": "Sample rate",
+     "body": [
+      "The number of samples in each second of digital audio: 44100 (CD) or 48000 are usual. At the top of the treble, digital filters change a little with it. So, select the rate of the device that plays the EQ (Settings › Computer › Sample rate). An impulse response is always at 48000."
+     ],
+     "see": [
+      "impulse-response"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Rigs and measurements",
+   "terms": [
+    {
+     "id": "rig",
+     "title": "Rig (ear simulator): 711, 5128, 43AG, HMS",
+     "body": [
+      "The device that measures an IEM or headphone. It has the shape of an ear (or of a head with ears). A microphone is at the position of the eardrum. Each type gives a different measurement of the same IEM or headphone. The differences are largest above 2 kHz.",
+      [
+       "711: a 711-type IEC 60318-4 coupler (or a copy of one), the most usual rig for IEMs.",
+       "5128: the 5128 head and torso of Brüel & Kjær, with an ear canal that is closer to the ear of a person. For IEMs and headphones.",
+       "43AG: the GRAS 43AG, for headphones (with a 711-type ear in it).",
+       "HMS: the HMS of Head Acoustics, a head for previous headphone and IEM data (Innerfidelity)."
+      ],
+      "A target is for one rig. If possible, compare and make the EQ on the same rig. If not, let the app change the target."
+     ],
+     "see": [
+      "rig-tags",
+      "rig-conversion",
+      "target"
+     ]
+    },
+    {
+     "id": "rig-tags",
+     "title": "Rig tags: 5128, 711?, rig ?, ⇄",
+     "body": [
+      "The tag after each item in the search list shows the rig of the measurement. For a target, it shows the rig that it is for. Its text shows how sure the app is:",
+      [
+       "“5128”: the source gives it, or the app found it from the measurements and it is almost sure.",
+       "“711?”: it is very possible that it is that rig (the app found it, but it is less sure, or it is the usual rig for that database).",
+       "“rig ?”: not known.",
+       "“mixed”: its files come from different rigs.",
+       "“5128 ⇄”: that database has its rig change (put the cursor on the tag to see the rig of its targets, and how much it helps)."
+      ],
+      "Most people who measure do not tell which rig they use. So, the app compares the curves of each database with sources that have a known rig. Put the cursor on a tag to see how the app found its rig."
+     ],
+     "see": [
+      "rig",
+      "unit-conversion"
+     ]
+    },
+    {
+     "id": "rig-conversion",
+     "title": "Rig change",
+     "body": [
+      "Your measurement and target can come from different rigs. Then the app changes the target for the rig of the measurement. It calculates the difference between the two rigs from the curve of your measurement. The data for this comes from models in the online databases with measurements on the two rigs. If the app does not do this, the EQ also tries to “correct” the difference between the rigs.",
+      "It makes the difference smaller, but it does not remove it. A test used 231 models that were not in the data (IEMs on a 5128, with a target for a 711). It gave these differences:",
+      [
+       "1-3 kHz: 2.6 → 1.2 dB.",
+       "3-6 kHz: 3.3 → 1.8 dB.",
+       "6-10 kHz: 3.7 → 2.7 dB."
+      ],
+      "Above 10 kHz, much of the difference stays. So, you must adjust the treble while you listen.",
+      "The app does not change the target for pairs of rigs without enough data. An example is IEMs between a 5128 and an HMS. The message tells you this. Rig change (below the Target row) disables it.",
+      "Some pairs have few models, such as IEMs between a 711 and an HMS. A measurement file can also stop before 40 Hz or 15 kHz. Then the app adds an average difference: that of its database, or that of the two rigs."
+     ],
+     "see": [
+      "rig",
+      "unit-conversion",
+      "treble-limit"
+     ]
+    },
+    {
+     "id": "unit-conversion",
+     "title": "Rig change by a database",
+     "body": [
+      "The equipment of a person can be different from the rig in the database. The difference can be a copy of a 711 coupler, the IEM depth or the calibration. It can also be none of the 4 rigs. So, a database and the sources on a rig can have enough models that are the same. Then the app compares their curves. Then it calculates a rig change for that database. The app keeps it only if it is always better than the rig average. This is tested on models that it did not use. 92 were kept, for 64 databases.",
+      "The app uses it when the rig of the database is the rig of the target, or is not known. Between two known rigs, the app uses the curve of your measurement, and adds what is different in that database.",
+      "If your measurement comes from such a database, the message below the graph gives its name. The search list shows ⇄."
+     ],
+     "see": [
+      "rig-conversion",
+      "rig-tags"
+     ]
+    },
+    {
+     "id": "seatings",
+     "title": "Channels, seatings and averages",
+     "body": [
+      "Many measurements have more than one file: the left and right channels (L, R). Some measurements also have more than one seating. For each, the person removed the IEM or headphone and put it on again. The app uses the average of the selected files, as squig.link does. The average is a more stable curve than each file.",
+      "Where the seatings do not agree (often above 10 kHz), the measurement is not accurate. The automatic settings do not calculate the error there."
+     ],
+     "see": [
+      "measurement",
+      "scored-range",
+      "treble-limit"
+     ]
+    },
+    {
+     "id": "unit-variation",
+     "title": "Differences between units",
+     "body": [
+      "The app's tests compared two units of one model from different people. After the EQ, they are different by about 1 dB. In the treble, the difference is larger. Your unit, ears and tips are different again.",
+      "So, if an EQ goes closer to one measurement than you can hear, it only follows that one measurement. The app selects the result with the minimum number of filters for the same sound as the target. Its limits stop where closer EQs did not help other units."
+     ],
+     "see": [
+      "simplest",
+      "error",
+      "measurement"
+     ]
+    },
+    {
+     "id": "seal",
+     "title": "Seal and bass leak",
+     "body": [
+      "An IEM or headphone without a seal (in the ear, on the head or on the rig) has less bass. A measurement can have much less bass than other measurements of the same model. Then it is very possible that it had no seal. An EQ for that measurement gives too much bass.",
+      "“Other measurements of this model…” gives a value for this (Bass). In Listen, you can check it with your ears."
+     ],
+     "see": [
+      "compare-measurements",
+      "measurement"
+     ]
+    },
+    {
+     "id": "treble-limit",
+     "title": "The treble above about 10 kHz",
+     "body": [
+      "Above about 10 kHz, the measured response of an IEM or headphone changes much. It depends on its position (for an IEM, its depth in the ear and the tips) and the ear. So, a measurement there does not tell much about the sound that you hear. An EQ that agrees accurately with it can make the sound worse.",
+      "So, the automatic settings calculate the error only to the frequency where the seatings of the measurement agree. This is often about 10 kHz. Filters can go higher, but the app does not calculate the error there. Adjust the treble while you listen."
+     ],
+     "see": [
+      "scored-range",
+      "seatings",
+      "rig-conversion"
+     ]
+    },
+    {
+     "id": "compensated",
+     "title": "Compensated graph (difference from a target)",
+     "body": [
+      "Some graphs show the difference of an IEM or headphone from a target, not its frequency response. A flat line is the same as the target. When you trace such a graph, select “A measurement as the difference from a target” in “The graph shows”. Then select that target in “Target of the graph”. When you save the curve, the app adds the target again. So, the file has the frequency response of the IEM or headphone."
+     ],
+     "see": [
+      "tracer"
+     ]
+    },
+    {
+     "id": "tracer",
+     "title": "Trace a graph image",
+     "body": [
+      "It changes an image of a frequency response graph into curve files. It reads the axes, follows a curve by its color, and saves it as a measurement or a target. Trace a graph image… (in the menu of Add…) opens it. Drag, paste or open a image there. Its window also has a Guide. Find… also opens it for an entry that the app cannot download."
+     ],
+     "see": [
+      "compensated",
+      "measurement"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Best fit and the error",
+   "terms": [
+    {
+     "id": "error",
+     "title": "Error (dB)",
+     "body": [
+      "The average distance between the measurement with the EQ and the target, across the fit range. It is the root mean square of the difference, in dB. 0 dB = the same curve as the target.",
+      "Below about 0.5 dB, the EQ is very near to the target. You cannot hear a difference of 0.05 dB or less. Compare errors only between results with the same fit range."
+     ],
+     "see": [
+      "scored-range",
+      "simplest",
+      "unit-variation"
+     ]
+    },
+    {
+     "id": "scored-range",
+     "title": "Fit range",
+     "body": [
+      "The frequencies where the app calculates the error (Fit range). Above and below this range, the EQ has no limits. Filters can go there, but the app does not calculate the error there. The automatic settings set it from the range where your measurement is accurate."
+     ],
+     "see": [
+      "error",
+      "treble-limit"
+     ]
+    },
+    {
+     "id": "best-fit",
+     "title": "Best fit",
+     "body": [
+      "How the app makes an EQ: it adjusts filters directly to the target, in the limits of your EQ app. It adds the filters one at a time. Each new filter goes where the EQ is farthest from the target. Then the app adjusts all the filters again. It selects the result with the minimum number of filters for the same sound as the target. Usually, the result is closer to the target than the AutoEQ of squig.link, or it has fewer filters.",
+      "Save or copy its filters."
+     ],
+     "see": [
+      "simplest",
+      "eq-app"
+     ]
+    },
+    {
+     "id": "simplest",
+     "title": "Fewest filters for the same sound",
+     "body": [
+      "From all results, the app selects the one with the fewest filters for the same sound as the target. If 2 results have the same number of filters, it selects the lower maximum Q. After that, it selects the lower maximum gain. The same sound is a difference of 0.25 dB or less at all frequencies, as the ear hears it. The app makes the difference smooth as the ear does, and it ignores the general level. 0.25 dB is about the smallest wide change that people heard in pink noise. Pink noise is the sound that shows differences best. A small number of wide filters is easier to enter. Also, the position of the IEM or headphone has less effect on it.",
+      "The limits of your EQ app can keep all results farther from the target. So can a measurement that filters cannot follow. Then the app selects the minimum number of filters for the same sound as the nearest result. The result shows how far from the target it is, and where.",
+      "The other selection is in Settings › Fit › Best result. It selects the lowest error, with no limit on the number of filters. (Until 1.0.9, there was also the minimum number of filters in 0.1 dB of the best average error. An average does not always show a wide difference that you can hear.)"
+     ],
+     "see": [
+      "error",
+      "unit-variation"
+     ]
+    },
+    {
+     "id": "penalties",
+     "title": "Penalties and the treble limit",
+     "body": [
+      [
+       "Penalties for opposite filters: they help to prevent filters that cancel the effect of each other (+ gain on − gain). These filters only make the EQ more sensitive. The app tries 0.003 and 0.01. In tests, 0.003 found the fewest filters for most IEMs and headphones, and 0.01 for some.",
+       "Gain penalty: it helps to prevent large gains that are not necessary.",
+       "Treble limit: it keeps the average effect of the EQ above the fit range near 0 dB. So, filters do not go there without control."
+      ],
+      "Each one makes the error a little larger when Best fit makes such filters. The app sets the three for you (the tests did not find better values)."
+     ],
+     "see": [
+      "best-fit"
+     ]
+    },
+    {
+     "id": "automatic-settings",
+     "title": "Default values, “custom” and ↺",
+     "body": [
+      "When you select a target and a measurement, the app adjusts these settings for them:",
+      [
+       "The fit range.",
+       "The number of filters.",
+       "The maximum and minimum gain.",
+       "The maximum Q.",
+       "If it uses a low shelf."
+      ],
+      "Point at “default” after a value to see how it was set.",
+      "A value that the app set shows “default”. If you change a setting, it shows “custom”, and the app keeps your value. “custom ↺” makes it default again. “Revert to defaults” does this for all your values."
+     ],
+     "see": [
+      "speed-accuracy"
+     ]
+    },
+    {
+     "id": "speed-accuracy",
+     "title": "The settings that the app tries",
+     "body": [
+      "Best fit adds filters one at a time. It uses each maximum gain and maximum Q that is applicable to your curves. Each is tried with 2 penalties for opposite filters. It stops when the EQ has the same sound as the target. The line Settings to try shows the number of EQs that it will try. It also shows the approximate time on this PC. Its tooltip shows the settings.",
+      "Until 1.0.8, there were 3 sets of settings (“Quick”, “Standard”, “Thorough”). After Best fit started to add filters one at a time, the 3 sets used only seconds. One set with all their settings found the minimum number of filters. This was true for all IEMs and headphones in the tests. For most, it uses a few seconds. The EQ cannot make some headphones the same as the target. For these, it uses a maximum of about 1.5 minutes."
+     ],
+     "see": [
+      "automatic-settings",
+      "best-fit"
+     ]
+    },
+    {
+     "id": "limits",
+     "title": "Limits (permitted range)",
+     "body": [
+      "Each value has a minimum and a maximum. You see them when you put the cursor on a box. A value that is not in the range becomes red. When you go to a different box, the app moves the value to the nearest limit.",
+      "Each limit comes from measurements, or from the app that uses the value. For example, take the maximum gain of Best fit (+35 dB) and its maximum Q (27). They are enough for 99.9% of 3,000 measurements."
+     ],
+     "see": []
+    },
+    {
+     "id": "by-hand",
+     "title": "A manual EQ",
+     "body": [
+      "An EQ that you make (EQ method › Manual). Add filter starts an empty one, and Import an EQ file… reads a file. Start reads the lines pasted in the Filters box. You add the filters. Then you set the frequency, gain and Q of each filter with its slider, knobs and boxes. You can start from an EQ file, pasted lines or a profile. The app reads them as Equalizer APO plays them. Some shelves are at their corner frequency (“LS … Q”, “LS 6dB” of Room EQ Wizard). It moves such a shelf to its center frequency. It changes a slope or a width in octaves to the Q with the same sound.",
+      "It keeps peaking filters and shelves (all EQ apps can use them). It does not use other filter types (high-pass and low-pass, notch…), a graphic EQ or a convolution. It tells you so. The app calculates the pre-amp for you. So, the EQ does not cause clipping."
+     ],
+     "see": [
+      "peaking-filter",
+      "shelf",
+      "preamp"
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Apps, files and Listen",
+   "terms": [
+    {
+     "id": "eq-app",
+     "title": "Your EQ app",
+     "body": [
+      "The app or device that will play the EQ (Equalizer APO, Poweramp, Wavelet, a Qudelix…). When you select it, the EQ stays in its limits (bands, gain, Q and frequency ranges, graphic EQ sliders). It also selects the file that the app imports, for Save filters. The ⓘ after the label Your EQ app tells you its limits, with a link to their source.",
+      "For apps without a file (Qudelix, FiiO, Moondrop…), enter the filters manually from the boxes in Your result. Save filters writes them as a text file (.txt). Not in the list: “Other parametric EQ, or not sure” has no limits. “Other graphic EQ” has 10, 15 or 31 bands, or your own bands. They save an Equalizer APO file, which many apps read."
+     ],
+     "see": [
+      "load-eq",
+      "file-formats",
+      "fixed-bands",
+      "preamp"
+     ]
+    },
+    {
+     "id": "file-formats",
+     "title": "Saved file formats",
+     "body": [
+      [
+       "Equalizer APO / squig.link (.txt): Equalizer APO, Peace, EasyEffects, the Import of squig.link.",
+       "GraphicEQ (.txt): Wavelet, RootlessJamesDSP.",
+       "Poweramp (.json), USB Audio Player PRO (.xml): Android.",
+       "SoundSource (.txt): macOS. Voicemeeter (.xml): Windows. Rockbox (.cfg): music players.",
+       "Impulse response (.wav): convolution EQs."
+      ],
+      "Each file stays in the limits of its app. This can change the EQ by 0.1 dB or more. Then the app tells you by how much when you save. In Settings › Saved files, you can select other formats. The files go to your Saved EQs folder (Settings › Your files)."
+     ],
+     "see": [
+      "eq-app",
+      "load-eq",
+      "impulse-response",
+      "preamp"
+     ]
+    },
+    {
+     "id": "load-eq",
+     "title": "Load the EQ in your EQ app",
+     "body": [
+      "Select the app as Your EQ app before you make the EQ. Then do the steps of the app below. “The saved file” is the file that Save filters writes to your Saved EQs folder. Refer to Saved file formats.",
+      "An app for more than one platform is in the list of its first platform. The Your EQ app list shows the platforms after each name. To find an app quickly, type its name in Search Help…",
+      "Not in the list: “Other parametric EQ, or not sure” saves an Equalizer APO file. Import it, or enter the filters from Your result. “Other graphic EQ”: set its sliders to the gains in Your result.",
+      "Windows:",
+      [
+       "Equalizer APO: Click “Save filters”. Then add the file in its “Configuration Editor” (or copy the file into its config folder and add it to config.txt with “Include”).",
+       "Peace (for Equalizer APO): Click “Save filters”. Then import the file in Peace.",
+       "FxSound: Set the number of bands of FxSound to the band count of the EQ, and Filter Q to 1.0. With 5 or 10 bands, set each band to the frequency in Your result. Then set its sliders to the gains in Your result.",
+       "SteelSeries Sonar: Manually enter the filters from Your result in its parametric EQ.",
+       "Voicemeeter (Banana, Potato): Open the EQ of a bus. Right-click its top bar. Click “Load EQ Settings”.",
+       "foobar2000 (its equalizer): Set its 18 sliders to the gains in Your result.",
+       "Roon (MUSE parametric EQ): Manually enter the filters from Your result in “MUSE › Parametric EQ”.",
+       "Boom 3D: Set its 31 sliders to the gains in Your result."
+      ],
+      "macOS:",
+      [
+       "SoundSource: In “Headphone EQ › Add Other Profile…”, select the saved file.",
+       "eqMac (Expert equalizer): Manually enter the filters from Your result on the “Expert” tab.",
+       "eqMac (Advanced equalizer): Set its 10 sliders to the gains in Your result.",
+       "Apple Music (Mac): In “Window › Equalizer”, set its 10 sliders to the gains in Your result and “Preamp” to the pre-amp.",
+       "AUNBandEQ (AU Lab): Manually enter the filters from Your result in AUNBandEQ (widths from Q)."
+      ],
+      "Linux:",
+      [
+       "EasyEffects: In “Equalizer › Import Preset › APO”, select the saved file.",
+       "PipeWire parametric equalizer: In a module-parametric-equalizer config, set equalizer.filepath to the saved file (PipeWire 1.0.6 or higher).",
+       "JamesDSP for Linux: In “Arbitrary response equalizer”, paste or import the GraphicEQ line."
+      ],
+      "Android:",
+      [
+       "Wavelet: In “AutoEq › Import”, select the saved GraphicEQ file.",
+       "Poweramp / Poweramp Equalizer: Copy the file to the Android device. Then use “Presets › Import” in its equalizer (parametric mode).",
+       "RootlessJamesDSP / JamesDSP: In “Arbitrary response equalizer › Magnitude response”, import the GraphicEQ file.",
+       "Viper4Android: In “Convolver”, select the saved impulse response (.wav).",
+       "Neutron Music Player: In “Settings › Playback › DSP Effect › Equalizer”, set the number of bands. Then set the type, frequency, Q and gain of each band.",
+       "USB Audio Player PRO: Copy the file into the TBEQPresets folder in the folder of UAPP.",
+       "HiBy Music (and HiBy devices): In “PEQ”, manually enter the filters from Your result (peaking, low and high shelf).",
+       "Spotify: In “Settings › Equalizer”, set its 6 sliders to the gains in Your result.",
+       "Soundcore (Anker): In “Custom EQ”, set its 8 sliders to the gains in Your result."
+      ],
+      "Devices:",
+      [
+       "Qudelix-5K: In the PEQ of the Qudelix app, enter the filters from Your result (PEAK, LSHELF, HSHELF).",
+       "Qudelix-T71: In the PEQ of the Qudelix app, enter the filters from Your result.",
+       "FiiO Control (KA17, KA15, BTR13, JA11…): In the PEQ of FiiO Control (“Advanced settings”), enter the filters from Your result.",
+       "Moondrop Free DSP: In the PEQ of the Moondrop app, enter the filters from Your result.",
+       "miniDSP 2x4 HD: In the PEQ of the miniDSP plug-in, enter the filters from Your result.",
+       "miniDSP IL-DSP: In the PEQ of the miniDSP app, enter the filters from Your result.",
+       "Rockbox (music devices): Copy the file onto the device. Then use “Sound Settings › Equalizer › Browse EQ Presets”."
+      ]
+     ],
+     "see": [
+      "eq-app",
+      "file-formats",
+      "preamp"
+     ]
+    },
+    {
+     "id": "databases",
+     "title": "Online databases and This PC",
+     "body": [
+      "The search list finds curves in 3 sources:",
+      [
+       "The files in the app.",
+       "Curve files on this PC (in Downloads, Documents, Desktop and Music).",
+       "About 150 online databases (the list of squig.link, the AutoEq repository, listener800)."
+      ],
+      "The app downloads an online curve when you use it or show a preview of it. Some databases do not let the app download their files. For their entries (measurements and targets), the app opens the website. Then it waits for an image of the graph (a screenshot). The tracer then makes the curve from the image. Some websites do not let the app download an entry. Then the app also uses images for the other entries of that database. After 7 days, the app tries to download again.",
+      "In Find… › Sources…, you can enable or disable databases and add a page of the squig.link type. You can also set the folders to search on this PC. Offline, the app uses only the lists and the curves that are on this PC."
+     ],
+     "see": [
+      "rig-tags",
+      "measurement"
+     ]
+    },
+    {
+     "id": "compare-measurements",
+     "title": "Which measurement to use",
+     "body": [
+      "“Other measurements of this model…” below Measurement finds all measurements of your model. It sets them to the same level and sorts them for your target, with these values:",
+      [
+       "The rig (and how good the rig change is).",
+       "How much a measurement agrees with the others.",
+       "The bass (a seal leak).",
+       "The number of seatings in the average.",
+       "The data."
+      ],
+      "It can also calculate the average of more than one measurement from one rig.",
+      "Each source has the rig that it gives, or the usual rig for that type of database. The sorted list is not always correct for your IEM or headphone. Units, the position in the ear and the tips are different."
+     ],
+     "see": [
+      "rig-conversion",
+      "seal",
+      "seatings"
+     ]
+    },
+    {
+     "id": "history",
+     "title": "History",
+     "body": [
+      "Your previous EQs, which the app keeps when you close it (History…, near the title of the graph). It keeps saved or copied EQs, or the result of every run (History keeps, at the top of History). Show opens an EQ again with its files and settings. Keep to compare adds it to your EQs to compare."
+     ],
+     "see": [
+      "eqs-to-compare"
+     ]
+    },
+    {
+     "id": "eqs-to-compare",
+     "title": "EQs to compare",
+     "body": [
+      "A list for each IEM or headphone of the EQs that you want to compare (a maximum of 12). They come from a result (Keep to compare), History, an EQ file or pasted filters. Each EQ is a version in Listen (keys 1-9). While Graph is selected, it is also a curve on the graph. The app keeps the list when you close it."
+     ],
+     "see": [
+      "match-loudness",
+      "history"
+     ]
+    },
+    {
+     "id": "match-loudness",
+     "title": "Same level (Listen)",
+     "body": [
+      "Listen plays all versions with the same loudness. Usually, people think that a version with more loudness is better. So, without the same level, people often select the version with more gain, for the wrong reason."
+     ],
+     "see": [
+      "blind-test",
+      "eqs-to-compare"
+     ]
+    },
+    {
+     "id": "blind-test",
+     "title": "Blind test",
+     "body": [
+      "It shows the versions as A, B, C… in a random sequence. So, the name of a version does not change the sound that you hear. Select a version with the buttons or keys 1-9. Then click This one sounds best, and the names show. Do some rounds with Try again: a version that you pick each time is your favorite."
+     ],
+     "see": [
+      "match-loudness",
+      "eqs-to-compare"
+     ]
+    }
+   ]
+  }
+ ],
+ "questions": [
+  {
+   "id": "q-error",
+   "q": "The error value: is it good?",
+   "body": [
+    "It is the average difference between the curve with the EQ and the target, across the fit range. Below about 0.5 dB, the EQ is very near to the target. You cannot hear differences of 0.05 dB or less. Two units of one model are different by about 1 dB. So, an error that is 0.1 dB smaller only follows the measurement, not your IEM or headphone."
+   ],
+   "see": [
+    "error",
+    "unit-variation"
+   ]
+  },
+  {
+   "id": "q-treble",
+   "q": "The treble does not agree with the target, and the error stops at 10 kHz.",
+   "body": [
+    "Above about 10 kHz, the response of an IEM or headphone changes. It depends on its position (for an IEM, its depth and the tips) and your ear. So, a measurement there is not accurate, and an EQ that follows it accurately can give a worse sound. The automatic settings calculate the error only to the frequency where the seatings of the measurement agree. Adjust the treble with Listen."
+   ],
+   "see": [
+    "treble-limit",
+    "scored-range"
+   ]
+  },
+  {
+   "id": "q-preamp",
+   "q": "The pre-amp is less than 0 dB. Does the volume decrease?",
+   "body": [
+    "Gains above 0 dB must have headroom, or music with a high volume causes clipping. The pre-amp decreases the volume by the highest gain of the EQ. So, the volume is lower. Increase the volume of your player to correct it. Set the pre-amp in your EQ app with the filters. Most saved files include it."
+   ],
+   "see": [
+    "preamp"
+   ]
+  },
+  {
+   "id": "q-filters",
+   "q": "How many filters are best?",
+   "body": [
+    "Let the app select. It adds filters one at a time. It keeps the minimum number of filters for the same sound as the target. In tests, this was usually 8 to 19. If your EQ app has a smaller number of bands, select it as Your EQ app. The EQ stays in its limit. “Number of filters” in Your result shows the best result for each number, with one click."
+   ],
+   "see": [
+    "simplest",
+    "eq-app"
+   ]
+  },
+  {
+   "id": "q-rigs",
+   "q": "Your measurement and target come from different rigs.",
+   "body": [
+    "A message below the graph tells you this. The app changes the target for the rig of the measurement (Rig change, below the Target row, disables it). This removes most of the difference between the rigs below 6 kHz, and less above 6 kHz. But a target for the rig of your measurement is best. A measurement from the rig of the target is best too."
+   ],
+   "see": [
+    "rig-conversion",
+    "rig"
+   ]
+  },
+  {
+   "id": "q-many",
+   "q": "There are many measurements of your IEM or headphone. Which one is best?",
+   "body": [
+    "Use “Other measurements of this model…” below Measurement. It sorts them for your target and gives the causes (rig, consensus, bass, averaging, data). It can also calculate the average of more than one measurement from one rig."
+   ],
+   "see": [
+    "compare-measurements",
+    "seal"
+   ]
+  },
+  {
+   "id": "q-website",
+   "q": "Your result is different from the AutoEQ of squig.link.",
+   "body": [
+    "Best fit is a different method. Usually, it finds an EQ that is closer to the target or has a smaller number of filters."
+   ],
+   "see": [
+    "best-fit"
+   ]
+  },
+  {
+   "id": "q-sounds-wrong",
+   "q": "The EQ on the graph is correct, but the sound is not correct.",
+   "body": [
+    "You hear your unit, ears and tips, with the EQ. The measurement was of a different unit, on a rig. To correct the sound:",
+    [
+     "Check the seal and the tips first (less bass is the usual sign).",
+     "Use a different measurement of the model.",
+     "Compare the versions in Listen, with Same level on.",
+     "Adjust the filters while you listen. You can edit the sliders and their boxes."
+    ]
+   ],
+   "see": [
+    "unit-variation",
+    "seal",
+    "match-loudness"
+   ]
+  },
+  {
+   "id": "q-yours",
+   "q": "A setting shows “custom”.",
+   "body": [
+    "You changed it. So, the app does not change it. “custom ↺” makes it default again."
+   ],
+   "see": [
+    "automatic-settings"
+   ]
+  },
+  {
+   "id": "q-auto-why",
+   "q": "How the automatic settings get their values",
+   "body": [
+    "Each default value comes from your measurement and target. It also comes from tests on measurements of IEMs and headphones:",
+    [
+     "Fit range: to the frequency where the files of your measurement (seatings, channels) agree, often about 10 kHz. Above it, a measurement changes with the position of the IEM or headphone (and the depth of an IEM). So, an EQ that follows it there does not help.",
+     "Filter counts: to the number where the result does not become better (32 filters). It keeps the minimum number of filters for the same sound as the target (0.25 dB or less, as the ear hears it). The previous method was the minimum number of filters in 0.1 dB of the best average error. On 15 IEMs and headphones, it was different from the nearest result by a maximum of 0.87 dB at some frequencies.",
+     "Maximum and minimum gain: enough for the target, with a little more.",
+     "Maximum Q: from the thinnest peak or notch, and also Q 3 to 5. With many filters, these were closer to the target in tests, also on other units. Q 8-16 was worse.",
+     "Low shelf: on if all the bass is 3 dB or more from the target. (No high shelf: in tests, it made the result better and worse about the same number of times.)"
+    ]
+   ],
+   "see": [
+    "automatic-settings",
+    "speed-accuracy",
+    "simplest",
+    "treble-limit"
+   ]
+  },
+  {
+   "id": "q-have-eq",
+   "q": "You have an EQ. Can the app make it better?",
+   "body": [
+    "Yes, manually. On the Manual tab, Start › Import an EQ file… loads its filters. Then change them with the sliders and their boxes: the graph and the error change with them. A calculation does not start from your EQ."
+   ],
+   "see": [
+    "by-hand"
+   ]
+  },
+  {
+   "id": "q-load",
+   "q": "How do you put the EQ into your app?",
+   "body": [
+    "Select it as Your EQ app. Save filters writes its file to your Saved EQs folder (“Open the Saved EQs folder” in Your result). For apps without a file, enter the filters from the boxes in Your result into the app.",
+    "The steps for each app are in “Load the EQ in your EQ app” (the first link below)."
+   ],
+   "see": [
+    "load-eq",
+    "eq-app",
+    "file-formats"
+   ]
+  },
+  {
+   "id": "q-graph",
+   "q": "You have only an image of a graph. Can you use it?",
+   "body": [
+    "Yes. Click Trace a graph image… (in the menu of Add…). Drag, paste or open the image there. It reads the axes, follows the curve and saves it as a measurement or a target."
+   ],
+   "see": [
+    "tracer"
+   ]
+  },
+  {
+   "id": "q-listen",
+   "q": "How do you compare EQs in Listen?",
+   "body": [
+    "Use the IEM or headphone of the measurement, with the same tips. Start at a low volume. Keep Same level on. Select the versions with keys 1-9. Use Blind test. Then you do not know which version is which."
+   ],
+   "see": [
+    "match-loudness",
+    "blind-test",
+    "eqs-to-compare"
+   ]
+  },
+  {
+   "id": "q-applies",
+   "q": "You enabled an EQ, but you cannot hear it. Does Equalizer APO use it?",
+   "body": [
+    "Go to Devices › the device. The line below its EQ tells you if APO uses it (Check again checks it now). The usual causes are:",
+    [
+     "APO is not installed on that device (use APO's Configurator, then restart).",
+     "config.txt has no line for AutoEQ Studio (Add AutoEQ Studio to APO… at the top of Devices).",
+     "In config.txt, the EQ of a different app is also active."
+    ]
+   ],
+   "see": []
+  },
+  {
+   "id": "q-files",
+   "q": "Where are your files? Does the app upload data?",
+   "body": [
+    "All your data stays on this PC. Your targets, measurements and saved EQs are in Documents\\AutoEQ Studio, or in the folder that you selected. Their folders there are Targets, Measurements and Saved EQs. Settings › Your files shows it and changes it.",
+    "The settings, History and log of the app are in AppData\\Roaming\\AutoEQ Studio if you installed it. If you started it from its folder, they are in its data folder. The downloaded curves are in AppData\\Local\\AutoEQ Studio (its downloads folder).",
+    "The app downloads only two kinds of data. These are the lists of the databases and the curves that you use or show as a preview. When Offline is ticked in Settings, it does not download data."
+   ],
+   "see": [
+    "databases"
+   ]
+  }
+ ],
+ "settings": [
+  {
+   "title": "Select and calculate",
+   "items": [
+    {
+     "key": "slot:target",
+     "title": "Target",
+     "body": [
+      "The sound that you want for your IEM or headphone: a target curve (Harman, diffuse field, a person's target). Select one from the app, this PC or the online databases. The app adjusts the EQ to this target."
+     ]
+    },
+    {
+     "key": "rig_convert.enabled",
+     "title": "Change the target for the measurement's rig",
+     "body": [
+      "Rig change, below the Target row. Your measurement and target come from different rigs. Different rigs measure the same IEM or headphone differently (usually above 2 kHz). On: the app changes the target for the rig of the measurement. So, the EQ corrects the IEM or headphone, not the difference between the rigs. Off: the app uses the target as it is."
+     ]
+    },
+    {
+     "key": "slot:measurement",
+     "title": "Measurement",
+     "body": [
+      "The frequency response of your IEM or headphone, from the app, this PC or the online databases. Press / to search. The app uses the average of its selected files (left, right, seatings). “Other measurements of this model” sorts the measurements of one model."
+     ]
+    },
+    {
+     "key": "#make-way",
+     "title": "Automatic or Manual (EQ method)",
+     "body": [
+      "The first selection in EQ method, as two tabs. Automatic: AutoEQ adjusts the filters to the target for your EQ app. You click Calculate. Manual: you set the filters. You select the start (Start from) and click Start (Import an EQ file… for an EQ file). Then you change the filters on the EQ graph or with the sliders.",
+      "Your EQ app, above the tabs, is for the two tabs. The EQ stays in its limits, and Save filters writes its file. The card opens on the tab that you selected last. A manual EQ from Profiles shows Manual, and Calculate shows Automatic."
+     ]
+    },
+    {
+     "key": "eq_app",
+     "title": "Your EQ app",
+     "body": [
+      "The app or device that will use the EQ. The EQ stays in its limits. These are the number of bands, the gain, Q and frequency ranges, and the sliders of a graphic EQ. Save filters writes the file that the app imports. Of the EQ files, only its file type stays ticked in Settings › Saved files. A message names the ones unticked. The ⓘ after the label Your EQ app tells its limits, with a link to their source.",
+      "An EQ that is not in the list: the entries at the top. “Other parametric EQ, or not sure” has no limits. “Other graphic EQ” has 10, 15 or 31 bands, or your own bands. Enter your own in Settings › Limits › Band frequencies. These entries save an Equalizer APO file, which many apps can read."
+     ]
+    },
+    {
+     "key": "sa",
+     "title": "Settings to try",
+     "body": [
+      "The settings that Calculate tries, and the time that is necessary on this PC. Best fit adds filters one at a time, until the EQ has the same sound as the target. It does this for each maximum gain and Q limit that agrees with your curves. Each is tried with two penalties for opposite filters. For most IEMs and headphones, this is some seconds. If no EQ can have the same sound as the target, it is up to about 90 seconds."
+     ]
+    },
+    {
+     "key": "#auto-on",
+     "title": "Revert to defaults",
+     "body": [
+      "The app sets default values for your measurement and target. These are the fit range, the filter counts, the minimum and maximum gain, the Q limits and the shelves. A setting that you change shows “custom”, and the app keeps it. Its “custom ↺” makes that setting default again.",
+      "This button sets every setting of Settings back to its default. These are your custom values, the sliders of a graphic EQ, the file types, the sample rate and the CPU cores. Your EQ app stays, with its limits and its file type. Undo, adjacent to the message at the bottom, puts your settings back."
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Target › Adjust",
+   "items": [
+    {
+     "key": "target_adjust.tilt",
+     "title": "Tilt (dB/oct)",
+     "body": [
+      "Tilts the full target, in dB in each octave. A value below 0 gives more bass than treble, and a value above 0 gives more treble than bass. A small value has a large effect: −0.5 moves the two ends of the graph about 5 dB apart."
+     ]
+    },
+    {
+     "key": "target_adjust.bass_gain",
+     "title": "Bass (dB)",
+     "body": [
+      "Adds a bass shelf to the target: + for more bass, − for less bass. Most people change this adjustment first. Usual values are 2–6 dB."
+     ]
+    },
+    {
+     "key": "target_adjust.bass_freq",
+     "title": "Bass: frequency (Hz)",
+     "body": [
+      "The corner of the bass shelf: the shelf changes the bass below it. A lower value (for example, 60 Hz) changes only the lowest bass. A higher value (for example, 150 Hz) also changes the higher bass."
+     ]
+    },
+    {
+     "key": "target_adjust.bass_q",
+     "title": "Bass: Q",
+     "body": [
+      "The slope of the step of the bass shelf. 0.707 is a standard shelf with a small slope. Higher values make a sharper step, with a small peak at the corner."
+     ]
+    },
+    {
+     "key": "target_adjust.halftilt_gain",
+     "title": "Half-tilt (dB)",
+     "body": [
+      "A shelf with a small slope: it increases (+) or decreases (−) all the sound above its frequency by this value. It changes the treble more gradually than Tilt."
+     ]
+    },
+    {
+     "key": "target_adjust.halftilt_freq",
+     "title": "Half-tilt: frequency (Hz)",
+     "body": [
+      "The center of the half-tilt shelf. All the sound at frequencies much higher than it changes by its gain."
+     ]
+    },
+    {
+     "key": "target_adjust.ear_gain",
+     "title": "Ear gain (dB)",
+     "body": [
+      "Increases (+) or decreases (−) the ear gain: the higher level at 2-5 kHz that all targets have. If voices and instruments are too strong, decrease it. If they are too weak, increase it."
+     ]
+    },
+    {
+     "key": "target_adjust.ear_freq",
+     "title": "Ear gain: frequency (Hz)",
+     "body": [
+      "The center of the ear-gain change, usually at about 3 kHz."
+     ]
+    },
+    {
+     "key": "target_adjust.ear_q",
+     "title": "Ear gain: Q",
+     "body": [
+      "How wide the ear-gain change is: a higher Q gives a smaller band around its frequency."
+     ]
+    },
+    {
+     "key": "target_adjust.treble_gain",
+     "title": "Treble (dB)",
+     "body": [
+      "Adds a treble shelf to the target: + for more treble, − for a smoother and less sharp sound."
+     ]
+    },
+    {
+     "key": "target_adjust.treble_freq",
+     "title": "Treble: frequency (Hz)",
+     "body": [
+      "Where the treble shelf starts: the shelf changes the treble above it."
+     ]
+    },
+    {
+     "key": "target_adjust.treble_q",
+     "title": "Treble: Q",
+     "body": [
+      "The slope of the step of the treble shelf (0.707 is a standard shelf)."
+     ]
+    },
+    {
+     "key": "target_adjust.air_gain",
+     "title": "Air (dB)",
+     "body": [
+      "A shelf for the “air” above about 10 kHz: the sound of space. The measurements at these frequencies are not accurate. So, listen to find the correct value."
+     ]
+    },
+    {
+     "key": "target_adjust.air_freq",
+     "title": "Air: frequency (Hz)",
+     "body": [
+      "Where the air shelf starts."
+     ]
+    },
+    {
+     "key": "target_adjust.air_q",
+     "title": "Air: Q",
+     "body": [
+      "The slope of the step of the air shelf (0.707 is a standard shelf)."
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Settings › Fit",
+   "items": [
+    {
+     "key": "scoring.band_hz",
+     "title": "Fit range (Hz)",
+     "body": [
+      "The frequency range in which the app calculates the error (from … to). At other frequencies, the EQ has no limits. Automatic settings stop where the seatings of the measurement do not agree, often at about 10 kHz."
+     ]
+    },
+    {
+     "key": "scoring.pick",
+     "title": "Best result",
+     "body": [
+      "The result that the app selects. Fewest filters for the same sound: the automatic settings use this selection. It selects the minimum number of filters with a difference less than “Same sound below” at all frequencies. The app calculates the difference as the ear hears it. It makes it smooth for the ear and ignores the total level.",
+      "The limits of your EQ app, or a measurement that filters cannot follow, can prevent this. Then the app selects the minimum number of filters for the same sound as the nearest result. Your result shows how far it is from the target, and where.",
+      "Lowest error: the nearest result, with no limit on the number of filters."
+     ]
+    },
+    {
+     "key": "scoring.ear_db",
+     "title": "Same sound below (dB)",
+     "body": [
+      "The maximum difference in dB from the target for the same sound. If no EQ can have the same sound as the target, it is the difference from the nearest result. The app uses the largest difference, smooth for the ear. With pink noise, 0.25 dB was about the smallest wide change that people heard (Toole and Olive, 1988). So, you usually cannot hear a smaller difference. With music, it is about 0.5 dB."
+     ]
+    },
+    {
+     "key": "best_fit.filter_counts",
+     "title": "Filter counts to try",
+     "body": [
+      "How many peaking filters to try, for example 1-10 or 4, 6, 8. Each count gives a result (the app adds one filter at a time, to the maximum). Then Best result selects the minimum number of filters for the same sound as the target. Automatic settings stop where more filters do not make the result better."
+     ]
+    },
+    {
+     "key": "best_fit.low_shelf",
+     "title": "Low shelf",
+     "body": [
+      "Best fit also adjusts a low shelf: a wide change (+ or −) of the bass below a corner frequency. It helps if all the bass is too high or too low. Automatic settings enable it if the bass is 3 dB or more from the target."
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Settings › Limits",
+   "items": [
+    {
+     "key": "best_fit.bands.freqs",
+     "title": "Band frequencies (Hz)",
+     "body": [
+      "The slider frequencies of your graphic EQ in Hz, as the EQ shows them below its sliders. For example: 31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000.",
+      "It shows when Your EQ app is “Other graphic EQ · your own bands”, with Q of each band."
+     ]
+    },
+    {
+     "key": "best_fit.bands.q",
+     "title": "Q of each band",
+     "body": [
+      "How wide each band is (Q). It is 1.41 for sliders 1 octave apart (10 bands) and 2.15 for 2/3 octave (15). For 1/3 octave (31), it is 4.32. If your app gives a Q for its bands, use that value."
+     ]
+    },
+    {
+     "key": "best_fit.bands.gain_min",
+     "title": "Sliders from (dB)",
+     "body": [
+      "The lowest value of the sliders, in dB (for example, −12). The slider rows show when Your EQ app is a graphic EQ."
+     ]
+    },
+    {
+     "key": "best_fit.bands.gain_max",
+     "title": "Sliders to (dB)",
+     "body": [
+      "The highest value of the sliders, in dB (for example, +12)."
+     ]
+    },
+    {
+     "key": "best_fit.bands.step",
+     "title": "Slider step (dB)",
+     "body": [
+      "The step of the sliders in dB (1, 0.5 or 0.1). Each gain is an integer number of steps. So, the app calculates the error with the values that you set."
+     ]
+    },
+    {
+     "key": "best_fit.freq_range",
+     "title": "Filters from … to (Hz)",
+     "body": [
+      "Where the app can put peaking filters (from … to). The app calculates the error only in the fit range. So, this range usually continues above it."
+     ]
+    },
+    {
+     "key": "best_fit.gain_min",
+     "title": "Gain from (dB)",
+     "body": [
+      "The lowest gain that a filter can have, in dB."
+     ]
+    },
+    {
+     "key": "best_fit.gain_max",
+     "title": "Gain “to” values (dB)",
+     "body": [
+      "The highest gain that a filter can have, in dB. The app tries each value in the list, for example 6, 9. With a lower gain, a smaller pre-amp is necessary."
+     ]
+    },
+    {
+     "key": "best_fit.q_min",
+     "title": "Q from",
+     "body": [
+      "The lowest permitted Q (the widest filter). A filter with Q 0.5 is more than two octaves wide."
+     ]
+    },
+    {
+     "key": "best_fit.q_max",
+     "title": "Q “to” values",
+     "body": [
+      "The highest permitted Q. The app tries each value in the list, for example 3, 5. A high Q can correct a sharp peak. But the position of your IEM or headphone can be different from the measurement. Then the filter can be at the wrong frequency."
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Settings › Computer",
+   "items": [
+    {
+     "key": "site.sample_rate",
+     "title": "Sample rate",
+     "body": [
+      "The sample rate that the app uses to calculate the filters. Select the rate of the device that plays the EQ. The rate changes only the highest treble, by a small value. Most devices use 48000."
+     ]
+    },
+    {
+     "key": "performance.cores",
+     "title": "CPU cores",
+     "body": [
+      "How many CPU threads the app uses when it calculates. 0 = all but 1, and not more than the free memory can hold. If the PC becomes slow while the app calculates, use a lower value."
+     ]
+    }
+   ]
+  },
+  {
+   "title": "The result",
+   "items": [
+    {
+     "key": "res.error",
+     "title": "Error",
+     "body": [
+      "The difference between the curve with the EQ and the target, in the fit range (dB, root mean square). Less than about 0.5 dB is very near."
+     ]
+    },
+    {
+     "key": "res.preamp",
+     "title": "Pre-amp",
+     "body": [
+      "How much this EQ must decrease the volume, to prevent clipping from its gains. You set it in your EQ app. Most saved files include it.",
+      "It is the highest point of all the filters together. Filters that boost the same frequencies add up, so it can be more than the largest gain."
+     ]
+    },
+    {
+     "key": "res.measurement",
+     "title": "A result and its measurement",
+     "body": [
+      "A calculated EQ shows only with the measurement that it was made for. If you select another measurement, the EQ leaves Your result and the graph.",
+      "Select the first measurement again, and the EQ is back, with your changes to its filters. A manual EQ stays, because it is for no measurement."
+     ]
+    },
+    {
+     "key": "res.maxq",
+     "title": "Maximum Q",
+     "body": [
+      "The highest Q of the filters. Above about 5, a filter is sensitive to the position of the IEM or headphone."
+     ]
+    },
+    {
+     "key": "res.boost",
+     "title": "Maximum gain",
+     "body": [
+      "The highest gain of the filters."
+     ]
+    },
+    {
+     "key": "fcounts",
+     "title": "Number of filters",
+     "body": [
+      "The best result for each number of filters. With one click, you get a smaller number of filters (easier to enter) or a closer result. Some graphic EQ apps have more than one band count (FxSound). For these, the list has the best result for each band count."
+     ]
+    },
+    {
+     "key": "#sliders",
+     "title": "Sliders (Your result)",
+     "body": [
+      "The filters of Your result, as a graphic EQ: a column for each filter. Its number is the number of its handle on the EQ graph.",
+      "Drag a slider for the gain, or enter the gain in the box above it (e.g., -3 or +2.5). Double-click a slider for 0 dB. The arrow keys move it by 0.1 dB.",
+      "Under each slider, a knob and a box for the frequency, and a knob and a box for the Q. Drag a knob up or down. Then the type, On and ✕ (Remove, with Undo).",
+      "A box and its slider or knob follow each other. A value out of the limits of Your EQ app turns the box red and isn't used. When you leave the box, it moves to the limit.",
+      "The pre-amp at the left is set for you. A gain above the scale makes the scale taller."
+     ]
+    },
+    {
+     "key": "#live-graph",
+     "title": "Show the graph while you edit",
+     "body": [
+      "This tick box is adjacent to the tools of the filters (on at the start). If you can see the filters but not the graph, the page shows a copy of the graph. No change of the filters is necessary.",
+      "The copy shows the target, your measurement and, in blue, your measurement with the EQ. It also shows the error and the pre-amp. It is not on the control that you change. It is at the top of the window, or at the bottom if the control is at the top. It follows each change. It closes when you scroll to the graph or to a part with no filters. Its ✕ (with Undo in the message) or this tick box disables it.",
+      "Drag the copy to move it. Drag its edge or its corner to change its size. The app keeps this position and size. Double-click the title of the copy for the automatic position and size.",
+      "The copy also shows while the Adjust the target window is open, if you cannot see the graph. Before you calculate an EQ, it shows the target and your measurement.",
+      "While the app calculates, the copy does not show if it is on Cancel."
+     ]
+    },
+    {
+     "key": "#eq-graph",
+     "title": "The EQ graph: edit on the curve",
+     "body": [
+      "Below the graph: the EQ in Your result, with a handle for each filter. Each handle has the number of its filter, as in the sliders. It is on the curve of its filter, at its frequency. For a shelf, it is at the center of the shelf.",
+      "Drag a handle horizontally to change its frequency. Drag it vertically to change its gain. Turn the mouse wheel on a handle to change its Q (up: a higher Q). Right-click a handle for Peak, Low shelf, High shelf and Remove. The On tick box under a slider turns a filter off. Remove, as ✕ under a slider, says so with Undo, which puts the filter back. Double-click where there is no handle to add a filter. With no EQ, a manual EQ starts with it (the EQ graph tells you this).",
+      "While you drag, the curves, the values, the sliders and the sound of Listen change. The scale does not change until you release the handle. You can use an EQ on a device (Use on device). Then it changes there too, in all apps. The sliders and their boxes do the same with the keyboard."
+     ]
+    },
+    {
+     "key": "#live-apply",
+     "title": "Undo changes (an EQ that a device uses)",
+     "body": [
+      "An EQ can be in a profile that a device has on. This is so after Use on device, or when you open a profile with Edit in Make an EQ. Then each change of its filters goes into the profile immediately. The device plays the change in all apps while you edit. There is no time limit, and you do not click Update.",
+      "Undo changes shows after the first change, at the right of the tools of the filters. It puts back the EQ from before your changes, in the profile and in the filters. A profile that no device has on does not change until you click Update in Use on device. A profile with items that Make an EQ cannot show does not change."
+     ]
+    },
+    {
+     "key": "#by-hand",
+     "title": "Manual",
+     "body": [
+      "The Manual tab of EQ method: an EQ that you make. Your result shows it as a result. So, Save filters, Copy, Use on device, Listen and the other controls operate as for all results.",
+      "You start from an empty EQ, a copy of the selected EQ, or an EQ that you have. This can be an EQ file, pasted filters or a device's profile. An EQ file can be Equalizer APO, AutoEq, squig.link, Room EQ Wizard's export or a Peace preset.",
+      "An empty EQ: click Start, or Add filter for its first filter. An EQ file: click Import an EQ file… and select the file. Pasted filters: paste the lines in the Filters box of the card, then click Start. A copy of the selected EQ or a device's profile starts when you select it.",
+      "The app reads the files as Equalizer APO uses them. A file can have an item that an EQ here cannot have (other filter types, a graphic EQ…). Then the app tells you.",
+      "A measurement and a target are optional. With them, the graph shows your measurement with the EQ, and the error. If the EQ started from a profile, Use on device › Update saves it into that profile. Close, in Your result, shows the result before it.",
+      "A calculation in progress continues when you start a manual EQ: its progress and Cancel stay in the card. When it ends, the manual EQ stays in Your result. The calculated EQ is in “EQs that you made”.",
+      "On Manual, Settings has only the fit range and Saved files: a manual EQ has no other setting."
+     ]
+    },
+    {
+     "key": "#hand-start",
+     "title": "Start and Import an EQ file… (Manual)",
+     "body": [
+      "Below Start from on the Manual tab. It starts a manual EQ from the item in Start from, and Your result shows it. For an EQ file, the button is Import an EQ file…: you select the file, and the EQ starts.",
+      "A copy of the selected EQ or a device's profile starts when you select it. Start begins it again. If the calculated EQ shown has edits, a profile starts only with Start.",
+      "An empty EQ: add filters on the EQ graph (double-click) or with Add filter. A copy of the selected EQ: the EQ in Your result, to change it and keep the original EQ. Pasted filters: paste the lines in the Filters box first. A device's profile: Use on device › Update saves your changes into it."
+     ]
+    },
+    {
+     "key": "#hand-add",
+     "title": "Add filter (Manual)",
+     "body": [
+      "Beside Start on the Manual tab, with An empty EQ in Start from. It adds a filter (1 kHz, 0 dB, Q 1) to the manual EQ in Your result. With no manual EQ there, it starts an empty one first. A calculated EQ shown stays in EQs that you made.",
+      "If the calculated EQ shown has edits, it starts nothing, so the edits aren't lost. Use Add filter in Your result, or Undo all first. Add filter in Your result adds a filter to the EQ shown."
+     ]
+    },
+    {
+     "key": "#hand-paste",
+     "title": "Name and Filters (Pasted filters)",
+     "body": [
+      "Under Start from on the Manual tab, with Pasted filters. Paste the lines in Filters. They can be Equalizer APO lines or Room EQ Wizard filters. Or they can have one filter on each line as frequency, gain and Q. Name is the name of the EQ (empty: “Pasted EQ”). Then click Start.",
+      "With an empty Filters box, Start says to paste first. If the text has no filters, a message tells the formats, and the text stays in the box. When the EQ starts, the two boxes are emptied."
+     ]
+    },
+    {
+     "key": "#hand-close",
+     "title": "Close (a manual EQ)",
+     "body": [
+      "In Your result, for a manual EQ, on the right side of its title. It shows the page as it was before the manual EQ: the result that you had, or no result.",
+      "A manual EQ that you changed stays in EQs that you made, with your changes (Remove there removes it). The app removes an empty manual EQ, because it has no filters to keep. It also removes a manual EQ with no changes (pasted, from a file, a profile or a copy). Then the window shows Undo at the bottom. Save filters keeps it in a file."
+     ]
+    },
+    {
+     "key": "x_name",
+     "title": "File name",
+     "body": [
+      "The name of the saved files. Each file adds its end (“ - filters.txt”, “ - Poweramp.json”…). At the start, the name has the measurement, the target, the method and the filter count. To change it, type a different name (clear the box for the automatic name). The app replaces a file with this name in your Saved EQs folder only if you agree."
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Saved files",
+   "items": [
+    {
+     "key": "export.apo",
+     "title": "Equalizer APO / squig.link filters (.txt)",
+     "body": [
+      "A text EQ file, which most apps can read. Equalizer APO and Peace (Windows) use it. So do EasyEffects (Linux: Equalizer › Import Preset › APO, up to 32 filters) and Import on squig.link (up to 20)."
+     ]
+    },
+    {
+     "key": "export.graphic",
+     "title": "GraphicEQ for Wavelet (.txt)",
+     "body": [
+      "A GraphicEQ line (the EQ as one full curve). It is for Wavelet and RootlessJamesDSP (Android), and other apps that use a response curve."
+     ]
+    },
+    {
+     "key": "export.poweramp",
+     "title": "Poweramp / Poweramp Equalizer preset (.json)",
+     "body": [
+      "For Poweramp or Poweramp Equalizer (Android). Copy it to the phone. Then use Presets › Import in the equalizer. A maximum of ±15 dB and Q 12, with the pre-amp."
+     ]
+    },
+    {
+     "key": "export.uapp",
+     "title": "USB Audio Player PRO parametric EQ preset (.xml)",
+     "body": [
+      "For the parametric EQ of USB Audio Player PRO (Android). Copy it into the TBEQPresets folder in the folder of UAPP. A maximum of 10 peaking filters and no shelves. For a larger EQ, the app does not make this file."
+     ]
+    },
+    {
+     "key": "export.soundsource",
+     "title": "SoundSource headphone EQ, macOS (.txt)",
+     "body": [
+      "For SoundSource (macOS). Add it with Headphone EQ › Add Other Profile… (up to 32 filters, with the pre-amp)."
+     ]
+    },
+    {
+     "key": "export.voicemeeter",
+     "title": "Voicemeeter bus EQ, Windows (.xml)",
+     "body": [
+      "For a Voicemeeter bus (Windows). Open the EQ of the bus. Right-click its top bar. Select Load EQ Settings. 6 filters, with gains up to +18 dB. The file has no pre-amp: decrease the gain of the bus by the pre-amp."
+     ]
+    },
+    {
+     "key": "export.rockbox",
+     "title": "Rockbox EQ preset, music devices (.cfg)",
+     "body": [
+      "For music players with Rockbox. Copy it to the player. Then use Sound Settings › Equalizer › Browse EQ Presets. A low shelf, 8 peaking filters and a high shelf, with Q up to 6.4 and ±24 dB."
+     ]
+    },
+    {
+     "key": "export.convolution",
+     "title": "Convolution impulse response (.wav)",
+     "body": [
+      "The EQ as an impulse response (.wav, 32-bit float, stereo) for all convolution EQs. They include Viper4Android, JamesDSP, the Convolver of EasyEffects, Roon, foobar2000, HQPlayer and Equalizer APO. The accurate sound of the filters, with no limit on their number, and the pre-amp. Its sample rate is 48000 Hz."
+     ]
+    }
+   ]
+  },
+  {
+   "title": "The graph and Listen",
+   "items": [
+    {
+     "key": "#opt-view",
+     "title": "View",
+     "body": [
+      "Frequency response: the curves as they are. Difference from target: the difference of each curve from the target. So, 0 dB is the target, and you can easily see all differences."
+     ]
+    },
+    {
+     "key": "#opt-y",
+     "title": "Y range",
+     "body": [
+      "The height of the dB scale: a smaller range shows smaller differences. Automatic adjusts it to the curves."
+     ]
+    },
+    {
+     "key": "#curve-names",
+     "title": "The names of the curves (above the graph)",
+     "body": [
+      "The line above the graph has the name of each curve, in its color, with an eye after it. Click a name or its eye to hide the curve. The name is then gray and its eye is crossed out. Click it again to show the curve. A preview also has a ✕ after its eye. Click it to remove that preview from the graph. An EQ that you keep to compare has a ✕ too: it removes the EQ from EQs to compare.",
+      "This is for each curve: the target, the measurement, the measurement with the EQ, each preview and each EQ that you keep to compare. The copy of the graph has the same names, and they do the same. The app keeps your selection. The error and the EQ do not change.",
+      "\"With the EQ\" shows only when the EQ changes the measurement. An EQ with no filters changes nothing, so the graph has no such curve then."
+     ]
+    },
+    {
+     "key": "#opt-files",
+     "title": "Files (adjacent to Channels)",
+     "body": [
+      "Shows when Channels is on and the measurement has more than one file. Its menu has one row for each file. Clear the tick of a file to hide its curve. The average does not change."
+     ]
+    },
+    {
+     "key": "#opt-ch",
+     "title": "Channels",
+     "body": [
+      "Also shows each file of the measurement (channels, seatings) behind their average, to show their differences."
+     ]
+    },
+    {
+     "key": "#snd-src",
+     "title": "Sound",
+     "body": [
+      "The sound to play. It can be short music, pink or white noise, a 20 Hz-20 kHz sweep or a tone. Or it can be Your audio file… (mp3, flac, wav, ogg …). The graph shows the frequency of the tone."
+     ]
+    },
+    {
+     "key": "#tone-from",
+     "title": "Tone: from … to",
+     "body": [
+      "The frequency range of the tone: the slider adjacent to these boxes moves the tone between these frequencies (Hz)."
+     ]
+    },
+    {
+     "key": "#snd-vol",
+     "title": "Volume",
+     "body": [
+      "Start with a low volume: the gains of an EQ can make the volume much higher."
+     ]
+    },
+    {
+     "key": "#snd-lm",
+     "title": "Same level (Listen)",
+     "body": [
+      "Plays all versions at the same loudness. So, you compare the tone, not the volume (usually, a higher volume gives a better sound to the ear)."
+     ]
+    },
+    {
+     "key": "#snd-blind",
+     "title": "Blind test",
+     "body": [
+      "Blind test shows the versions as A, B, C… in a random sequence. So, the names do not have an effect on the sound that you hear. Listen to each version (the buttons, or the keys 1–9). Then click This one sounds best while your favorite plays. The names show, and a line tells you which version you picked.",
+      "Try again hides the names and mixes the versions again. From the second round, the line also shows how often you picked each version. Stop shows the versions with their names again."
+     ]
+    },
+    {
+     "key": "snd_list",
+     "title": "Your EQs to compare",
+     "body": [
+      "EQs to compare on this IEM or headphone. Each EQ is a version above the list (keys 1–9). If Graph is on, it is also a curve on the graph.",
+      "You can add the EQ in Your result (Keep to compare, or “The selected EQ” below the list). You can also add an EQ from History (Keep to compare). You can also add an EQ file or pasted filters. The app reads an EQ file as the Manual tab does: Equalizer APO, Room EQ Wizard, Peace. To rename an EQ, edit its name. Each measurement has its list (up to 12 EQs), also after you close the app."
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Find curves, and History",
+   "items": [
+    {
+     "key": "#pk-src",
+     "title": "All, In the app, This PC, Online databases (tabs)",
+     "body": [
+      "All shows the items of each source. Each of the other tabs shows the items of one source. The number after the name is the number of items that the tab shows. It depends on the words in the search box and the selections.",
+      "“…” after the number of This PC: the app continues to search this PC, and the number can change. “…” as the number of All or Online databases: the app continues to load the online lists."
+     ]
+    },
+    {
+     "key": "#pk-anykind",
+     "title": "Targets and measurements",
+     "body": [
+      "Also shows files that can be of the other type. It shows a measurement when you select a target, or a target when you select a measurement. This helps if the app found an incorrect type for a file."
+     ]
+    },
+    {
+     "key": "pk_filters",
+     "title": "Rig, Type and Source lists",
+     "body": [
+      "They make a long list shorter. Rig: one rig (for a measurement, first “Same rig as your target”). Type: IEM, headphone or earbud. Source: one database (the tabs show the app or this PC). Each item shows how many results it gives. The app keeps your selections.",
+      "The items are from A to Z, and each list opens with a search box. Type a part of a name (each word must be in the name). Then click the item or press Enter."
+     ]
+    },
+    {
+     "key": "#pk-f-sure",
+     "title": "Known rig",
+     "body": [
+      "Hides the items with an unknown rig, a guessed rig (their tag has “?” at the end) or mixed rigs."
+     ]
+    },
+    {
+     "key": "#pk-f-dl",
+     "title": "Available to download",
+     "body": [
+      "Hides the entries that the app cannot download. The app traces those entries from an image of their website."
+     ]
+    },
+    {
+     "key": "#pw-paste",
+     "title": "Paste the image (an image from the website)",
+     "body": [
+      "Some websites do not let other programs download their files, and the app obeys that limit. The app has no browser in it and does not get the data of the website. Your browser shows the graph, and the app reads only an image of it.",
+      "The app opens the website of the entry (a measurement or a target). If this entry isn't shown, select it from the site's list. For some websites, the app opens only the page of the database: select this entry from the site's list.",
+      "Site target adjustments (like tilt or bass) are captured in the screenshot.",
+      "Some websites do not let the app download an entry. Then the app also uses images for the other entries of that database. After 7 days, the app tries to download again.",
+      "Maximize your browser for better accuracy, and close any popups over the graph. Press Win+Shift+S and drag over the graph, or click Screenshot on the site to save it to Downloads.",
+      "While the app waits, it looks at the clipboard. It also looks at the names of the image files in your Downloads folder. It uses only an image that is new after it started to wait. It does not change or delete a file. Paste the image uses the image that is on the clipboard at this time. The app waits for a maximum of 10 minutes, or until you click Cancel.",
+      "The tracer finds the axes and the curve automatically and opens on 3 Save. For a measurement, the result is one measurement: the average of the left and right curves. If a curve goes above or below the grid near an end of the frequency axis, the measurement does not include that part. The text on 3 Save gives the frequencies. Verify the traced curve against the image before you add it.",
+      "For an entry of a target, show only the target on the graph of the website. The tracer then traces the target line. If the line stops before an end of the frequency axis, 3 Save shows its first and last frequency.",
+      "For an entry of a target or from Find a target, the tracer selects “A target line”. So, the add button is Add as target. The text on 3 Save tells you to click it. If the app cannot trace only the target line, remove the measurement curve from the graph of the website, then capture the graph again.",
+      "A small image, or a second curve in almost the same color, can cause errors. If the app cannot trace the image automatically, the tracer opens on the tab where your input is necessary. A message gives the cause.",
+      "The curve gets the name of the entry and the rig of its database. If the image is not a graph, copy a new image of the graph. Then paste it in the tracer. The tracer keeps the name and the rig of the entry. You can paste the same image again before you add a curve from it. Then the tracer keeps the result and your changes."
+     ]
+    },
+    {
+     "key": "#cmp-q",
+     "title": "Model (which measurement to use)",
+     "body": [
+      "The model to find. Each word must be in a name. So, with fewer words, you find more results. For example, type “Blessing 2” and not the full name."
+     ]
+    },
+    {
+     "key": "#cmp-rig",
+     "title": "Rig of your target",
+     "body": [
+      "The rig that your target was made for. The app finds it from the name or the source of the target. If it is incorrect, change it. The app sorts the measurements by how accurately it can change their rig to this rig."
+     ]
+    },
+    {
+     "key": "#hist-this",
+     "title": "This measurement only",
+     "body": [
+      "Only the EQs that you made for the selected measurement."
+     ]
+    },
+    {
+     "key": "history.keep",
+     "title": "History keeps",
+     "body": [
+      "The EQs that History keeps after you close the app (set at the top of History). History is adjacent to the title of the graph. The two selections are “Saved or copied EQs” and “The result of every run, and the EQs that you save”."
+     ]
+    },
+    {
+     "key": "history.eqd_before",
+     "title": "Show “Previously EQ'd” below Measurement",
+     "body": [
+      "Below Measurement, a line tells how many EQs History has for that IEM or headphone. Show in History… opens them. Set at the top of History."
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Find… › Sources",
+   "items": [
+    {
+     "key": "library.folders",
+     "title": "Folders to search",
+     "body": [
+      "The folders in which the app searches for curve files, including subfolders. Add a folder… opens Windows' folder dialog; a folder's ✕ removes it (with Undo). With no folders added: your Downloads, Documents, Desktop and Music folders. Search again searches the folders again for new files. The app does not search its downloads folder. Its curves are the copies of the online databases on this PC (also offline)."
+     ]
+    },
+    {
+     "key": "databases",
+     "title": "Online databases",
+     "body": [
+      "All the online databases that Find… uses. To remove one from Find…, disable it. The app updates the lists automatically at intervals of some days. Add a database: one from the list of squig.link, or a page of the same type. A database that you added stays in the list when disabled; its ✕ removes it (with Undo). The ↗ website button of a row, or Enter on the row, opens its website."
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Target › Adjust: your target",
+   "items": [
+    {
+     "key": "#target-adjust",
+     "title": "Adjust… (on the Target row)",
+     "body": [
+      "Opens a window with the target adjustments. The graph of the page shows each change. If you cannot see the graph, a copy of it shows on the page. The adjustments are tilt, bass, half-tilt, ear gain, treble and air, each on one row. They are the Custom DF of listener800. Value: how much (+ increases, − decreases). For the tilt, − gives more bass and + gives more treble. The two arrows beside the box change it one step at a time, and so do ↑ ↓ and the mouse wheel in the box. The graph changes with it. Hz: where a shelf starts, or the center of the half-tilt and the ear gain. Q: the slope of a shelf, or the width of the ear gain.",
+      "Hz and Q are gray while the value is 0, because they have no effect then. Below the Target row, the app shows the adjustments that you made. Clear adjustments sets them to 0. Undo, adjacent to the message at the bottom of the window, sets them to their previous values."
+     ],
+     "see": [
+      "target-adjustments"
+     ]
+    },
+    {
+     "key": "#target-save",
+     "title": "Save as a target…",
+     "body": [
+      "This button is available when you adjust the target (tilt, bass, ear gain, treble …). It saves the adjusted target as your target, in the targets of the app. It gets the name that you give. Then the app uses it and sets the adjustments to 0, because the new target contains them. The new target has the rig of the original target. The app changes it for a measurement, as for all targets. Undo, adjacent to the message at the bottom of the window, undoes these changes."
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Devices",
+   "items": [
+    {
+     "key": "#dev-check",
+     "title": "Does Equalizer APO use the EQ? (Check again)",
+     "body": [
+      "The line below the EQ of a device shows if Equalizer APO uses the EQ. It shows ✓ when it does. When it doesn't, the warning bar shows the cause. AutoEQ Studio gets this information automatically from the Benchmark tool of Equalizer APO. This tool only reads, and it does not change a file. AutoEQ Studio gets the information again each time the EQ, config.txt or the device changes. On a device without Equalizer APO, the warning bar at the top of its card says so. The line shows the other results, with no ✓.",
+      "Check again gets the information and shows all of it in a bubble at the button. A click elsewhere, ✕ or Esc closes it. It shows if APO reads the file of AutoEQ Studio and finds the part for this device. It shows if APO loads the EQ that you selected for this device. It also shows the other lines that config.txt loads for all devices."
+     ]
+    },
+    {
+     "key": "#files-folder",
+     "title": "Your files (Settings)",
+     "body": [
+      "Your targets and measurements (Make an EQ uses them) and saved EQs are in one folder. Each type has a folder in it: Targets, Measurements, Saved EQs. The usual folder is Documents\\AutoEQ Studio, where Windows apps keep the files that you make. You can select a different folder. You can put curve files in Targets and Measurements (with Explorer, or with Open the folder). Make an EQ shows them in its lists.",
+      "Change… selects a different folder. This folder must not be in the folder of AutoEQ Studio, because an update can delete it. With Move and start again, AutoEQ Studio moves your files into the new folder. If a file with the same name is in it, AutoEQ Studio does not replace that file. It keeps the new file in the same folder, with (2), (3) … after its name. Then AutoEQ Studio starts again and uses the new folder.",
+      "A previous version of AutoEQ Studio kept the files in its folder (inputs, output). When Make an EQ opens for the first time, you can move them (Move them)."
+     ]
+    },
+    {
+     "key": "#backup",
+     "title": "Backup (Settings)",
+     "body": [
+      "Save a backup… writes all your data in one .zip file. It has your devices, profiles, EQ files, settings, History, EQs to compare, targets, measurements and saved EQs. It does not save the curves from the online databases: AutoEQ Studio downloads them again when it uses them. Load a backup… loads the data on this PC or on a different PC. First, it saves a backup of the data that you have at this time. The message tells where it is. It replaces the files that have the same names, and it does not delete other files. Then AutoEQ Studio starts again."
+     ]
+    },
+    {
+     "key": "#hotkey",
+     "title": "Next EQ of the active device (Settings)",
+     "body": [
+      "This hotkey operates in all apps. It changes the EQ of the active device to each of its profiles in sequence, then to Off. The default hotkey is Ctrl+Alt+E. You can click the box and press different keys. The ✕ in the box removes the hotkey. Windows does not accept keys that a different app uses."
+     ]
+    },
+    {
+     "key": "#onoff-hotkey",
+     "title": "EQ off and on, to compare (Settings)",
+     "body": [
+      "This hotkey operates in all apps (the default hotkey is Ctrl+Alt+Space). It disables the EQ of the active device, to compare the sound with no EQ. Then it enables the EQ again. AutoEQ Studio does not save this condition. If you select an EQ for the device, or start AutoEQ Studio again, the EQ is on again. If the device has no EQ on, the hotkey enables the last EQ of the device.",
+      "The tray icon menu also has this item (EQ off, to compare). When the EQ of a device is off, a bar at the top of the window shows it. The bar has Enable it again."
+     ]
+    },
+    {
+     "key": "#onoff-matched",
+     "title": "Match loudness when EQ is off",
+     "body": [
+      "On (the default setting): “off” is no EQ, at a lower volume. It has the same loudness as the EQ (pink noise as the ear hears it, as in Listen). So, you compare the sound, not the volume. A sound with more loudness is almost always better to the ear. The notification shows the difference. An EQ with no pre-amp can have more loudness than no EQ. Then the same level is not possible without clipping, and the notification shows this. Off: “off” is no EQ, with no other change. This is for each “off”: the on/off hotkey, Off in Devices, the tray and the Next EQ hotkey. Off in Devices uses the EQ that the device had on last, and the line below Off shows the pre-amp."
+     ]
+    },
+    {
+     "key": "#offline",
+     "title": "Offline",
+     "body": [
+      "When this box has a tick, the app does not connect to the internet. It uses only the data on this PC: your files, the curves that you downloaded, and the database lists that it has.",
+      "The app does not download data, and the links to websites do not open. The EQs of your devices change as usual."
+     ]
+    },
+    {
+     "key": "#features",
+     "title": "Features",
+     "body": [
+      "Selects how much of the app shows. Simple shows the usual steps: select the files, calculate, save or use the EQ, and listen. Advanced shows all the features. Custom shows the features that you selected.",
+      "At the start, a hidden feature works with its default values. For example, a target has no adjustments. Your values come back when the feature shows again. A tick box in the window of “Select features…” changes this."
+     ]
+    },
+    {
+     "key": "#features-defaults",
+     "title": "Hidden features use their default values",
+     "body": [
+      "Ticked: a feature that you hide works with its default values. For example, a target has no adjustments while Adjust… does not show. Your values come back when you show the feature again, or clear this box.",
+      "Not ticked: a feature that you hide keeps its values. They stay in use, and you change them when the feature shows.",
+      "The box is for Simple and for Custom. At the start it is ticked. With Advanced you cannot change it: Advanced hides no feature."
+     ]
+    },
+    {
+     "key": "#features-select",
+     "title": "Select features…",
+     "body": [
+      "Opens a window with a tick box for each feature, in the parts of the app. With Custom, a tick shows or hides the feature immediately. With Simple or Advanced, the window shows the features of that selection, and you cannot change them. The window has the Features list too: select Custom there to tick your own, or another selection to see what it shows."
+     ]
+    },
+    {
+     "key": "#profiles-matched",
+     "title": "Match loudness of a device's profiles",
+     "body": [
+      "On: all the profiles of a device have the same loudness. The app decreases the volume of each profile to the loudness of the profile with the least loudness (pink noise as the ear hears it, as in Listen). So, when you go from one profile to the next, you compare the sound, not the volume. The files of the profiles do not change. The app never increases the volume, so this cannot cause clipping.",
+      "One profile with a large negative pre-amp decreases the volume of all the profiles of that device. A device with one profile does not change. Off (the default setting): each profile has its own loudness."
+     ]
+    },
+    {
+     "key": "#prof-edit",
+     "title": "Edit in Make an EQ (Profiles)",
+     "body": [
+      "Edit in Make an EQ opens the selected profile in Make an EQ as a manual EQ. You can change its filters with the sliders, their boxes or on the graph, and listen to it. A device that has this profile on plays each change while you edit, and Undo changes puts back the EQ from before. But some conditions can prevent this (refer to “Update a profile (Use on device)”). If no device has the profile on, Use on device › Update “its name” saves the changes in the profile. The profile keeps its name and its devices.",
+      "Make an EQ cannot edit some profiles (a graphic EQ, or other filter types). For these, you can use the EQ as a new profile. Use on device can also put a result into a profile that you have (Update a profile). The profile keeps its name and its devices."
+     ]
+    },
+    {
+     "key": "#dev-rename",
+     "title": "Rename… (a device)",
+     "body": [
+      "Your name for a device (for example, “Dongle – KZ”). AutoEQ Studio shows it in the list, the tray and the notifications. The Windows name stays below it. If the name is empty, the device has the Windows name again."
+     ]
+    },
+    {
+     "key": "#dev-eq-rename",
+     "title": "Rename… (a profile of a device)",
+     "body": [
+      "The button before the ✕ in the row of a profile gives the profile a different name. It is the same as Rename… in Profiles: the profile has the new name on all devices, and its files get that name too."
+     ]
+    },
+    {
+     "key": "#dev-remove",
+     "title": "Remove (a device)",
+     "body": [
+      "Remove removes the selected device from Devices. You can remove a device only when it is not connected. This is a device that the Windows list does not have, or shows as not connected.",
+      "After an update of Equalizer APO or of Windows, the Windows list can show a device again. It can have a different name. Then Devices shows the device two times, and you can remove the one that is not connected.",
+      "The profiles of the device stay in Profiles and on the other devices. If the device is in the Windows list, AutoEQ Studio does not show it until you connect it again. Then it shows as a new device, with no profiles and with its EQ off.",
+      "The message has Undo for 20 seconds. After Undo, the device has its profiles, its EQ and your name for it again."
+     ]
+    },
+    {
+     "key": "#use-device",
+     "title": "Use on device (Make an EQ)",
+     "body": [
+      "Use on device is a button of the result in Make an EQ. Its menu has 2 types of rows:",
+      [
+       "A row with the name of a device makes the EQ a new profile of that device, and the profile is on. The devices that are not connected are in Other devices.",
+       "Update a profile puts the EQ into a profile that you have (refer to “Update a profile (Use on device)”)."
+      ],
+      "The menu cuts a long name in its middle (“…”). The tooltip of the row shows all of the name."
+     ]
+    },
+    {
+     "key": "#use-update",
+     "title": "Update a profile (Use on device)",
+     "body": [
+      "In the menu of Use on device, Update a profile shows all your profiles. The profiles that a device has on are first. A row puts the EQ of the result into that profile. The row shows the first device that has the profile on, and the number of other devices. Its tooltip shows all of them. The message after the update shows each group of devices with a maximum of 3 names, and the number of other devices.",
+      "The profile keeps its name, its file name, and its devices. A device that has the profile only in its list does not change. The conditions that follow tell when a device that has the profile on uses the new EQ:",
+      [
+       "If Equalizer APO does not use AutoEQ Studio, no device uses the new EQ immediately. The devices use it after you click Add AutoEQ Studio to APO… on the Devices screen.",
+       "While a device has its EQ off to compare, it does not change. When its EQ is on again, the device uses the new EQ.",
+       "A device that is not connected uses the new EQ when you connect it.",
+       "A device on which Equalizer APO is not installed does not use the EQ (refer to Devices).",
+       "In all other conditions, a connected device uses the new EQ immediately."
+      ],
+      "You can update a profile from a different result. Then the From column of Profiles shows the file name of that result.",
+      "When you click the row, the app updates the profile immediately. The message has Undo for 20 seconds (Ctrl+Z does the same). After Undo, the profile has its previous EQ again. Undo is not possible after you delete the profile, or after its file changes again.",
+      "The result can come from a profile (Edit in Make an EQ). Then Update “its name” is the first row of the menu. Make an EQ cannot show some items, such as a graphic EQ or other filter types. If the file of that profile has them, the row is off. For that profile, you can use the EQ as a new profile."
+     ]
+    }
+   ]
+  },
+  {
+   "title": "Trace a graph image",
+   "items": [
+    {
+     "key": "#tr-auto-on",
+     "title": "Default values (tracer)",
+     "body": [
+      "The app sets the default values of the tracer's settings for the image. These are color tolerance, points per octave, the range to save and dashed lines. If you change a setting, it shows “custom”. The app keeps your value until you click ↺ or open a new image. “Revert to defaults” makes all your values default again.",
+      "The app always works carefully. It makes the labels larger before it reads them, and tries again if necessary. It puts the traced line between pixels. A traced line can stop before the end of the curve. Then it tries again as a dashed line and with more color tolerance. (Before version 1.0.13, a slider set the speed and the precision. With each setting, the time was about 1 s, and the fast setting did not find dashed lines.)"
+     ]
+    },
+    {
+     "key": "#tr-d1",
+     "title": "Top red line (dB)",
+     "body": [
+      "The dB label of the grid line at the top red line. You can use two grid lines with labels, if they are far from each other."
+     ]
+    },
+    {
+     "key": "#tr-d2",
+     "title": "Bottom red line (dB)",
+     "body": [
+      "The dB label of the grid line at the bottom red line."
+     ]
+    },
+    {
+     "key": "#tr-f1",
+     "title": "Left blue line (Hz)",
+     "body": [
+      "The frequency of the grid line at the left blue line. If the app reads it from the image, the app writes it here. Check it."
+     ]
+    },
+    {
+     "key": "#tr-f2",
+     "title": "Right blue line (Hz)",
+     "body": [
+      "The frequency of the grid line at the right blue line."
+     ]
+    },
+    {
+     "key": "#tr-snap",
+     "title": "Align with grid lines",
+     "body": [
+      "The lines that you drag move to the nearest grid line, and stay on it."
+     ]
+    },
+    {
+     "key": "#tr-every",
+     "title": "Follow all grid lines",
+     "body": [
+      "The app uses all the grid lines between the blue lines, for graphs with irregular axes. For other graphs, it causes no problems."
+     ]
+    },
+    {
+     "key": "#tr-tol",
+     "title": "Color tolerance",
+     "body": [
+      "How different a pixel's color can be from the curve's color, and be part of the curve. For curves with a weak color or edges that are not sharp, increase it. If the traced line goes to a different line, decrease it. Trace automatically and Click curve use this value."
+     ]
+    },
+    {
+     "key": "#tr-ppo",
+     "title": "Points per octave",
+     "body": [
+      "The number of points per octave that the app saves. squig.link uses 48. More points only make the file larger."
+     ]
+    },
+    {
+     "key": "#tr-fmin",
+     "title": "Save from … to (Hz)",
+     "body": [
+      "The frequency range to save (from … to), in the range that you traced. Automatic: the range of the graph's axis."
+     ]
+    },
+    {
+     "key": "#tr-name",
+     "title": "Name",
+     "body": [
+      "The saved file's name. If there is more than one curve, the app adds the label of each curve to its file name. The labels can be L and R, for example.",
+      "For an image from a website, the file has the name of the entry. With more than one measurement curve, each file also has the name of its curve."
+     ]
+    },
+    {
+     "key": "#tr-dashed",
+     "title": "Dashed or dotted line",
+     "body": [
+      "For dashed or dotted curves: the traced line continues across the spaces. Trace automatically and Click curve use this setting."
+     ]
+    },
+    {
+     "key": "#tr-shows",
+     "title": "The graph shows",
+     "body": [
+      "The type of the graph in the image. The name of the add button and the gray text below it change with your selection.",
+      [
+       "A measurement: the image shows the frequency response of an IEM or headphone. Add as measurement saves the curve and does not change it.",
+       "A measurement as the difference from a target: the image shows the difference of an IEM or headphone from a target (a compensated graph). Select that target in “Target of the graph”. Add as measurement adds the target to the curve and saves the result.",
+       "A target line: the image shows a target. Add as target saves the selected curve as a target and does not change it.",
+       "A target line as the difference from a target: the image shows the difference of a target from a different target (a compensated graph). Select the different target in “Target of the graph”. Add as target adds it to the selected curve and saves the result as a target."
+      ],
+      "For an image from a website, the app makes the selection. For an entry of a target or from Find a target, it selects “A target line”. For an image with only a target line, it also selects “A target line”. For other entries, it selects “A measurement”. You can change the selection."
+     ]
+    },
+    {
+     "key": "#tr-comp",
+     "title": "Target of the graph",
+     "body": [
+      "This list shows only for two choices. One is “A measurement as the difference from a target”. The other is “A target line as the difference from a target”. Select the target that the graph shows the difference from. The app adds the target to the curve when you save it. The target must be in the app."
+     ]
+    },
+    {
+     "key": "#tr-target-line",
+     "title": "Add the target line as target…",
+     "body": [
+      "Save the graph's target line as a new target. You give its name first. It shows only when the app found a target line next to a measurement in a website image.",
+      "If the image has only a target line, the app traces that line as the curve. It also selects “A target line” in “The graph shows”. So, the add button is Add as target. If you select “A measurement”, Add as measurement also adds the line. If the image has more than one target line, show only one target on the graph of the website, then capture the graph again.",
+      "Add as measurement does not add the target line. If you change the target line, it becomes a measurement curve. For example, you erase a part of it or rename it. To add it as a target, select it. Select “A target line” in “The graph shows”. Then click Add as target. To remove it from the measurement, click its ✕ (Remove curve) on 2 Trace."
+     ]
+    }
+   ]
+  }
+ ],
+ "settings_intro": "Each setting in full. Some settings also have a short line in their tooltip. In a number box of Settings (Make an EQ) that you clicked, ↑ ↓ or the mouse wheel change the value by one step.",
+ "load_eq": [
+  {
+   "platform": "Windows",
+   "apps": [
+    [
+     "apo",
+     "Equalizer APO"
+    ],
+    [
+     "peace",
+     "Peace (for Equalizer APO)"
+    ],
+    [
+     "fxsound",
+     "FxSound"
+    ],
+    [
+     "sonar",
+     "SteelSeries Sonar"
+    ],
+    [
+     "voicemeeter",
+     "Voicemeeter (Banana, Potato)"
+    ],
+    [
+     "foobar2000",
+     "foobar2000 (its equalizer)"
+    ],
+    [
+     "roon",
+     "Roon (MUSE parametric EQ)"
+    ],
+    [
+     "boom3d",
+     "Boom 3D"
+    ]
+   ]
+  },
+  {
+   "platform": "macOS",
+   "apps": [
+    [
+     "soundsource",
+     "SoundSource"
+    ],
+    [
+     "eqmac_expert",
+     "eqMac (Expert equalizer)"
+    ],
+    [
+     "eqmac_advanced",
+     "eqMac (Advanced equalizer)"
+    ],
+    [
+     "apple_music",
+     "Apple Music (Mac)"
+    ],
+    [
+     "aunbandeq",
+     "AUNBandEQ (AU Lab)"
+    ]
+   ]
+  },
+  {
+   "platform": "Linux",
+   "apps": [
+    [
+     "easyeffects",
+     "EasyEffects"
+    ],
+    [
+     "pipewire",
+     "PipeWire parametric equalizer"
+    ],
+    [
+     "jamesdsp_linux",
+     "JamesDSP for Linux"
+    ]
+   ]
+  },
+  {
+   "platform": "Android",
+   "apps": [
+    [
+     "wavelet",
+     "Wavelet"
+    ],
+    [
+     "poweramp",
+     "Poweramp / Poweramp Equalizer"
+    ],
+    [
+     "rootlessjamesdsp",
+     "RootlessJamesDSP / JamesDSP"
+    ],
+    [
+     "viper4android",
+     "Viper4Android"
+    ],
+    [
+     "neutron",
+     "Neutron Music Player"
+    ],
+    [
+     "uapp",
+     "USB Audio Player PRO"
+    ],
+    [
+     "hiby",
+     "HiBy Music (and HiBy devices)"
+    ],
+    [
+     "spotify",
+     "Spotify"
+    ],
+    [
+     "soundcore",
+     "Soundcore (Anker)"
+    ]
+   ]
+  },
+  {
+   "platform": "Devices",
+   "apps": [
+    [
+     "qudelix_5k",
+     "Qudelix-5K"
+    ],
+    [
+     "qudelix_t71",
+     "Qudelix-T71"
+    ],
+    [
+     "fiio",
+     "FiiO Control (KA17, KA15, BTR13, JA11…)"
+    ],
+    [
+     "moondrop_free_dsp",
+     "Moondrop Free DSP"
+    ],
+    [
+     "minidsp_2x4hd",
+     "miniDSP 2x4 HD"
+    ],
+    [
+     "minidsp_il_dsp",
+     "miniDSP IL-DSP"
+    ],
+    [
+     "rockbox",
+     "Rockbox (music devices)"
+    ]
+   ]
+  }
+ ],
+ "guide": {
+  "eq": [
+   {
+    "chapter": "The parts of AutoEQ Studio",
+    "title": "How to make an EQ",
+    "text": "Top to bottom: the target, your IEM or headphone, the graph, the EQ and the result to save. Each step has a short demo that doesn't change your work. The list of steps (top of this box) has Play all steps and the speed of the demos.",
+    "says": [
+     "Select the target: the sound that you want",
+     "Select the measurement of your IEM or headphone",
+     "The settings that the app tries. The app adjusts them for you",
+     "Calculate",
+     "Check the result on the graph. Then save it"
+    ],
+    "demo_words": {}
+   },
+   {
+    "chapter": "1 · Select",
+    "title": "Select a target",
+    "text": "The target is the sound that you want (e.g., Harman or a diffuse-field curve). Click Find… to search the app, this PC and the online databases, or Add… to add a file. For a database that blocks downloads, Use opens its website, and the tracer makes the target from its graph.",
+    "says": [
+     "Click Find… on the Target row"
+    ],
+    "demo_words": {
+     "find_target_demo": {
+      "says": [
+       "Type a part of a name",
+       "Click the target that you want. The graph shows it"
+      ],
+      "typed": [
+       {
+        "pieces": [
+         {
+          "code": "q",
+          "is": [
+           {
+            "if": "any(\"harman\" in n.lower() for n in mine) or not mine",
+            "then": [
+             "harman"
+            ],
+            "else": [
+             {
+              "code": "\" \".join(w for w in mine[0].rsplit(\".\", 1)[0].replace(\"_\", \" \").split()[:2]).lower()"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "1 · Select",
+    "title": "Adjust the target (optional)",
+    "text": "Adjust… on the Target row opens a window with a tilt, bass, half-tilt, ear gain, treble and air. Each row has a value, and most have a frequency (Hz) and a width (Q). The graph shows each change. If the graph is out of sight, a copy of it shows. Save as a target… keeps the adjusted target.",
+    "says": [],
+    "demo_words": {}
+   },
+   {
+    "chapter": "1 · Select",
+    "title": "Select your IEM or headphone",
+    "text": "Click Find… and search by brand or model: Use downloads a measurement and averages its files (L, R, seatings). Add… adds your files from this PC. For a database that blocks downloads, Use opens its website, and the tracer makes the measurement from its graph.",
+    "says": [
+     "Click Find… on the Measurement row (or press /)"
+    ],
+    "demo_words": {
+     "find_meas_demo": {
+      "says": [
+       "Type the name of the manufacturer or of the model",
+       "Click the measurement that you want. The graph shows it"
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "1 · Select",
+    "title": "Many results?",
+    "text": "The tag of each result shows the rig of the measurement; ⇄ means a rig change by its database. The lists above the results show one rig, type or source; a long list has a search box. Sources… sets where Find… looks: folders on this PC (Add a folder…) and the online databases.",
+    "says": [
+     "Search again"
+    ],
+    "demo_words": {
+     "many_results_demo": {
+      "says": [
+       "The rig tag of a result: the rig of the measurement, and how the app found it",
+       "⇄: a rig change by its database",
+       "Show only one rig (or type, or source)",
+       "Many sources? Their list has a search box. Type a part of a name",
+       "Sources…: the folders of this PC (Add a folder…) and the online databases"
+      ],
+      "notes": [
+       {
+        "pieces": [
+         {
+          "if": "tr",
+          "then": [
+           "The list shows only the measurements on the same rig as your target, or changed for it. Type, Source, “Known rig” and “Available to download” make the list shorter."
+          ],
+          "else": [
+           "The list shows only the measurements on that rig. Type, Source, “Known rig” and “Available to download” make the list shorter."
+          ]
+         }
+        ]
+       }
+      ],
+      "typed": [
+       {
+        "pieces": [
+         {
+          "code": "word",
+          "is": [
+           {
+            "if": "any(\"crin\" in n.lower() for n in names)",
+            "then": [
+             "crin"
+            ],
+            "else": [
+             {
+              "if": "names",
+              "then": [
+               {
+                "code": "names[-1][:4].lower()"
+               }
+              ],
+              "else": [
+               ""
+              ]
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "1 · Select",
+    "title": "More than one measurement of the same model?",
+    "text": "This window sorts all measurements of your model for your target: by rig, agreement, bass seal and seatings. It can also average some measurements from one rig.",
+    "says": [
+     "Click “Other measurements of this model…”"
+    ],
+    "demo_words": {
+     "compare_window_demo": {
+      "says": [
+       "All measurements of your model, sorted for your target. The window shows how it sorts them",
+       "The rig, how much they agree, the bass seal and the seatings",
+       "Search finds them. Use gives you one measurement, or the average of some measurements on one rig"
+      ],
+      "lines": [
+       {
+        "pieces": [
+         "All measurements of “",
+         {
+          "code": "w.q.text() or model()"
+         },
+         "” in the online databases, this PC and the app, sorted for your target. (The Guide does not download them.)"
+        ]
+       }
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "1 · Select",
+    "title": "Measured on a different rig?",
+    "text": {
+     "pieces": [
+      {
+       "if": "getattr(page, \"rig_note\", \"\")",
+       "then": [
+        "The line below the graph tells you: ",
+        {
+         "code": "page.rig_note.rstrip(\".\")"
+        },
+        ". Rig change (below the Target row) then changes the target for the rig of your measurement. The band around the target shows how large the error can be after this change."
+       ],
+       "else": [
+        "The line below Measurement shows its rig (B&K 5128, 711 coupler…). If the target is for another rig, the line below the graph tells you. Rig change (below the Target row) then changes the target for the rig of your measurement."
+       ]
+      }
+     ]
+    },
+    "says": [
+     "The line: the rig of each curve",
+     "Without and with the rig change",
+     "The rig of the measurement",
+     "Rig change: on or off, below the Target row"
+    ],
+    "demo_words": {
+     "rig_demo": {
+      "says": [
+       "Rig change off: the target for its rig",
+       "On (Rig change, below the Target row): the target for the rig of your measurement"
+      ],
+      "curves": [
+       "Target (demo)"
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "2 · Settings",
+    "title": "Automatic or manual",
+    "text": "EQ method has two tabs below Your EQ app: Automatic calculates the filters, Manual lets you set them. The card shows the steps of the tab and opens on the tab you used last. Settings is for both tabs.",
+    "says": [
+     "Each tab shows its steps"
+    ],
+    "demo_words": {
+     "way_demo": {
+      "says": [
+       {
+        "pieces": [
+         {
+          "code": "say",
+          "each": [
+           "Manual: Start from, then Start",
+           "Automatic: Settings to try, then Calculate"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "2 · Settings",
+    "title": "Your EQ app",
+    "text": "Select the app or device that plays the EQ, or an “Other” entry at the top if it isn't listed. The EQ stays in its limits, and Save filters saves its file type. The ⓘ after the label shows the limits.",
+    "alt_text": "Select the app or device that plays the EQ, or an “Other” entry at the top if it isn't listed. The EQ stays in its limits, and Save filters saves its file type. With an app selected, an ⓘ after the label shows its limits.",
+    "says": [
+     "Click Your EQ app"
+    ],
+    "demo_words": {
+     "app_demo": {
+      "says": [
+       "Apps and devices by name, each with its systems",
+       "The EQ stays in its limits, and Save filters saves the file that the app imports",
+       "The ⓘ after its label: its limits and their source",
+       "Not in the list: an “Other” entry at the top, parametric or graphic",
+       "A graphic EQ: its bands"
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "2 · Settings",
+    "title": "Default values",
+    "text": "Settings (above Calculate) has all the settings, in four parts: Fit, Limits, Saved files and Computer. The app sets default values for your files. Point at “default” after a value to see how it was set. In a number box that you clicked, ↑ ↓ or the mouse wheel change the value by one step.",
+    "alt_text": "Settings (above Calculate) has all the settings, in four parts: Fit, Limits, Saved files and Computer. In a number box that you clicked, ↑ ↓ or the mouse wheel change the value by one step.",
+    "says": [
+     "Settings: all the settings of Make an EQ",
+     "Their default values change with the measurement and the target that you selected",
+     "A number box: ↑ ↓ or the mouse wheel, one step",
+     "Point at “default”: how the app set the value",
+     "Settings: all the settings of Make an EQ",
+     "A number box: ↑ ↓ or the mouse wheel, one step"
+    ],
+    "demo_words": {}
+   },
+   {
+    "chapter": "2 · Settings",
+    "title": "The settings that the app tries",
+    "text": "Best fit adds filters one at a time until the EQ has the same sound as the target. This line shows how many EQs it tries and the time on this PC: seconds for most measurements. Its tooltip gives the settings that it tries.",
+    "says": [
+     "The number of EQs, and how long the app calculates",
+     "Its tooltip gives the settings that the app tries"
+    ],
+    "demo_words": {}
+   },
+   {
+    "chapter": "2 · Settings",
+    "title": "Custom values",
+    "text": "If you change a setting, it shows “custom”, and new files don't change it. Click “custom ↺” to make it default again, or Revert to defaults for all your values.",
+    "says": [
+     "Type your value. Press Enter",
+     "Or Revert to defaults for all your values"
+    ],
+    "demo_words": {
+     "your_value_demo": {
+      "says": [
+       "Type your value. Press Enter",
+       "It shows “custom ↺”. Click it to make it default again"
+      ],
+      "keys": [
+       "Enter"
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "3 · Calculate and check",
+    "title": "Calculate",
+    "text": "Calculate finds the filters; a long run shows its progress and can be canceled.",
+    "says": [
+     "Click Calculate"
+    ],
+    "demo_words": {
+     "run_demo": {
+      "says": [
+       "Cancel stops it",
+       "The bar and the line show how much is completed while the app calculates",
+       "The graph shows your measurement with the EQ (blue)"
+      ],
+      "notes": [
+       "With the EQ: near the target"
+      ],
+      "lines": [
+       "In progress…",
+       {
+        "pieces": [
+         "Best fit (adding filters): ",
+         {
+          "code": "max(1, round(n * p))"
+         },
+         "/",
+         {
+          "code": "n"
+         },
+         " · ",
+         {
+          "code": "max(1, round(p * 4))"
+         },
+         " s"
+        ]
+       }
+      ],
+      "curves": [
+       "With the EQ (demo)"
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "3 · Calculate and check",
+    "title": "Or make it manually",
+    "text": "Click Manual, next to Automatic, and choose in Start from what your EQ starts from. Add filter starts an empty EQ, Import an EQ file… reads a file, and Start begins pasted filters. A profile or a copy starts when you select it. The EQ shows as a result, and Close shows the previous EQ again. On Manual, Settings has only the fit range. A calculation in progress continues, and its EQ is then in “EQs that you made”.",
+    "says": [
+     "Click Manual"
+    ],
+    "demo_words": {
+     "manual_demo": {
+      "says": [
+       "Start from: an empty EQ, or an EQ that you have (a file, pasted lines, a profile, a copy)",
+       "Pasted filters: paste them in the Filters box under Start from, then click Start",
+       "An EQ file: Import an EQ file… opens the file window",
+       "An empty EQ: Add filter starts it with its first filter",
+       "The new filter (1 kHz, 0 dB) is in Your result",
+       "A manual EQ in Your result: you add filters, then you save it or use it on a device",
+       "Close: Your result shows the previous EQ again"
+      ],
+      "notes": [
+       "A manual EQ in Your result: you add filters, then you save it or use it on a device. (Demo: your work does not change.)",
+       "(Demo: your work does not change.)"
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "3 · Calculate and check",
+    "title": "Check it on the graph",
+    "text": "Orange is your measurement, dashed the target, blue with the EQ, and pink below it the EQ itself. Move the mouse on the graph to see the value of each curve. The two ends of the graph (in another color) are outside the fit range.",
+    "says": [
+     "With the EQ, your measurement changes to the blue curve, near the target",
+     "Move the mouse on the graph: its values show above it",
+     "The dB of each curve at that frequency"
+    ],
+    "demo_words": {
+     "graph_demo": {
+      "says": [
+       "With the EQ, your measurement (orange) changes to the blue curve, near the dashed target"
+      ],
+      "curves": [
+       "With the EQ (demo)"
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "3 · Calculate and check",
+    "title": "Graph views",
+    "text": "View › “Difference from target” shows only what the EQ must correct (0 dB = on the target). Y range zooms in, and Channels shows the curve of each file (Files: which of them). The line below names each curve in its color. Click a name to hide or show its curve. The ✕ after the name of a preview or of an EQ to compare removes it.",
+    "says": [
+     "Difference from target: the difference to correct",
+     "Y range: zoom in (for example, 30 dB)",
+     "Click a name: its curve is hidden. Click again: it shows",
+     "Channels: the curve of each file and their average"
+    ],
+    "demo_words": {}
+   },
+   {
+    "chapter": "3 · Calculate and check",
+    "title": "Your result",
+    "text": {
+     "pieces": [
+      "After you calculate, Your result shows the error, the pre-amp for your EQ app and the filters. The line below tells if it sounds like the target (within ",
+      {
+       "code": "page.S['scoring'].get('ear_db', 0.25)",
+       "format": "g"
+      },
+      " dB, as the ear hears it). “Number of filters” shows the best result for each count.",
+      {
+       "code": "example()",
+       "is": [
+        {
+         "if": "staged.get(\"undo\")",
+         "then": [
+          " (Before you calculate, this is an example from your files.)"
+         ],
+         "else": [
+          ""
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "says": [
+     "The difference from the target, in the fit range",
+     "If the sound is the same as the target, as the ear hears it",
+     "Set this pre-amp in your EQ app",
+     "The best result for each number of filters"
+    ],
+    "demo_words": {
+     "result_demo": {
+      "says": [
+       "“Number of filters”: the best result for each number of filters"
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "3 · Calculate and check",
+    "title": "Edit the filters",
+    "text": {
+     "pieces": [
+      "Drag a filter's slider or knobs, or enter its gain, frequency or Q in a box: the graph follows. “Show the graph while you edit” shows a copy of the graph when it is out of sight. Drag the copy to move it, and drag its edge to change its size. Undo all shows the calculated filters again.",
+      {
+       "code": "example()",
+       "is": [
+        {
+         "if": "staged.get(\"undo\")",
+         "then": [
+          " (Before you calculate, this is an example from your files.)"
+         ],
+         "else": [
+          ""
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "says": [
+     "Change a value: the numbers and the graph change with it",
+     "✕ removes a filter, with Undo in the message"
+    ],
+    "demo_words": {
+     "edit_demo": {
+      "says": [
+       "Enter a gain: its slider, the numbers and the graph follow",
+       "If you cannot see the graph, a copy of it shows on the page",
+       "Its ✕ hides it, with Undo in the message",
+       "A slider for each filter: its gain, filled from 0 dB",
+       "Under each slider, a knob for the frequency and a knob for the Q: drag one up or down"
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "3 · Calculate and check",
+    "title": "Edit on the EQ graph",
+    "text": {
+     "pieces": [
+      "Each filter has a numbered handle on the EQ graph, below the graph: drag it for frequency and gain. The mouse wheel on a handle changes its Q, and a right-click gives its type and Remove. Double-click an empty spot to add a filter; On, under its slider, disables a filter.",
+      {
+       "code": "example()",
+       "is": [
+        {
+         "if": "staged.get(\"undo\")",
+         "then": [
+          " (Before you calculate, this is an example from your files.)"
+         ],
+         "else": [
+          ""
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "says": [],
+    "demo_words": {
+     "drag_actions": {
+      "says": [
+       "Each filter of the EQ has a handle on the EQ graph",
+       "Drag a handle: left and right for its frequency, up and down for its gain",
+       "The sliders, the numbers and Listen change with it",
+       "The mouse wheel on a handle: its Q. Right-click: its type, Remove",
+       "Double-click where there is no handle: a new filter"
+      ],
+      "labels": [
+       {
+        "pieces": [
+         {
+          "if": "f[\"freq\"] >= 1000",
+          "then": [
+           {
+            "code": "f['freq'] / 1000",
+            "format": ".2f"
+           },
+           " kHz · ",
+           {
+            "code": "f['gain']",
+            "format": "+.1f"
+           },
+           " dB"
+          ],
+          "else": [
+           {
+            "code": "f['freq']",
+            "format": "g"
+           },
+           " Hz · ",
+           {
+            "code": "f['gain']",
+            "format": "+.1f"
+           },
+           " dB"
+          ]
+         }
+        ]
+       }
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "3 · Calculate and check",
+    "title": "Save it, or use it on a device",
+    "text": {
+     "pieces": [
+      "Save filters saves the file for your EQ app with the File name. Copy copies the filters to the clipboard, and Open the Saved EQs folder opens that folder. Use on device makes it a profile of a device. A device that has the profile on plays each change of the filters, and Undo changes puts back the EQ.",
+      {
+       "code": "example()",
+       "is": [
+        {
+         "if": "staged.get(\"undo\")",
+         "then": [
+          " (Before you calculate, this is an example from your files.)"
+         ],
+         "else": [
+          ""
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "says": [
+     "Give it a name, save it, or use it on a device"
+    ],
+    "demo_words": {
+     "save_demo": {
+      "says": [
+       "Type a name (or keep the automatic name)",
+       "The files that it saves: for your EQ app",
+       "Save filters saves them in your Saved EQs folder",
+       {
+        "pieces": [
+         "Use on device: the EQ becomes a new profile of a device",
+         {
+          "if": "up",
+          "then": [
+           ", or it goes into a profile that you have"
+          ],
+          "else": [
+           ""
+          ]
+         }
+        ]
+       },
+       "Update a profile: the EQ goes into a profile that you have, and the profile keeps its devices",
+       "A device: the EQ becomes its new profile, and it is on"
+      ],
+      "notes": [
+       "The app saves “New EQ”. (Demo: the app did not save a file.)",
+       "It is the EQ of the device, and it is on. (Demo: the device did not change.)"
+      ],
+      "typed": [
+       "New EQ"
+      ],
+      "menus": [
+       [
+        {
+         "pieces": [
+          {
+           "code": "row_name(fm, shown(sw.record(k)))[0]"
+          },
+          "  ·  ",
+          {
+           "if": "k == sw.playing_key",
+           "then": [
+            "active"
+           ],
+           "else": [
+            {
+             "if": "d and d.connected",
+             "then": [
+              "connected"
+             ],
+             "else": [
+              "not connected"
+             ]
+            }
+           ]
+          }
+         ]
+        },
+        "Headphones  ·  active",
+        "Other devices ▸",
+        "Update a profile ▸"
+       ]
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "3 · Calculate and check",
+    "title": "Listen",
+    "text": "Play music, noise, a sweep, a tone or your audio file through the EQ on your IEM or headphone. Switch between versions. Start with a low volume.",
+    "says": [
+     "Select a sound, play it, and change the version"
+    ],
+    "demo_words": {
+     "listen_demo": {
+      "says": [
+       "Music, noise, a sweep, a tone or your audio file",
+       "Play (the demo makes no sound)",
+       "The volume: start at a low value",
+       "Change the version (keys 1-9)"
+      ],
+      "lines": [
+       "Stop"
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "3 · Calculate and check",
+    "title": "Your EQs to compare",
+    "text": "Add EQs to compare from Your result (Keep to compare), History, an EQ file or pasted filters. Each IEM or headphone has its own list, kept when you close the app. With Graph selected, the graph also shows them.",
+    "says": [
+     "The EQ in Your result",
+     "An EQ file (Equalizer APO, Room EQ Wizard, Peace…)",
+     "Or filters that you paste"
+    ],
+    "demo_words": {}
+   },
+   {
+    "chapter": "3 · Calculate and check",
+    "title": "Compare by ear",
+    "text": "Same level compares the sound, not the volume. Blind test hides which version is which. Click “This one sounds best”, and the names show with the version that you picked.",
+    "says": [
+     "Same level, and a blind test"
+    ],
+    "demo_words": {
+     "compare_ear_demo": {
+      "says": [
+       "Same level: the same loudness for each version",
+       "Blind test: the versions show as A, B, C… in a random sequence",
+       "Listen to each version. Then click “This one sounds best”"
+      ],
+      "notes": [
+       "The names show, with the version that you picked. Try again mixes them again."
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "More",
+    "title": "History",
+    "text": "History has your previous EQs, also after you close the app; History keeps (at the top) sets which ones. Show opens an EQ again with its files. Its ⋯ menu has Copy, Keep to compare and Remove from History.",
+    "says": [
+     "History: your previous EQs",
+     "Below Measurement: a message if History has an EQ for it. Show in History… opens these EQs"
+    ],
+    "demo_words": {
+     "history_demo": {
+      "says": [
+       "Your previous EQs, by date. Show opens one with its files. Its ⋯ has Copy, Keep to compare and Remove from History",
+       "Search by measurement, target or method",
+       "History keeps: saved or copied EQs, or the result of every run",
+       "Show “Previously EQ'd” below Measurement, when History has an EQ for it"
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "More",
+    "title": "Do you have only an image of a graph?",
+    "text": "Add… has Trace a graph image… in its menu. It turns an image of a graph into a measurement or a target. It has its own Guide, and you can also paste or drag an image on the window.",
+    "says": [
+     "Add…, then Trace a graph image…: an image of a graph becomes a curve"
+    ],
+    "demo_words": {}
+   },
+   {
+    "chapter": "More",
+    "title": "Your devices",
+    "text": "Devices gives each playback device its EQ through Equalizer APO, and Profiles shows the EQs. The EQ changes when a device becomes active, and Use on device puts a result there with one click. Two hotkeys work in all apps: “Next EQ of the active device” and “EQ off and on, to compare”.",
+    "says": [
+     "The EQ of each device",
+     "Your EQs, as profiles",
+     "The hotkeys: the next EQ, and EQ off and on to compare"
+    ],
+    "demo_words": {}
+   },
+   {
+    "chapter": "More",
+    "title": "Settings",
+    "text": "Below Fit, Settings has Limits, Saved files and Computer. Revert to defaults sets every setting of this row back to its default. The Settings screen (top bar) has your files' location, backups, Offline and Start with Windows.",
+    "says": [
+     "Limits: how far the filters can go",
+     "Saved files: the file types that Save filters writes",
+     "Revert to defaults: every setting of this row",
+     "The settings of the app"
+    ],
+    "demo_words": {
+     "computer_demo": {
+      "says": [
+       "Sample rate: the rate of the device that plays the EQ",
+       "CPU cores: how many the app uses to calculate"
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "More",
+    "title": "Help, and the end of the Guide",
+    "text": "Help has every setting and term, and answers to common problems. Some settings also show a short line when you point at them. You can open the Guide again to see a step.",
+    "says": [
+     "Help: every setting and term, and common problems",
+     "Some settings show a short line when you point at them"
+    ],
+    "buttons": [
+     "Open Help"
+    ],
+    "demo_words": {}
+   }
+  ],
+  "tracer": [
+   {
+    "chapter": "The parts of this window",
+    "title": "How to trace a graph",
+    "text": {
+     "pieces": [
+      "In 4 steps, open an image, check the axes that the app found, trace the curve and save it. Trace automatically traces the curve, and you save it as a measurement or a target. The tabs 1 Axes, 2 Trace and 3 Save show one step at a time.",
+      {
+       "code": "sample",
+       "is": [
+        {
+         "if": "getattr(tw, \"sample_open\", False)",
+         "then": [
+          " This sample graph closes at the end of the Guide."
+         ],
+         "else": [
+          ""
+         ]
+        }
+       ]
+      }
+     ]
+    },
+    "says": [],
+    "demo_words": {}
+   },
+   {
+    "chapter": "Image",
+    "title": "The image",
+    "text": "Click Open image…, drag an image of a graph here, or paste it (Ctrl+V); Remove image removes it. The mouse wheel zooms, the right mouse button (or Space) moves the image, and F shows all of it. The box at the top left shows the frequency and dB at the mouse.",
+    "says": [
+     "Drag, paste or open an image here",
+     "The right mouse button (or Space) moves the image. The mouse wheel zooms in and out."
+    ],
+    "demo_words": {}
+   },
+   {
+    "chapter": "Image",
+    "title": "Default values",
+    "text": "The default values of these settings are set for the image: color tolerance, points per octave, the range to save and dashed lines. If a traced line stops before the end of the curve, it is traced again. A setting that you change shows “custom” until you click ↺ or open a new image. Revert to defaults makes all your values default again. Point at “default” to see how a value was set.",
+    "says": [],
+    "demo_words": {}
+   },
+   {
+    "chapter": "1 · Axes",
+    "title": "Check the axes",
+    "text": "The red lines mark two dB grid lines, and the blue lines two frequency grid lines. Drag a wrong one onto another grid line, then enter its value at the side: “Red lines (dB)” or “Blue lines (Hz)”. The green boxes show the labels that the app read.",
+    "says": [
+     "The top red line's dB",
+     "The bottom red line's dB",
+     "The left blue line's Hz",
+     "The right blue line's Hz"
+    ],
+    "demo_words": {}
+   },
+   {
+    "chapter": "1 · Axes",
+    "title": "Align with grid lines and follow them",
+    "text": "Align with grid lines keeps the lines that you drag on grid lines. Follow all grid lines uses all the grid lines between them, for uneven axes. Keep both selected.",
+    "says": [],
+    "demo_words": {}
+   },
+   {
+    "chapter": "1 · Axes",
+    "title": "Read labels / Find axes again",
+    "text": "These buttons read the labels or find the grid lines again, for example to undo your manual changes.",
+    "says": [],
+    "demo_words": {}
+   },
+   {
+    "chapter": "2 · Trace",
+    "title": "Trace automatically",
+    "text": "This button finds a curve and follows it; click it again for the next curve (e.g., the other channel). If a traced line stops early, it tries again as a dashed line or with more tolerance. Traced color shows the color that it follows.",
+    "says": [
+     "It finds and follows a curve",
+     "The color that it traced"
+    ],
+    "demo_words": {}
+   },
+   {
+    "chapter": "2 · Trace",
+    "title": "More than one curve",
+    "text": "Each traced curve has its name (L, R…): its colored dot selects it, and ✕ removes it. The tools change the selected curve, and Add a curve starts a new one. Curves added as a measurement become one measurement.",
+    "says": [
+     "Each traced curve and its name",
+     "Start a new curve (the other channel)"
+    ],
+    "demo_words": {}
+   },
+   {
+    "chapter": "2 · Trace",
+    "title": "Trace manually",
+    "text": "Click curve follows a curve that you click, and Draw draws one along your drag. Erase removes the part in a box that you drag, and Move drags the image. The keys are T, D, E and H.",
+    "says": [
+     {
+      "pieces": [
+       {
+        "code": "TOOL_DEMO[k]"
+       }
+      ]
+     }
+    ],
+    "demo_words": {}
+   },
+   {
+    "chapter": "2 · Trace",
+    "title": "Correct the curve",
+    "text": "Smooth makes the pixel steps smooth. Undo and Redo (Ctrl+Z, Ctrl+Shift+Z) are for all curves. Clear removes the traced line of the selected curve.",
+    "says": [
+     {
+      "pieces": [
+       {
+        "code": "b.toolTip()"
+       }
+      ]
+     }
+    ],
+    "demo_words": {}
+   },
+   {
+    "chapter": "2 · Trace",
+    "title": "Line settings",
+    "text": "These two settings are for Trace automatically and Click curve. Color tolerance is how different a color can be and stay part of the curve. With Dashed or dotted line, the traced line continues across the spaces in the curve. If a traced line stops at spaces, the app selects this tick box.",
+    "says": [
+     "Higher follows weaker colors",
+     "For a dashed or dotted curve"
+    ],
+    "demo_words": {}
+   },
+   {
+    "chapter": "3 · Save",
+    "title": "The graph shows",
+    "text": "Select the graph's type: “A measurement” saves the curve as it is, “A target line” as a target. A compensated graph needs a type “as the difference from a target” and a Target of the graph. For an image from a website, the type is selected for you, and you can change it.",
+    "says": [
+     "Click The graph shows"
+    ],
+    "demo_words": {
+     "shows_demo": {
+      "says": [
+       "The 4 types of graph",
+       "The target that the app adds to the curve",
+       "The add button has the name of the type"
+      ]
+     }
+    }
+   },
+   {
+    "chapter": "3 · Save",
+    "title": "Save",
+    "text": "The add button has the name of the selected type: Add as measurement or Add as target. The gray text below tells how the curve is saved, and Save .txt… makes a file for other apps. Add the target line as target… saves the target line found next to a measurement from a website.",
+    "says": [
+     {
+      "pieces": [
+       {
+        "if": "tw.add_kind() == \"target\"",
+        "then": [
+         "It adds the selected curve to the app as a target"
+        ],
+        "else": [
+         "It adds the curves to the app and uses them"
+        ]
+       }
+      ]
+     },
+     "How the app saves the curve",
+     "A .txt file for other apps"
+    ],
+    "demo_words": {}
+   },
+   {
+    "chapter": "3 · Save",
+    "title": "The end",
+    "text": "Make sure that the image includes the labels. Larger images give better results. Before you save, check the green boxes and the lines.",
+    "says": [],
+    "demo_words": {}
+   }
+  ],
+  "demo_words": {
+   "start_trace": {
+    "lines": [
+     "Sample graph"
+    ]
+   },
+   "stage_result": {
+    "lines": [
+     "An example for the Guide, from your files (the app did not calculate it). A calculated result is almost the same"
+    ]
+   },
+   "mock_combo": {
+    "menus": [
+     [
+      {
+       "pieces": [
+        {
+         "if": "long",
+         "then": [
+          "Search…"
+         ],
+         "else": [
+          {
+           "code": "None"
+          }
+         ]
+        }
+       ]
+      }
+     ]
+    ]
+   },
+   "show_on_graph": {
+    "notes": [
+     {
+      "pieces": [
+       {
+        "code": "label"
+       },
+       ": on the graph",
+       {
+        "if": "key == \"target\"",
+        "then": [
+         " (dashed)"
+        ],
+        "else": [
+         ""
+        ]
+       }
+      ]
+     }
+    ],
+    "curves": [
+     {
+      "pieces": [
+       {
+        "code": "label"
+       },
+       " (demo)"
+      ]
+     }
+    ]
+   },
+   "adjust_demo": {
+    "says": [
+     "Click Adjust… (after Add…, on the Target row)",
+     {
+      "pieces": [
+       {
+        "code": "say(page.S[\"target_adjust\"])",
+        "each": [
+         "Tilt −0.5 dB/oct: more bass and less treble (around 1 kHz)",
+         {
+          "pieces": [
+           "Bass shelf +4 dB: more bass below about ",
+           {
+            "code": "_hz(a['bass_freq'])"
+           }
+          ]
+         },
+         {
+          "pieces": [
+           "Treble −1.5 dB: less treble above about ",
+           {
+            "code": "_hz(a['treble_freq'])"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "“Clear adjustments” sets all the values to 0"
+    ]
+   }
+  },
+  "named": {
+   "eq": {
+    "model": [
+     {
+      "pieces": [
+       {
+        "if": "len(\" \".join(w)) >= 3",
+        "then": [
+         {
+          "code": "\" \".join(w)"
+         }
+        ],
+        "else": [
+         "Truthear Gate"
+        ]
+       }
+      ]
+     }
+    ],
+    "words": [
+     {
+      "pieces": [
+       {
+        "if": "f[\"freq\"] >= 1000",
+        "then": [
+         {
+          "code": "f['freq'] / 1000",
+          "format": ".2f"
+         },
+         " kHz · ",
+         {
+          "code": "f['gain']",
+          "format": "+.1f"
+         },
+         " dB"
+        ],
+        "else": [
+         {
+          "code": "f['freq']",
+          "format": "g"
+         },
+         " Hz · ",
+         {
+          "code": "f['gain']",
+          "format": "+.1f"
+         },
+         " dB"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "trace": {},
+   "demos": {
+    "ADJ": [
+     [
+      "tilt",
+      "-0.5",
+      "Tilt −0.5 dB/oct: more bass and less treble (around 1 kHz)"
+     ],
+     [
+      "bass_gain",
+      "4",
+      {
+       "pieces": [
+        "Bass shelf +4 dB: more bass below about ",
+        {
+         "code": "_hz(a['bass_freq'])"
+        }
+       ]
+      }
+     ],
+     [
+      "treble_gain",
+      "-1.5",
+      {
+       "pieces": [
+        "Treble −1.5 dB: less treble above about ",
+        {
+         "code": "_hz(a['treble_freq'])"
+        }
+       ]
+      }
+     ]
+    ],
+    "_hz": [
+     {
+      "pieces": [
+       {
+        "if": "v >= 1000",
+        "then": [
+         {
+          "code": "v / 1000",
+          "format": "g"
+         },
+         " kHz"
+        ],
+        "else": [
+         {
+          "code": "v",
+          "format": "g"
+         },
+         " Hz"
+        ]
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "step_features": {
+   "Adjust the target (optional)": [
+    "adjust"
+   ],
+   "More than one measurement of the same model?": [
+    "other_meas"
+   ],
+   "Automatic or manual": [
+    "manual"
+   ],
+   "Or make it manually": [
+    "manual"
+   ],
+   "Default values": [
+    "settings"
+   ],
+   "Custom values": [
+    "settings"
+   ],
+   "Settings": [
+    "settings"
+   ],
+   "Edit on the EQ graph": [
+    "handles"
+   ],
+   "Compare by ear": [
+    "hide_names"
+   ],
+   "History": [
+    "history"
+   ],
+   "Do you have only an image of a graph?": [
+    "trace"
+   ]
+  },
+  "tool_demo": {
+   "trace": "Click a curve to follow it (T)",
+   "draw": "Drag along the curve to draw it manually (D)",
+   "erase": "Drag a box around an incorrect part (E)",
+   "pan": "Drag the image (H)"
+  }
+ }
+}

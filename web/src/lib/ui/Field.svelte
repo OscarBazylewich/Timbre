@@ -34,8 +34,11 @@
 
   const label = $derived(name ?? (placeholder ? readerName(placeholder) : undefined));
 
+  // (the box emptied before its input event: bind:value reads the box's words then, and Svelte writes the box only
+  // after this function, so the old words came back)
   function clear() {
     value = "";
+    if (el) el.value = "";
     el?.focus();
     el?.dispatchEvent(new Event("input", { bubbles: true }));
   }
