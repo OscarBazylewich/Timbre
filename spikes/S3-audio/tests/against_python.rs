@@ -19,7 +19,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use common::*;
-use s3_audio::files::{self, Frames, OpusEngine, OpusRate, OpusWay};
+use s3_audio::files::{self, Frames, OpusEngine, OpusRate, OpusWay, Sound};
 use serde_json::Value;
 
 /// 1.7.17's subtypes whose samples a reader can give exactly.
@@ -291,6 +291,98 @@ fn a_damaged_header_cant_ask_for_a_huge_rate() {
         damaged[24..28].copy_from_slice(&rate.to_le_bytes());
         let got = files::decode_bytes(damaged, Some("wav"), files::OPUS_WAY).and_then(|s| files::to_rate(&s, 48000));
         assert_eq!(got.is_ok(), taken, "{rate} Hz: {:?}", got.map(|f| f.len()));
+    }
+}
+
+#[test]
+fn a_damaged_header_cant_ask_for_a_tiny_rate() {
+    // (the 16-bit WAV with its rate field set under 1,000 Hz, the lowest taken; at 1,000 Hz it lasts 44.1 s, 1.7.17's
+    // length too. 1.7.17 read such a file as a long, slow sound (at 1 Hz, 100 frames became 4.8 million); without the
+    // floor a rate that low made the resampler's blocks and the sound at the card's rate huge: 633 MB for a 244-byte
+    // file at 10 Hz, and at 3 Hz and 1 Hz a failed allocation ended the program)
+    let bytes = std::fs::read(file("wav-pcm16-44100-2.wav")).unwrap();
+    for (rate, taken) in [(999u32, false), (1000, true), (100, false), (1, false)] {
+        let mut damaged = bytes.clone();
+        damaged[24..28].copy_from_slice(&rate.to_le_bytes());
+        let got = files::decode_bytes(damaged, Some("wav"), files::OPUS_WAY);
+        assert_eq!(got.is_ok(), taken, "{rate} Hz: {:?}", got.map(|s| s.frames.len()));
+        if let Ok(sound) = got {
+            assert_eq!(files::to_rate(&sound, 48000).map(|f| f.len()), Ok(2_116_800), "{rate} Hz at 48 kHz");
+        }
+    }
+    let made = Sound { rate: 999, frames: vec![[0.25, -0.25]; 16] };
+    assert!(files::to_rate(&made, 48000).is_err(), "a sound at 999 Hz isn't resampled either");
+}
+
+/// An ID3v2.3 tag holding a title and a JPEG-like picture of `size` seeded bytes, which hold MPEG sync words as
+/// pictures do.
+fn id3v2_tag(size: usize) -> Vec<u8> {
+    let mut state = 0x9E37_79B9_7F4A_7C15u64;
+    let mut picture = vec![0xFF, 0xD8, 0xFF, 0xE0];
+    picture.extend((0..size).map(|_| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state >> 24) as u8
+    }));
+    picture.extend([0xFF, 0xD9]);
+    let frame = |id: &[u8], data: &[u8]| [id, &(data.len() as u32).to_be_bytes(), &[0, 0], data].concat();
+    let apic = [b"\0image/jpeg\0\x03\0".as_slice(), &picture].concat();
+    let body = [frame(b"TIT2", b"\0S3 big tag"), frame(b"APIC", &apic)].concat();
+    let n = body.len() as u32;
+    // (the tag's length in 4 bytes of 7 bits each)
+    let length = [(n >> 21) as u8 & 0x7F, (n >> 14) as u8 & 0x7F, (n >> 7) as u8 & 0x7F, n as u8 & 0x7F];
+    [b"ID3\x03\0\0".as_slice(), &length, &body].concat()
+}
+
+#[test]
+fn an_mp3_behind_an_id3v2_tag_over_1_mb_reads_as_without_it() {
+    // (a large cover picture makes the tag megabytes. Without symphonia's ID3v2 reader its probe looked for the sound
+    // in the first 1 MB only and refused such a file; 1.7.17 read tags of 0.02 to 3.07 MB with the plain file's
+    // samples, measured in a scratch run)
+    let mp3 = std::fs::read(file("mp3-cbr-44100-2.mp3")).unwrap();
+    let (plain, _) = reading("mp3-cbr-44100-2.mp3", 48000).as_ref().unwrap();
+    for size in [1_100_000, 3_000_000] {
+        let tagged = [id3v2_tag(size), mp3.clone()].concat();
+        let got = files::decode_bytes(tagged, Some("mp3"), files::OPUS_WAY).and_then(|s| files::to_rate(&s, 48000));
+        let frames = got.unwrap_or_else(|e| panic!("a tag of {size} bytes: {e}"));
+        assert!(frames == *plain, "a tag of {size} bytes: {} frames, the plain file {}", frames.len(), plain.len());
+    }
+}
+
+#[test]
+fn wav_lengths_libsndfile_mends_are_read_as_1_7_17_reads_them() {
+    // (made from the 16-bit WAV; symphonia refused each, 1.7.17 read each, measured in a scratch run: a data length
+    // of 0xFFFFFFFF under a right RIFF length, one past the RIFF length, a LIST chunk of odd length (its entry's pad
+    // byte not counted) and a RIFF length of 8 over a data length of 0 (what libsndfile writes first, so a file it
+    // never closed) give the whole sound; RIFF and data lengths of 0 give no sound, as 1.7.17's "(0 s, loops)")
+    let bytes = std::fs::read(file("wav-pcm16-44100-2.wav")).unwrap();
+    assert_eq!(&bytes[36..40], b"data", "the data chunk's place in this file");
+    let (whole, _) = reading("wav-pcm16-44100-2.wav", 48000).as_ref().unwrap();
+    let with = |changes: &[(usize, u32)]| {
+        let mut b = bytes.clone();
+        for &(at, value) in changes {
+            b[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        b
+    };
+    let mut listed = [&bytes[..36], b"LIST\x0d\0\0\0INFOINAM\x01\0\0\0x\0".as_slice(), &bytes[36..]].concat();
+    let riff = (listed.len() - 8) as u32;
+    listed[4..8].copy_from_slice(&riff.to_le_bytes());
+    for (what, damaged, sound) in [
+        ("a data length of 0xFFFFFFFF", with(&[(40, u32::MAX)]), true),
+        ("a data length past the RIFF length", with(&[(40, 352_800)]), true),
+        ("a LIST chunk of odd length", listed, true),
+        ("a file libsndfile never closed", with(&[(4, 8), (40, 0)]), true),
+        ("RIFF and data lengths of 0", with(&[(4, 0), (40, 0)]), false),
+    ] {
+        let got = files::decode_bytes(damaged, Some("wav"), files::OPUS_WAY).and_then(|s| files::to_rate(&s, 48000));
+        let frames = got.unwrap_or_else(|e| panic!("{what}: {e}"));
+        if sound {
+            assert!(frames == *whole, "{what}: {} frames", frames.len());
+        } else {
+            assert!(frames.is_empty(), "{what}: {} frames", frames.len());
+        }
     }
 }
 

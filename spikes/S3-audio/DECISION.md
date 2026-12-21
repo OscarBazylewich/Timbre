@@ -11,9 +11,10 @@ check is written and compiled, and waits for the owner's yes.
 ## The short answer
 
 - **MP3, FLAC, WAV, Ogg Vorbis, AIFF: symphonia 0.6.1** with the features mp3, flac, wav, ogg, vorbis, aiff, pcm,
-  adpcm and caf (no C). At the sound card's rate, the lossless files give 1.7.17's samples bit for bit (9 of 9), and
-  MP3 and Vorbis differ from 1.7.17's decoders by 125 dB (MP3) and 131 dB (Vorbis) under the sound, with the same
-  number of frames (the encoders' delay and padding are dropped as libsndfile drops them).
+  adpcm, caf and id3v2 (no C). At the sound card's rate, the lossless files give 1.7.17's samples bit for bit (9 of
+  9), and MP3 and Vorbis differ from 1.7.17's decoders by 125 dB (MP3) and 131 dB (Vorbis) under the sound, with the
+  same number of frames (the encoders' delay and padding are dropped as libsndfile drops them). An MP3 behind an ID3v2
+  tag of megabytes (a cover picture) and the damaged WAV lengths libsndfile mends are read as 1.7.17 reads them.
 - **Opus: libopus, through the opus crate 0.4.0.** That is a C build (cmake and the C compiler, at build time
   only). opus-decoder 0.1.1, the pure-Rust decoder, gives the same sound within -75 dB but does not pass: a 5-minute
   file takes 58 to 68 s to read (libopus: 0.45 s), its own multichannel decoder can't read a real multichannel file,
@@ -29,7 +30,9 @@ check is written and compiled, and waits for the owner's yes.
 - **Kept with a difference:** IMA and MS ADPCM WAVs (symphonia rounds otherwise than libsndfile: the level within
   0.014 dB, a 50 ms block up to 1.8 dB). **Not kept:** GSM 6.10 WAVs; Ogg Vorbis of more than 2 channels (symphonia
   0.6.1 decodes it wrongly; a one-line fix was tried and works); AU, W64 and RF64 (1.7.17 read them through "All
-  files (*)" only). MPEG Layer I and II were not tried (soundfile can't write them).
+  files (*)" only); a file stating a rate under 1,000 Hz (a damaged header: 1.7.17 made it a long, slow sound, and
+  resampling it can ask for more memory than the PC has). MPEG Layer I and II were not tried (soundfile can't write
+  them).
 - **Faults of 1.7.17 fixed:** a 6-channel Opus file played its centre channel in the right ear; a FLAC file cut short
   wasn't read at all; going from 48 to 44.1 kHz, a 23 kHz tone came through at -11 dB (folded to 21.1 kHz); a file of
   an unusual rate (44,101 Hz) played 0.002 % slow.
@@ -53,10 +56,14 @@ check is written and compiled, and waits for the owner's yes.
   measure Listen's sounds), the CRC-32 of the float32 samples and the first frames; or the words it raised. For the
   files of more than 2 channels, also each channel's level and bands as soundfile reads them. The sound itself is not
   kept (TS-D16).
-- **The checks**: `cargo test` in this folder: 15 tests and 1 ignored (the device), 1.1 s in a release build and
-  1.4 s in a test build, after building. `tests\against_python.rs` holds T8's rule case by case (next section),
-  `tests\resample.rs` the resampler's response, length and timing, `tests\device.rs` the silent stand-in and the
-  device.
+- **The checks**: `cargo test` in this folder: 18 tests and 1 ignored (the device), 1.2 s in a release build and
+  1.4 s in a test build (the fastest of 3, after building). `tests\against_python.rs` holds T8's rule case by case
+  (next section), `tests\resample.rs` the resampler's response, length and timing, `tests\device.rs` the silent
+  stand-in and the device.
+- **Files made from the test files** (MP3s behind ID3v2 tags of 0.02 to 3.07 MB, WAVs stating 1 to 1,000 Hz, WAVs
+  with damaged lengths): made and read by 1.7.17's `read_file` in a scratch run in a copy of python-final, as
+  `record_files.py` runs it, and read here under an allocator that refused more than 1,000 MB. The tests make the same
+  kinds of file in memory, so they aren't kept.
 - **The numbers below**: `cargo run --release --example compare -- RAW` (one line per file and rate; RAW, from
   `record_files.py --raw RAW`, adds the sample-by-sample difference), `--example response` (tones through the
   resampler; 1.7.17's from the same tones through resample_poly in a scratch script), `--example time_long -- DIR`
@@ -77,7 +84,7 @@ again (9 s).
 | Ogg Vorbis: stereo, cut | 2 | 131 to 132 dB under; the same frames |
 | Opus (libopus): stereo, cut, in a .ogg, with its header's gain | 4 | 139 to 142 dB under; the same frames; the +3 dB gain applied as libsndfile applies it |
 | Opus (opus-decoder 0.1.1, measured) | the same 4 | 75 to 80 dB under (its samples are rounded to 16 bits); the same frames |
-| An ID3v2 tag with a picture before an MP3 | 1 | Skipped by symphonia's MP3 reader without its metadata features (the picture's bytes hold MPEG sync words) |
+| An ID3v2 tag with a picture before an MP3 | 1 (24 KB), and tags of 1.1 and 3 MB a test makes | The plain file's frames and samples. symphonia's ID3v2 reader (the id3v2 feature) reads past the tag. Without it the probe looked for the sound in the first 1 MB only: a tag over 1 MB (a large cover picture) was refused, where 1.7.17 read tags of 0.02 to 3.07 MB with the plain file's samples (scratch run) |
 
 ### Resampling: T8, at the other rate
 
@@ -188,6 +195,9 @@ lined up with 1.7.17 to the frame and came a little closer (level 0.007 against 
 | An empty WAV | no sound, "(0 s, loops)" | the same |
 | Every test file cut at 16 places and with a byte changed at 16 others (1,408 tries) | — | each gives sound or words; none stops the program. One did before: a float WAV with a changed byte held a NaN, and rubato's FFT stopped the program ("Imaginary part of first value was non-zero"); now a sample that isn't a number is silence and none passes ±1,000,000 (`clean`) |
 | A WAV header stating 1,000,000 Hz (768,000 Hz is taken), or a huge length | — | refused / not reserved (a damaged header can't make the resampler or the memory huge) |
+| A WAV header stating under 1,000 Hz (1,000 Hz is taken) | read as a long, slow sound: a 244-byte file of 100 frames stating 1 Hz became 4.8 million frames, the 1-second test WAV stating 100 Hz 7.35 minutes | refused. Without the floor the resampler's blocks and the result grew as the rate fell: 633 MB for the 244-byte file at 10 Hz, 909 MB at 7 Hz, and at 3 Hz and 1 Hz a failed allocation ended the program (exit code 0xC0000409: a panic catch can't stop it). At 1,000 Hz the resampler takes at most 13 MB on a 48 kHz card, 203 MB on a 768 kHz one (a 1,009 Hz file) |
+| WAV lengths libsndfile mends, made from the 16-bit WAV: a data length of 0xFFFFFFFF under a right RIFF length; one past the RIFF length; a LIST chunk of odd length (its entry's pad byte not counted); a RIFF length of 8 over a data length of 0 (what libsndfile writes first, so a file it never closed) | the whole sound | the same samples. symphonia refuses each ("riff: chunk length exceeds parent (list) chunk length", "wav: missing data chunk"), so a WAV it refuses is read again with its lengths mended as libsndfile mends them (`mended_wav`) |
+| A data length of 0 under a RIFF length of 0 or 36 | no sound, "(0 s, loops)" | the same (symphonia refuses a RIFF length of 0; read again with it mended, the file gives no sound) |
 
 ### Kinds that can't be kept
 
@@ -222,6 +232,11 @@ Memory (worked out, not measured): the result at 48 kHz holds 8 bytes a frame, 1
 sound (106 MB at 44.1 kHz) and the result live together while resampling: about 220 MB at the peak. rubato writes
 straight into the result's memory, and the decoded sound's room is reserved from the length the file states (at
 most 2^26 frames).
+
+A sound that doesn't fit in memory ends the program: a failed allocation can't be caught (1.7.17 said "Couldn't
+read …" through Python's MemoryError). The rates' floor and ceiling keep a short file from asking for much (the
+result is at most 48 times the decoded sound on a 48 kHz card); only hours of sound can, and plan 6.2 keeps files
+unlimited in size, as today.
 
 ### The device (cpal 0.18.2), from its code; not run
 
@@ -265,6 +280,7 @@ most 2^26 frames).
 | A cut FLAC | refused | the part before the cut | Keep |
 | IMA and MS ADPCM | libsndfile's rounding | symphonia's: alike, not the same | Keep (T8's level and spectrum hold) |
 | GSM 6.10 WAV, AU, W64, RF64 | read | refused | Accept (rare; the last three only through "All files") |
+| A file stating a rate under 1,000 Hz (a damaged header) | a long, slow sound | refused | Keep (sound files are made at 8,000 Hz and up, a few old ones at 4,000 to 6,000 Hz, from memory; under 1,000 Hz the memory grows past what a PC has and ends the program) |
 | Opus | float, libopus 1.5.2 | float, libopus 1.6.1 | Same within -139 dB |
 | A 16 kHz Opus file | decoded at 16 kHz, resampled | decoded at 48 kHz | Keep (2 frames earlier at 48 kHz; the level within 0.01 dB, the bands within 0.06 dB up to 5 kHz) |
 | No playback device | "Couldn't open playback device: Error querying device -1" | "…: No default output device" | New words for the owner |
@@ -272,16 +288,18 @@ most 2^26 frames).
 ## Rules for R19
 
 1. **Dependencies** (asked of the main session; rust\Cargo.toml's `[workspace.dependencies]`):
-   - symphonia 0.6.1, default-features off, features `mp3, flac, wav, ogg, vorbis, aiff, pcm, adpcm, caf` (adpcm and
-     caf are new to the list).
+   - symphonia 0.6.1, default-features off, features `mp3, flac, wav, ogg, vorbis, aiff, pcm, adpcm, caf, id3v2`
+     (adpcm, caf and id3v2 are new to the list; id3v2 adds no crate to Cargo.lock).
    - `opus = "0.4.0"` (new) in place of `opus-decoder`. It brings opusic-sys 0.7.9 and, to build, cmake 0.1.58 and a
      C compiler: plan 1.3's table and G3's runner need a line on that (GitHub's windows-latest has both).
    - rubato 5.1.1 (default features: its FFT resampler) and cpal 0.18.2 (default features), as listed.
    - Nothing else: rubato re-exports audioadapter-buffers (`rubato::audioadapter_buffers`).
 2. **`rust\audio\src\files.rs`** from `src\files.rs`, with libopus only: drop `OpusRate`, `OpusEngine`, `OpusWay`,
    `RustOpus`, `split_streams`, `self_delimited` and `length`, and decode Opus with `Libopus` at 48 kHz. Keep as they
-   are: the Vorbis refusal of more than 2 channels (with its reason), `clean`, `MAX_RATE`, the capped reservation and
-   `shrink_to_fit`, the cut and damaged-packet rules of `next_packet`, the chunk of an even number of blocks,
+   are: the Vorbis refusal of more than 2 channels (with its reason), `clean`, `MIN_RATE` and `MAX_RATE` (checked in
+   the decoding and in `to_rate`), the capped reservation and `shrink_to_fit`, the cut and damaged-packet rules of
+   `next_packet`, the second reading of a WAV file symphonia refused (`decode_mended`, `mended_wav`, `wave_bytes`: only
+   after a refusal, and only a file that starts as a WAV is read whole), the chunk of an even number of blocks,
    `process_all_into_buffer` into the result, and the length in integers. `to_rate` may take the sound by value, so a
    file at the card's rate is handed on rather than copied (here it copies: 13 ms and 115 MB for 5 minutes).
 3. **What it gives the engine**: `audio::Frames` (`Vec<[f32; 2]>`) at `engine.rate()`, handed over as
@@ -307,7 +325,8 @@ most 2^26 frames).
    Play, the renderer back to the engine. "No default output device" is a new text for the owner's list.
 10. **Tests**: the silent stand-in (`Silent`) everywhere; no test makes a sound. The device check keeps its ignore
     label word for word and runs only after the owner's yes. Port `tests\against_python.rs` (T8's rule and its
-    tolerances, the 6-channel Opus file, the gain, the refusals, the damaged files) and `tests\resample.rs` into
+    tolerances, the 6-channel Opus file, the gain, the refusals, the damaged files, the ID3v2 tags over 1 MB, the
+    rates' floor and the mended WAV lengths) and `tests\resample.rs` into
     `rust\audio\tests`, with the files and the record as fixtures (TS-D16): `record_files.py` moves to
     `rust\tools\record_audio_files_fixtures.py` writing `rust\audio\tests\fixtures\files\` (1.44 MB of files and the
     123 KB record; plan 6's O2 rule on large fixtures is the main session's call).

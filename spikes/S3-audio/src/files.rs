@@ -4,7 +4,10 @@
 //!
 //! - MP3, FLAC, WAV (PCM, float, A-law, µ-law, IMA and MS ADPCM), Ogg Vorbis, AIFF and CAF: symphonia. Its MP3 and
 //!   Vorbis decoders drop the encoder's delay and padding as libsndfile's decoders do (gapless: on by default in
-//!   symphonia 0.6), and an ID3 tag before an MP3's sound is skipped without symphonia's metadata features.
+//!   symphonia 0.6), and its ID3v2 reader reads past the tag before an MP3's sound, a cover picture of megabytes too
+//!   (without that reader the probe looks for the sound in the first 1 MB only).
+//! - A WAV file whose lengths symphonia refuses and libsndfile reads (one past its parent's or the file's end, a LIST
+//!   chunk of odd length, a file libsndfile never closed) is read again with them mended: `mended_wav`.
 //! - Opus (.opus, or Opus in a .ogg): symphonia's Ogg reader hands over the packets and the Opus header; libopus, the
 //!   decoder libsndfile uses, decodes them at 48 kHz with the header's output gain. The header's pre-skip is dropped
 //!   from the start and the last page's padding from the end (symphonia marks it). opus-decoder, the pure-Rust
@@ -16,6 +19,7 @@
 //! file and some cut Vorbis files, and played a cut MP3, WAV or Opus file up to the cut).
 
 use std::fs::File;
+use std::io::{Cursor, Read};
 use std::path::Path;
 
 use opus_decoder::OpusDecoder;
@@ -52,6 +56,11 @@ const OPUS_MAX_FRAMES: usize = 5760;
 /// The highest rate a file may have: a damaged header's huge rate would make the resampler's blocks huge.
 pub const MAX_RATE: u32 = 768_000;
 
+/// The lowest rate a file may have. Under it a damaged header's tiny rate makes the resampler's blocks and the sound
+/// at the card's rate huge (a 244-byte file at 1 Hz asked for gigabytes, and an allocation that fails ends the
+/// program); sound files are made at 8,000 Hz and up, a few old ones at 4,000 to 6,000 Hz (from memory).
+pub const MIN_RATE: u32 = 1000;
+
 /// The file's sound at `rate`, as Listen plays it.
 pub fn read(path: &Path, rate: u32) -> Result<Frames, String> {
     let sound = decode(path)?;
@@ -65,18 +74,78 @@ pub fn decode(path: &Path) -> Result<Sound, String> {
 
 /// A file's bytes, already read, decoded (`extension`: the file name's, a hint for the kind).
 pub fn decode_bytes(bytes: Vec<u8>, extension: Option<&str>, opus: OpusWay) -> Result<Sound, String> {
-    decode_source(Box::new(std::io::Cursor::new(bytes)), extension, opus)
+    match open(Box::new(Cursor::new(&bytes[..])), extension) {
+        Ok(reader) => decode_reader(reader, opus),
+        Err(refused) => decode_mended(&bytes, extension, opus).unwrap_or(Err(refused)),
+    }
 }
 
-fn decode_source(source: Box<dyn MediaSource>, extension: Option<&str>, opus: OpusWay) -> Result<Sound, String> {
+/// symphonia's reader of the file's kind.
+fn open<'a>(source: Box<dyn MediaSource + 'a>, extension: Option<&str>) -> Result<Box<dyn FormatReader + 'a>, String> {
     let source = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new();
     if let Some(ext) = extension {
         hint.with_extension(ext);
     }
-    let mut reader = symphonia::default::get_probe()
+    symphonia::default::get_probe()
         .probe(&hint, source, FormatOptions::default(), MetadataOptions::default())
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| e.to_string())
+}
+
+/// A WAV file that symphonia refused, read again with its lengths mended (`mended_wav`); None when it isn't a WAV file
+/// or is refused again (the first refusal's words stand).
+fn decode_mended(bytes: &[u8], extension: Option<&str>, opus: OpusWay) -> Option<Result<Sound, String>> {
+    let reader = open(Box::new(Cursor::new(mended_wav(bytes)?)), extension).ok()?;
+    Some(decode_reader(reader, opus))
+}
+
+/// The bytes of a file that starts as a WAV file (any other file the probe refused isn't read whole).
+fn wave_bytes(path: &Path) -> Option<Vec<u8>> {
+    let mut head = [0; 12];
+    File::open(path).ok()?.read_exact(&mut head).ok()?;
+    if is_wave(&head) { std::fs::read(path).ok() } else { None }
+}
+
+fn is_wave(bytes: &[u8]) -> bool {
+    bytes.len() >= 12 && bytes[..4] == *b"RIFF" && bytes[8..12] == *b"WAVE"
+}
+
+/// A WAV file's bytes with the lengths libsndfile reads past and symphonia refuses mended; None when they aren't a WAV
+/// file. libsndfile's rules, as symphonia then reads them:
+/// - a data length past the RIFF length or the file's end: read to the file's end. The RIFF length becomes "unknown"
+///   (0xFFFFFFFF, as a streaming writer leaves it), so nothing is bound by it;
+/// - a LIST chunk of odd length (its last entry's pad byte not counted): skipped by its length, as RIFF says. It is
+///   renamed JUNK, a chunk symphonia skips (it reads a LIST of odd length a byte too far);
+/// - a RIFF length of 8 over a data length of 0, the lengths libsndfile writes first, so a file it never closed: read
+///   to the file's end, the data length "unknown" too. (Other lengths of 0 give no sound, in libsndfile too.)
+fn mended_wav(bytes: &[u8]) -> Option<Vec<u8>> {
+    if !is_wave(bytes) {
+        return None;
+    }
+    let never_closed = bytes[4..8] == 8u32.to_le_bytes();
+    let mut out = bytes.to_vec();
+    out[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    let mut at = 12usize;
+    while let Some(head) = at.checked_add(8).and_then(|end| out.get(at..end)) {
+        let tag = [head[0], head[1], head[2], head[3]];
+        let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
+        match &tag {
+            b"data" => {
+                if never_closed && len == 0 {
+                    out[at + 4..at + 8].copy_from_slice(&u32::MAX.to_le_bytes());
+                }
+                break;
+            }
+            b"LIST" => out[at..at + 4].copy_from_slice(b"JUNK"),
+            _ => {}
+        }
+        // (a chunk of odd length is followed by a pad byte)
+        at = at.saturating_add(8 + len as usize + (len & 1) as usize);
+    }
+    Some(out)
+}
+
+fn decode_reader(mut reader: Box<dyn FormatReader + '_>, opus: OpusWay) -> Result<Sound, String> {
     let track = reader.default_track(TrackType::Audio).ok_or("no sound in the file")?;
     let id = track.id;
     let length = track.num_frames;
@@ -122,7 +191,7 @@ fn decode_source(source: Box<dyn MediaSource>, extension: Option<&str>, opus: Op
     }
     frames.shrink_to_fit();
     match rate {
-        Some(rate) if (1..=MAX_RATE).contains(&rate) => Ok(Sound { rate, frames }),
+        Some(rate) if (MIN_RATE..=MAX_RATE).contains(&rate) => Ok(Sound { rate, frames }),
         Some(rate) => Err(format!("a rate of {rate} Hz")),
         None => Err("the file doesn't say its rate".to_owned()),
     }
@@ -179,8 +248,12 @@ pub const OPUS_WAY: OpusWay = OpusWay { rate: OpusRate::Native, engine: OpusEngi
 
 /// The file's sound at its own rate, with Opus decoded the way `opus` says.
 pub fn decode_with(path: &Path, opus: OpusWay) -> Result<Sound, String> {
+    let extension = path.extension().and_then(|e| e.to_str());
     let file = File::open(path).map_err(|e| e.to_string())?;
-    decode_source(Box::new(file), path.extension().and_then(|e| e.to_str()), opus)
+    match open(Box::new(file), extension) {
+        Ok(reader) => decode_reader(reader, opus),
+        Err(refused) => wave_bytes(path).and_then(|b| decode_mended(&b, extension, opus)).unwrap_or(Err(refused)),
+    }
 }
 
 /// What the OpusHead says (RFC 7845 5.1): "OpusHead", version, channels, pre-skip (u16), input rate (u32), output
@@ -473,7 +546,7 @@ pub fn to_rate(sound: &Sound, rate: u32) -> Result<Frames, String> {
     if sound.rate == rate || sound.frames.is_empty() {
         return Ok(sound.frames.clone());
     }
-    if !(1..=MAX_RATE).contains(&sound.rate) || !(1..=MAX_RATE).contains(&rate) {
+    if !(MIN_RATE..=MAX_RATE).contains(&sound.rate) || !(MIN_RATE..=MAX_RATE).contains(&rate) {
         return Err(format!("a rate of {} Hz to {rate} Hz", sound.rate));
     }
     let n = sound.frames.len();

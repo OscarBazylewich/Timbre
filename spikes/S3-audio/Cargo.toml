@@ -9,7 +9,9 @@ description = "Spike S3: Listen's audio files and the playback device"
 [workspace]
 
 [dependencies]
-symphonia = { version = "=0.6.1", default-features = false, features = ["mp3", "flac", "wav", "ogg", "vorbis", "aiff", "pcm", "adpcm", "caf"] }
+# (id3v2: the probe reads past an MP3's ID3v2 tag; without it, it looks for the sound in the first 1 MB only, and a
+# large cover picture hid it)
+symphonia = { version = "=0.6.1", default-features = false, features = ["mp3", "flac", "wav", "ogg", "vorbis", "aiff", "pcm", "adpcm", "caf", "id3v2"] }
 opus-decoder = "=0.1.1"
 rubato = "=5.1.1"
 cpal = "=0.18.2"
