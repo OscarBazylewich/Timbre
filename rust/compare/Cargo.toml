@@ -1,0 +1,28 @@
+[package]
+name = "compare"
+version = "0.1.0"
+edition = "2024"
+description = "AutoEQ Studio's Other measurements of this model: every measurement of a model (online databases, This PC, the app) downloaded, levelled together and ranked for your target, with the reasons, and the average of some of them"
+publish = false
+
+[dependencies]
+base = { workspace = true }
+curves = { workspace = true }
+databases = { workspace = true }
+# (eqtext: Python's round())
+eqtext = { workspace = true }
+indexmap = { workspace = true }
+library = { workspace = true }
+regex = { workspace = true }
+rigs = { workspace = true }
+serde = { workspace = true }
+sha1 = { workspace = true }
+store = { workspace = true }
+ts-rs = { workspace = true }
+
+[dev-dependencies]
+net = { workspace = true }
+testkit = { workspace = true }
+
+[lints]
+workspace = true

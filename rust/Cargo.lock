@@ -514,6 +514,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "compare"
+version = "0.1.0"
+dependencies = [
+ "base",
+ "curves",
+ "databases",
+ "eqtext",
+ "indexmap 2.15.0",
+ "library",
+ "net",
+ "regex",
+ "rigs",
+ "serde",
+ "sha1",
+ "store",
+ "testkit",
+ "ts-rs",
+]
+
+[[package]]
 name = "concurrent-queue"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
