@@ -13,7 +13,8 @@ settings, Equalizer APO or registry) and calls the app's own functions, each sce
 - backup.read of that .zip, and backup.restore of it into places that hold files of their own, with and without
   Equalizer APO: the result, every file after, and what the copy kept first holds;
 - backups made by hand (odd names, zip bombs, manifests of every form, damaged ones, profiles that aren't EQ files,
-  settings of every form): what read and restore say, and every file a restore changed;
+  settings of every form, names as another program may write them: "\\" between folders, a NUL): what read and
+  restore say, and every file a restore changed;
 - backup._safe of odd names, backup._runs_other_files of odd profile texts, backup._folder_here of settings texts
   (the bytes restored), backup.default_name;
 - userfiles: test_userfiles.py's chain (an older copy's files moved in, a folder moved onto itself, Change… to a new
@@ -291,6 +292,16 @@ ODD = [
     ("names in other scripts", {"backup.json": MANIFEST, "inputs/target/\u00dcn\u00efc\u00f6d\u00e9 \u2713.txt": "1",
                                 "inputs/measurement/\u65e5\u672c L.txt": "2", P + "\u00c9Q.txt": "Preamp: -1 dB"},
      "deflated", None, True),
+    ("names with backslashes between folders", {"backup.json": MANIFEST,
+                                                 "data\\settings.json": '{"profiles": {}, "x": 1}',
+                                                 "inputs\\target\\T.csv": "20 0", "inputs/target\\Sub\\S.txt": "20 1",
+                                                 "output\\My EQ.txt": "Preamp: -3 dB",
+                                                 "apo-profiles\\P.txt": "Preamp: -1 dB\n",
+                                                 "inputs/target/D.txt": "first", "inputs\\target\\D.txt": "second",
+                                                 "inputs\\..\\..\\evil.txt": "x", "\\inputs\\target\\x.txt": "x"},
+     "deflated", None, True),
+    ("names cut at a NUL character", {"backup.json\x00.txt": MANIFEST, "inputs/target/A.txt\x00.exe": "20 1\n",
+                                      "inputs/target/B\x00/C.txt": "20 2\n"}, "deflated", None, True),
     ("a backup packed with bzip2", {"backup.json": MANIFEST, P + "B.txt": "Preamp: -1 dB\n"}, "bzip2", None, True),
     ("a profile packed with bzip2", {"backup.json": MANIFEST, P + "B.txt": "Preamp: -1 dB\n",
                                      "inputs/target/A.txt": "20 1\n"}, "bzip2 profiles", None, True),
@@ -313,11 +324,30 @@ def member_record(data):
     return data if isinstance(data, dict) else blob(member_bytes(data))
 
 
+# (zipfile on Windows writes a name's "\" as "/" and cuts it at a NUL, as it does when it reads one: such a name is
+# written with a stand-in character in that place, then put back in the .zip's bytes, as another program writes it)
+RAW_NAME = {"\\": "\x01", "\x00": "\x02"}
+
+
 def hand_made(path, members, method, corrupt):
+    stand_ins = {}
     with zipfile.ZipFile(path, "w", METHODS[method]) as z:
         for name, data in members.items():
+            stored = "".join(RAW_NAME.get(ch, ch) for ch in name)
+            if stored != name:
+                stand_ins[stored] = name
             bzip2 = method == "bzip2 profiles" and name.startswith(P)
-            z.writestr(name, member_bytes(data), compress_type=zipfile.ZIP_BZIP2 if bzip2 else None)
+            z.writestr(stored, member_bytes(data), compress_type=zipfile.ZIP_BZIP2 if bzip2 else None)
+    if stand_ins:
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        for stored, name in stand_ins.items():
+            # (twice: the file's own header and the list at the .zip's end)
+            if raw.count(stored.encode("utf-8")) != 2:
+                raise SystemExit(f"{name!r} isn't twice in {path}: nothing recorded")
+            raw = raw.replace(stored.encode("utf-8"), name.encode("utf-8"))
+        with open(path, "wb") as fh:
+            fh.write(raw)
     if corrupt:
         with open(path, "r+b") as fh:
             raw = fh.read()

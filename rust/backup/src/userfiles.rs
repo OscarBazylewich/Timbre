@@ -54,14 +54,16 @@ fn has_files(folder: &Path) -> bool {
     walk(folder).iter().any(|(_, names)| !names.is_empty())
 }
 
-/// os.path.normcase(os.path.abspath(p)).
-fn plain(p: &Path) -> String {
-    words::normcase(&std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()).to_string_lossy())
+/// os.path.normcase(os.path.abspath(a)) == the same of b: one path in any capitals, with or without a "\" at its end
+/// (base's `inside` makes each whole as abspath does; std::path::absolute keeps that "\", so "X\" and "X" were two
+/// older places, and each file was offered and moved twice).
+fn same_path(a: &Path, b: &Path) -> bool {
+    files::inside(a, b) && files::inside(b, a)
 }
 
 /// One folder, also when reached by two paths (a mapped or subst drive, a junction).
 pub fn same_folder(a: &Path, b: &Path) -> bool {
-    plain(a) == plain(b) || same_file(a, b).unwrap_or(false)
+    same_path(a, b) || same_file(a, b).unwrap_or(false)
 }
 
 /// [(old folder, its new folder)] that still hold files, and the old records of where they came from, below `bases`
@@ -77,13 +79,12 @@ pub fn old_places(places: &Places, bases: Option<&[PathBuf]>) -> (Vec<Pair>, Vec
             &usual[..]
         }
     };
-    let (mut pairs, mut sources, mut seen) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut pairs, mut sources, mut seen) = (Vec::new(), Vec::new(), Vec::<&Path>::new());
     for base in bases {
-        let key = plain(base);
-        if seen.contains(&key) {
+        if seen.iter().any(|s| same_path(s, base)) {
             continue;
         }
-        seen.push(key);
+        seen.push(base);
         for (old, new) in old_layout(base).into_iter().zip(kind_folders(&places.root)) {
             if old.is_dir() && has_files(&old) && !same_folder(&old, &new) {
                 pairs.push((old, new));

@@ -185,6 +185,56 @@ fn a_backup_that_cant_be_restored_whole_changes_nothing() {
 }
 
 #[test]
+fn a_file_and_a_folder_of_one_name_to_windows() {
+    let mut c = checks();
+    // (Windows takes "y" and "Y" as one name: a restore wrote settings.json and the file, then stopped at the folder, as
+    // 1.7.17's did; so did a file whose place on this PC is a folder, and a folder whose place is a file)
+    let clock = testkit::clock_at(2026, 12, 19, 12, 0, 0);
+    let p = Place::new("one name to windows");
+    files::make_folder(&p.prof).unwrap();
+    put(&p.top, "data/settings.json", br#"{"profiles": {}}"#, None);
+    put(&p.top, "Targets/x/keep.txt", b"20 1\n", None);
+    put(&p.top, "Measurements/m", b"20 2\n", None);
+    let before = tree(&p.top, &["prog"]);
+    let zips = session().folder("one name to windows, the backups");
+    let good: Members = vec![("backup.json", MANIFEST), ("data/settings.json", br#"{"a": 1}"#)];
+    let cases: Vec<(&str, Members)> = vec![
+        ("a file first", vec![("inputs/target/y", b"1"), ("inputs/target/Y/z.txt", b"2")]),
+        ("a folder first", vec![("inputs/target/Y/z.txt", b"2"), ("inputs/target/y", b"1")]),
+        ("a folder here", vec![("inputs/target/X", b"1")]),
+        ("a file here", vec![("inputs/measurement/M/L.txt", b"1")]),
+    ];
+    let mut said = Vec::new();
+    for (name, members) in &cases {
+        let z = zip_of(&zips.join(format!("{name}.zip")), &[good.clone(), members.clone()].concat(), false);
+        said.push(words(backup::restore(&z, &p.yours(true), None, &*clock)));
+    }
+    let unchanged = tree(&p.top, &["prog"]) == before && !p.path("data/backups").exists();
+    let repr = |q: std::path::PathBuf| base::words::repr(&q.to_string_lossy());
+    c.check(
+        "backup: a backup holding a file and a folder of one name to Windows (\"y\" and \"Y\") is refused whole as \
+         damaged, nothing written (1.7.17 wrote some files, then stopped)",
+        said[..2] == [DAMAGED, DAMAGED] && unchanged,
+        &(&said[..2], unchanged),
+    );
+    c.check(
+        "backup: a backup whose file goes where this PC has a folder, or whose folder goes where it has a file, is \
+         refused before anything is written, in the words its write gave (1.7.17 wrote the files before it, then \
+         stopped)",
+        said[2..]
+            == [
+                format!("[WinError 5] Access is denied: {}", repr(p.path("Targets/X"))),
+                format!(
+                    "[WinError 183] Cannot create a file when that file already exists: {}",
+                    repr(p.path("Measurements/M"))
+                ),
+            ]
+            && unchanged,
+        &(&said[2..], unchanged),
+    );
+}
+
+#[test]
 fn odd_names_and_profiles_are_left_out() {
     let mut c = checks();
     // (inputs/target/NUL is Windows' NUL device; a profile's file had Include: and VSTPlugin: lines that APO runs,

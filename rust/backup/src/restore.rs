@@ -1,12 +1,13 @@
 //! Load a backup (backup.read and backup.restore): a backup's manifest read and checked, then the backup put in place.
 //!
 //! A backup may come from anywhere (made by hand or by another program), so nothing is written before every file of it
-//! is read and checked: a damaged file found halfway left a restore half done. A file over 50 MB unpacked, or files
-//! over 500 MB together, are refused whatever their headers say (a zip bomb unpacked whole ran out of memory); a name
-//! that is a file and a folder too is damage. Only names inside a backup's own parts are ever written (never "/" at
-//! the start, "..", ":", "\", Windows' device names, a part ending in a dot or a space, control characters), and a
-//! profile's file must be an EQ file as one imported in Profiles: one with an Include: or a Device: line would make
-//! Equalizer APO read any file, or apply it to other devices.
+//! is read and checked, and its place on this PC with it: a damaged file found halfway left a restore half done. A
+//! file over 50 MB unpacked, or files over 500 MB together, are refused whatever their headers say (a zip bomb
+//! unpacked whole ran out of memory); a name that is a file and a folder too, in any capitals, is damage. Names are
+//! read as Python's zipfile reads them ("\" as "/", cut at a NUL), and only names inside a backup's own parts are ever
+//! written (never "/" at the start, "..", ":", "\", Windows' device names, a part ending in a dot or a space, control
+//! characters), and a profile's file must be an EQ file as one imported in Profiles: one with an Include: or a
+//! Device: line would make Equalizer APO read any file, or apply it to other devices.
 //!
 //! Restoring keeps a backup of how things are now first (data\backups\before restore YYYY-MM-DD HHMMSS.zip), then
 //! writes the backup's files, each in one step: files of the same names are replaced, nothing else is deleted. The
@@ -16,7 +17,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use base::clock::Clock;
@@ -85,9 +86,16 @@ fn archive(src: &Path, bad: &str) -> Result<ZipArchive<BufReader<File>>, Error> 
     ZipArchive::new(BufReader::new(file)).map_err(|_| words_of(bad))
 }
 
-/// The names of an archive's files, in its order (a name given twice counts once: its last file).
+/// The names of an archive's files, in its order, as Python's zipfile reads them on Windows: cut at a NUL character,
+/// and "\" made "/" (another program may write "inputs\target\T.csv"). Two names that become one so are both kept,
+/// each read from the later file, as 1.7.17 did; a name given twice exactly counts once (its last file).
 fn names_of(z: &ZipArchive<BufReader<File>>) -> Option<Vec<String>> {
-    (0..z.len()).map(|i| z.name_for_index(i).and_then(Result::ok).map(|n| n.into_owned())).collect()
+    (0..z.len())
+        .map(|i| {
+            let name = z.name_for_index(i)?.ok()?;
+            Some(name.split('\0').next().unwrap_or_default().replace('\\', "/"))
+        })
+        .collect()
 }
 
 /// Why a file of a backup couldn't be unpacked.
@@ -128,7 +136,8 @@ pub fn read(src: &Path) -> Result<Manifest, Error> {
     let not_a_backup = || words_of(NOT_A_BACKUP);
     let mut z = archive(src, NOT_A_BACKUP)?;
     let all = names_of(&z).ok_or_else(not_a_backup)?;
-    let at = all.iter().position(|n| n == MANIFEST).ok_or_else(not_a_backup)?;
+    // (the last of that name, as zipfile's getinfo takes it)
+    let at = all.iter().rposition(|n| n == MANIFEST).ok_or_else(not_a_backup)?;
     let raw = unpacked(&mut z, at, MAX_MANIFEST).map_err(|_| not_a_backup())?;
     let text = std::str::from_utf8(&raw).map_err(|_| not_a_backup())?;
     let Ok(Value::Dict(info)) = pyjson::loads(text) else { return Err(not_a_backup()) };
@@ -240,16 +249,17 @@ fn checked_within(
     max_total: u64,
 ) -> Result<HashMap<String, Vec<u8>>, Error> {
     let damaged = || words_of(DAMAGED);
-    let all: HashSet<&str> = names.iter().map(String::as_str).collect();
+    let all: HashSet<String> = names.iter().map(|n| words::normcase(n)).collect();
     let folders: HashSet<String> = names
         .iter()
         .flat_map(|n| {
             let parts: Vec<&str> = n.split('/').collect();
-            (1..parts.len()).map(move |k| parts[..k].join("/"))
+            (1..parts.len()).map(move |k| words::normcase(&parts[..k].join("/")))
         })
         .collect();
-    // (a name that is a file and a folder too: the second could not be written)
-    if folders.iter().any(|f| all.contains(f.as_str())) {
+    // (a name that is a file and a folder too, in any capitals, as Windows compares names: the second could not be
+    // written. 1.7.17 told capitals apart, so "x" and "X/y.txt" stopped its restore halfway)
+    if folders.iter().any(|f| all.contains(f)) {
         return Err(damaged());
     }
     let mut z = archive(src, DAMAGED)?;
@@ -280,11 +290,49 @@ fn checked_within(
     Ok(out)
 }
 
+/// Where a backup's file goes on this PC, or why it is left out: Err(true) for a profile's file while Equalizer APO
+/// isn't installed, Err(false) for a name of no folder of the app's.
+fn place_of(name: &str, yours: &Yours) -> Result<PathBuf, bool> {
+    let parts: Vec<&str> = name.split('/').collect();
+    let join = |top: &Path| parts[1..].iter().fold(top.to_path_buf(), |p, part| p.join(part));
+    if parts[0] == "data" {
+        Ok(join(&yours.data))
+    } else if parts[0] == PROFILES {
+        yours.apo_profiles.as_deref().map(join).ok_or(true)
+    } else {
+        destination(name, yours).ok_or(false)
+    }
+}
+
+/// Why a file can't be written at its place on this PC, found before the first write: a folder is there (Windows
+/// won't put a file over one), or a file is where one of its folders goes. In the words its write gives (1.7.17 found
+/// out only as it wrote, after the files before it).
+fn blocked(dest: &Path) -> Option<Error> {
+    let refused =
+        |code: i32, path: &Path| Some(Error::Io(worded(Call::Windows, path)(io::Error::from_raw_os_error(code))));
+    if dest.is_dir() {
+        // (ERROR_ACCESS_DENIED: the rename onto a folder)
+        return refused(5, dest);
+    }
+    let folder = dest.parent()?;
+    match dest.ancestors().skip(1).find(|a| a.exists()) {
+        // (ERROR_ALREADY_EXISTS: the file's folders made)
+        Some(there) if !there.is_dir() => refused(183, folder),
+        _ => None,
+    }
+}
+
 /// A backup put in place (backup.restore), after keeping how things are now: in `keep_dir` (data\backups unless
-/// another is given). Nothing is written before every file is read and checked.
+/// another is given). Nothing is written before every file is read and checked, and its place on this PC with it.
 pub fn restore(src: &Path, yours: &Yours, keep_dir: Option<&Path>, clock: &dyn Clock) -> Result<Restored, Error> {
     let info = read(src)?;
     let contents = checked(src, &info.names)?;
+    // (None: a profile's file that isn't an EQ file)
+    let places: Vec<Option<Result<PathBuf, bool>>> =
+        info.names.iter().map(|n| contents.contains_key(n).then(|| place_of(n, yours))).collect();
+    if let Some(e) = places.iter().flatten().flatten().find_map(|dest| blocked(dest)) {
+        return Err(e);
+    }
     let keep_dir = keep_dir.map_or_else(|| yours.data.join("backups"), Path::to_path_buf);
     let kept = keep_dir.join(format!("before restore {}.zip", clock.now().file_stamp()));
     make(&kept, yours, clock)?;
@@ -292,41 +340,30 @@ pub fn restore(src: &Path, yours: &Yours, keep_dir: Option<&Path>, clock: &dyn C
     let here = read_chosen(&yours.settings());
     let mut done =
         Restored { files: 0, profiles: 0, kept: kept.display().to_string(), skipped: Vec::new(), no_apo: Vec::new() };
-    for name in &info.names {
-        let Some(raw) = contents.get(name) else {
-            done.skipped.push(name.clone());
-            continue;
-        };
-        let parts: Vec<&str> = name.split('/').collect();
-        let join = |top: &Path| parts[1..].iter().fold(top.to_path_buf(), |p, part| p.join(part));
-        let dest = if parts[0] == "data" {
-            join(&yours.data)
-        } else if parts[0] == PROFILES {
-            match &yours.apo_profiles {
-                Some(profiles) => join(profiles),
-                None => {
-                    done.skipped.push(name.clone());
+    for (name, place) in info.names.iter().zip(places) {
+        let dest = match place {
+            Some(Ok(dest)) => dest,
+            Some(Err(no_apo)) => {
+                done.skipped.push(name.clone());
+                if no_apo {
                     done.no_apo.push(name.clone());
-                    continue;
                 }
+                continue;
             }
-        } else {
-            match destination(name, yours) {
-                Some(dest) => dest,
-                None => {
-                    done.skipped.push(name.clone());
-                    continue;
-                }
+            None => {
+                done.skipped.push(name.clone());
+                continue;
             }
         };
         if let Some(folder) = dest.parent() {
             files::make_folder(folder).map_err(worded(Call::Windows, folder))?;
         }
+        let raw = &contents[name];
         let raw = if name == "data/settings.json" { settings_here(raw, here.as_deref()) } else { raw.clone() };
         // (whole or not at all, on the disk before the rename)
         files::write_atomic(&dest, &raw).map_err(worded(Call::Windows, &dest))?;
         done.files += 1;
-        if parts[0] == PROFILES {
+        if name.starts_with(&format!("{PROFILES}/")) {
             done.profiles += 1;
         }
     }

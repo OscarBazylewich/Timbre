@@ -15,28 +15,27 @@ use switcher::py::{Call, os_words};
 /// to, and one that led back up went round. A folder that can't be listed is passed over, as os.walk does.
 pub(crate) fn walk(top: &Path) -> Vec<(PathBuf, Vec<PathBuf>)> {
     let mut out = Vec::new();
-    walk_into(top, &mut out);
-    out
-}
-
-fn walk_into(folder: &Path, out: &mut Vec<(PathBuf, Vec<PathBuf>)>) {
-    let Ok(entries) = fs::read_dir(folder) else { return };
-    let (mut names, mut folders) = (Vec::new(), Vec::new());
-    for entry in entries.flatten() {
-        let path = entry.path();
-        // (is_dir follows a link, as os.scandir's is_dir does; Windows counts a junction as a link too)
-        if path.is_dir() {
-            if !entry.file_type().is_ok_and(|t| t.is_symlink()) {
-                folders.push(path);
+    // (the folders still to visit, the next one last, as os.walk keeps them: a walk that called itself for each level
+    // ran out of its thread's stack in a deep tree, and the whole app ended)
+    let mut todo = vec![top.to_path_buf()];
+    while let Some(folder) = todo.pop() {
+        let Ok(entries) = fs::read_dir(&folder) else { continue };
+        let (mut names, mut folders) = (Vec::new(), Vec::new());
+        for entry in entries.flatten() {
+            let path = entry.path();
+            // (is_dir follows a link, as os.scandir's is_dir does; Windows counts a junction as a link too)
+            if path.is_dir() {
+                if !entry.file_type().is_ok_and(|t| t.is_symlink()) {
+                    folders.push(path);
+                }
+            } else {
+                names.push(path);
             }
-        } else {
-            names.push(path);
         }
+        out.push((folder, names));
+        todo.extend(folders.into_iter().rev());
     }
-    out.push((folder.to_path_buf(), names));
-    for f in folders {
-        walk_into(&f, out);
-    }
+    out
 }
 
 /// A path below `base` as a backup names it: its parts joined with "/" (os.path.relpath, then "/" for "\").

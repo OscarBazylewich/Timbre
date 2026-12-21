@@ -27,7 +27,11 @@
 //! - a folder link inside your folders (a junction) is neither backed up nor moved, nor walked into: 1.7.17 walked
 //!   into a junction, so a move took the files out of the folder it led to;
 //! - when the merged record of where your files came from can't be saved, the older copy's record stays for the next
-//!   start (1.7.17 removed it anyway, and the records were lost).
+//!   start (1.7.17 removed it anyway, and the records were lost);
+//! - a backup holding a file and a folder whose names differ only in capitals ("x" and "X/y.txt": one name to
+//!   Windows) is refused as damaged, and one whose file goes where this PC has a folder (or whose folder goes where it
+//!   has a file) is refused with the words its write gives; nothing is written in either case (1.7.17 wrote the files
+//!   before it, then stopped with an error).
 //!
 //! And one this app can't do the same: a backup packed another way than deflate (bzip2, LZMA; made by another
 //! program: 1.7.17's own never are) is refused, as no backup when its manifest is packed so, else as damaged. The .zip

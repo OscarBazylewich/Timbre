@@ -509,3 +509,93 @@ fn older_places_only_for_a_copy_of_its_own() {
         &(&got, &sources, &offered, &none),
     );
 }
+
+#[test]
+fn an_older_place_named_with_a_backslash_at_its_end() {
+    let mut c = checks();
+    // (your files' folder setting is kept as written, a "\" at its end too: Documents\AutoEQ Studio\ and Documents\AutoEQ
+    // Studio were two older places, so each file was offered twice and the move failed on the record it had merged)
+    let p = Place::with_data("older place with a backslash", "fdata", "files");
+    put(&p.top, "old/inputs/target/T.csv", b"20 0", None);
+    put(&p.top, "old/inputs/sources.json", br#"{"T.csv": {"site": "Old"}}"#, None);
+    let old = p.top.join("old");
+    let mut with_end = old.clone().into_os_string();
+    with_end.push("\\");
+    let (pairs, sources) = userfiles::old_places(&p.places, Some(&[PathBuf::from(with_end), old.clone()]));
+    let n = userfiles::count_files(&pairs);
+    let moved = userfiles::move_all(&pairs, &sources, &p.places.sources).map_err(|e| e.to_string());
+    c.check(
+        "your files: an older place named with and without a \"\\\" at its end is one place: its files offered and \
+         moved once",
+        (pairs.len(), sources.len(), n) == (1, 1, 1)
+            && moved == Ok(Moved { moved: 1, renamed: 0, highest: 0 })
+            && have(&p.places.root) == ["Targets\\T.csv"]
+            && p.places.sources.is_file()
+            && !old.join("inputs").exists(),
+        &(pairs.len(), sources.len(), n, &moved, have(&p.places.root)),
+    );
+}
+
+/// Targets\a\a\…\a\x.txt, `levels` folders deep, made from the bottom up by renames that name short paths only: the
+/// tests' write guard refuses a path over 256 characters.
+fn deep_tree(p: &Place, levels: usize) {
+    let (mut from, mut to) = (p.top.join("s"), p.top.join("t"));
+    put(&from, "a/x.txt", b"20 1\n", None);
+    let step = (240usize.saturating_sub(to.as_os_str().len() + 2) / 2).max(1);
+    let mut depth = 1;
+    while depth < levels {
+        let more = step.min(levels - depth);
+        let bottom = (0..more).fold(to.clone(), |q, _| q.join("a"));
+        files::make_folder(&bottom).unwrap();
+        files::replace(&from.join("a"), &bottom.join("a")).unwrap();
+        files::remove_tree(&from).unwrap();
+        std::mem::swap(&mut from, &mut to);
+        depth += more;
+    }
+    files::make_folder(&p.places.targets).unwrap();
+    files::replace(&from.join("a"), &p.places.targets.join("a")).unwrap();
+    files::remove_tree(&from).unwrap();
+}
+
+#[test]
+fn a_deep_folder_tree() {
+    let mut c = checks();
+    // (a walk that called itself for each folder level used about 5 KB of its thread's stack a level: it ran out at 10
+    // levels on a thread of 64 KB and at 700 on a command's of 2 MB, and the whole app ended (measured 2026-12-21).
+    // This walk needs under 16 KB at any depth; the backup's deflate needs over 64 KB, so it runs on the test's thread)
+    const LEVELS: usize = 100;
+    let p = Place::with_data("a deep folder tree", "data", "files");
+    deep_tree(&p, LEVELS);
+    let (root, targets, new) = (p.places.root.clone(), p.places.targets.clone(), p.top.join("elsewhere"));
+    let (pairs, n, onto_itself) = std::thread::Builder::new()
+        .stack_size(128 << 10)
+        .spawn(move || {
+            let pairs = userfiles::change_pairs(&root, &new);
+            let n = userfiles::count_files(&pairs);
+            // (onto itself, which writes nothing: a move into a new folder this deep is refused by the write guard)
+            let onto_itself = userfiles::move_tree(&targets, &targets).map_err(|e| e.to_string());
+            (pairs.len(), n, onto_itself)
+        })
+        .expect("a thread")
+        .join()
+        .expect("the thread's answers");
+    let made = backup::make(&p.path("b.zip"), &p.yours(false), &*testkit::clock_at(2026, 12, 19, 12, 0, 0))
+        .map(|m| m.files)
+        .map_err(|e| e.to_string());
+    let in_zip: Vec<String> = zip::ZipArchive::new(std::fs::File::open(p.path("b.zip")).expect("the backup"))
+        .map(|z| z.file_names().map(|n| n.map(|n| n.into_owned()).unwrap_or_default()).collect())
+        .unwrap_or_default();
+    let deepest = format!("inputs/target/{}x.txt", "a/".repeat(LEVELS));
+    let still = (0..LEVELS).fold(p.places.targets.clone(), |q, _| q.join("a")).join("x.txt").is_file();
+    c.check(
+        "your files: a folder tree 100 levels deep is offered for a move and moved onto itself on a thread of 128 KB, \
+         and backed up (a walk that called itself for each level ended the whole app at 700 levels on a command's \
+         thread of 2 MB)",
+        (pairs, n) == (1, 1)
+            && onto_itself == Ok(Moved::default())
+            && still
+            && made == Ok(1)
+            && in_zip == ["backup.json", deepest.as_str()],
+        &(pairs, n, &onto_itself, still, &made, in_zip.len()),
+    );
+}
