@@ -1,0 +1,5 @@
+{
+  "identifier": "default",
+  "windows": ["main", "find", "sources", "others", "results", "history", "adjust", "wait", "help", "tracer"],
+  "permissions": ["core:default"]
+}

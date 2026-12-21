@@ -1,0 +1,101 @@
+:root {
+  color-scheme: light dark;
+  --bg: #fbfaff;
+  --fg: #1d1a26;
+  --dim: #5c566b;
+  --line: #d9d3ea;
+  --accent: #6b4fd8;
+  font: 14px/1.45 "Segoe UI", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1b1922;
+    --fg: #eeeaf6;
+    --dim: #aaa3bb;
+    --line: #3a3548;
+    --accent: #b4a3ff;
+  }
+}
+
+body {
+  margin: 0;
+  padding: 16px 20px;
+  background: var(--bg);
+  color: var(--fg);
+}
+
+/* the main window has no Windows title bar: its own bar, which moves the window, as the app's top bar will */
+.bar {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: -16px -20px 12px;
+  padding: 6px 8px 6px 20px;
+  border-bottom: 1px solid var(--line);
+  app-region: drag;
+}
+
+.bar button {
+  app-region: no-drag;
+}
+
+.brand {
+  flex: 1;
+  font-weight: 600;
+}
+
+h2 {
+  margin: 0 0 12px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.name {
+  min-width: 90px;
+}
+
+.dim {
+  color: var(--dim);
+}
+
+input,
+select,
+button {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 10px;
+}
+
+button {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.rows li {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 3px 8px;
+}
+
+#steps li {
+  margin: 4px 0;
+}
