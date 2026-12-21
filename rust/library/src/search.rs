@@ -33,7 +33,8 @@ const TELL_EVERY: Duration = Duration::from_millis(200);
 
 /// How the search reads a variable of the process (as Windows' os.environ: its name in any case): the folders chosen
 /// in Sources may name one ("%USERPROFILE%\Music"), and the usual folders are under the home and OneDrive's folder.
-/// The app gives the process's own; a test gives its stand-ins, so no test reads your folders.
+/// The app gives base::places' copy (Places::var), never std::env; a test gives its stand-ins, so no test reads your
+/// folders.
 pub type Vars = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
 
 /// Where This PC's search reads and writes, and what it never goes into.

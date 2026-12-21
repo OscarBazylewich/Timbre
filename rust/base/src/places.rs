@@ -16,6 +16,10 @@
 //! Worked out once, at start (`Places::locate`): a folder for your files chosen later counts after the restart that
 //! Settings makes. Paths are joined as Python's os.path did, character for character (a folder given with a "\" at
 //! its end or with "/" keeps it), so every place is the one 1.7.17 used.
+//!
+//! The copy of the variables the places come from stays with them (`Places::var`): This PC's search reads "~" and the
+//! "%NAME%" in the folders chosen in Sources from it (library::Vars), so no part of the app but base and winsys reads
+//! the process's own variables, and a test's places answer only its session's stand-ins.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -57,36 +61,47 @@ pub const VARS: &[&str] = &[
 ];
 
 /// The variables the places are worked out from: a copy taken once (from this process at start, or made by a test,
-/// which never sets the process's own: tests run side by side in threads).
-#[derive(Clone, Debug, Default, PartialEq)]
+/// which never sets the process's own: tests run side by side in threads). Names in any case, as Python's os.environ
+/// has them on Windows (each kept in upper case).
+#[derive(Clone, Default, PartialEq)]
 pub struct Env(BTreeMap<String, String>);
 
+// (only the places' own variables: the process's others can hold anything, a key or a password, and a Places shown in
+// a test's detail or a log line must never show them)
+impl std::fmt::Debug for Env {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let own: BTreeMap<&str, &str> =
+            self.0.iter().filter(|(k, _)| VARS.contains(&k.as_str())).map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        write!(f, "Env({own:?}, {} more)", self.0.len() - own.len())
+    }
+}
+
 impl Env {
-    /// VARS as this process has them.
+    /// Every variable of this process whose name and value are text (as os.environ holds them).
     pub fn from_process() -> Env {
-        Env(VARS.iter().filter_map(|&k| std::env::var(k).ok().map(|v| (k.to_owned(), v))).collect())
+        Env::from_pairs(std::env::vars_os().filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?))))
     }
 
     pub fn from_pairs<K: Into<String>, V: Into<String>>(pairs: impl IntoIterator<Item = (K, V)>) -> Env {
-        Env(pairs.into_iter().map(|(k, v)| (k.into(), v.into())).collect())
+        Env(pairs.into_iter().map(|(k, v)| (words::upper(&k.into()), v.into())).collect())
     }
 
     pub fn set(&mut self, name: &str, value: &str) {
-        self.0.insert(name.to_owned(), value.to_owned());
+        self.0.insert(words::upper(name), value.to_owned());
     }
 
     pub fn remove(&mut self, name: &str) {
-        self.0.remove(name);
+        self.0.remove(&words::upper(name));
     }
 
     /// A variable's value; an empty one counts as not set (as the app's Python tested them).
     pub fn get(&self, name: &str) -> Option<&str> {
-        self.0.get(name).map(String::as_str).filter(|v| !v.is_empty())
+        self.raw(name).filter(|v| !v.is_empty())
     }
 
     /// A variable's value when it is there at all, empty or not.
     pub fn raw(&self, name: &str) -> Option<&str> {
-        self.0.get(name).map(String::as_str)
+        self.0.get(&words::upper(name)).map(String::as_str)
     }
 
     /// The home folder as os.path.expanduser("~") gives it on Windows: USERPROFILE (even empty), else HOMEDRIVE and
@@ -287,6 +302,13 @@ impl Places {
             mutex,
             env: env.clone(),
         }
+    }
+
+    /// A variable of the copy these places were worked out from, by its name in any case, empty or not (os.environ's
+    /// answer): This PC's search makes library::Vars of it. Never the process's own in a test: its places hold only
+    /// the session's stand-ins.
+    pub fn var(&self, name: &str) -> Option<&str> {
+        self.env.raw(name)
     }
 
     /// Where an app AutoEQ Studio took over from is (paths.old_app): beside the program's folder when a folder of
