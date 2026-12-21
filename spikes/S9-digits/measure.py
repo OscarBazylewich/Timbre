@@ -4,7 +4,8 @@ Qt's offscreen platform, as bench.py and the tests run it. Nothing of yours is w
 
     PY = "<main folder>\\.venv\\Scripts\\python.exe" -X utf8; first: cargo build --release (in this folder)
     PY measure.py record            tests\\fixtures\\qt-digits.json: Qt's arrays of a few numbers, for cargo test
-    PY measure.py compare OUT       every number drawn_labels can ask for: Qt's array against each fontdue look
+    PY measure.py compare OUT       every number drawn_labels asks for on a graph up to about 4,200 px wide: Qt's
+                                    array against each fontdue look
     PY measure.py real OUT [NAME..] DRAWN measured again: drawn_labels on the 49 real pages as JPEG 60 and at 75 %
                                     size, with Qt's numbers and with fontdue's (glyph.py's measurement)
     PY measure.py bench OUT DRAWER WORDS [N] [JOBS] [LIMITS]
@@ -136,8 +137,8 @@ def record():
 
 
 def compare(out_dir):
-    """Every number drawn_labels can ask for, in each font at 15 to 54 px: Qt's array against fontdue's in each look
-    of LOOKS (likeness, the height and width), and how long each drawer takes."""
+    """Every number drawn_labels asks for on a graph up to about 4,200 px wide, in each font at 15 to 54 px: Qt's
+    array against fontdue's in each look of LOOKS (likeness, the height and width), and how long each drawer takes."""
     with fc.app_copy() as app:
         qt_app()
         from ui import trace_digits

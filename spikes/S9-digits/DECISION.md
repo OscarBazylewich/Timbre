@@ -20,17 +20,18 @@ with trace_digits.number). Qt draws them. The new app has no Qt.
   - the same 1,500 cases with no dB label read, so that the drawn numbers read every dB axis: good 1,119 (Qt's
     numbers: 1,008), soft 16 (12), wrong 0 (0), lost 0 (0), refused 365 (480). Case by case, 120 cases Qt's numbers
     left refused now pass (116 good, 4 soft) and 5 good ones are refused; none went into "wrong";
-  - DRAWN measured again: on the 49 real pages as JPEG 60 and at 75 % size (98 reads) the same axis as Qt's in all
-    98, and 89 right axes pass DRAWN (Qt's numbers: 88) with no wrong one more; on the 1,500 look-alikes no wrong
-    axis passes (Qt's: 1, which the dB range check then refused). DRAWN stays (0.5, 0.03).
+  - DRAWN measured again: on the 49 real pages as JPEG 60 and at 75 % size (98 reads) the same axis as Qt's in 97
+    of the 98 (in the 98th, the one truly wrong read, each drawing finds another wrong axis, far under DRAWN), and
+    89 right axes pass DRAWN (Qt's numbers: 88) with no wrong one more; on the 1,500 look-alikes no wrong axis
+    passes (Qt's: 1, which the dB range check then refused). DRAWN stays (0.5, 0.03).
 - fontdue's numbers are not Qt's pixel for pixel: Qt's font engine hints (it snaps stems and bars to whole pixels at
-  small sizes), fontdue doesn't. On the 5,920 numbers the read can ask for (37 values, 4 fonts, 15 to 54 px) the
-  likeness (the correlation the read itself uses) is 0.959 on average and 0.73 at the least. 1.7.17 as you run it
-  (Qt's Windows platform) differs from the drawing DRAWN was measured with (Qt's offscreen platform) about as much:
-  0.965.
+  small sizes), fontdue doesn't. On the 5,920 numbers the read asks for on a graph up to about 4,200 px wide (37
+  values, 4 fonts, 15 to 54 px) the likeness (the correlation the read itself uses) is 0.959 on average and 0.73 at
+  the least. 1.7.17 as you run it (Qt's Windows platform) differs from the drawing DRAWN was measured with (Qt's
+  offscreen platform) about as much: 0.965.
 - Drawing is about nine times faster: 25 to 27 µs a number here, 225 to 234 µs in 1.7.17 (three runs each).
-- As shipped data the numbers would take 7.2 MB (2.2 MB compressed) for 15 to 54 px, the sizes for a graph up to
-  about 4,200 px wide, and grow with the square of the size: 77 MB (12 MB compressed) for 15 to 120 px.
+- As shipped data the numbers would take 7.2 MB (2.2 MB with zlib) for 15 to 54 px, the sizes for a graph up to
+  about 4,200 px wide, and grow with the square of the size: 77 MB (12 MB with zlib) for 15 to 120 px.
 
 ## How it was measured
 
@@ -59,8 +60,8 @@ with trace_digits.number). Qt draws them. The new app has no Qt.
 
 Commands (PY is the main folder's `.venv\Scripts\python.exe -X utf8`; first `cargo build --release` here):
 `PY measure.py record` (3 s), `PY measure.py compare OUT` (25 s), `PY measure.py real OUT` (2.5 min, 6 processes),
-`PY measure.py bench OUT rust all` (2.5 min, 12 processes), `PY measure.py bench OUT rust hz` (33 min, 12
-processes, the PC busy). `cargo test` here: 2 tests, 10 checks, 0.3 s.
+`PY measure.py bench OUT rust all 1500 12` (2.5 min; 1,500 cases, 12 processes: 8 when left out),
+`PY measure.py bench OUT rust hz 1500 12` (33 min, the PC busy). `cargo test` here: 3 tests, 11 checks, 0.3 s.
 
 ## What was tried: placing the glyphs
 
@@ -127,11 +128,13 @@ moved up to 2 px each way. "Same size": the same height and width.
 | Qt's Windows platform (1.7.17 as you run it) | 91 | 90 | 3 | 2 | 4 | 0.370, 0.015 | 0.032 |
 | fontdue | 91 | 89 | 3 | 2 | 4 | 0.343, 0.008 | 0.026 |
 
-- All three find the same axis, right or wrong, in every read; fontdue's scores are −0.06 to +0.13 from Qt
-  offscreen's (0.000 on average).
+- All three find the same axis, right or wrong, in 97 of the 98 reads (the 98th: jaytiss-2 at 75 %, below);
+  fontdue's scores are −0.06 to +0.13 from Qt offscreen's (0.000 on average).
 - Of the 3 wrong, 2 are right labels on grid rows the JPEG moved (audioamigo-3 and u-audioamigo-0 as JPEG 60: the
   labels 75, 65, 55 are right, the rows found are 3.7 and 7.3 px off the PNG's), in all three drawings; 1 is truly
-  wrong (jaytiss-2 at 75 %), far under both limits in all three.
+  wrong (jaytiss-2 at 75 %): there each drawing finds a different wrong axis (its top grid line 30 dB with Qt
+  offscreen, 25 with fontdue, 35 with Qt's Windows platform, 5 dB a line), all far under both limits (scores 0.34
+  to 0.37), so nothing in the choice changes.
 - The reads that pass with one drawing and not another, all right axes near the lead's limit: jaytiss-1 as JPEG 60
   (lead offscreen 0.027, Windows 0.032, fontdue 0.059), u-audioamigo-1 at 75 % (0.020, 0.035, 0.085) and
   v-bakkwatan-0 at 75 % (0.041, 0.058, 0.026).
@@ -160,6 +163,9 @@ score limit would only be tuning beyond this spike.
   move a pixel; the checks compare by likeness, never byte for byte.
 - **Small sizes**: fontdue has no hinting, so its numbers are least like Qt's at 15 to 20 px; neither the bench nor
   the real pages show that it matters to the read.
+- **A graph wider than about 4,200 px**: drawn_labels then asks for sizes over 54 px (86 to 96 px at 8,000 px). The
+  widest pictures measured are 2,400 px (the bench) and 2,560 px (the real pages), so these sizes were not compared
+  with Qt's; rule 6 has R22 draw a few of them.
 - **The labels' boxes**: drawn_labels gives each label's box from the drawn number's size and place; the read keeps
   curve points off those boxes, so a pixel's difference in a box can keep or drop a point beside a label (28 of
   1,015 look-alikes, all still good; one target line alone 0.53 dB off at 22 Hz).
@@ -169,9 +175,17 @@ score limit would only be tuning beyond this spike.
 1. **Where**: `src\lib.rs`'s `Drawer` and `number` move into rust\tracer (into `auto\labels.rs`, R22's own file, or a
    `digits.rs` beside it if the main session agrees), with fontdue 0.9.5 as plan 1.3 lists it.
 2. **The fonts**: DRAWN_FONTS' four files (`FONTS`: arial.ttf, segoeui.ttf, verdana.ttf, tahoma.ttf) from Windows'
-   font folder (%WINDIR%\Fonts), read once per run of the app when the first drawn number is needed (most reads
-   never need one), read only; never copied into the project, the installer or a cache. A missing or unreadable
-   font is left out; with none left, drawn_labels gives None.
+   font folder, read once per run of the app when the first drawn number is needed (most reads never need one),
+   read only; never copied into the project, the installer or a cache. A missing or unreadable font is left out;
+   with none left, drawn_labels gives None. rust\tracer is given the folder (`Drawer::from_folder` takes it) and
+   never finds it itself: only base's places.rs, testkit's session.rs and winsys may read WINDIR (the rules crate's
+   folder_variables_read_only_by_places), and only winsys may ask Windows for a known folder
+   (known_folders_and_apo_s_key_only_in_winsys). So a shared change comes first, the main session's: a new place in
+   base::places (%WINDIR%\Fonts), or Windows' Fonts folder from winsys, handed to the tracer through studio. The
+   spike's `windows_fonts` (in `src\main.rs` and the tests) stands in for it and does not move;
+   `tests\against_qt.rs` checks that `src\lib.rs` passes both rules. R22's tests draw from the real folder too
+   (read only; folder_variables_read_only_by_places scans src only), so that rule 9's skip comes only from a font
+   Windows lacks.
 3. **The look** (`Look::CHOSEN`): the picture `px × len + 8` by `2 × px`, the baseline at `floor(1.5 × px)`, the pen
    from 4; each glyph at `round(pen) + xmin`, its top at `baseline − (ymin + height)`; the pen moves by
    `round(advance)` plus the kerning pair (fontdue's `horizontal_kern`); each glyph darkens what is there (paper ×
@@ -183,8 +197,10 @@ score limit would only be tuning beyond this spike.
    reads up to 10 times); keep the drawn numbers for the run (they never change).
 6. **Tests**: `tests\against_qt.rs`'s checks move into rust\tracer's tests with `qt-digits.json` (taken over, or
    recorded again by R22's recorder): each recorded number of 1.7.17 like fontdue's (0.73 or more), 0.95 or more on
-   average, the sizes as measured, Arial's "11" kerned, every number drawn and cut. "a drawn number is cut to its
-   ink, and three digits are wider than two" is test_trace_real_page.py's check: its name stays.
+   average, the sizes as measured, Arial's "11" kerned, every number drawn and cut (15 to 54 px, and a few of the
+   larger sizes a graph wider than about 4,200 px asks for). "a drawn number is cut to its ink, and three digits are
+   wider than two" is test_trace_real_page.py's check: its name stays. The check on `src\lib.rs` stays here: in
+   rust\tracer the rules crate checks the same.
 7. **R22's fixtures of drawn_labels**: record Python's drawn_labels with fontdue's numbers put in (as `measure.py`'s
    `Rust` class does over `s9-digits serve`), so the fixtures check the port of drawn_labels itself (scores to
    1e-6) apart from the drawing, which rule 6 checks.

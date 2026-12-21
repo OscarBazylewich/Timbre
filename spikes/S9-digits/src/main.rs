@@ -3,11 +3,19 @@
 //!     with "height width" and a line end, then height x width bytes of ink (0 paper to 255 ink), row by row;
 //!     "0 0" when nothing is drawn. The look defaults to Look::CHOSEN, the outlines to fontdue's 40 px.
 //! s9-digits table
-//!     How large the drawn numbers would be as shipped data: every number drawn_labels can ask for (-40 to 140 dB in
-//!     steps of 5) in the four fonts at 15 to 54 pixels.
+//!     How large the drawn numbers would be as shipped data: every number drawn_labels asks for on a graph up to
+//!     about 4,200 px wide (-40 to 140 dB in steps of 5) in the four fonts at 15 to 54 pixels.
 
-use s9_digits::{Drawer, FONTS, Look, Pen, windows_fonts};
+use s9_digits::{Drawer, FONTS, Look, Pen};
 use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+
+/// Windows' font folder: %WINDIR%\Fonts. (The spike's own: in the app it comes from base's places or winsys,
+/// DECISION.md's rule 2.)
+fn windows_fonts() -> PathBuf {
+    let windir = std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into());
+    Path::new(&windir).join("Fonts")
+}
 
 /// The look and fontdue's outline size from serve's arguments.
 fn look_of(args: &[String]) -> Result<(Look, Option<f32>), String> {

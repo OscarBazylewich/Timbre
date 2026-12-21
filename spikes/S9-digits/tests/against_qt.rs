@@ -2,10 +2,10 @@
 //! measure.py from python-final's trace_digits.number with Qt's offscreen platform), and DECISION.md's rules. A check
 //! that keeps a Python check's name has it character for character (tests\tracer\test_trace_real_page.py).
 
-use s9_digits::{Digits, Drawer, FONTS, Look, Pen, windows_fonts};
+use s9_digits::{Digits, Drawer, FONTS, Look, Pen};
 use serde_json::Value;
 use std::fmt::Debug;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 /// The plain-words checks: each prints "ok name" or "FAIL name (detail)"; the test fails at its end, listing every
@@ -29,6 +29,12 @@ impl Drop for Checks {
             panic!("{} check(s) failed: {:?}", self.0.len(), self.0);
         }
     }
+}
+
+/// Windows' font folder: %WINDIR%\Fonts (as src\main.rs finds it; in the app base's places or winsys give it).
+fn windows_fonts() -> PathBuf {
+    let windir = std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into());
+    Path::new(&windir).join("Fonts")
 }
 
 fn drawer() -> &'static Drawer {
@@ -117,6 +123,8 @@ fn drawn_like_qt() {
         ((a.height, a.width), (b.height, b.width)),
     );
 
+    // (drawn_labels takes its sizes from the plot's width: 15 to 54 px for every width up to 4,227 px, worked out
+    // with its formula; a wider plot asks for larger ones)
     let mut uncut = Vec::new();
     for v in (-40..=140).step_by(5) {
         for (font, _) in FONTS {
@@ -132,7 +140,11 @@ fn drawn_like_qt() {
             }
         }
     }
-    c.check("every number drawn_labels can ask for is drawn in each font, cut to its ink", uncut.is_empty(), &uncut);
+    c.check(
+        "every number drawn_labels asks for on a graph up to about 4,200 px wide is drawn in each font, cut to its ink",
+        uncut.is_empty(),
+        &uncut,
+    );
 
     // (measured on all 5,920 numbers of 15 to 54 px, DECISION.md: likeness 0.959 on average, 0.73 at the least)
     let mut low = Vec::new();
@@ -206,10 +218,31 @@ fn nothing_drawn() {
             && d.number("8\u{4e00}", "Arial", 20, Look::CHOSEN).is_none(),
         "",
     );
-    let none = Drawer::from_folder(&std::env::temp_dir().join("s9-digits: a folder that does not exist"));
+    let none = Drawer::from_folder(&std::env::temp_dir().join("s9-digits, a folder that does not exist"));
     c.check(
         "a folder without the fonts: an error that names each one",
         none.as_ref().err().is_some_and(|e| FONTS.iter().all(|(name, file)| e.contains(&format!("{name} ({file}")))),
         none.err(),
+    );
+}
+
+// (the rules crate's own scans, which rust\rules\tests\workspace.rs runs over every crate's src)
+#[allow(dead_code)]
+#[path = "../../../rust/rules/tests/scan/mod.rs"]
+mod scan;
+
+#[test]
+fn ready_to_move() {
+    let mut c = Checks(Vec::new());
+    let lib = scan::read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src").join("lib.rs"));
+    let found = [scan::folder_variables(&lib), scan::known_folders_and_apo_key(&lib)].concat();
+    c.check(
+        "what moves into rust\\tracer (src\\lib.rs) reads no folder variable and asks Windows for no known folder: it \
+         is given the fonts folder (the rules crate's folder_variables_read_only_by_places and \
+         known_folders_and_apo_s_key_only_in_winsys)",
+        lib.contains("pub fn from_folder")
+            && !scan::folder_variables("std::env::var_os(\"WINDIR\")").is_empty()
+            && found.is_empty(),
+        &found,
     );
 }

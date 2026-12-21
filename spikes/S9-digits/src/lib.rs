@@ -7,7 +7,7 @@
 //! columns that hold a value over 0.2. `number` gives the same: `ink` is `255 - gray`, so `ink / 255` is 1.7.17's
 //! array.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// trace_auto.DRAWN_FONTS, each with the file Windows keeps its regular weight in.
 pub const FONTS: [(&str, &str); 4] =
@@ -53,15 +53,10 @@ pub struct Drawer {
     fonts: Vec<(&'static str, fontdue::Font)>,
 }
 
-/// Windows' font folder: %WINDIR%\Fonts.
-pub fn windows_fonts() -> PathBuf {
-    let windir = std::env::var_os("WINDIR").unwrap_or_else(|| "C:\\Windows".into());
-    Path::new(&windir).join("Fonts")
-}
-
 impl Drawer {
-    /// Each font of FONTS read from `folder`; a font that is missing or can't be read is left out (its name in the
-    /// error only when none is left).
+    /// Each font of FONTS read from `folder`, Windows' font folder (the caller gives it: in the app only base's places
+    /// and winsys may read WINDIR, DECISION.md's rule 2); a font that is missing or can't be read is left out (its
+    /// name in the error only when none is left).
     pub fn from_folder(folder: &Path) -> Result<Drawer, String> {
         Drawer::prepared_for(folder, fontdue::FontSettings::default().scale)
     }
