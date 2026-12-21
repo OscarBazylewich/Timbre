@@ -240,3 +240,24 @@ fn stand_in_folders_keep_tests_off_the_real_ones() {
         &(as_test_copy.wait_downloads(&sys), as_installed_app.wait_downloads(&sys)),
     );
 }
+
+#[test]
+fn windows_fonts_folder() {
+    let mut c = checks();
+    let s = session();
+    let fonts = |pairs: &[(&str, &str)]| {
+        let env = Env::from_pairs(pairs.iter().copied());
+        Places::locate(&env, &s.studio.join("app"), &s.studio, &s.system()).fonts
+    };
+    let got =
+        [fonts(&[("WINDIR", "C:\\Windows")]), fonts(&[("WINDIR", "D:\\Win\\")]), fonts(&[]), fonts(&[("WINDIR", "")])];
+    let want = [Some(PathBuf::from("C:\\Windows\\Fonts")), Some(PathBuf::from("D:\\Win\\Fonts")), None, None];
+    // (the process's own WINDIR is read only through the places' variables; here only compared, never used)
+    let from_process = Env::from_process().raw("WINDIR").map(str::to_owned) == std::env::var("WINDIR").ok();
+    c.check(
+        "places: Windows' Fonts folder is %WINDIR%\\Fonts from the variables the places are worked out from (WINDIR \
+         among them; a test gives its own); none without WINDIR or with an empty one",
+        got == want && from_process,
+        &(got, from_process),
+    );
+}
