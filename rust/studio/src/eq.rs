@@ -790,11 +790,8 @@ impl Studio {
             .iter()
             .map(|(k, paths)| ((*k).to_owned(), paths.iter().map(|p| (*p).to_owned()).collect()))
             .collect();
-        let sites = {
-            let mut all = self.lists.all_sites();
-            all.extend(self.lists.added_sites());
-            all
-        };
+        // (the ones you added are in Sources' rows and the lists' status, as in 1.7.17)
+        let sites = self.lists.all_sites();
         let database_sites = sites
             .iter()
             .map(|s| DatabaseSite {
