@@ -10,12 +10,22 @@
 // launcher are built by build.mts before the tests (npm run e2e).
 
 import { type ChildProcessWithoutNullStreams, spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { type Browser, type BrowserContext, type Page, chromium } from "playwright";
+import { holdOwner } from "./sweep.mts";
 
 export const WEB = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const RUST = resolve(WEB, "..", "rust");
@@ -203,16 +213,20 @@ export class Run {
   startMs = 0;
   private readonly child: ChildProcessWithoutNullStreams;
   private readonly next: () => Promise<Line>;
+  /** owner.lock, held while the run lasts (sweep.mts): no other run's sweep takes the session folder. */
+  private lock: number | undefined;
   private ended: Ended | undefined;
 
   private constructor(
     session: string,
+    lock: number,
     child: ChildProcessWithoutNullStreams,
     next: () => Promise<Line>,
     first: First,
     browser: Browser | undefined,
   ) {
     this.session = session;
+    this.lock = lock;
     this.child = child;
     this.next = next;
     this.first = first;
@@ -227,6 +241,7 @@ export class Run {
     }
     // (spelled the long way, as the app spells its places: TEMP is often written short, C:\Users\LONGNA~1)
     const session = realpathSync.native(mkdtempSync(join(tmpdir(), "aeq-e2e-")));
+    const lock = holdOwner(session, KEEP);
     const args = ["--app", APP_EXE, "--session", session];
     for (const [k, v] of Object.entries(o.env ?? {})) args.push("--env", `${k}=${v}`);
     for (const a of o.args ?? []) args.push("--arg", a);
@@ -256,13 +271,15 @@ export class Run {
         const cdp = await browser.newBrowserCDPSession();
         await cdp.send("Browser.setDownloadBehavior", { behavior: "deny" });
       }
-      const run = new Run(session, child, next, first, browser);
+      const run = new Run(session, lock, child, next, first, browser);
       if (browser) await run.window("main");
       run.startMs = performance.now() - t0;
       return run;
     } catch (e) {
       await browser?.close().catch(() => {});
       child.stdin.end("end\n");
+      // (the session folder goes with the next e2e run's sweep, once the launcher has ended too)
+      closeSync(lock);
       throw e;
     }
   }
@@ -394,7 +411,8 @@ export class Run {
 
   /** Ends the run: the app is asked to quit (its own quit, through a page), Playwright lets go, the launcher ends
    * what is left and says what it saw; with no page, the launcher ends the run with the job. The session folder goes
-   * (kept with AUTOEQSTUDIO_KEEP_TEST_FOLDER=1). Safe to call twice. */
+   * (kept with AUTOEQSTUDIO_KEEP_TEST_FOLDER=1; a run that never gets here leaves it to the next run's sweep,
+   * sweep.mts). Safe to call twice. */
   async stop(): Promise<Ended> {
     if (this.ended) return this.ended;
     const page = this.context?.pages()[0];
@@ -426,6 +444,8 @@ export class Run {
   }
 
   private dropSession(): void {
+    if (this.lock !== undefined) closeSync(this.lock);
+    this.lock = undefined;
     if (KEEP) {
       console.log(`The run's folder is kept (AUTOEQSTUDIO_KEEP_TEST_FOLDER=1; delete it yourself): ${this.session}`);
       return;

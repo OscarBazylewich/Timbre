@@ -11,6 +11,8 @@
 //!   write guard is on for the session (AUTOEQSTUDIO_TEST_ROOTS); it registers no hotkey and shows no message box.
 //!   The launcher refuses to start it when one of those isn't inside the session. The environment is this process's
 //!   less every WEBVIEW2_* and AUTOEQSTUDIO_* variable, then the session's, then WebView2's debugging port.
+//! - It holds <session>\launcher.lock (no sharing) while it runs, so the next e2e run's sweep leaves the session alone
+//!   (web\tests\e2e\sweep.mts).
 //! - It makes a Windows desktop of its own (never switched to; no desktop, no start) and checks that Windows refuses
 //!   input sent from it; it starts the test build there, suspended, in a job object that ends it and every web view
 //!   process with the run (no crash box anywhere), then lets it go.
@@ -541,6 +543,10 @@ fn main() {
         fail(format!("not started: {why}"));
     }
     let exe = prepare(&args, &f).unwrap_or_else(|e| fail(e));
+    // (held until the launcher ends, however it ends: the next e2e run's sweep never takes the session of a run whose
+    // test build may still run, web\tests\e2e\sweep.mts)
+    let _held =
+        files::open_exclusive(&session.join("launcher.lock")).unwrap_or_else(|e| fail(format!("launcher.lock: {e}")));
 
     // A desktop of its own, in this process's window station (WinSta0 on a person's session).
     let station = unsafe { GetProcessWindowStation() }.map(|s| object_name(HANDLE(s.0))).unwrap_or_default();
