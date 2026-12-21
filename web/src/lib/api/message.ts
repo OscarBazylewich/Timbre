@@ -6,7 +6,7 @@
 import { isShown } from "../ui/dom";
 import { closeBubble, say } from "../ui/bubbles.svelte";
 import { call } from "./call";
-import "./kit-contract";
+import "./windows.gen";
 
 /** A message goes near the control you used only if you used the keyboard or the mouse this recently (ms). */
 export const RECENT_MS = 60000;

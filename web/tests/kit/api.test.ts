@@ -7,7 +7,7 @@ import { call, wellFormed } from "../../src/lib/api/call";
 import { StudioError } from "../../src/lib/api/errors";
 import { on, tellAll } from "../../src/lib/api/events";
 import { called, cmdError, standInOff, type Handlers } from "../../src/lib/api/mock";
-import "../../src/lib/api/kit-contract";
+import "../../src/lib/api/windows.gen";
 import { kitEnd, kitStart } from "./kit";
 
 /** call() for commands the contract doesn't have (stand-ins made up for these tests). */
