@@ -258,7 +258,8 @@ impl Session {
     }
 
     /// The stand-in variables (as tests\helpers\session.py set them), for `Places::locate` and anything that reads
-    /// variables: every folder inside the session.
+    /// variables: every folder inside the session, and Windows' own folder (WINDIR), whose Fonts the tracer's drawn
+    /// numbers read, read only.
     pub fn env(&self) -> Env {
         let mut pairs = vec![
             ("USERPROFILE", text(&self.home)),
@@ -275,6 +276,9 @@ impl Session {
         ];
         if let Ok(user) = std::env::var("USERNAME") {
             pairs.push(("USERNAME", user));
+        }
+        if let Ok(windows) = std::env::var("WINDIR") {
+            pairs.push(("WINDIR", windows));
         }
         Env::from_pairs(pairs)
     }

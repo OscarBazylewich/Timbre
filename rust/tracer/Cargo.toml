@@ -10,9 +10,11 @@ adler2 = { workspace = true }
 base = { workspace = true }
 crc32fast = { workspace = true }
 eqset = { workspace = true }
+fontdue = { workspace = true }
 image = { workspace = true }
 rayon = { workspace = true }
 regex = { workspace = true }
+rustfft = { workspace = true }
 
 [dev-dependencies]
 testkit = { workspace = true }
