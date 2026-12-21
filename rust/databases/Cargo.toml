@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 base = { workspace = true }
-net = { path = "../net" }
+net = { workspace = true }
 regex = { workspace = true }
 serde = { workspace = true }
 sha1 = { workspace = true }

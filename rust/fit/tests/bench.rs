@@ -16,12 +16,14 @@
 //! in Python's runs too. Rust's one difference of its own is the first
 //! fit of a task with shelves (model.rs says why): problem 6's task 38 at 1 to 4 filters.
 //!
-//! The whole bench (4,992 EQs, about 5 minutes on 8 threads) is a slow test; 3 of its problems, 6 tasks to 6 filters,
-//! run in the normal run: the sample's, its measurement against the other target, and the 711 coupler's against that
-//! target. Their 108 EQs are within 6.4e-5 dB of Python's (measured 2026-12-20), so that check holds each of them
-//! within 0.001 dB: a change to how the app fits (a penalty, a step's rule, a tolerance, the most steps) shows there,
-//! where the whole bench's rule would let most such changes through. A tolerance of 1e-6 and 100,000 steps at most
-//! show only on the second problem, a step's rule of 0.99 instead of 0.995 only on the third (measured).
+//! The whole bench (4,992 EQs, about 5 minutes on 8 threads) is a measurement run on demand, not in every full check
+//! (#[ignore = "bench: ..."]: `cargo test -p fit --test bench -- --ignored`), for a change to the fit's method. 3 of
+//! its problems, 6 tasks to 6 filters, run in the normal run: the sample's, its measurement against the other target,
+//! and the 711 coupler's against that target. Their 108 EQs are within 6.4e-5 dB of Python's (measured 2026-12-20), so
+//! that check holds each of them within 0.001 dB: a change to how the app fits (a penalty, a step's rule, a tolerance,
+//! the most steps) shows there, where the whole bench's rule would let most such changes through. A tolerance of 1e-6
+//! and 100,000 steps at most show only on the second problem, a step's rule of 0.99 instead of 0.995 only on the
+//! third (measured).
 
 use std::path::Path;
 use std::time::Instant;
@@ -251,7 +253,7 @@ fn the_sample_as_python() {
 }
 
 #[test]
-#[ignore = "slow: the whole bench, 8 problems × 39 tasks × 16 filter counts (about 5 minutes on 8 threads)"]
+#[ignore = "bench: the whole bench, 8 problems × 39 tasks × 16 filter counts (about 5 minutes on 8 threads)"]
 fn the_whole_bench_as_python() {
     let mut c = checks();
     let bench = bench();
@@ -269,7 +271,7 @@ fn the_whole_bench_as_python() {
 }
 
 #[test]
-#[ignore = "slow: the fast method on the bench's 8 problems × 36 peaking tasks × 16 filter counts"]
+#[ignore = "bench: the fast method on the bench's 8 problems × 36 peaking tasks × 16 filter counts"]
 fn the_fast_method_on_the_bench() {
     // (the method the app doesn't use, kept for a later choice: research.md measured it 0.010 dB better than Python on
     // average, with other EQs)

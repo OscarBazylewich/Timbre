@@ -20,18 +20,34 @@ is pinned in `rust-toolchain.toml`.
   (`eqset\data\eq_apps.json`, the table from now on) and the layouts, and the rules of the settings boxes.
 - `eqtext\`: Equalizer APO's filter lines, EQ text from APO, REW and Peace, a profile file's summary, and the
   loudness measure that the on/off hotkey and Listen share.
-- `fit\`: Best fit (a stub until its unit builds it); its recorded results are in `fit\tests\fixtures\fit.json`.
+- `fit\`: Best fit's core: an EQ grown one filter at a time as the Python app grows it (SciPy's trust-region least
+  squares ported step by step), checked against python-final's results in `fit\tests\fixtures\fit.json` (the whole
+  bench, about 5 minutes on 8 threads, is a slow test). The December trial's fast method is kept behind a switch.
 - `store\`: Make an EQ's own files: Targets, Measurements, History, Listen's EQs, where an added file came from,
   and the bring-over from AutoEQ Local, each written in 1.7.17's exact bytes.
-- `switcher\`: the device switcher's files: settings.json, profiles, devices, switcher.txt and Equalizer APO's
-  config.txt, with their key order, unknown keys, encodings and line ends kept.
+- `switcher\`: the device switcher: settings.json, profiles, devices, switcher.txt and Equalizer APO's config.txt,
+  with their key order, unknown keys, encodings and line ends kept, and its actions (EQ off for now, Remove and
+  Undo, Update and Undo, Rename, Delete, the bring-over from EQ Switcher, the APO check).
+- `net\`: the app's only web access: the offline switch, the web client with its limits and redirects, the proxy
+  rules 1.7.17 followed, and the stand-in fetcher that tests use instead of going online.
+- `databases\`: the online lists (squig.link's sites, their configs and phone books, AutoEq's tree, the added
+  databases), their cache and refresh rules; the downloads come later.
+- `exports\`: Save filters' eight file types, byte for byte as 1.7.17 writes them, the convolution WAV included.
+- `rigs\`: which rig a curve comes from and how that is known, the rig map, and a target converted to the
+  measurement's rig (the rig data embedded from `rigs\data\`).
+- `audio\`: Listen's sound: the test sounds, each version through its own filters, the crossfades, Same level,
+  the volume's glide and the marker frequency, without waiting on a lock on the sound card's thread (the sound
+  card and audio files come later).
 - `tools\`: the recorders, which run the Python app's own functions on a temporary copy of it and save what they
   give as the fixtures the Rust parts are checked against. `fixtures_common.py` is their shared kit: it always
   takes the Python app as tagged `python-final` from git (`--self-test` checks the kit in about 5 s). The recorders:
   `record_curve_fixtures.py`, `record_base_fixtures.py`, `record_eqset_fixtures.py`, `record_eqtext_fixtures.py`,
   `record_fit_fixtures.py` (about 8 minutes on 8 processes; `--again <run>` runs chosen runs again and compares
-  them), `record_store_fixtures.py`, `record_switcher_fixtures.py`. `make_char_tables.py` and
-  `make_loudness_tables.py` write two generated tables of `curves\src`.
+  them; `--starts` records only its fit starts), `record_store_fixtures.py`, `record_switcher_fixtures.py`,
+  `record_databases_fixtures.py`, `record_exports_fixtures.py`, `record_rigs_fixtures.py`,
+  `record_audio_fixtures.py`. `make_char_tables.py` and `make_loudness_tables.py` write two generated tables of
+  `curves\src`; `make_printable_table.py` writes `base\src\printable.rs` (which characters Python prints as they
+  are) from the project's Python.
 
 Commands (from this folder; Rust from https://rustup.rs):
 
