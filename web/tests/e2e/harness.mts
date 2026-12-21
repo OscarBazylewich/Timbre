@@ -66,11 +66,13 @@ export interface Ended {
   ms_alive: number;
 }
 
-/** The launcher's measure: the run's processes (the app and WebView2's), and the app's private bytes, working set and
- * private working set (Task Manager's "Memory"), in bytes. */
+/** The launcher's measure: the run's processes (the app and WebView2's) and windows shown, and the app's private
+ * bytes, working set and private working set (Task Manager's "Memory"), in bytes. */
 export interface Measure {
   event: "measure";
   processes: number;
+  /** The run's windows shown on its desktop now, each its class and size ("Class 1200x760"). */
+  shown: string[];
   private: number | null;
   working_set: number | null;
   private_working_set: number | null;
@@ -83,6 +85,9 @@ export interface StartOptions {
   env?: Record<string, string>;
   /** The app's options: --tray, --restarted. */
   args?: string[];
+  /** A test copy rather than the test build: no test-build.txt, so the app runs as the released one does (no test
+   * commands, no debugging port: only the launcher's measures and the app's log tell of it). */
+  testCopy?: boolean;
 }
 
 type Line = Record<string, unknown> & { event: string };
@@ -225,6 +230,7 @@ export class Run {
     const args = ["--app", APP_EXE, "--session", session];
     for (const [k, v] of Object.entries(o.env ?? {})) args.push("--env", `${k}=${v}`);
     for (const a of o.args ?? []) args.push("--arg", a);
+    if (o.testCopy) args.push("--test-copy");
     // (the launcher's own write guard follows AUTOEQSTUDIO_TEST_ROOTS: a run's session is its own)
     const env = { ...process.env };
     delete env.AUTOEQSTUDIO_TEST_ROOTS;

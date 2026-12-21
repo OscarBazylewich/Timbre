@@ -1,10 +1,11 @@
 //! e2e_launch: starts one test build of the app for an e2e test (web\tests\e2e\harness.mts starts it, one per test
 //! file), never on the owner's screen (spikes\S1-e2e\DECISION.md's "Rules for G5's harness", S6's launcher):
 //!
-//!     e2e_launch --app <autoeq-studio.exe> --session <folder> [--env NAME=value]... [--arg <app option>]...
+//!     e2e_launch --app <autoeq-studio.exe> --session <folder> [--env NAME=value]... [--arg <app option>]... [--test-copy]
 //!
 //! - The test build is a copy of the exe in <session>\program\ with test-build.txt beside it: its own names (the
-//!   test build's channel, mutex and app id, "AutoEQ Studio (test)"), never the owner's app.
+//!   test build's channel, mutex and app id, "AutoEQ Studio (test)"), never the owner's app. With --test-copy there is no
+//!   test-build.txt: the app runs as the released one does, its folders in the session all the same (no port then).
 //! - Every folder the app uses is inside the session (TS-B19): its data, your files, Documents, Downloads, APPDATA,
 //!   LOCALAPPDATA, TEMP, Equalizer APO's config folder (a stand-in, empty) and EQ Switcher's settings; the app's own
 //!   write guard is on for the session (AUTOEQSTUDIO_TEST_ROOTS); it registers no hotkey and shows no message box.
@@ -71,11 +72,14 @@ struct Args {
     session: PathBuf,
     env: Vec<(String, String)>,
     app_args: Vec<String>,
+    /// A test copy rather than the test build: no test-build.txt, so the app runs as the released one does (its
+    /// WEBVIEW2_* variables taken out, no test commands), with every folder in the session all the same.
+    test_copy: bool,
 }
 
 fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     let (mut app, mut session) = (None, None);
-    let (mut env, mut app_args) = (Vec::new(), Vec::new());
+    let (mut env, mut app_args, mut test_copy) = (Vec::new(), Vec::new(), false);
     while let Some(k) = it.next() {
         let mut v = || it.next().ok_or_else(|| format!("{k} needs a value"));
         match k.as_str() {
@@ -95,6 +99,7 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                     }
                 }
             }
+            "--test-copy" => test_copy = true,
             "--arg" => {
                 let a = v()?;
                 if !APP_OPTIONS.contains(&a.as_str()) {
@@ -105,7 +110,13 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             _ => return Err(format!("unknown option {k}")),
         }
     }
-    Ok(Args { app: app.ok_or("--app is needed")?, session: session.ok_or("--session is needed")?, env, app_args })
+    Ok(Args {
+        app: app.ok_or("--app is needed")?,
+        session: session.ok_or("--session is needed")?,
+        env,
+        app_args,
+        test_copy,
+    })
 }
 
 /// AUTOEQSTUDIO_TIME_FACTOR (testkit's rule): a finite number of at least 1 makes every wait that many times longer.
@@ -438,15 +449,19 @@ fn wait_for(limit: Duration, mut done: impl FnMut() -> bool) -> Option<u64> {
     }
 }
 
-/// The run's processes and the test build's memory, measured from outside as Task Manager does: its private bytes
-/// (commit), its working set and its private working set (Task Manager's "Memory" column), in bytes.
-fn measure(job: HANDLE, process: HANDLE) -> Value {
+/// The run's processes and windows shown, and the test build's memory, measured from outside as Task Manager does:
+/// its private bytes (commit), its working set and its private working set (Task Manager's "Memory" column), in bytes.
+fn measure(job: HANDLE, process: HANDLE, desk: HDESK) -> Value {
+    let pids = job_pids(job);
+    let (_, shown) = windows_of(Some(desk), &pids);
     let mut m =
         PROCESS_MEMORY_COUNTERS_EX2 { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32, ..Default::default() };
     let read = unsafe { GetProcessMemoryInfo(process, (&mut m as *mut PROCESS_MEMORY_COUNTERS_EX2).cast(), m.cb) };
     json!({
         "event": "measure",
-        "processes": job_pids(job).len(),
+        "processes": pids.len(),
+        // (the run's windows shown on its desktop now, each its class and size)
+        "shown": shown,
         "private": read.is_ok().then_some(m.PrivateUsage),
         "working_set": read.is_ok().then_some(m.WorkingSetSize),
         "private_working_set": read.is_ok().then_some(m.PrivateWorkingSetSize),
@@ -472,8 +487,10 @@ fn prepare(args: &Args, f: &Folders) -> Result<PathBuf, String> {
         files::make_folder(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
     }
     files::copy_atomic(&args.app, &exe, 3).map_err(|e| format!("the test build's copy: {e}"))?;
-    files::write_atomic(&f.program.join("test-build.txt"), b"The e2e tests' test build\r\n")
-        .map_err(|e| format!("test-build.txt: {e}"))?;
+    if !args.test_copy {
+        files::write_atomic(&f.program.join("test-build.txt"), b"The e2e tests' test build\r\n")
+            .map_err(|e| format!("test-build.txt: {e}"))?;
+    }
     Ok(exe)
 }
 
@@ -583,12 +600,13 @@ fn main() {
     // build's end (a start with no window, or one that failed).
     let file = f.port_file();
     let mut port = None;
-    // (with --tray the app makes no window, so no web view and no port: it is told started at once; with --quit or
-    // --uninstall it makes none either, and ends by itself)
-    let tray = args.app_args.iter().any(|a| a == "--tray");
-    let waits_for_port = !tray && !args.app_args.iter().any(|a| a == "--quit" || a == "--uninstall");
+    // (no port comes with --tray, which makes no window, nor from a test copy, which takes WebView2's variables out of
+    // its environment as the released app does: it is told started at once; --quit and --uninstall make no window
+    // either, and end by themselves)
+    let no_port = args.app_args.iter().any(|a| a == "--tray") || args.test_copy;
+    let waits_for_port = !no_port && !args.app_args.iter().any(|a| a == "--quit" || a == "--uninstall");
     let found = wait_for(Duration::from_secs_f64(60.0 * tf), || {
-        if tray {
+        if no_port {
             return true;
         }
         if waits_for_port && std::fs::metadata(&file).and_then(|m| m.modified()).is_ok_and(|m| m >= since) {
@@ -607,7 +625,7 @@ fn main() {
             "ws": format!("ws://127.0.0.1:{p}{path}"),
             "ms_to_port": ms_since(started),
         }),
-        None if tray => json!({"event": "started", "pid": pi.dwProcessId, "desktop": name, "ms": ms_since(started)}),
+        None if no_port => json!({"event": "started", "pid": pi.dwProcessId, "desktop": name, "ms": ms_since(started)}),
         None if found.is_some() => json!({"event": "exited", "exit_code": exit_code(), "ms": ms_since(started)}),
         None => {
             stop.store(true, Ordering::Relaxed);
@@ -632,7 +650,7 @@ fn main() {
                 how = "end";
                 break;
             }
-            Ok("measure") => say(&measure(job, pi.hProcess)),
+            Ok("measure") => say(&measure(job, pi.hProcess, desk)),
             Ok(_) => {}
             Err(_) => break,
         }
@@ -694,6 +712,7 @@ mod tests {
             "AUTOEQSTUDIO_WEBVIEW_LIFE_MS=1500",
             "--arg",
             "--tray",
+            "--test-copy",
         ]);
         let refused = [
             args(&["--session", "C:/s"]),
@@ -706,7 +725,9 @@ mod tests {
         c.check(
             "e2e launcher: its options are read, and a folder, an unknown setting or option is refused",
             good.as_ref().is_ok_and(|a| {
-                a.env == [("AUTOEQSTUDIO_WEBVIEW_LIFE_MS".to_owned(), "1500".to_owned())] && a.app_args == ["--tray"]
+                a.env == [("AUTOEQSTUDIO_WEBVIEW_LIFE_MS".to_owned(), "1500".to_owned())]
+                    && a.app_args == ["--tray"]
+                    && a.test_copy
             }) && refused.iter().all(Result::is_err),
             &(good, refused),
         );
