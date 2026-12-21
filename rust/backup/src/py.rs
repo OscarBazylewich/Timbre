@@ -1,11 +1,12 @@
 //! The rules of Python (3.14, which 1.7.17 ran on) that the backup and the moves depend on: the order os.walk goes
-//! through a folder, os.path.splitext, os.path.samefile and filecmp.cmp, an OSError's words and its strerror, and
-//! os.rmdir.
+//! through a folder, os.path.samefile and filecmp.cmp, an OSError's words and its strerror, and os.rmdir.
+//! os.path.splitext is base::ntpath's.
 
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
+pub(crate) use base::ntpath::splitext;
 use base::{files, words};
 use switcher::py::{Call, os_words};
 
@@ -42,16 +43,6 @@ pub(crate) fn walk(top: &Path) -> Vec<(PathBuf, Vec<PathBuf>)> {
 pub(crate) fn relative(path: &Path, base: &Path) -> String {
     let rel = path.strip_prefix(base).unwrap_or(path);
     rel.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/")
-}
-
-/// os.path.splitext of a path on Windows: (all before the extension, the extension with its "."); the dots a file's
-/// name starts with begin no extension (".hidden" has none).
-pub(crate) fn splitext(p: &str) -> (&str, &str) {
-    let start = p.rfind(['\\', '/']).map_or(0, |i| i + 1);
-    match p.rfind('.') {
-        Some(dot) if dot >= start && p[start..dot].chars().any(|c| c != '.') => (&p[..dot], &p[dot..]),
-        _ => (p, ""),
-    }
 }
 
 /// Whether two paths that both exist reach one file or folder (os.path.samefile): one reached by two paths (a
