@@ -251,6 +251,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "exports"
+version = "0.1.0"
+dependencies = [
+ "base",
+ "curves",
+ "eqset",
+ "serde",
+ "store",
+ "testkit",
+ "ts-rs",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
