@@ -152,17 +152,24 @@ impl Listening {
 }
 
 /// The copied picture files a picture can come from: files of this PC with a picture's name (IMAGE_SUFFIXES), and
-/// whether each is a JPEG. Never a path on another computer (\\server\share or //server/share): the clipboard is read
-/// by itself during the wait, and such a path made Windows connect to that server with your login (1.7.17's finding).
+/// whether each is a JPEG. Never a path on another computer: the clipboard is read by itself during the wait, and
+/// such a path made Windows connect to that server with your login (1.7.17's finding).
 pub fn picture_files(files: &[String]) -> Vec<(String, bool)> {
     files
         .iter()
-        .filter(|p| !p.starts_with("\\\\") && !p.starts_with("//"))
+        .filter(|p| from_a_drive(p))
         .filter_map(|p| {
             let ext = base::ntpath::splitext(p).1.to_lowercase();
             IMAGE_SUFFIXES.contains(&ext.as_str()).then(|| (p.clone(), JPEG_SUFFIXES.contains(&ext.as_str())))
         })
         .collect()
+}
+
+/// Whether a name starts with a drive letter, a colon and a slash either way (C:\ or C:/), as File Explorer copies a
+/// file of this PC. Windows takes each / as \, so /\server\share and \/server/share are \\server\share, on another
+/// computer, as are \??\UNC\server\share and \\?\UNC\server\share: only a name from a drive is taken.
+fn from_a_drive(name: &str) -> bool {
+    matches!(name.as_bytes(), [letter, b':', b'\\' | b'/', ..] if letter.is_ascii_alphabetic())
 }
 
 /// The clipboard's picture (picture_wait.py clipboard_picture): with `files`, a copied picture file first (the first
@@ -416,21 +423,41 @@ fn may_use(what: &str) -> io::Result<()> {
     )))
 }
 
-/// The clipboard open until dropped. Another program may hold it a moment: tried a few times.
+/// How many times the clipboard is tried, and the pause between two tries: another program may hold it a moment.
+pub const OPEN_TRIES: u32 = 10;
+pub const OPEN_PAUSE: Duration = Duration::from_millis(15);
+
+/// `open` (Windows' OpenClipboard; a stand-in in the checks) tried up to `tries` times, `pause` apart. After the last
+/// try: "the clipboard couldn't be opened", then Windows' words for its last refusal ("[WinError 5] Access is
+/// denied") when it gave an error number.
+pub fn open_tries(tries: u32, pause: Duration, mut open: impl FnMut() -> windows::core::Result<()>) -> io::Result<()> {
+    let mut code = 0;
+    for n in 0..tries {
+        if n > 0 {
+            std::thread::sleep(pause);
+        }
+        match open() {
+            Ok(()) => return Ok(()),
+            Err(e) => code = crate::win::code(&e).0 as i32,
+        }
+    }
+    const WORDS: &str = "the clipboard couldn't be opened";
+    Err(match code {
+        0 => io::Error::other(WORDS),
+        code => io::Error::new(
+            io::Error::from_raw_os_error(code).kind(),
+            format!("{WORDS}: {}", base::words::win_error(code)),
+        ),
+    })
+}
+
+/// The clipboard open until dropped.
 struct Open;
 
 impl Open {
     fn new(owner: Option<HWND>) -> io::Result<Open> {
-        let mut last = io::Error::other("the clipboard couldn't be opened");
-        for _ in 0..10 {
-            // SAFETY: plain call; closed by Drop.
-            match unsafe { OpenClipboard(owner) } {
-                Ok(()) => return Ok(Open),
-                Err(e) => last = crate::win::io_error(&e),
-            }
-            std::thread::sleep(Duration::from_millis(15));
-        }
-        Err(last)
+        // SAFETY: plain call; closed by Drop.
+        open_tries(OPEN_TRIES, OPEN_PAUSE, || unsafe { OpenClipboard(owner) }).map(|()| Open)
     }
 }
 

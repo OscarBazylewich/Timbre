@@ -9,12 +9,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use testkit::checks;
-use windows::Win32::Foundation::{GlobalFree, HGLOBAL};
+use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, GlobalFree, HGLOBAL};
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::UI::Shell::HDROP;
 use winsys::clipboard::{
-    self, Clipboard, Data, Found, MIN_SIZE, PictureWait, SETTLE, SETTLE_TRIES, StandIn, big_enough, bmp_file,
-    clipboard_picture, dropped_files, global_bytes, picture_files, picture_of, windows_line_ends,
+    self, Clipboard, Data, Found, MIN_SIZE, OPEN_PAUSE, OPEN_TRIES, PictureWait, SETTLE, SETTLE_TRIES, StandIn,
+    big_enough, bmp_file, clipboard_picture, dropped_files, global_bytes, open_tries, picture_files, picture_of,
+    windows_line_ends,
 };
 
 /// Windows' bitmap of w x h pixels, 24 bits, rows from the bottom (CF_DIB: a 40-byte header, then the pixels).
@@ -217,7 +218,17 @@ fn a_wait_dropped_from_its_own_answer() {
 fn a_picture_on_another_computer_is_not_read_during_the_wait() {
     let mut c = checks();
     let cb = StandIn::new();
-    cb.copy_files(&["\\\\attacker\\share\\graph-800x600.png", "//attacker/share/graph-800x600.png"]);
+    // (each a name Windows opens on the computer "attacker": the two halves of \\ mixed, and the long and device forms)
+    cb.copy_files(&[
+        "\\\\attacker\\share\\graph-800x600.png",
+        "//attacker/share/graph-800x600.png",
+        "/\\attacker\\share\\graph-800x600.png",
+        "\\/attacker/share/graph-800x600.png",
+        "\\??\\UNC\\attacker\\share\\graph-800x600.png",
+        "\\\\?\\UNC\\attacker\\share\\graph-800x600.png",
+        "\\\\.\\UNC\\attacker\\share\\graph-800x600.png",
+        "//?/UNC/attacker/share/graph-800x600.png",
+    ]);
     let opened = Mutex::new(Vec::new());
     let got = clipboard_picture(&cb, true, |f| {
         opened.lock().map(|mut o| o.push(format!("{f:?}"))).ok();
@@ -242,18 +253,31 @@ fn the_pictures_the_clipboard_gives() {
         "C:\\c\\y.tiff",
         "\\\\server\\s\\z.png",
         "C:\\c\\no-suffix",
+        "e:/d/fwd.png",
+        // (names without their drive: Windows reads them from the folder or the drive it is on at the moment)
+        "relative\\r.png",
+        "r.png",
+        "\\root\\r.png",
+        "/root/r.png",
+        "C:drive-relative.png",
+        "1:\\no-drive\\r.png",
+        // (Windows' long and device forms, of a drive too)
+        "\\??\\C:\\long\\r.png",
+        "\\\\?\\C:\\long\\r.png",
+        "\\\\.\\C:\\device\\r.png",
     ]
     .map(String::from)
     .to_vec();
     let kept = picture_files(&files);
     c.check(
-        "clipboard: of the copied files, only pictures of this PC count (the tracer's picture names, any case), \
-         each said JPEG by its name",
+        "clipboard: of the copied files, only pictures of this PC count, named from their drive (C:\\ or C:/); the \
+         tracer's picture names, any case, each said JPEG by its name",
         kept == [
             ("C:\\a\\graph-400x300.png".to_owned(), false),
             ("D:\\b\\shot-500x400.JFIF".to_owned(), true),
             ("C:\\c\\x.webp".to_owned(), false),
             ("C:\\c\\y.tiff".to_owned(), false),
+            ("e:/d/fwd.png".to_owned(), false),
         ],
         &kept,
     );
@@ -378,6 +402,38 @@ fn windows_reads_of_copied_files_and_picture_data() {
             && any_bitmap == Some((false, Some((3, 2))))
             && none.is_none(),
         &(whole.map(|w| w.len()), own_v5, made_v5, no_png, any_bitmap),
+    );
+}
+
+#[test]
+fn the_clipboard_held_by_another_program() {
+    let mut c = checks();
+    // (a stand-in for Windows' OpenClipboard, which says "Access is denied" while another program holds the clipboard)
+    let denied = || windows::core::Error::from_hresult(ERROR_ACCESS_DENIED.to_hresult());
+    let mut held_tries = 0;
+    let held = open_tries(OPEN_TRIES, Duration::ZERO, || {
+        held_tries += 1;
+        Err(denied())
+    });
+    let mut freed_tries = 0;
+    let freed = open_tries(OPEN_TRIES, Duration::ZERO, || {
+        freed_tries += 1;
+        if freed_tries < 3 { Err(denied()) } else { Ok(()) }
+    });
+    let unnumbered = open_tries(OPEN_TRIES, Duration::ZERO, || Err(windows::core::Error::empty()));
+    let words = |r: &std::io::Result<()>| r.as_ref().err().map(ToString::to_string);
+    let (held, unnumbered) = (words(&held), words(&unnumbered));
+    c.check(
+        "clipboard: the clipboard held by another program is tried 10 times, 15 ms apart; after the last try the error \
+         says “the clipboard couldn't be opened”, then Windows' words when it gave its error's number",
+        held.as_deref() == Some(format!("the clipboard couldn't be opened: {}", base::words::win_error(5)).as_str())
+            && held.as_deref().is_some_and(|w| w.starts_with("the clipboard couldn't be opened: [WinError 5] "))
+            && held_tries == 10
+            && freed.is_ok()
+            && freed_tries == 3
+            && unnumbered.as_deref() == Some("the clipboard couldn't be opened")
+            && (OPEN_TRIES, OPEN_PAUSE) == (10, Duration::from_millis(15)),
+        &(held, held_tries, freed_tries, unnumbered),
     );
 }
 

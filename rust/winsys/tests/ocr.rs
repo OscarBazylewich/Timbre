@@ -95,7 +95,7 @@ fn a_small_picture_is_padded_with_its_edge_colour() {
         [200 + i, 100 + i, i, 255]
     };
     let want: Vec<u8> = (0..40).flat_map(|y| (0..40).flat_map(move |x| edge(x, y))).collect();
-    let wide_want = padded_bgra(&wide, 50, 30);
+    let wide_want = padded_bgra(&wide, 50, 30).expect("a picture whose bytes fill its size");
     c.check(
         "reader: a picture under 40 px goes to Windows 40 px high and wide, the rows added below repeating the last \
          row and the columns added at the right the last column (NumPy's pad, mode edge, as ocr.words), as BGRA with \
@@ -140,6 +140,48 @@ fn words_as_ocr_py_keeps_them() {
         matches!(&short, Err(ReadError::Failed(s)) if s == "a picture of 2 x 2 pixels has 12 bytes, not 10")
             && none == Ok(Vec::new()),
         &(&short, &none),
+    );
+}
+
+#[test]
+fn a_picture_the_reader_can_t_take_is_refused_in_words() {
+    let mut c = checks();
+    let words = |r: Result<(), ReadError>| match r {
+        Err(ReadError::Failed(w)) => w,
+        other => format!("{other:?}"),
+    };
+    let padded = |rgb: &[u8], w: usize, h: usize| words(padded_bgra(rgb, w, h).map(|_| ()));
+    let got = [
+        padded(&[], 0, 5),
+        padded(&[], 5, 0),
+        padded(&[0; 10], 2, 2),
+        padded(&[0; 13], 2, 2),
+        padded(&[0; 3], usize::MAX, 2),
+    ];
+    // (Windows' reader for a language Windows has no reader for: a size error comes before Windows is asked at all)
+    let windows = Windows::for_language("qaa");
+    let read = [
+        words(windows.read(&[0; 10], 2, 2).map(|_| ())),
+        words(windows.read(&[0; 4], i32::MAX as usize, i32::MAX as usize).map(|_| ())),
+        words(windows.read(&[0; 4], usize::MAX, 1).map(|_| ())),
+    ];
+    c.check(
+        "reader: a picture of no pixel, or whose bytes don't fill its size, is refused in words by the padding and by \
+         Windows' reader (no crash, no size too large to count), before Windows is asked",
+        got == [
+            "a picture of 0 x 5 pixels has no pixel to pad with",
+            "a picture of 5 x 0 pixels has no pixel to pad with",
+            "a picture of 2 x 2 pixels has 12 bytes, not 10",
+            "a picture of 2 x 2 pixels has 12 bytes, not 13",
+            "a picture of 18446744073709551615 x 2 pixels has 110680464442257309690 bytes, not 3",
+        ] && read
+            == [
+                "a picture of 2 x 2 pixels has 16 bytes, not 10",
+                "a picture of 2147483647 x 2147483647 pixels has 18446744056529682436 bytes, not 4",
+                "a picture of 18446744073709551615 x 1 pixels is too large",
+            ]
+            && windows.asked() == 0,
+        &(got, read, windows.asked()),
     );
 }
 

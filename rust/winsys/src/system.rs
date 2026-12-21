@@ -166,7 +166,7 @@ fn may_show_if(what: &str, own: impl FnOnce() -> bool) -> io::Result<()> {
     Err(base::guard::refuse(&format!("{what} on your desktop (a test shows it only on a Windows desktop of its own)")))
 }
 
-/// `may_show_if` for what the calling thread shows (the tray, a failed start's box).
+/// `may_show_if` for what the calling thread shows (the tray and its menu).
 pub fn may_show_here(what: &str) -> io::Result<()> {
     may_show_if(what, on_a_desktop_of_its_own)
 }
@@ -178,12 +178,21 @@ pub const FAILED_START_STYLE: MESSAGEBOX_STYLE = MESSAGEBOX_STYLE(MB_ICONERROR.0
 
 /// The box of a failed start, shown until it is closed (start.py: MessageBoxW with no owner window). Its title and
 /// words are the program's (the app's name and start.rs's failed_start_words), and so is the choice to hold it back
-/// for the tests' copies (AUTOEQSTUDIO_NO_MESSAGE_BOX). While the tests' guard is on it shows only on a desktop of its
-/// own.
+/// for the tests' copies (AUTOEQSTUDIO_NO_MESSAGE_BOX). While the tests' guard is on it is refused on every desktop.
 pub fn failed_start_box(title: &str, words: &str) -> io::Result<()> {
-    may_show_here("the box of a failed start")?;
-    // SAFETY: plain call; it returns once the box is closed.
-    unsafe { MessageBoxW(None, &HSTRING::from(words), &HSTRING::from(title), FAILED_START_STYLE) };
+    failed_start_box_with(title, words, |title, words| {
+        // SAFETY: plain call; it returns once the box is closed.
+        unsafe { MessageBoxW(None, &HSTRING::from(words), &HSTRING::from(title), FAILED_START_STYLE) };
+    })
+}
+
+/// `failed_start_box` with Windows' call given (`show`: a stand-in in the checks).
+pub fn failed_start_box_with(title: &str, words: &str, show: impl FnOnce(&str, &str)) -> io::Result<()> {
+    // (refused on a desktop of a test's own too: an error box plays Windows' sound wherever it shows)
+    if base::guard::is_on() {
+        return Err(base::guard::refuse("the box of a failed start (a test never shows it: it plays Windows' sound)"));
+    }
+    show(title, words);
     Ok(())
 }
 

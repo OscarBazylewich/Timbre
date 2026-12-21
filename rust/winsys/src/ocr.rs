@@ -57,21 +57,27 @@ impl<E: Engine> Reader<E> {
 impl<E: Engine> TextReader for Reader<E> {
     fn words(&self, rgb: &[u8], width: u32, height: u32) -> Result<Vec<Word>, ReadError> {
         let (w, h) = (width as usize, height as usize);
-        if w.checked_mul(h).and_then(|n| n.checked_mul(3)) != Some(rgb.len()) {
-            return Err(ReadError::Failed(format!(
-                "a picture of {w} x {h} pixels has {} bytes, not {}",
-                w as u128 * h as u128 * 3,
-                rgb.len()
-            )));
-        }
+        fits(rgb, w, h, 3)?;
         if w == 0 || h == 0 {
             // (no pixel, no word; the tracer never asks: its parts are 8 px or more)
             return Ok(Vec::new());
         }
-        let (bgra, pw, ph) = padded_bgra(rgb, w, h);
+        let (bgra, pw, ph) = padded_bgra(rgb, w, h)?;
         let _one = self.one.lock().unwrap_or_else(PoisonError::into_inner);
         self.engine.read(&bgra, pw, ph)
     }
+}
+
+/// Ok when a picture of w x h pixels, `per_pixel` bytes each, has exactly the bytes given; else the error in words.
+fn fits(bytes: &[u8], w: usize, h: usize, per_pixel: usize) -> Result<(), ReadError> {
+    if w.checked_mul(h).and_then(|n| n.checked_mul(per_pixel)) == Some(bytes.len()) {
+        return Ok(());
+    }
+    let wanted = (w as u128)
+        .checked_mul(h as u128)
+        .and_then(|n| n.checked_mul(per_pixel as u128))
+        .map_or_else(|| format!("{w} x {h} x {per_pixel}"), |n| n.to_string());
+    Err(ReadError::Failed(format!("a picture of {w} x {h} pixels has {wanted} bytes, not {}", bytes.len())))
 }
 
 /// The reader the app uses: Windows' own, with the languages of your profile.
@@ -79,10 +85,15 @@ pub fn windows_reader() -> Reader<Windows> {
     Reader::new(Windows::new())
 }
 
-/// An RGB picture of w x h pixels (each at least 1) as Windows takes it: BGRA with alpha 255, at least `SMALLEST`
-/// pixels each way. The rows and columns added go at the bottom and the right and repeat the last ones (NumPy's pad,
-/// mode "edge", as ocr.py pads), so the words' boxes stay where they were.
-pub fn padded_bgra(rgb: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
+/// An RGB picture of w x h pixels as Windows takes it: BGRA with alpha 255, at least `SMALLEST` pixels each way. The
+/// rows and columns added go at the bottom and the right and repeat the last ones (NumPy's pad, mode "edge", as ocr.py
+/// pads), so the words' boxes stay where they were. An error when the bytes don't fill the size exactly, or when
+/// there is no pixel to repeat.
+pub fn padded_bgra(rgb: &[u8], w: usize, h: usize) -> Result<(Vec<u8>, usize, usize), ReadError> {
+    fits(rgb, w, h, 3)?;
+    if w == 0 || h == 0 {
+        return Err(ReadError::Failed(format!("a picture of {w} x {h} pixels has no pixel to pad with")));
+    }
     let (pw, ph) = (w.max(SMALLEST), h.max(SMALLEST));
     let mut out = vec![[0u8; 4]; pw * ph];
     for (y, line) in out.chunks_exact_mut(pw).enumerate() {
@@ -93,7 +104,7 @@ pub fn padded_bgra(rgb: &[u8], w: usize, h: usize) -> (Vec<u8>, usize, usize) {
         let [r, g, b] = row[w - 1];
         line[w..].fill([b, g, r, 255]);
     }
-    (out.into_flattened(), pw, ph)
+    Ok((out.into_flattened(), pw, ph))
 }
 
 /// Windows' reader (ocr.py's _get_engine and _read). Making an engine takes under a millisecond (measured).
@@ -162,20 +173,14 @@ impl Default for Windows {
 
 impl Engine for Windows {
     fn read(&self, bgra: &[u8], width: usize, height: usize) -> Result<Vec<Word>, ReadError> {
-        let engine = self.engine()?;
         let (Ok(w), Ok(h)) = (i32::try_from(width), i32::try_from(height)) else {
             return Err(ReadError::Failed(format!("a picture of {width} x {height} pixels is too large")));
         };
+        fits(bgra, width, height, 4)?;
         if width == 0 || height == 0 {
             return Ok(Vec::new());
         }
-        if bgra.len() != width * height * 4 {
-            return Err(ReadError::Failed(format!(
-                "a picture of {width} x {height} pixels has {} bytes, not {}",
-                bgra.len(),
-                width * height * 4
-            )));
-        }
+        let engine = self.engine()?;
         let bitmap = bitmap_of(bgra, w, h)?;
         let result = engine.RecognizeAsync(&bitmap).and_then(|op| op.join()).map_err(failed)?;
         let mut out = Vec::new();

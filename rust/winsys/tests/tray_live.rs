@@ -139,7 +139,7 @@ fn close_menu(l: &mut Live, menu: isize) {
     l.events.wait(limit(5.0), |e| matches!(e, Event::MenuClosed | Event::Chosen(_)));
 }
 
-const NAMES: [&str; 13] = [
+const NAMES: [&str; 14] = [
     "tray: the icon goes in with Windows' version 4, 1.7.17's id 0 and no GUID, asks for the plain tooltip \
      (NIF_SHOWTIP), and is the blue icon at the small icon size of the tray's DPI, drawn per monitor",
     "tray: a tooltip longer than Windows' 127 UTF-16 units is cut at the end of a whole letter or emoji (a family \
@@ -161,6 +161,8 @@ const NAMES: [&str; 13] = [
      (NIM_DELETE) and nothing of the tray was on your desktop or took your focus",
     "tray: a hotkey on the tray's window is the tray's while it runs and let go at its stop (Exit): then any program \
      can take it",
+    "tray: a second right-click on the icon while its menu is open opens no second menu: the open one still draws its \
+     items and still returns its choice",
 ];
 
 /// Whether a key (Qt's text) is free: registered for a moment by a thread of the check's own, then let go.
@@ -409,6 +411,50 @@ fn the_tray_on_a_desktop_of_its_own() {
         &(followed, path, chosen),
     );
 
+    // a second right-click while the menu is open (the other device's menu now), then a click: once the click's Open
+    // comes, the tray's thread has handled the right-click
+    let second = match open_menu(&mut l) {
+        Some(menu) => {
+            let drawn = |desk: &Desktop| {
+                faded_in(menu, limit(5.0)).then(|| desk.on_it(move || picture(menu)).ok().flatten()).flatten()
+            };
+            let before = drawn(&l.desk);
+            let n = l.events.seen.len();
+            let (x, y) = corner();
+            tray_message(l.tray.hwnd(), WM_TRAY, WM_CONTEXTMENU, x, y);
+            tray_message(l.tray.hwnd(), WM_TRAY, NIN_SELECT, x, y);
+            let handled = l.events.wait(limit(5.0), |e| *e == Event::Open).is_some();
+            let opened_again = l.events.seen[n..].iter().any(|e| matches!(e, Event::MenuOpening { .. }));
+            let after = drawn(&l.desk);
+            let path = walk_menu(menu, 5);
+            let chosen = l.events.wait(limit(5.0), |e| matches!(e, Event::Chosen(_) | Event::MenuClosed));
+            Some((before, after, handled, opened_again, path, chosen))
+        }
+        None => None,
+    };
+    let menu_colour = winsys::tray::theme::colours(Mode::Dark).menu;
+    let ink = |pic: &Option<(u32, u32, Vec<u8>)>| {
+        pic.as_ref().map(|(w, h, rgba)| {
+            (w * h) as usize - count_near(rgba, *w, (0, 0, *w, *h), [menu_colour.0, menu_colour.1, menu_colour.2], 8)
+        })
+    };
+    let seen = second.as_ref().map(|(before, after, handled, opened_again, path, chosen)| {
+        (ink(before), ink(after), before == after, *handled, *opened_again, path.clone(), chosen.clone())
+    });
+    c.check(
+        NAMES[13],
+        seen.as_ref().is_some_and(|(ink_before, _, same, handled, opened_again, path, chosen)| {
+            ink_before.is_some_and(|n| n > 500)
+                && *same
+                && *handled
+                && !opened_again
+                && path.last() == Some(&5)
+                && *chosen
+                    == Some(Event::Chosen(Action::Choose { device: "realtek".into(), profile: Some("s2".into()) }))
+        }),
+        &seen,
+    );
+
     // ampersands
     let mut rb = demo(Some("p1"), None);
     if let Some(p) = rb.playing.as_mut() {
@@ -521,8 +567,8 @@ fn the_tray_shows_only_on_a_desktop_of_its_own_while_the_guard_is_on() {
         Err(why) => Err(why),
     };
     c.check(
-        "tray: while the tests' guard is on, the tray, its menu, a balloon, a flash or a failed start's box is refused \
-         on your desktop (recorded, so the test that tried fails) and shown only on a desktop of its own",
+        "tray: while the tests' guard is on, the tray, its menu, a balloon or a flash is refused on your desktop \
+         (recorded, so the test that tried fails) and shown only on a desktop of its own",
         here.is_err() && blocked.len() == 1 && there == Ok(true),
         &(here.err().map(|e| e.to_string()), blocked.len(), there),
     );

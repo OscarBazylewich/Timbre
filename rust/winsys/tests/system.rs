@@ -3,12 +3,15 @@
 //! Windows desktop of the check's own (tests\desk) where a window listens as Windows' taskbar does.
 //!
 //! The failed start's box itself is never shown here: an error box plays Windows' "Critical Stop" sound wherever it
-//! shows (from memory), and no check plays a sound. Its kind is checked here; its title, words and the variable that
-//! holds it back are the program's (rust\app's start.rs and its checks).
+//! shows (from memory), and no check plays a sound. Its kind is checked here, and its refusal with a stand-in for
+//! Windows' box; its title, words and the variable that holds it back are the program's (rust\app's start.rs and its
+//! checks).
 
 mod desk;
 
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use desk::*;
@@ -74,6 +77,9 @@ fn animation_effects_as_windows_says_unless_the_tests_say() {
 
 #[test]
 fn the_box_of_a_failed_start() {
+    const REFUSED: &str = "start: while the tests' guard is on, a failed start's box is refused before Windows is \
+                           asked on every desktop, a desktop of the check's own too (an error box plays Windows' sound \
+                           wherever it shows), and recorded so the test that tried fails";
     let mut c = checks();
     c.check(
         "start: a failed start's box is Windows' message box with its error icon and an OK button (start.py's \
@@ -81,6 +87,29 @@ fn the_box_of_a_failed_start() {
         FAILED_START_STYLE.0 == 0x10,
         &FAILED_START_STYLE.0,
     );
+    // (a stand-in for Windows' box: one that got through is counted, never shown or heard)
+    let shown = Arc::new(AtomicUsize::new(0));
+    let count = |shown: &Arc<AtomicUsize>| {
+        let shown = shown.clone();
+        move |_: &str, _: &str| {
+            shown.fetch_add(1, Ordering::SeqCst);
+        }
+    };
+    let here = system::failed_start_box_with("a test's title", "a test's words", count(&shown)).is_err();
+    let here_kept = base::guard::take_blocked(std::thread::current().name().unwrap_or_default()).len();
+    let stand_in = count(&shown);
+    let there = match Desktop::new("box") {
+        Ok(d) => d.on_it(move || {
+            let refused = system::failed_start_box_with("a test's title", "a test's words", stand_in).is_err();
+            let kept = base::guard::take_blocked_if(|b| {
+                b.test == base::guard::NO_TEST && b.what.starts_with("the box of a failed start")
+            });
+            (refused, kept.len())
+        }),
+        Err(why) => return c.skipped(&why, &[REFUSED]),
+    };
+    let shown = shown.load(Ordering::SeqCst);
+    c.check(REFUSED, here && here_kept == 1 && there == Ok((true, 1)) && shown == 0, &(here, here_kept, there, shown));
 }
 
 /// The lines (from 1) that write the app's shown name as code, not in a comment.
