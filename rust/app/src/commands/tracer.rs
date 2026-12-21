@@ -1,96 +1,121 @@
-//! The page's commands of this part (plan section 2), each a thin wrapper over studio's function of the same name
-//! once W11 builds it; until then each answers "not built yet".
+//! The page's commands of this part (plan 2.8), each a thin wrapper over studio's function of the same name on the
+//! app's one Studio. They run on Tauri's blocking threads: a picture is decoded and a curve is followed inside them,
+//! and trace_state waits for the tracer's slow reads.
 
-use studio::contract::{CmdError, Stub};
+use std::sync::Arc;
 
-use super::stub;
+use studio::contract::CmdError;
+use studio::eq::Studio;
+use studio::tracer::{
+    self, TraceAddArgs, TraceAnswer, TraceArgs, TraceCurveArgs, TraceEditArgs, TraceLineArgs, TraceLoadArgs,
+    TracePictureArgs, TraceRemoveArgs, TraceSaveTxtArgs, TraceSetArgs, TraceStateArgs, TraceToolArgs,
+};
+use tauri::Manager;
+use tauri::ipc::Response;
 
-#[tauri::command]
-pub async fn trace_load(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_load", args)
+use super::{guarded, internal};
+
+/// `body` on the app's Studio (W1 makes it and gives it to Tauri: `manage(Arc<Studio>)`), off the window's thread.
+async fn on_studio<T: Send + 'static>(
+    app: tauri::AppHandle,
+    name: &'static str,
+    body: impl FnOnce(&Studio) -> Result<T, CmdError> + Send + 'static,
+) -> Result<T, CmdError> {
+    let Some(studio) = app.try_state::<Arc<Studio>>().map(|s| s.inner().clone()) else {
+        return Err(CmdError::not_built(name));
+    };
+    tauri::async_runtime::spawn_blocking(move || guarded(name, || body(&studio)))
+        .await
+        .map_err(|e| internal(format!("{name}: {e}")))?
 }
 
 #[tauri::command]
-pub async fn trace_picture(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_picture", args)
+pub async fn trace_load(app: tauri::AppHandle, args: TraceLoadArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_load", move |s| tracer::trace_load(s, args)).await
+}
+
+/// The picture's pixels as bytes (an ArrayBuffer for the page), not as JSON.
+#[tauri::command]
+pub async fn trace_picture(app: tauri::AppHandle, args: TracePictureArgs) -> Result<Response, CmdError> {
+    on_studio(app, "trace_picture", move |s| tracer::trace_picture(s, args).map(|p| Response::new(p.0))).await
 }
 
 #[tauri::command]
-pub async fn trace_state(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_state", args)
+pub async fn trace_state(app: tauri::AppHandle, args: TraceStateArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_state", move |s| tracer::trace_state(s, args)).await
 }
 
 #[tauri::command]
-pub async fn trace_set(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_set", args)
+pub async fn trace_set(app: tauri::AppHandle, args: TraceSetArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_set", move |s| tracer::trace_set(s, args)).await
 }
 
 #[tauri::command]
-pub async fn trace_line(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_line", args)
+pub async fn trace_line(app: tauri::AppHandle, args: TraceLineArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_line", move |s| tracer::trace_line(s, args)).await
 }
 
 #[tauri::command]
-pub async fn trace_tool(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_tool", args)
+pub async fn trace_tool(app: tauri::AppHandle, args: TraceToolArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_tool", move |s| tracer::trace_tool(s, args)).await
 }
 
 #[tauri::command]
-pub async fn trace_auto(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_auto", args)
+pub async fn trace_auto(app: tauri::AppHandle, args: TraceArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_auto", move |s| tracer::trace_auto(s, args)).await
 }
 
 #[tauri::command]
-pub async fn trace_curve(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_curve", args)
+pub async fn trace_curve(app: tauri::AppHandle, args: TraceCurveArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_curve", move |s| tracer::trace_curve(s, args)).await
 }
 
 #[tauri::command]
-pub async fn trace_edit(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_edit", args)
+pub async fn trace_edit(app: tauri::AppHandle, args: TraceEditArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_edit", move |s| tracer::trace_edit(s, args)).await
 }
 
 #[tauri::command]
-pub async fn trace_detect(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_detect", args)
+pub async fn trace_detect(app: tauri::AppHandle, args: TraceArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_detect", move |s| tracer::trace_detect(s, args)).await
 }
 
 #[tauri::command]
-pub async fn trace_read_labels(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_read_labels", args)
+pub async fn trace_read_labels(app: tauri::AppHandle, args: TraceArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_read_labels", move |s| tracer::trace_read_labels(s, args)).await
 }
 
 #[tauri::command]
-pub async fn trace_auto_read(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_auto_read", args)
+pub async fn trace_auto_read(app: tauri::AppHandle, args: TraceArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_auto_read", move |s| tracer::trace_auto_read(s, args)).await
 }
 
 #[tauri::command]
-pub async fn trace_add(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_add", args)
+pub async fn trace_add(app: tauri::AppHandle, args: TraceAddArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_add", move |s| tracer::trace_add(s, args)).await
 }
 
 #[tauri::command]
-pub async fn trace_save_txt(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_save_txt", args)
+pub async fn trace_save_txt(app: tauri::AppHandle, args: TraceSaveTxtArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_save_txt", move |s| tracer::trace_save_txt(s, args)).await
 }
 
 #[tauri::command]
-pub async fn trace_remove_image(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_remove_image", args)
+pub async fn trace_remove_image(app: tauri::AppHandle, args: TraceRemoveArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_remove_image", move |s| tracer::trace_remove_image(s, args)).await
 }
 
 #[tauri::command]
-pub async fn trace_sample(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_sample", args)
+pub async fn trace_sample(app: tauri::AppHandle, args: TraceArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_sample", move |s| tracer::trace_sample(s, args)).await
 }
 
 #[tauri::command]
-pub async fn trace_keep(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_keep", args)
+pub async fn trace_keep(app: tauri::AppHandle, args: TraceArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_keep", move |s| tracer::trace_keep(s, args)).await
 }
 
 #[tauri::command]
-pub async fn trace_put_back(args: Stub) -> Result<Stub, CmdError> {
-    stub("trace_put_back", args)
+pub async fn trace_put_back(app: tauri::AppHandle, args: TraceArgs) -> Result<TraceAnswer, CmdError> {
+    on_studio(app, "trace_put_back", move |s| tracer::trace_put_back(s, args)).await
 }

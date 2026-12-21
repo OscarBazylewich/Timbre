@@ -27,5 +27,7 @@ pub mod result;
 pub mod run;
 pub mod settings;
 pub mod tracer;
+pub mod tracer_session;
+pub mod tracer_state;
 pub mod wait;
 pub mod windows;
