@@ -207,7 +207,7 @@ Ported checks keep the Python check's words (TS-Q04). W13 ports the rest of `tes
 
 | Python test (tests\eq_screen\test_help_f1.py unless named) | Here |
 |---|---|
-| test_f1_in_find, test_f1_in_the_wait_window, test_f1_in_sources_over_find, test_f1_in_which_measurement, test_f1_in_history | ported, `modal.test.ts` |
+| test_f1_in_find, test_f1_in_the_wait_window, test_f1_in_sources_over_find, test_f1_in_which_measurement, test_f1_in_history | ported, `modal.test.ts`. test_f1_in_history's words name the tick "Only this IEM", an older name: 1.7.17's tick reads "This measurement only" (history_window.py); the port keeps the words (TS-Q04) |
 | test_pointer_over_a_blocked_window, test_f1_in_help_over_find, test_help_open_before_find, test_one_help_for_each_f1 (less its "Help has its own F1", a Qt shortcut), test_help_when_the_wait_ends (both), test_help_hides_and_shows_only_when_it_must, test_a_minimized_help_when_its_window_goes (both); ui\test_help_f1.py test_a_minimized_help_comes_back | ported, `help.test.ts` |
 | test_f1_in_the_tracer_as_before | ported less its last part ("the tracer gets no F1 shortcut of its own": no page has a shortcut object) |
 | test_f1_of_a_window_that_blocks, test_f1_of_a_window_with_no_control_that_takes_the_focus | the new app's versions: "a held F1 in Find (its repeats) opens Help once"; F1 in All results with no control focused (Qt's shortcut counts have no successor) |
