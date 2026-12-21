@@ -6,6 +6,9 @@ processes, with other programs building beside it: measured 2026-12-19):
     ".venv\\Scripts\\python.exe" rust\\tools\\record_fit_fixtures.py --sample          times a few of its fits only
     ".venv\\Scripts\\python.exe" rust\\tools\\record_fit_fixtures.py --again NAME ...  runs these runs again and
                                                                                         compares them with fit.json
+    ".venv\\Scripts\\python.exe" rust\\tools\\record_fit_fixtures.py --starts          records fit.json's "starts"
+                                                                                        only (about 10 seconds), the
+                                                                                        rest kept byte for byte
     ".venv\\Scripts\\python.exe" rust\\tools\\record_fit_fixtures.py --self-test       its own checks (no fits)
 
 It works on a temporary copy of the app as the tag python-final has it (fixtures_common.py: never your files,
@@ -38,6 +41,11 @@ fit.json holds:
 - device_settings: Best fit's settings kept within each EQ app's limits, for each pair of shelves and 3 lists of
   filter counts, with the number of fits each makes.
 - layouts: the layout table (each layout's line in the list, its bands, band counts, sliders and limits).
+- starts: a few tasks grown as the app grows them (_grow_run), with every least-squares fit they made: its count, its
+  filters' types, its start, where it ended, its cost, how many residuals it took and SciPy's status (or the
+  numerical trouble the app passed over); at some starts the residual and the Jacobian too, at full precision. The
+  Rust fit is checked against them step by step: each count's starts, the residual and the Jacobian bit for bit,
+  each fit from Python's start. start_cases() says what each case shows.
 """
 import copy
 import json
@@ -69,6 +77,15 @@ PICKS = [{"pick": "lowest"}, {"pick": "audible", "ear_db": 0.1}, {"pick": "audib
          {"pick": "audible", "ear_db": 1.0},
          {"pick": "audible", "ear_db": 0.25, "priority": ["max_q", "n_filters", "max_boost"]},
          {"pick": "audible", "ear_db": 0.25, "priority": ["max_boost", "max_q", "n_filters"]}]
+# the cases of fit.json's "starts" (start_cases()), by what each shows; starts_not_as_named() checks that they do
+SHELVES = "the app's sample with both shelves: the shelves' starts"
+ALL_STEPS = "the app's sample at the narrowest limits: fits that take all their 600 steps"
+NARROW = "the sample's measurement against the other target, Q up to 20: a new filter a fifth of an octave wide"
+HOLE = "the app's sample with a 20,000 dB hole from 1 to 1.414 kHz: a start there hits numerical trouble"
+MODEL = "the app's sample scored from 1 to 2 kHz with both shelves: residuals and Jacobians"
+GROW_NFEV = 600  # (engines.GROW_NFEV: the most residuals of a fit)
+# a new filter's Q when the error is narrower than a fifth of an octave (engines._grow_run)
+FLOOR_Q = math.sqrt(2 ** 0.2) / (2 ** 0.2 - 1)
 
 
 def run_specs(devices, targets, sample):
@@ -257,11 +274,150 @@ def crafted_cases():
     return out
 
 
+def start_cases(sample, other):
+    """fit.json's "starts" cases: (what, the bench problem, the scored range (None: the bench's), the bench task, what
+    is changed in it, the filters it grows to, a hole in the measurement (from Hz, to Hz, dB) or None, the fits whose
+    residual and Jacobian are noted). sample: the app's sample problem; other: its measurement against the other
+    target."""
+    return [
+        (SHELVES, sample, None, 38, {}, 2, None, []),
+        (ALL_STEPS, sample, None, 35, {}, 6, None, []),
+        (NARROW, other, None, 0, {"q_max": 20.0}, 4, None, []),
+        # (the start in the hole: a boost of about 20,000 dB, too large for a filter's numbers (10^500); the gain
+        # limit lets it through)
+        (HOLE, sample, None, 0, {"gain_max": 40000.0}, 1, (1000.0, 1414.0, -20000.0), []),
+        # (a narrow scored range keeps the matrices small: a count's first start with the shelves at 0 dB, one with
+        # every filter fitted, and one whose new filter starts at its Q limit)
+        (MODEL, sample, [1000, 2000], 38, {}, 2, None, [0, 2, 3]),
+    ]
+
+
+def grow_fits(engines, curves, band, fs, penalties, task):
+    """Every least-squares fit of one task grown as the app grows it (engines._grow_run), in order: its count, its
+    filters' types and its start (x0); then where it ended (x), its cost, its residuals (nfev) and SciPy's status, or
+    the numerical trouble the app passed over."""
+    import numpy as np
+    import scipy.optimize
+    engines.bestfit_worker_init(curves, band, fs, penalties, None)
+    fits, real = [], scipy.optimize.least_squares
+
+    def noted(fun, x0, **kw):
+        types = kw["args"][0]
+        fit = {"n": types.count("PK"), "types": list(types), "x0": np.asarray(x0, float).tolist()}
+        fits.append(fit)
+        try:
+            sol = real(fun, x0, **kw)
+        except (np.linalg.LinAlgError, ValueError) as e:
+            fit["trouble"] = f"{type(e).__name__}: {e}"
+            raise
+        fit.update(x=sol.x.tolist(), cost=float(sol.cost), nfev=int(sol.nfev), status=int(sol.status))
+        return sol
+    scipy.optimize.least_squares = noted  # (_grow_run takes it from scipy.optimize at each call)
+    try:
+        engines._grow_run(task)
+    finally:
+        scipy.optimize.least_squares = real
+    return fits
+
+
+def record_starts(engines, problems, tasks, penalties, band, fs, sample, other):
+    """fit.json's "starts" (start_cases()), on the bench's curves and penalties."""
+    import numpy as np
+    by_name = dict(problems)
+    out = []
+    for what, name, scored, t, change, top, hole, model_at in start_cases(sample, other):
+        c = by_name[name]
+        curves = {k: np.array(c[k], float) for k in ("f", "meas", "target")}
+        if hole:
+            lo, hi, db = hole
+            curves["meas"][(curves["f"] >= lo) & (curves["f"] <= hi)] += db
+        task = dict(tasks[t], **change, counts=list(range(1, top + 1)))
+        scored = scored or band
+        fits = grow_fits(engines, curves, scored, fs, penalties, task)
+        engines.bestfit_worker_init(curves, scored, fs, penalties, None)
+        engines._bf["mu"] = task["fight"]
+        model = []
+        for i in model_at:
+            x0, types = np.array(fits[i]["x0"], float), tuple(fits[i]["types"])
+            model.append({"fit": i, "residual": engines._residual(x0, types).tolist(),
+                          "jacobian": engines._jacobian(x0, types).tolist()})
+        engines._bf["last"] = None
+        out.append({"what": what, "curves": name, "hole": list(hole) if hole else None, "band": scored, "fs": fs,
+                    "penalties": penalties, "task": task, "fits": fits, "model": model})
+        print(f"starts: {what}: {len(fits)} fits", flush=True)
+    return plain(out)
+
+
+def starts_not_as_named(starts):
+    """Why fit.json's "starts" don't do what their cases' names say, or []: the shelves start at 105 Hz and 10 kHz, 0 dB,
+    Q 0.7 (within their bounds by 1e-9); a fit takes all its 600 steps; a new filter starts a fifth of an octave wide,
+    below Q up to; the start in the hole hits numerical trouble and the other place of its count fits; the residuals
+    and Jacobians are noted."""
+    by_what = {c["what"]: c for c in starts}
+    wrong = [f"{w}: not among the cases" for w in (SHELVES, ALL_STEPS, NARROW, HOLE, MODEL) if w not in by_what]
+
+    def near(got, want):
+        return all(abs(g - w) <= 1e-8 for g, w in zip(got, want)) and len(got) == len(want)
+    if SHELVES in by_what:
+        first = by_what[SHELVES]["fits"][0]
+        x0 = first["x0"]
+        if first["types"] != ["LSQ", "PK", "HSQ"] or not (near(x0[:3], [math.log10(105), 0, math.log(0.7)])
+                                                         and near(x0[6:], [4.0, 0, math.log(0.7)])):
+            wrong.append(f"{SHELVES}: the first fit starts at {x0}")
+    if ALL_STEPS in by_what and not any(f.get("nfev") == GROW_NFEV and f.get("status") == 0
+                                        for f in by_what[ALL_STEPS]["fits"]):
+        wrong.append(f"{ALL_STEPS}: no fit took {GROW_NFEV} steps")
+    if NARROW in by_what:
+        case = by_what[NARROW]
+        lows = 1 if case["task"]["shelves"]["low"] else 0
+        qs = [math.exp(f["x0"][3 * (lows + f["n"] - 1) + 2]) for f in case["fits"]]
+        if case["task"]["q_max"] <= FLOOR_Q or not any(abs(q - FLOOR_Q) <= 1e-9 for q in qs):
+            wrong.append(f"{NARROW}: no new filter starts with Q {FLOOR_Q:.4f}: {qs}")
+    if HOLE in by_what:
+        fits = by_what[HOLE]["fits"]
+        if not (fits and "trouble" in fits[0] and any(f["n"] == 1 and "x" in f for f in fits[1:])):
+            wrong.append(f"{HOLE}: the fits were {[f.get('trouble', f.get('cost')) for f in fits]}")
+    if MODEL in by_what:
+        model = by_what[MODEL]["model"]
+        if len(model) < 3 or any(len(m["residual"]) != len(m["jacobian"]) for m in model):
+            wrong.append(f"{MODEL}: {len(model)} residuals and Jacobians")
+    return wrong
+
+
+def add_starts(starts, inputs):
+    """fit.json's "starts" put in place of the ones it holds (or added at its end); every other part kept byte for
+    byte. inputs: what the starts were recorded on, as fit.json holds it ({"grid": the grid, "curves": {name: curves},
+    "bench": {key: value}}): fit.json's own, or the Rust checks would build other fits from it."""
+    with open(OUT, encoding="utf-8") as fh:
+        old_text = fh.read()
+    old = json.loads(old_text)
+
+    def text(data):
+        return json.dumps(data, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+    if text(old) != old_text:
+        raise SystemExit("fit.json doesn't read back as it was written, so its parts couldn't be kept byte for byte: "
+                         "nothing recorded")
+    differ = (["grid"] if old.get("grid") != inputs["grid"] else []) + [
+        f"curves {n}" for n, c in inputs["curves"].items() if old.get("curves", {}).get(n) != c] + [
+        f"bench {k}" for k, v in inputs["bench"].items() if old.get("bench", {}).get(k) != v]
+    if differ:
+        raise SystemExit(f"fit.json's {', '.join(differ)} are not what the starts were recorded on (record the whole "
+                         "of it again): nothing recorded")
+    kept = text({k: v for k, v in old.items() if k != "starts"})
+    write_fixture(OUT, dict({k: v for k, v in old.items() if k != "starts"}, starts=starts))
+    with open(OUT, encoding="utf-8") as fh:
+        new_text = fh.read()
+    if not new_text.startswith(kept[:-1] + ',"starts":'):
+        raise SystemExit("fit.json's other parts changed as its starts were written: put back the fit.json of git")
+    print(f"fit.json: {len(old_text) // 1024} KB before, {len(new_text) // 1024} KB now; every other part as it was",
+          flush=True)
+
+
 def parse_args(args):
-    """(worker processes, --sample, the run names --again takes, or None) from the command line. Stops, before
-    anything runs, on a word it doesn't know, on --workers without a number, and on --again without a run name (it
-    would compare nothing and pass)."""
-    workers, sample, again, i = MOST_WORKERS, False, None, 0
+    """(worker processes, --sample, the run names --again takes, or None, --starts) from the command line. Stops,
+    before anything runs, on a word it doesn't know, on --workers without a number, on --again without a run name (it
+    would compare nothing and pass), and on --starts with another choice."""
+    workers, sample, again, starts, i = MOST_WORKERS, False, None, False, 0
     while i < len(args):
         if args[i] == "--workers":
             n = args[i + 1] if i + 1 < len(args) else ""
@@ -271,6 +427,8 @@ def parse_args(args):
             workers, i = min(MOST_WORKERS, int(n)), i + 2
         elif args[i] == "--sample":
             sample, i = True, i + 1
+        elif args[i] == "--starts":
+            starts, i = True, i + 1
         elif args[i] == "--again":
             i += 1
             names = []
@@ -284,7 +442,9 @@ def parse_args(args):
         else:
             raise SystemExit(f"not understood: {args[i]!r} (the start of record_fit_fixtures.py says how it is run): "
                              "nothing run")
-    return workers, sample, again
+    if starts and (sample or again is not None):
+        raise SystemExit("--starts records fit.json's starts only: run it without --sample and --again: nothing run")
+    return workers, sample, again, starts
 
 
 def runs_not_as_named(runs):
@@ -309,7 +469,7 @@ def runs_not_as_named(runs):
 
 
 def main():
-    workers, sample, again = parse_args(sys.argv[1:])
+    workers, sample, again, starts_only = parse_args(sys.argv[1:])
     os.environ["AUTOEQSTUDIO_MAX_WORKERS"] = "1"  # (every run's own pool: one worker; the processes inherit it)
     t_start = time.perf_counter()
     with app_copy() as app:
@@ -347,6 +507,24 @@ def main():
             for t in targets:
                 c, _, _ = pipeline.load(base_cfg, os.path.join(app.samples, "targets", t), meas_of[d])
                 problems.append((f"{d} | {t}", c))
+        sample_problem = f"{sample_device} | {sample_target}"
+        other_problem = f"{sample_device} | {next(t for t in targets if t != sample_target)}"
+
+        def starts_part():
+            starts = record_starts(engines, problems, tasks, penalties, band, fs, sample_problem, other_problem)
+            wrong = starts_not_as_named(starts)
+            if wrong:
+                raise SystemExit(f"starts that don't do what their names say: {'; '.join(wrong)}: nothing recorded")
+            return starts
+        if starts_only:
+            by_name = dict(problems)
+            add_starts(starts_part(), {
+                "grid": np.asarray(curves["f"], float).tolist(),
+                "curves": {n: {k: np.asarray(by_name[n][k], float).tolist() for k in ("meas", "target")}
+                           for n in (sample_problem, other_problem)},
+                "bench": plain({"band": band, "fs": fs, "penalties": penalties, "tasks": tasks})})
+            print(f"the whole recording took {(time.perf_counter() - t_start) / 60:.1f} min", flush=True)
+            return
 
         specs = run_specs(devices, targets, (sample_device, sample_target))
         jobs = [("run", s) for s in specs]
@@ -489,6 +667,7 @@ def main():
                               counts={str(n): list(v) for n, v in layouts.COUNTS.get(row["key"], {}).items()} or None,
                               sliders=layouts.SLIDERS.get(row["key"]), device=layouts.DEVICES.get(row["key"]))
                          for row in layouts.listing()]
+        fx["starts"] = starts_part()
         wrong = runs_not_as_named(fx["runs"])
         if wrong:
             raise SystemExit(f"runs that don't do what their names say: {'; '.join(wrong)}: nothing recorded")
@@ -532,12 +711,15 @@ def report_times(times, workers, t_start):
 def self_test():
     """The recorder's own checks, in about a second, with no copy and no fit (exit code 1 when one fails)."""
     t = Checks()
-    t.check("the command line: --workers (at most 8 are used), --sample, --again and its names",
-            parse_args([]) == (8, False, None)
-            and parse_args(["--workers", "3", "--again", "a | b", "c", "a | b"]) == (3, False, ["a | b", "c"])
-            and parse_args(["--again", "x", "--workers", "20", "--sample"]) == (8, True, ["x"]))
+    t.check("the command line: --workers (at most 8 are used), --sample, --again and its names, --starts",
+            parse_args([]) == (8, False, None, False)
+            and parse_args(["--workers", "3", "--again", "a | b", "c", "a | b"]) == (3, False, ["a | b", "c"], False)
+            and parse_args(["--again", "x", "--workers", "20", "--sample"]) == (8, True, ["x"], False)
+            and parse_args(["--starts", "--workers", "2"]) == (2, False, None, True))
     t.check("--again with no run name stops before anything runs",
             stops(parse_args, ["--again"]) and stops(parse_args, ["--again", "--workers", "2"]))
+    t.check("--starts with --sample or --again stops before anything runs",
+            stops(parse_args, ["--starts", "--sample"]) and stops(parse_args, ["--again", "x", "--starts"]))
     t.check("a word it doesn't know, or --workers without a number, stops it before anything runs",
             all(stops(parse_args, a) for a in (["--agian", "x"], ["x"], ["--workers"], ["--workers", "0"],
                                                ["--workers", "two"], ["--workers", "-1"])))
@@ -547,9 +729,13 @@ def self_test():
             p.returncode == 1 and "--again needs the names" in p.stderr and "Recycle Bin" not in p.stdout,
             f"exit code {p.returncode}: {(p.stdout + p.stderr).strip()[-300:]}")
     with open(OUT, encoding="utf-8") as fh:
-        wrong = runs_not_as_named(json.load(fh)["runs"])
+        fx = json.load(fh)
+    wrong = runs_not_as_named(fx["runs"])
     t.check(f"fit.json's runs of the app's sample do what their names say (the target reached with {REACH_AT} "
             "filters)", not wrong, wrong)
+    wrong = starts_not_as_named(fx.get("starts", []))
+    t.check("fit.json's starts do what their names say (the shelves' starts, a fit of 600 steps, a new filter a fifth "
+            "of an octave wide, a start with numerical trouble, residuals and Jacobians)", not wrong, wrong)
     t.end("All the fit recorder's checks passed.")
 
 
