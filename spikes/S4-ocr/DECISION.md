@@ -13,7 +13,8 @@ python-final's app (app\ui\ocr.py with the winrt packages 3.2.1; Python 3.14.7, 
   63 and 26 more: the automatic read's ways of preparing a part ("treatments") on the sample's own labels.
 - The label read's parts are made here byte for byte too: the enlargement before reading is SciPy's zoom, ported
   (`src\region.rs`, checked on the 3 parts and on 300 seeded pictures). So read_region's words come out as
-  1.7.17's, and with them its result: "Detected labels: dB +90 to +40; 10 frequency labels match the grid."
+  1.7.17's: the words from which 1.7.17's label read made "Detected labels: dB +90 to +40; 10 frequency labels
+  match the grid." (that step is R20's port; the spike stops at the words).
 - It is small: `src\lib.rs` (the rules around a read) and `src\winrt.rs` (the calls to Windows), about 200 lines
   with their comments, on the windows crate's six WinRT features. Nothing is installed (1.7.17 uses seven winrt
   packages).
