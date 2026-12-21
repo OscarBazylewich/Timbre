@@ -302,6 +302,8 @@ fn changes_from_git() {
          exits with 2",
         "chooser: with nothing changed since REF it says \"Nothing changed since REF: no tests to run.\" (1.7.17's \
          words) and runs nothing",
+        "chooser: --since REF --list with --bench or --only counts and lists the parts left after them, the ones that \
+         would run",
     ];
     let root = session().folder("repo");
     made_up_repo(&root);
@@ -394,4 +396,33 @@ fn changes_from_git() {
         "Nothing for docs/index.md: the GitHub page's words and pictures".to_owned(),
     ];
     c.check(names[2], code == Some(0) && lines == want && wrong == Some(2), &said);
+    // (--bench keeps the build and the crates; --only the parts named)
+    let rows = |rows: &[(&str, &str)]| {
+        let w = rows.iter().map(|(p, _)| p.len()).max().unwrap_or(0);
+        rows.iter().map(|(p, why)| row(p, why, w)).collect::<Vec<_>>()
+    };
+    let lines_of = |said: &str| said.lines().skip(8).map(str::to_owned).collect::<Vec<_>>();
+    let (bench_code, bench) = program(&["--since", "main", "--bench", "--list"]);
+    let (only_code, only) = program(&["--since", "main", "--only", "kit,page", "--list"]);
+    let bench_want = [
+        vec!["Parts to run: 3 of 9".to_owned()],
+        rows(&[
+            ("build", "the chosen crates' tests"),
+            ("good", "rust/good/src/lib.rs"),
+            ("kit", "rust/kit/src/lib.rs"),
+        ]),
+        want[want.len() - 3..].to_vec(),
+    ]
+    .concat();
+    let only_want = [
+        vec!["Parts to run: 3 of 9".to_owned()],
+        rows(&[("build", "the chosen crates' tests"), ("kit", "rust/kit/src/lib.rs"), ("page", web)]),
+        want[want.len() - 3..].to_vec(),
+    ]
+    .concat();
+    c.check(
+        names[4],
+        (bench_code, only_code) == (Some(0), Some(0)) && lines_of(&bench) == bench_want && lines_of(&only) == only_want,
+        &(bench, only),
+    );
 }
