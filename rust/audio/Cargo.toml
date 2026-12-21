@@ -2,17 +2,23 @@
 name = "audio"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's audio: Listen's sound (the test sounds, each version through its own filters, crossfades, level matching, the volume's glide, the marker frequency), made without a sound card"
+description = "AutoEQ Studio's audio: Listen's sound (the test sounds, each version through its own filters, crossfades, level matching, the volume's glide, the marker frequency), your audio files read and resampled, and the sound card"
 publish = false
 
 [dependencies]
+base = { workspace = true }
 curves = { workspace = true }
 eqtext = { workspace = true }
 serde = { workspace = true }
 ts-rs = { workspace = true }
+# (your audio files: MP3, FLAC, WAV, Ogg Vorbis, AIFF and CAF; Opus by libopus, which opusic-sys builds from its
+# source with cmake and the C compiler; rubato brings a file to the card's rate; cpal opens the default device)
+symphonia = { workspace = true }
+opus = { workspace = true }
+rubato = { workspace = true }
+cpal = { workspace = true }
 
 [dev-dependencies]
-base = { workspace = true }
 testkit = { workspace = true }
 
 [lints]
