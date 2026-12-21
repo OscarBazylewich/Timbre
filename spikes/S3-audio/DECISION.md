@@ -34,8 +34,8 @@ written and compiled, and waits for the owner's yes.
 - **Kept with a difference:** IMA and MS ADPCM WAVs, RIFX ones too (symphonia rounds otherwise than libsndfile: the
   level within 0.026 dB, a 50 ms block up to 1.8 dB). **Not kept** (the table "Kinds that can't be kept"): GSM 6.10,
   G.721 and NMS ADPCM WAVs, GSM 6.10 and IMA ADPCM AIFF-C files (symphonia has no decoder or reader for them); Ogg
-  Vorbis of more than 2 channels (symphonia 0.6.1 decodes it wrongly; a one-line fix was tried and works); WAV files of
-  more than 26 channels, WAVEX and RF64 of more than 18; and through "All files (*)" only: AU and W64 files, CAF files
+  Vorbis of more than 2 channels (symphonia 0.6.1 decodes it wrongly; a one-line fix was tried and works); Opus of
+  more than 8 channels (symphonia reads Opus channel mapping families 0 and 1 only); WAV files of more than 26 channels, WAVEX and RF64 of more than 18; and through "All files (*)" only: AU and W64 files, CAF files
   of ALAC, of 8-bit samples or of more than 26 channels. Damaged headers 1.7.17 read: a rate under 1,000 Hz (1.7.17
   made it a long, slow sound, and resampling it can ask for more memory than the PC has); packets of more than 262,144
   frames (one damaged byte of a CAF header: 1.7.17 played it, and symphonia's decoder asked for 8.6 GB at once). A file
@@ -251,6 +251,7 @@ against 1.7.17's (`kinds_symphonia_refuses_are_read_mended_as_1_7_17_reads_them`
 | GSM 6.10, G.721 and NMS ADPCM (16, 24 and 32 kbit/s) in a WAV, RIFX too; GSM 6.10 in an AIFF-C | read | refused | symphonia has no decoder for them; each is a codec of its own to write |
 | IMA ADPCM in an AIFF-C ('ima4', Apple's) | read | refused | symphonia's AIFF reader doesn't know 'ima4'. Its CAF reader and ADPCM decoder do, so the file rewritten as a CAF file would read: not done, a second container to write for a rare kind |
 | Ogg Vorbis of more than 2 channels | read (the centre in the right ear) | refused | symphonia 0.6.1 decodes it wrongly (above) |
+| Opus of more than 8 channels (channel mapping family 255, as libsndfile writes them) | read | refused ("unexpected end of file") | symphonia-common 0.6.1's OpusHead::read takes channel mapping families 0 and 1 only, so the Ogg reader makes no track; 1 to 8 channels are read. Found by the fourth verify, not recorded as a test file here: R19 records one and lists it among the kinds left out (main session, 2026-12-21). Ambisonic Opus (families 2 and 3) not tried: soundfile can't write it |
 | WAV of more than 26 channels; WAVEX and RF64 of more than 18; CAF of more than 26 (27 to 1,024 tried) | read (its first 2 channels) | refused | symphonia gives each channel a speaker's place and knows 26 (18 in a WAVEX channel mask). Copying out a file's first two channels before reading would keep them: not done, rare for music. With overflow checks on (test builds), symphonia 0.6.1 stops on a WAVEX file of 32 channels or more ("attempt to shift left with overflow", symphonia-format-riff's wave\chunks.rs:690); a release build refuses it ("riff: block size is 0"); Rule 5's panic catch covers the first |
 | AU (.au), W64 (.w64) | read; their names only through "All files (*)" | refused | symphonia has no reader for them |
 | CAF in ALAC (16, 20, 24, 32 bits) | read, through "All files (*)" only | refused | needs symphonia's alac feature (one crate more) and two mends of the file: symphonia 0.6.1's CAF reader reads on past the data chunk when libsndfile's pad byte follows it ("unexpected end of file"), and doesn't skip the unused end of a packet table. With both done in a scratch trial, the 16, 20 and 24-bit files read bit for bit; not done, a rare kind behind "All files" |
@@ -269,7 +270,8 @@ against 1.7.17's (`kinds_symphonia_refuses_are_read_mended_as_1_7_17_reads_them`
 The file dialog's "Audio" filter lists *.mp3 *.flac *.wav *.ogg *.opus *.aiff *.aif (EW-L13). Through those names
 1.7.17 read every kind soundfile writes in WAV, WAVEX, RF64, AIFF, FLAC, Ogg and MP3 (the scratch run of every kind,
 above). Here every one is read, with 1.7.17's samples where lossless, but GSM 6.10, G.721 and NMS ADPCM in a WAV,
-GSM 6.10 and IMA ADPCM in an AIFF-C, Ogg Vorbis of more than 2 channels, and WAV files of more than 26 channels
+GSM 6.10 and IMA ADPCM in an AIFF-C, Ogg Vorbis of more than 2 channels, Opus of more than 8 channels, and WAV
+files of more than 26 channels
 (WAVEX and RF64: more than 18). Listen's words for a refused file stay "Couldn't read <name>. Use an MP3, FLAC, WAV,
 or OGG file." (EW-L12).
 
@@ -355,7 +357,7 @@ plan 6.2 keeps files unlimited in size, as today.
 | Ogg files of more than 2 channels | front left and centre | Opus: front left and right; Vorbis: refused | Keep for Opus (a fault fixed); for Vorbis, refuse until symphonia fixes the coupling order, or carry the one-line fix (main session) |
 | A cut FLAC | refused | the part before the cut | Keep |
 | IMA and MS ADPCM | libsndfile's rounding | symphonia's: alike, not the same | Keep (T8's level and spectrum hold) |
-| GSM 6.10, G.721 and NMS ADPCM WAVs; GSM 6.10 and IMA ADPCM AIFF-C files; WAV files of more than 26 channels (WAVEX and RF64: 18); AU, W64, and CAF in ALAC, 8 bits or more than 26 channels | read | refused | Accept (rare; AU, W64 and CAF by their own names only through "All files"); the table "Kinds that can't be kept" says what would keep each |
+| GSM 6.10, G.721 and NMS ADPCM WAVs; GSM 6.10 and IMA ADPCM AIFF-C files; Opus files of more than 8 channels; WAV files of more than 26 channels (WAVEX and RF64: 18); AU, W64, and CAF in ALAC, 8 bits or more than 26 channels | read | refused | Accept (rare; AU, W64 and CAF by their own names only through "All files"); the table "Kinds that can't be kept" says what would keep each |
 | BW64 named .wav | refused ("Format not recognised") | read, as RF64 | Keep (a file 1.7.17 couldn't read) |
 | A file stating a rate under 1,000 Hz (a damaged header) | a long, slow sound | refused | Keep (sound files are made at 8,000 Hz and up, a few old ones at 4,000 to 6,000 Hz, from memory; under 1,000 Hz the memory grows past what a PC has and ends the program) |
 | A file stating packets of more than 262,144 frames (a damaged CAF header) | the whole sound | refused | Keep (CAF only through "All files"; symphonia's decoder makes room for one such packet at once, 3.0 to 8.6 GB for one damaged byte, and the program ended where that couldn't be had) |
