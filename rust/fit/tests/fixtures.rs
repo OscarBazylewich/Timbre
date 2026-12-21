@@ -63,6 +63,7 @@ fn task(t: &Value) -> Task {
             high_freq: pair("high_freq"),
         },
         fight: num("fight"),
+        seed: 0,
     }
 }
 

@@ -36,7 +36,8 @@ pub const PLATEAU_FROM: usize = 8;
 const NO_BEST: usize = 1_000_000;
 
 /// The growing run's results (Best fit's settings already kept within a device's), in the tasks' order, each task's
-/// counts from fewest; when no task could place a filter, one result with none.
+/// counts from fewest; when no task could place a filter, one result with none. `run_number`: in its tasks'
+/// seeds (run.rs's run_numbered).
 pub(crate) fn grown(
     cfg: &Value,
     curves: RunCurves,
@@ -44,6 +45,7 @@ pub(crate) fn grown(
     threads: usize,
     stop: &AtomicBool,
     progress: &(dyn Fn(&Progress) + Sync),
+    run_number: u64,
 ) -> Result<Vec<RunResult>, RunError> {
     let bf = section(cfg, "best_fit");
     let scoring = section(cfg, "scoring");
@@ -53,7 +55,10 @@ pub(crate) fn grown(
     let number = |key: &str, default: f64| bf.get(key).and_then(py::as_f64).unwrap_or(default);
     let penalties = Penalties { gain: number("gain_penalty", 5e-5), treble_guard: number("treble_guard", 0.02) };
     let data = FitData::new(curves.f, curves.meas, curves.target, band, fs, penalties);
-    let tasks = tasks(bf);
+    let mut tasks = tasks(bf);
+    for task in &mut tasks {
+        task.seed |= run_number << 32;
+    }
     let shared = Shared {
         best_n: AtomicUsize::new(NO_BEST),
         steps: AtomicUsize::new(0),

@@ -7,7 +7,8 @@
 //! EQ with no filters.)
 //!
 //! The curves are the app's sample target and device as Calculate loads them (fit.json's curves, recorded from
-//! python-final). Growing runs fit on testkit::max_workers() threads unless a check says otherwise.
+//! python-final). Runs fit by the app's method (Method::Best), growing ones on testkit::max_workers() threads unless
+//! a check says otherwise; Cancel is checked with 1.7.17's method too.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -48,7 +49,7 @@ fn sample_run(cfg: &Value, threads: usize, stop: &AtomicBool) -> (Result<Run, Ru
     let (f, meas, target) = sample();
     let said = Mutex::new(Vec::new());
     let curves = RunCurves { f: &f, meas: &meas, target: &target };
-    let got = run(cfg, curves, Method::Scipy, threads, stop, &|p: &Progress| {
+    let got = run(cfg, curves, Method::Best, threads, stop, &|p: &Progress| {
         said.lock().unwrap_or_else(|e| e.into_inner()).push(p.clone());
     });
     (got, said.into_inner().unwrap_or_else(|e| e.into_inner()))
@@ -150,7 +151,7 @@ fn band_counts_stop_when_cancelled() {
     let (f, meas, target) = sample();
     let later = AtomicBool::new(false);
     let calls = Mutex::new(Vec::new());
-    let after_one = run(&cfg, RunCurves { f: &f, meas: &meas, target: &target }, Method::Scipy, 1, &later, &|p| {
+    let after_one = run(&cfg, RunCurves { f: &f, meas: &meas, target: &target }, Method::Best, 1, &later, &|p| {
         calls.lock().unwrap_or_else(|e| e.into_inner()).push(p.done);
         if p.done == 1 {
             later.store(true, Ordering::SeqCst);
@@ -468,34 +469,50 @@ fn long_run() -> Value {
     ))
 }
 
+/// The sample pair's automatic settings as the Python app recorded them (fit.json): 36 tasks, a low shelf in each.
+fn sample_auto() -> &'static Value {
+    let name = format!("auto | {} | {}", testkit::SAMPLE_DEVICE, testkit::SAMPLE_TARGET);
+    let runs = fx().get("runs").and_then(Value::as_list).expect("fit.json's runs");
+    let rec = runs.iter().find(|r| r.get("name").and_then(Value::as_str) == Some(name.as_str()));
+    rec.and_then(|r| r.get("settings")).expect("the sample pair's automatic run in fit.json")
+}
+
 #[test]
 fn cancel_ends_a_run_within_100_ms() {
     // (BE-RUN-05: Rust's threads can't be ended as Python ended its worker processes, so every fit reads the flag at
-    // each least-squares step; told to stop once the run has fitted a count, the run ends at once, saying Canceled)
+    // each least-squares step, and the app's method's rounding finish at each pass; told to stop once the run has
+    // fitted a count, the run ends at once, saying Canceled. The app's method and 1.7.17's)
     let mut c = checks();
     let (f, meas, target) = sample();
-    let stop = AtomicBool::new(false);
-    let asked: Mutex<Option<Instant>> = Mutex::new(None);
-    let got = run(
-        &long_run(),
-        RunCurves { f: &f, meas: &meas, target: &target },
-        Method::Scipy,
-        testkit::max_workers(),
-        &stop,
-        &|p| {
+    let cancelled = |cfg: &Value, method: Method, threads: usize| {
+        let stop = AtomicBool::new(false);
+        let asked: Mutex<Option<Instant>> = Mutex::new(None);
+        let got = run(cfg, RunCurves { f: &f, meas: &meas, target: &target }, method, threads, &stop, &|p| {
             if p.done >= 1 {
                 stop.store(true, Ordering::SeqCst);
                 asked.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Instant::now);
             }
-        },
-    );
-    let took = asked.into_inner().unwrap_or_else(|e| e.into_inner()).map(|at| at.elapsed());
+        });
+        let took = asked.into_inner().unwrap_or_else(|e| e.into_inner()).map(|at| at.elapsed());
+        (got.err(), took)
+    };
+    let ok = |(got, took): &(Option<RunError>, Option<std::time::Duration>)| {
+        *got == Some(RunError::Canceled) && took.is_some_and(|t| t < testkit::seconds(0.1))
+    };
+    let workers = testkit::max_workers();
+    let (best, scipy) = (cancelled(&long_run(), Method::Best, workers), cancelled(&long_run(), Method::Scipy, workers));
     c.check(
         "a run asked to stop (Cancel) ends within 100 ms, with no results, and its line says Canceled",
-        got == Err(RunError::Canceled)
-            && took.is_some_and(|t| t < testkit::seconds(0.1))
-            && RunError::Canceled.to_string() == "Canceled",
-        &(got.err(), took),
+        ok(&best) && ok(&scipy) && RunError::Canceled.to_string() == "Canceled",
+        &(best, scipy),
+    );
+    // (the tasks not started yet when Cancel comes begin no work: 'CPU cores' at 1, or the default on a 2-core PC,
+    // runs the sample pair's 36 automatic tasks one after another)
+    let (best, scipy) = (cancelled(sample_auto(), Method::Best, 1), cancelled(sample_auto(), Method::Scipy, 1));
+    c.check(
+        "a run of many tasks on one thread asked to stop (Cancel) ends within 100 ms: the tasks still to come don't start",
+        ok(&best) && ok(&scipy),
+        &(best, scipy),
     );
 }
 
@@ -588,7 +605,7 @@ fn a_band_past_the_sample_rate_is_left_out() {
     let mut cfg = settings(r#"{"mode": "best_fit", "eq_app": "other_bands", "site": {"sample_rate": 44100}}"#);
     let bands = Value::List([100, 1000, 21700].map(Value::Int).to_vec());
     eqset::py::set_path(&mut cfg, "best_fit.bands.freqs", bands);
-    let got = run(&cfg, RunCurves::of(&loaded), Method::Scipy, 1, &AtomicBool::new(false), &|_| {});
+    let got = run(&cfg, RunCurves::of(&loaded), Method::Best, 1, &AtomicBool::new(false), &|_| {});
     let kept =
         got.as_ref().map(|r| (r.results[0].rows, r.results[0].filters.iter().map(|f| f.freq).collect::<Vec<_>>()));
     c.check(

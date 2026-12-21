@@ -43,6 +43,10 @@ impl<'a> Model<'a> {
     pub(crate) fn gains(&self, x: &[f64]) -> Vec<f64> {
         let w = self.data.phi.len();
         let mut g = vec![0.0; self.kinds.len() * w];
+        // (no frequency to fit: chunks of 0 would panic)
+        if w == 0 {
+            return g;
+        }
         for ((kind, p), row) in self.kinds.iter().zip(x.as_chunks::<3>().0).zip(g.chunks_exact_mut(w)) {
             let r = Response::of_params(*kind, p, self.data.fs);
             for (o, &phi) in row.iter_mut().zip(&self.data.phi) {

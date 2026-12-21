@@ -41,16 +41,16 @@ pub(crate) struct FastModel<'a> {
 /// have the same factor, so for them the error and penalty rows together are the rows of `sa` (a·√(1 + fac²)); two of
 /// unlike signs have factors that are never both non-zero, unless the sum is exactly 0 somewhere or a gain is
 /// exactly 0 (`plain` false: then the factors are multiplied out).
-struct Lin {
-    nb: usize,
-    n: usize,
-    kl: f64,
-    a: Vec<f64>,
-    sa: Vec<f64>,
-    fac: Vec<f64>,
-    own: Vec<f64>,
-    plain: bool,
-    guard: Vec<f64>,
+pub(crate) struct Lin {
+    pub(crate) nb: usize,
+    pub(crate) n: usize,
+    pub(crate) kl: f64,
+    pub(crate) a: Vec<f64>,
+    pub(crate) sa: Vec<f64>,
+    pub(crate) fac: Vec<f64>,
+    pub(crate) own: Vec<f64>,
+    pub(crate) plain: bool,
+    pub(crate) guard: Vec<f64>,
 }
 
 impl<'a> FastModel<'a> {
@@ -233,7 +233,7 @@ impl FastModel<'_> {
 
 impl Lin {
     /// Jᵀf.
-    fn jtf(&self, f: &[f64]) -> Vec<f64> {
+    pub(crate) fn jtf(&self, f: &[f64]) -> Vec<f64> {
         let (nb, n) = (self.nb, self.n);
         let (err, pen) = (&f[..nb], &f[nb + n..2 * nb + n]);
         let above = if f.len() > 2 * nb + n { f[2 * nb + n] } else { 0.0 };
@@ -253,7 +253,7 @@ impl Lin {
     }
 
     /// JᵀJ.
-    fn jtj(&self) -> DMatrix<f64> {
+    pub(crate) fn jtj(&self) -> DMatrix<f64> {
         let (nb, n) = (self.nb, self.n);
         let mut out = DMatrix::zeros(3 * n, 3 * n);
         let mut t = vec![0.0; nb];
@@ -289,7 +289,7 @@ impl Lin {
 
 /// A dot product with 16 running sums (four SIMD registers, so that one sum's addition does not wait for the one
 /// before).
-fn dot(a: &[f64], b: &[f64]) -> f64 {
+pub(crate) fn dot(a: &[f64], b: &[f64]) -> f64 {
     let ((ca, ra), (cb, rb)) = (a.as_chunks::<16>(), b.as_chunks::<16>());
     let tail: f64 = ra.iter().zip(rb).map(|(x, y)| x * y).sum();
     let mut acc = [0.0f64; 16];
@@ -343,7 +343,7 @@ fn backward(l: &[f64], n: usize, v: &mut [f64]) {
 
 /// The trust-region step from Cholesky factors: the same step and the same iteration on alpha as the SVD's, with no
 /// SVD. `zero` keeps the step at alpha 0 (None inside: none exists) from one call to the next with the same B.
-fn solve_tr_chol(
+pub(crate) fn solve_tr_chol(
     n: usize,
     b: &[f64],
     gh: &[f64],
