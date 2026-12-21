@@ -7,8 +7,10 @@ pub const TIP_UNITS: usize = 127;
 pub const INFO_UNITS: usize = 255;
 pub const TITLE_UNITS: usize = 63;
 
-/// `text` in at most `units` UTF-16 units, cut at a character's end: never half of a pair (an emoji is two units),
-/// which Windows would show as a box. Qt's cut (1.7.17) counts the same units but can split a pair.
+/// `text` in at most `units` UTF-16 units, cut at a code point's end: never half of a UTF-16 pair (most emoji are one
+/// pair), which Windows would show as a box. Qt's cut (1.7.17) counts the same units but can split a pair. An emoji
+/// made of several code points (a flag's two letters, a family joined by U+200D, a skin tone, a keycap) can still
+/// be cut between them: keeping it whole needs grapheme clusters (DECISION.md, "Not tried, and limits").
 pub fn cut(text: &str, units: usize) -> Vec<u16> {
     let mut out = Vec::with_capacity(units.min(text.len()));
     for c in text.chars() {
@@ -105,15 +107,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_cut_keeps_whole_characters_within_the_room() {
+    fn a_cut_keeps_whole_code_points_within_the_room() {
         assert_eq!(cut("abc", 2), "ab".encode_utf16().collect::<Vec<_>>());
         assert_eq!(cut("abc", 10).len(), 3);
-        // (an emoji is two units: with one unit of room left it goes whole or not at all)
+        // (an emoji of one code point is two units: with one unit of room left it goes whole or not at all)
         let text = format!("{}\u{1F3A7}", "a".repeat(126));
         let got = cut(&text, TIP_UNITS);
         assert_eq!(got.len(), 126, "the emoji that would be split is left out");
         assert!(String::from_utf16(&got).is_ok(), "no half of a pair");
         assert_eq!(cut(&format!("{}\u{1F3A7}", "a".repeat(125)), TIP_UNITS).len(), 127);
+    }
+
+    #[test]
+    fn an_emoji_of_several_code_points_can_lose_its_end_at_the_cut() {
+        let end = |text: String| -> Vec<u32> {
+            let got = String::from_utf16(&cut(&text, TIP_UNITS)).expect("whole code points");
+            got.chars().skip_while(|&c| c == 'a').map(u32::from).collect()
+        };
+        // (the French flag is two regional letters, U+1F1EB U+1F1F7: the first is kept alone)
+        assert_eq!(end(format!("{}\u{1F1EB}\u{1F1F7}", "a".repeat(124))), [0x1F1EB]);
+        // (man, U+200D, woman, U+200D, girl: the man and the joiner, or the man alone)
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        assert_eq!(end(format!("{}{family}", "a".repeat(123))), [0x1F468, 0x200D]);
+        assert_eq!(end(format!("{}{family}", "a".repeat(125))), [0x1F468]);
     }
 
     #[test]

@@ -468,7 +468,7 @@ fn build_menu(items: &[Item], back: HBRUSH) -> windows::core::Result<HMENU> {
             fMask: MIIM_FTYPE | MIIM_ID | MIIM_STATE | MIIM_DATA | MIIM_STRING,
             fType: ftype,
             fState: state,
-            wID: item.id(),
+            wID: item.id,
             dwItemData: i,
             // (kept by Windows with the item: the words a screen reader reads, and the keys' first letters)
             dwTypeData: PWSTR(text.as_mut_ptr()),
@@ -581,7 +581,7 @@ fn draw(lparam: LPARAM) -> bool {
         if let Some((left, top)) = edge_to_item(dis.hDC, &dis.rcItem) {
             EDGE_LEFT.with(|e| e.set(Some(left)));
             look.inset = (EDGE_TO_ROW * look.scale - left as f32).max(0.0).round();
-            if dis.itemID == ctx.items.first().map(|i| i.id()).unwrap_or(u32::MAX) && dis.itemData == 0 {
+            if dis.itemID == ctx.items.first().map(|i| i.id).unwrap_or(u32::MAX) && dis.itemData == 0 {
                 GAP.with(|g| g.set(top));
             }
             if let Some(l) = ctx.look.as_mut() {

@@ -6,16 +6,18 @@
 
 use crate::words::Level;
 
-/// What a chosen item asks of the app.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// What a chosen item asks of the app. A choice names the device and the profile the menu showed, as 1.7.17's
+/// build_menu ties each item to both: another device can start playing while the menu is open (the poll, a headset
+/// plugged in), and the click must still set the EQ that was shown.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
     /// "Open AutoEQ Studio": the window in front.
     Open,
-    /// "Off" (None) or a profile of the playing device, by its place in the device's list.
-    Choose(Option<usize>),
-    /// "Add a profile": Devices, on the playing device.
-    AddProfile,
-    /// "EQ off, to compare": what the on/off hotkey does.
+    /// "Off" (profile None) or a profile, by the device's key and the profile's id.
+    Choose { device: String, profile: Option<String> },
+    /// "Add a profile": Devices, on the device the menu showed.
+    AddProfile { device: String },
+    /// "EQ off, to compare": what the on/off hotkey does, on the device playing at the click (1.7.17's).
     Compare,
     /// "Exit AutoEQ Studio".
     Exit,
@@ -45,49 +47,64 @@ pub struct Item {
     /// Ticked: the EQ in use, or "EQ off, to compare" while off to compare.
     pub ticked: bool,
     pub action: Option<Action>,
+    /// The item's id for Windows (TrackPopupMenu gives it back): its place in the menu plus 1 for an item that acts,
+    /// 0 (Windows' "nothing chosen") for the others.
+    pub id: u32,
 }
 
 impl Item {
     fn of(kind: Kind, text: &str) -> Item {
-        Item { kind, text: text.to_owned(), end: String::new(), default: false, ticked: false, action: None }
+        Item { kind, text: text.to_owned(), end: String::new(), default: false, ticked: false, action: None, id: 0 }
     }
 
     fn command(text: &str, action: Action) -> Item {
         Item { action: Some(action), ..Item::of(Kind::Command, text) }
     }
 
-    /// The menu item's id for Windows (TrackPopupMenu gives it back): never 0, which means "nothing chosen".
-    pub fn id(&self) -> u32 {
-        match self.action {
-            None => 0,
-            Some(Action::Open) => 1,
-            Some(Action::Choose(None)) => 2,
-            Some(Action::Choose(Some(i))) => 3 + i as u32,
-            Some(Action::AddProfile) => 0xF001,
-            Some(Action::Compare) => 0xF002,
-            Some(Action::Exit) => 0xF003,
-        }
-    }
-
-    /// The words a screen reader reads, and Windows keeps with the item: the hotkey after a tab, as a menu's
-    /// shortcut column (Windows' menus and MSAA split it there).
+    /// The words Windows keeps with the item and a screen reader reads: the hotkey after a tab, as a menu's shortcut
+    /// column (Windows' menus and MSAA split it there), and each "&" doubled: a single one is Windows' mark of the
+    /// item's key (measured: MSAA read "R&B" as "RB", and Space was the key of "Bass & Treble").
     pub fn reader_text(&self) -> String {
-        if self.end.is_empty() { self.text.clone() } else { format!("{}\t{}", self.text, self.end) }
+        let words = if self.end.is_empty() { self.text.clone() } else { format!("{}\t{}", self.text, self.end) };
+        words.replace('&', "&&")
     }
+}
+
+/// A profile of a device: its id in the switcher's records (what a choice names) and its name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Profile {
+    pub id: String,
+    pub name: String,
 }
 
 /// The playing device as the tray sees it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Playing {
+    /// Its key in the switcher's records (what a choice names).
+    pub key: String,
     /// Its shown name (nickname, else Windows' name and connection).
     pub name: String,
-    pub profiles: Vec<String>,
-    /// The profile in use, by its place; None: Off.
-    pub active: Option<usize>,
+    pub profiles: Vec<Profile>,
+    /// The profile in use, by its id; None: Off.
+    pub active: Option<String>,
     /// Off to compare, and how its level was matched.
     pub comparing: Option<Level>,
     /// How "off" plays when the EQ is Off (Match loudness when EQ is off).
     pub off_level: Level,
+}
+
+impl Playing {
+    /// The name of the profile in use: None when Off, or when no profile of the device has its id (a deleted one:
+    /// 1.7.17's profile_name gives None for it too, so "EQ off" and the grey icon).
+    pub fn active_name(&self) -> Option<&str> {
+        let id = self.active.as_deref()?;
+        self.profiles.iter().find(|p| p.id == id).map(|p| p.name.as_str())
+    }
+
+    /// The device's EQ line (app.py eq_text): the tooltip's last line and a balloon's words.
+    pub fn eq_line(&self) -> String {
+        crate::words::eq_line(self.active_name(), self.comparing, self.off_level)
+    }
 }
 
 /// Everything the tray shows: the menu, the tooltip and the icon's colour come from it.
@@ -103,14 +120,12 @@ pub struct TrayState {
 impl TrayState {
     /// The EQ line of the playing device (None: nothing plays).
     pub fn eq_line(&self) -> Option<String> {
-        let p = self.playing.as_ref()?;
-        let name = p.active.and_then(|i| p.profiles.get(i)).map(String::as_str);
-        Some(crate::words::eq_line(name, p.comparing, p.off_level))
+        self.playing.as_ref().map(Playing::eq_line)
     }
 
     /// Blue while the playing device has an EQ on and is not off to compare (SH-TR-01).
     pub fn icon_on(&self) -> bool {
-        self.playing.as_ref().is_some_and(|p| p.active.is_some() && p.comparing.is_none())
+        self.playing.as_ref().is_some_and(|p| p.active_name().is_some() && p.comparing.is_none())
     }
 
     pub fn tooltip(&self, app_name: &str) -> String {
@@ -126,15 +141,20 @@ pub fn items(state: &TrayState) -> Vec<Item> {
     match &state.playing {
         Some(p) => {
             m.push(Item::of(Kind::Heading, &p.name));
-            m.push(Item { ticked: p.active.is_none(), ..Item::command("Off", Action::Choose(None)) });
-            for (i, name) in p.profiles.iter().enumerate() {
-                m.push(Item { ticked: p.active == Some(i), ..Item::command(name, Action::Choose(Some(i))) });
+            let choose = |profile: Option<&Profile>| Action::Choose {
+                device: p.key.clone(),
+                profile: profile.map(|x| x.id.clone()),
+            };
+            m.push(Item { ticked: p.active.is_none(), ..Item::command("Off", choose(None)) });
+            for profile in &p.profiles {
+                let ticked = p.active.as_ref() == Some(&profile.id);
+                m.push(Item { ticked, ..Item::command(&profile.name, choose(Some(profile))) });
             }
             if p.profiles.is_empty() {
-                m.push(Item::command("Add a profile", Action::AddProfile));
+                m.push(Item::command("Add a profile", Action::AddProfile { device: p.key.clone() }));
             }
             // (the on/off hotkey's act, apart from the group of EQs: shown while an EQ is on or off to compare)
-            if p.comparing.is_some() || p.active.is_some() {
+            if p.comparing.is_some() || p.active_name().is_some() {
                 m.push(Item::of(Kind::Separator, ""));
                 m.push(Item {
                     end: state.onoff_hotkey.clone(),
@@ -147,27 +167,41 @@ pub fn items(state: &TrayState) -> Vec<Item> {
     }
     m.push(Item::of(Kind::Separator, ""));
     m.push(Item::command("Exit AutoEQ Studio", Action::Exit));
+    for (place, item) in m.iter_mut().enumerate() {
+        if item.action.is_some() {
+            item.id = place as u32 + 1;
+        }
+    }
     m
 }
 
-/// The action of a menu id that Windows gave back (0: nothing chosen).
+/// The action of a menu id that Windows gave back (0: nothing chosen), from the items the menu was built with.
 pub fn action_of(items: &[Item], id: u32) -> Option<Action> {
     if id == 0 {
         return None;
     }
-    items.iter().find(|i| i.id() == id).and_then(|i| i.action)
+    items.iter().find(|i| i.id == id).and_then(|i| i.action.clone())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn headphones(active: Option<usize>, comparing: Option<Level>) -> TrayState {
+    fn profile(id: &str, name: &str) -> Profile {
+        Profile { id: id.into(), name: name.into() }
+    }
+
+    /// Demo J's device, its profiles with ids as the switcher gives them ("p1", "p2"); `active` by id.
+    fn headphones(active: Option<&str>, comparing: Option<Level>) -> TrayState {
         TrayState {
             playing: Some(Playing {
+                key: "fiio".into(),
                 name: "Headphones (FiiO KA17)".into(),
-                profiles: vec!["Truthear GATe (Diffuse field)".into(), "Truthear GATe (HMS II.3)".into()],
-                active,
+                profiles: vec![
+                    profile("p1", "Truthear GATe (Diffuse field)"),
+                    profile("p2", "Truthear GATe (HMS II.3)"),
+                ],
+                active: active.map(String::from),
                 comparing,
                 off_level: Level::None,
             }),
@@ -182,7 +216,7 @@ mod tests {
 
     #[test]
     fn the_menu_has_1717s_items_in_its_order() {
-        let m = items(&headphones(Some(0), None));
+        let m = items(&headphones(Some("p1"), None));
         assert_eq!(
             texts(&m),
             [
@@ -208,12 +242,12 @@ mod tests {
 
     #[test]
     fn off_to_compare_ticks_its_item_and_keeps_the_eq_in_use_ticked() {
-        let m = items(&headphones(Some(1), Some(Level::Same)));
+        let m = items(&headphones(Some("p2"), Some(Level::Same)));
         let ticked: Vec<&str> = m.iter().filter(|i| i.ticked).map(|i| i.text.as_str()).collect();
         assert_eq!(ticked, ["Truthear GATe (HMS II.3)", "EQ off, to compare"]);
-        assert!(!headphones(Some(1), Some(Level::Same)).icon_on(), "grey while off to compare");
+        assert!(!headphones(Some("p2"), Some(Level::Same)).icon_on(), "grey while off to compare");
         assert_eq!(
-            headphones(Some(1), Some(Level::Same)).tooltip("AutoEQ Studio"),
+            headphones(Some("p2"), Some(Level::Same)).tooltip("AutoEQ Studio"),
             "AutoEQ Studio\nHeadphones (FiiO KA17)\nCompare: EQ off (same level)"
         );
     }
@@ -227,7 +261,7 @@ mod tests {
         none.playing.as_mut().unwrap().profiles.clear();
         let m = items(&none);
         assert_eq!(texts(&m)[2..5], ["Headphones (FiiO KA17)", "Off", "Add a profile"]);
-        assert_eq!(action_of(&m, m[4].id()), Some(Action::AddProfile));
+        assert_eq!(action_of(&m, m[4].id), Some(Action::AddProfile { device: "fiio".into() }), "on the device shown");
     }
 
     #[test]
@@ -237,10 +271,48 @@ mod tests {
         assert_eq!(texts(&m), ["Open AutoEQ Studio", "-", "No active device", "-", "Exit AutoEQ Studio"]);
         assert_eq!(m[2].kind, Kind::Note);
         assert_eq!(state.tooltip("AutoEQ Studio"), "AutoEQ Studio\nNo active device");
-        let full = items(&headphones(Some(0), None));
+        let full = items(&headphones(Some("p1"), None));
         for i in full.iter().filter(|i| i.action.is_some()) {
-            assert_eq!(action_of(&full, i.id()), i.action, "{}", i.text);
+            assert_eq!(action_of(&full, i.id), i.action, "{}", i.text);
         }
+        let ids: std::collections::BTreeSet<u32> = full.iter().filter(|i| i.action.is_some()).map(|i| i.id).collect();
+        assert_eq!(ids.len(), full.iter().filter(|i| i.action.is_some()).count(), "each item its own id");
+        assert!(full.iter().all(|i| (i.id == 0) == i.action.is_none()), "0 only for items that can't be chosen");
         assert_eq!(action_of(&full, 0), None, "0 is nothing chosen");
+    }
+
+    #[test]
+    fn a_choice_names_the_device_and_the_profile_its_menu_showed() {
+        let shown = items(&headphones(Some("p1"), None));
+        let hms = shown.iter().find(|i| i.text == "Truthear GATe (HMS II.3)").map(|i| i.id).unwrap_or(0);
+        let off = shown.iter().find(|i| i.text == "Off").map(|i| i.id).unwrap_or(0);
+        // (what the app hears for a click, whatever plays by then: the menu's own items say it)
+        assert_eq!(action_of(&shown, hms), Some(Action::Choose { device: "fiio".into(), profile: Some("p2".into()) }));
+        assert_eq!(action_of(&shown, off), Some(Action::Choose { device: "fiio".into(), profile: None }));
+        assert_eq!(action_of(&shown, shown[7].id), Some(Action::Compare), "EQ off, to compare names no device");
+    }
+
+    #[test]
+    fn an_eq_whose_profile_is_gone_reads_as_off_with_the_grey_icon() {
+        let gone = headphones(Some("p9"), None);
+        assert!(!gone.icon_on(), "grey: no profile of that id");
+        assert_eq!(gone.tooltip("AutoEQ Studio"), "AutoEQ Studio\nHeadphones (FiiO KA17)\nEQ off");
+        let m = items(&gone);
+        assert!(m.iter().all(|i| !i.ticked), "nothing ticked, as 1.7.17's group: {:?}", texts(&m));
+        assert!(m.iter().all(|i| i.text != "EQ off, to compare"), "no EQ on: no compare item");
+    }
+
+    #[test]
+    fn names_with_an_ampersand_reach_windows_with_it_doubled() {
+        let mut rb = headphones(Some("p1"), None);
+        let p = rb.playing.as_mut().unwrap();
+        p.name = "R&B Headphones".into();
+        p.profiles = vec![profile("p1", "Bass & Treble"), profile("p2", "R&B")];
+        rb.onoff_hotkey = "Ctrl+&".into();
+        let m = items(&rb);
+        let words: Vec<String> = m.iter().map(Item::reader_text).collect();
+        assert_eq!(words[2..6], ["R&&B Headphones", "Off", "Bass && Treble", "R&&B"]);
+        assert_eq!(words[7], "EQ off, to compare\tCtrl+&&");
+        assert_eq!(m[4].text, "Bass & Treble", "drawn as it is");
     }
 }

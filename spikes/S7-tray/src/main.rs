@@ -25,7 +25,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use s7_tray::menu::{Action, Playing, TrayState};
+use s7_tray::menu::{Action, Playing, Profile, TrayState};
 use s7_tray::theme::Mode;
 use s7_tray::tray::{self, Event, Tray};
 use s7_tray::words::{self, Level};
@@ -76,15 +76,30 @@ fn level_of(v: &Value) -> Option<Level> {
     }
 }
 
-/// A state from a "state" command: {"device": name or null, "profiles": [...], "active": n or null,
-/// "comparing": null, "none", "same" or "skipped", "hotkey": "...", "notify": bool}.
+/// A state from a "state" command: {"key": the device's key (else its name), "device": name or null, "profiles":
+/// [names, each its own id], "active": the profile's id or its place, or null, "comparing": null, "none", "same" or
+/// "skipped", "hotkey": "...", "notify": bool}.
 fn state_of(v: &Value) -> TrayState {
-    let playing = v["device"].as_str().map(|name| Playing {
-        name: name.to_owned(),
-        profiles: v["profiles"].as_array().into_iter().flatten().filter_map(|p| p.as_str().map(String::from)).collect(),
-        active: v["active"].as_u64().map(|i| i as usize),
-        comparing: if v["comparing"].is_null() { None } else { level_of(&v["comparing"]) },
-        off_level: Level::None,
+    let playing = v["device"].as_str().map(|name| {
+        let profiles: Vec<Profile> = v["profiles"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|p| Profile { id: p.to_owned(), name: p.to_owned() })
+            .collect();
+        let active = match &v["active"] {
+            Value::String(id) => Some(id.clone()),
+            other => other.as_u64().and_then(|i| profiles.get(i as usize)).map(|p| p.id.clone()),
+        };
+        Playing {
+            key: v["key"].as_str().unwrap_or(name).to_owned(),
+            name: name.to_owned(),
+            profiles,
+            active,
+            comparing: if v["comparing"].is_null() { None } else { level_of(&v["comparing"]) },
+            off_level: Level::None,
+        }
     });
     TrayState {
         playing,
@@ -111,9 +126,12 @@ enum Do {
     Exit,
 }
 
-/// The app's side of the tray: 1.7.17's answers (app.py set_active_profile, on_hotkey, on_onoff).
+/// The app's side of the tray: 1.7.17's answers (app.py set_active_profile, on_hotkey, on_onoff), with the
+/// switcher's records stood in by the devices the tray has shown.
 struct App {
     state: TrayState,
+    /// The devices that played before the one playing now, by key: a menu opened for one of them still names it.
+    others: Vec<Playing>,
     tray: Option<Tray>,
     out: Out,
     /// The run's folder (pictures go in its "pictures" folder).
@@ -133,6 +151,29 @@ impl App {
         self.state.playing.as_ref()
     }
 
+    /// A device's record by its key, playing or not.
+    fn record_mut(&mut self, key: &str) -> Option<&mut Playing> {
+        if self.state.playing.as_ref().is_some_and(|p| p.key == key) {
+            return self.state.playing.as_mut();
+        }
+        self.others.iter_mut().find(|p| p.key == key)
+    }
+
+    /// A new state: the device that played until now stays known by its key.
+    fn set_state(&mut self, state: TrayState) {
+        if let Some(old) = self.state.playing.take()
+            && state.playing.as_ref().is_none_or(|p| p.key != old.key)
+        {
+            self.others.retain(|o| o.key != old.key);
+            self.others.push(old);
+        }
+        if let Some(p) = &state.playing {
+            self.others.retain(|o| o.key != p.key);
+        }
+        self.state = state;
+        self.show_state();
+    }
+
     fn tell(&self, text: &str) {
         if let Some(p) = self.device() {
             self.tray().balloon(&p.name.clone(), text);
@@ -147,15 +188,28 @@ impl App {
         }
     }
 
-    fn choose(&mut self, which: Option<usize>) {
-        let Some(p) = self.state.playing.as_mut() else { return };
-        let changed = p.active != which || p.comparing.is_some();
-        p.active = which;
-        p.comparing = None;
-        self.show_state();
+    /// A choice from the menu (app.py set_active_profile and switcher\core.py set_active): the profile, or Off, on
+    /// the device the menu showed, playing or not; ignored when that device or profile is gone, but an EQ off to
+    /// compare ends; the balloon says that device.
+    fn choose(&mut self, device: &str, profile: Option<&str>) {
+        let notify = self.state.notify;
+        let Some(d) = self.record_mut(device) else { return };
+        let ended = d.comparing.take().is_some();
+        let still_there = profile.is_none_or(|id| d.profiles.iter().any(|p| p.id == id));
+        let changed = if still_there && d.active.as_deref() != profile {
+            d.active = profile.map(str::to_owned);
+            true
+        } else {
+            ended
+        };
+        let told = (changed && notify).then(|| (d.name.clone(), d.eq_line()));
         if changed {
-            self.eq_changed();
+            self.show_state();
         }
+        if let Some((title, text)) = told {
+            self.tray().balloon(&title, &text);
+        }
+        self.out.say("chose", json!({"device": device, "profile": profile, "changed": changed}));
     }
 
     fn next_eq(&mut self) {
@@ -165,10 +219,10 @@ impl App {
             return;
         }
         // (the next profile, after the last one Off, then the first again: switcher\core.py cycle)
-        p.active = match p.active {
-            None => Some(0),
-            Some(i) if i + 1 < p.profiles.len() => Some(i + 1),
-            Some(_) => None,
+        let at = p.active.as_ref().and_then(|id| p.profiles.iter().position(|x| &x.id == id));
+        p.active = match at {
+            None => Some(p.profiles[0].id.clone()),
+            Some(i) => p.profiles.get(i + 1).map(|x| x.id.clone()),
         };
         p.comparing = None;
         self.show_state();
@@ -185,11 +239,11 @@ impl App {
         }
         let said = if p.comparing.is_some() {
             p.comparing = None;
-            words::eq_on(p.active.and_then(|i| p.profiles.get(i)).map(String::as_str))
-        } else if p.active.is_none() {
+            words::eq_on(p.active_name())
+        } else if p.active_name().is_none() {
             // (no EQ on: its first profile goes on instead, as 1.7.17's compare_toggle does without a last one)
-            p.active = Some(0);
-            words::eq_on(p.profiles.first().map(String::as_str))
+            p.active = p.profiles.first().map(|x| x.id.clone());
+            words::eq_on(p.active_name())
         } else {
             // (the stand-in device plays its EQ 2.1 dB louder than none, level-matched: no switcher to ask)
             p.comparing = Some(Level::Same);
@@ -223,9 +277,10 @@ impl App {
         self.out.say("tray", report);
         match e {
             Event::Open | Event::Chosen(Action::Open) => Do::Open,
-            Event::Chosen(Action::AddProfile) => Do::Open,
-            Event::Chosen(Action::Choose(which)) => {
-                self.choose(which);
+            // (the window opens on Devices with that device chosen: W1's; the spike opens the window)
+            Event::Chosen(Action::AddProfile { .. }) => Do::Open,
+            Event::Chosen(Action::Choose { device, profile }) => {
+                self.choose(&device, profile.as_deref());
                 Do::Nothing
             }
             Event::Chosen(Action::Compare) | Event::Hotkey(ON_OFF) => {
@@ -247,8 +302,7 @@ impl App {
         match word {
             "state" => {
                 if let Ok(v) = serde_json::from_str::<Value>(rest) {
-                    self.state = state_of(&v);
-                    self.show_state();
+                    self.set_state(state_of(&v));
                 }
             }
             "balloon" => {
@@ -528,7 +582,13 @@ fn main() {
             std::process::exit(5);
         }
     };
-    let app = App { state, tray: Some(tray), out: out.clone(), work: PathBuf::from(work.clone().unwrap_or_default()) };
+    let app = App {
+        state,
+        others: Vec::new(),
+        tray: Some(tray),
+        out: out.clone(),
+        work: PathBuf::from(work.clone().unwrap_or_default()),
+    };
     let (inputs_tx, inputs_rx) = channel();
     forward_tray(events_rx, inputs_tx.clone());
     if !look {

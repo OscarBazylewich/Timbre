@@ -4,7 +4,9 @@
 //! Explorer); nothing reaches the owner's screen, tray, keys or focus. Two runs, each once for the checks that read
 //! it: "main" (Tauri with no window, the tray, the menu in light, dark and contrast, a choice by keys, the
 //! balloons, the hotkey, Explorer starting again, the main window's web view made, destroyed and made again, Exit)
-//! and "bare" (the same tray with no Tauri). Times and memory are measured, and printed for DECISION.md.
+//! and "bare" (the same tray with no Tauri, started before the taskbar; choices from a menu opened before the
+//! playing device or its profiles changed; names with "&"). Times and memory are measured, and printed for
+//! DECISION.md.
 
 mod common;
 
@@ -12,8 +14,8 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use common::{
-    Desktop, Run, Shell, count_near, find_menu, limit, menu_gone, menu_items, menu_key, near, pictures_folder, pixel,
-    scratch, screen_reader, tray_message,
+    Desktop, Run, Shell, VK_DOWN, VK_RETURN, count_near, faded_in, find_menu, limit, lit, menu_gone, menu_items,
+    menu_key, near, pictures_folder, pixel, scratch, screen_reader, tray_message, walk_menu,
 };
 use serde_json::{Value, json};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -21,8 +23,6 @@ use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, RegisterWindowMessag
 use windows::core::w;
 
 const NIN_SELECT: u32 = 0x400;
-const VK_DOWN: u16 = 0x28;
-const VK_RETURN: u16 = 0x0D;
 const VK_ESCAPE: u16 = 0x1B;
 // (MSAA's state bits: STATE_SYSTEM_UNAVAILABLE, CHECKED, DEFAULT)
 const UNAVAILABLE: i64 = 0x1;
@@ -37,11 +37,6 @@ struct Main {
 
 fn names_of(items: &Value) -> Vec<String> {
     items["items"].as_array().into_iter().flatten().map(|i| i["name"].as_str().unwrap_or_default().to_owned()).collect()
-}
-
-/// The place in the menu the keys are on now (Windows' MFS_HILITE on the item), -1 when none.
-fn focused(menu: isize) -> i64 {
-    menu_items(menu).iter().position(|i| i["state"].as_u64().unwrap_or(0) & 0x80 != 0).map(|p| p as i64).unwrap_or(-1)
 }
 
 struct Ctx<'a> {
@@ -78,6 +73,7 @@ impl Ctx<'_> {
     /// Opens the menu (a right-click as the taskbar sends it); its window, once shown and drawn.
     fn open_menu(&mut self) -> Option<isize> {
         let drawn_before = self.run.find(|e| e["what"] == json!("drawn")).len();
+        let said_before = self.run.events().len();
         tray_message(self.tray, self.callback, WM_CONTEXTMENU, self.uid, self.at.0, self.at.1);
         let menu = find_menu(self.desk, self.run.pid, limit(10.0));
         if menu.is_none() {
@@ -85,7 +81,9 @@ impl Ctx<'_> {
             return None;
         }
         if self.run.wait_nth(drawn_before + 1, limit(10.0), |e| e["what"] == json!("drawn")).is_none() {
-            self.note("the menu's items weren't drawn".into());
+            let said: Vec<Value> =
+                self.run.events()[said_before..].iter().map(|e| e.get("what").unwrap_or(&e["event"]).clone()).collect();
+            self.note(format!("the menu's items weren't drawn; the test build said {}", json!(said)));
         }
         menu
     }
@@ -99,34 +97,22 @@ impl Ctx<'_> {
         gone && told
     }
 
-    /// Down until the item at `target` has the keys (MSAA), then Enter: the places the keys went through.
+    /// Down until the item at `target` is lit, then Enter: the places lit after each Down; the menu gone after.
     fn choose(&mut self, menu: isize, target: usize) -> Vec<i64> {
-        let mut path = Vec::new();
-        for _ in 0..20 {
-            menu_key(menu, VK_DOWN);
-            // (the focus moves when the menu's loop has read the key: asked until it changed)
-            let before = path.last().copied().unwrap_or(-1);
-            let mut now = before;
-            for _ in 0..200 {
-                now = focused(menu);
-                if now != before {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            path.push(now);
-            if now == target as i64 {
-                menu_key(menu, VK_RETURN);
-                break;
-            }
+        let path = walk_menu(menu, target);
+        if path.last() != Some(&(target as i64)) {
+            self.note(format!("the keys didn't reach item {target}: {path:?}"));
         }
         let _ = menu_gone(self.desk, self.run.pid, limit(5.0));
         path
     }
 
     /// The menu's picture as it paints itself, taken inside the test build (WM_PRINT can't cross processes: from
-    /// here Windows gave a black picture); copied to S7_PICTURES when set.
-    fn take_picture(&mut self, _menu: isize, name: &str) -> Value {
+    /// here Windows gave a black picture) once the menu has faded in; copied to S7_PICTURES when set.
+    fn take_picture(&mut self, menu: isize, name: &str) -> Value {
+        if !faded_in(menu, limit(5.0)) {
+            self.note(format!("the menu {name} was still fading in"));
+        }
         let n = self.run.find(|e| e["event"] == json!("picture")).len();
         self.run.send(&format!("picture {name}"));
         let Some(e) = self.run.wait_nth(n + 1, limit(10.0), |e| e["event"] == json!("picture")) else {
@@ -310,7 +296,7 @@ fn main_run() -> &'static Main {
                 menu_key(menu, VK_DOWN);
                 let mut f = -1;
                 for _ in 0..200 {
-                    f = focused(menu);
+                    f = lit(menu);
                     if f >= 0 {
                         break;
                     }
@@ -332,9 +318,10 @@ fn main_run() -> &'static Main {
             let path = c.choose(menu, 5);
             report["choose_path"] = json!(path);
         }
-        report["chosen"] = run
-            .wait_nth(1, limit(5.0), |e| e["what"].as_str().is_some_and(|w| w.starts_with("Chosen(Choose(Some(1)))")))
-            .unwrap_or(Value::Null);
+        // (the choice names the device the menu showed (its key: the name, in the test build) and the profile)
+        let second_eq =
+            r#"Chosen(Choose { device: "Headphones (FiiO KA17)", profile: Some("Truthear GATe (HMS II.3)") })"#;
+        report["chosen"] = run.wait_nth(1, limit(5.0), |e| e["what"] == json!(second_eq)).unwrap_or(Value::Null);
         shell.wait(limit(5.0), |r| r.len() > before && r[before..].iter().any(|x| x.flags & 0x10 != 0));
         let after: Vec<_> = shell.records()[before..].to_vec();
         report["after_choice_state"] =
@@ -479,11 +466,101 @@ fn bare_run() -> &'static Value {
             }
         }
         report["memory_after_menu"] = memory_after(&run, Duration::from_millis(300));
+        if let Some(add) = last_with(&shell.records(), |r| r.message == 0) {
+            let mut c = Ctx {
+                desk: &desk,
+                shell: &shell,
+                run: &run,
+                tray: add.hwnd as isize,
+                callback: add.callback,
+                uid: add.uid,
+                at: (400, 400),
+                notes: Vec::new(),
+            };
+            report["device_changed_while_open"] = choice_after_the_device_changed(&mut c);
+            report["profile_gone_while_open"] = choice_of_a_profile_gone(&mut c);
+            report["ampersands"] = names_with_ampersands(&mut c);
+            report["menu_notes"] = json!(c.notes);
+        }
         run.send("quit");
         report["exit_code"] = json!(run.wait_exit(limit(10.0)));
         report["deleted"] = json!(shell.records().iter().any(|r| r.message == 2));
         report
     })
+}
+
+fn is_chosen(e: &Value) -> bool {
+    e["what"].as_str().is_some_and(|w| w.starts_with("Chosen("))
+}
+
+/// The tooltip and icon the taskbar shows after `records` (the last call with NIF_TIP).
+fn last_tip(records: &[common::Record]) -> Value {
+    last_with(records, |r| r.message <= 1 && r.flags & 4 != 0).as_ref().map(record_json).unwrap_or(Value::Null)
+}
+
+/// The menu opened for demo J's device; while it is open another device starts playing (as the poll finds a headset
+/// plugged in); then the menu's second EQ is chosen with the keys.
+fn choice_after_the_device_changed(c: &mut Ctx) -> Value {
+    let speakers = json!({"key": "speakers", "device": "Speakers (Realtek)", "profiles": ["Speaker EQ A",
+        "Speaker EQ B"], "active": 0, "hotkey": "Ctrl+Alt+Space", "notify": true});
+    let mut r = json!({});
+    let Some(menu) = c.open_menu() else { return r };
+    let before = c.records_now();
+    c.run.send(&format!("state {speakers}"));
+    r["state_reached_the_tray"] =
+        json!(c.shell.wait(limit(5.0), |x| x[before..].iter().any(|x| x.tip_text().contains("Speakers (Realtek)"))));
+    r["menu_heading"] = menu_items(menu).get(2).map(|i| i["text"].clone()).unwrap_or(Value::Null);
+    let at_choice = c.records_now();
+    let chosen_before = c.run.find(is_chosen).len();
+    r["path"] = json!(c.choose(menu, 5));
+    r["chosen"] = c.run.wait_nth(chosen_before + 1, limit(5.0), is_chosen).unwrap_or(Value::Null);
+    c.shell.wait(limit(5.0), |x| x[at_choice..].iter().any(|x| x.flags & 0x10 != 0));
+    let records = c.shell.records();
+    let balloon = records[at_choice..].iter().position(|x| x.flags & 0x10 != 0).map(|p| at_choice + p);
+    r["balloon"] = balloon.map(|i| record_json(&records[i])).unwrap_or(Value::Null);
+    r["tip_then"] = last_tip(&records[..balloon.unwrap_or(records.len())]);
+    r
+}
+
+/// The menu opened while the playing device has two EQs; while it is open the second one goes (deleted in
+/// Profiles); then it is chosen from the menu.
+fn choice_of_a_profile_gone(c: &mut Ctx) -> Value {
+    let one_left = json!({"key": "speakers", "device": "Speakers (Realtek)", "profiles": ["Speaker EQ A"],
+        "active": 0, "hotkey": "Ctrl+Alt+Space", "notify": true});
+    let mut r = json!({});
+    let Some(menu) = c.open_menu() else { return r };
+    r["menu"] = json!(menu_items(menu).iter().map(|i| i["text"].clone()).collect::<Vec<_>>());
+    let before = c.records_now();
+    c.run.send(&format!("state {one_left}"));
+    r["state_reached_the_tray"] =
+        json!(c.shell.wait(limit(5.0), |x| x[before..].iter().any(|x| x.message == 1 && x.flags & 4 != 0)));
+    let at_choice = c.records_now();
+    let chosen_before = c.run.find(is_chosen).len();
+    r["path"] = json!(c.choose(menu, 5));
+    r["chosen"] = c.run.wait_nth(chosen_before + 1, limit(5.0), is_chosen).unwrap_or(Value::Null);
+    // (the app handles its inputs in order, and the tray its calls: what the choice asked of the taskbar comes
+    // before this balloon)
+    c.run.send("balloon marker\tafter the choice");
+    r["marker_seen"] = json!(c.shell.wait(limit(5.0), |x| x[at_choice..].iter().any(|x| x.title_text() == "marker")));
+    let records = c.shell.records();
+    let marker =
+        records[at_choice..].iter().position(|x| x.title_text() == "marker").map_or(records.len(), |p| at_choice + p);
+    r["between"] = json!(records[at_choice..marker].iter().map(record_json).collect::<Vec<_>>());
+    r["tip_then"] = last_tip(&records[..marker]);
+    r
+}
+
+/// A device and EQs whose names have "&": what a screen reader reads of the menu, and each item's key.
+fn names_with_ampersands(c: &mut Ctx) -> Value {
+    let state = json!({"key": "rb", "device": "R&B Headphones", "profiles": ["Bass & Treble", "R&B"], "active": 0,
+        "hotkey": "Ctrl+Alt+Space", "notify": true});
+    let before = c.records_now();
+    c.run.send(&format!("state {state}"));
+    c.shell.wait(limit(5.0), |x| x[before..].iter().any(|x| x.tip_text().contains("R&B Headphones")));
+    let Some(menu) = c.open_menu() else { return Value::Null };
+    let mut r = json!({"reader": screen_reader(menu), "items": menu_items(menu)});
+    r["closed"] = json!(c.close_menu(menu));
+    r
 }
 
 /// The tray made before anything sets the program's DPI awareness (S7_DPI=late), then Tauri and its window.
@@ -571,7 +648,9 @@ fn print_the_numbers() {
         "menu_dark_frame": m["menu_dark"]["frame"],
         "first_down_focus": m["menu_light"]["first_down_focus"],
         "choose_path": m["choose_path"],
+        "compare_path": m["compare_path"],
         "exit_path": m["exit_path"],
+        "bare_paths": [b["device_changed_while_open"]["path"], b["profile_gone_while_open"]["path"]],
     });
     println!("S7 numbers: {}", serde_json::to_string_pretty(&numbers).unwrap_or_default());
 }
@@ -598,13 +677,13 @@ fn the_icon_goes_in_with_version_4_its_tooltip_and_no_guid() {
 }
 
 #[test]
-fn the_tooltip_is_cut_at_127_units_never_inside_an_emoji() {
+fn the_tooltip_is_cut_at_127_units_never_inside_a_utf16_pair() {
     let m = r();
     let t = &m["long_tip"];
     let asked = m["long_tip_asked"].as_str().unwrap_or_default();
     assert!(asked.encode_utf16().count() > 127, "the test's tooltip is longer than Windows' room");
     assert!(t["tip_units"].as_u64().unwrap_or(999) <= 127, "{t}");
-    assert_eq!(t["tip_valid"], json!(true), "no half of an emoji's pair: {t}");
+    assert_eq!(t["tip_valid"], json!(true), "no half of the emoji's UTF-16 pair: {t}");
     assert!(asked.starts_with(t["tip"].as_str().unwrap_or("?")), "the start of the words, as asked: {t}");
 }
 
@@ -789,7 +868,8 @@ fn the_menus_frame_is_drawn_in_the_pages_line_colour_with_the_pages_room() {
         assert!(w > 20 && h > 20, "{mode}: a picture");
         // (the outer line all round, then the menu's colour)
         for (x, y) in [(w / 2, 0), (w / 2, h - 1), (0, h / 2), (w - 1, h / 2)] {
-            assert!(near(pixel(&rgba, w, x, y), line, 1), "{mode}: the border at {x},{y} is --line");
+            let got = pixel(&rgba, w, x, y);
+            assert!(near(got, line, 1), "{mode}: the border at {x},{y} is --line, not {got:?} ({w} x {h})");
         }
         assert!(near(pixel(&rgba, w, w / 2, 3), menu, 1), "{mode}: inside it, --menu");
     }
@@ -821,6 +901,54 @@ fn a_tray_started_before_the_taskbar_comes_in_when_the_taskbar_says_so() {
 }
 
 #[test]
+fn a_choice_sets_the_eq_of_the_device_its_menu_showed() {
+    let b = bare_run();
+    assert_eq!(b["menu_notes"], json!([]), "no step went wrong");
+    let r = &b["device_changed_while_open"];
+    assert_eq!(
+        r["state_reached_the_tray"],
+        json!(true),
+        "the other device reached the tray while the menu was open: {r}"
+    );
+    assert_eq!(r["menu_heading"], json!("Headphones (FiiO KA17)"), "the open menu keeps the device it showed: {r}");
+    let balloon = &r["balloon"];
+    assert_eq!(balloon["title"], json!("Headphones (FiiO KA17)"), "the balloon is the device the menu showed: {r}");
+    assert_eq!(balloon["info"], json!("EQ: Truthear GATe (HMS II.3)"), "with the EQ chosen in it: {r}");
+    let tip = &r["tip_then"];
+    assert_eq!(
+        tip["tip"],
+        json!("AutoEQ Studio\nSpeakers (Realtek)\nEQ: Speaker EQ A"),
+        "the device playing now keeps its EQ: {r}"
+    );
+    assert_eq!(tip["icon_colour"], json!("blue"), "{r}");
+}
+
+#[test]
+fn a_choice_of_a_profile_gone_since_the_menu_opened_changes_nothing() {
+    let b = bare_run();
+    let r = &b["profile_gone_while_open"];
+    assert_eq!(r["state_reached_the_tray"], json!(true), "the profile went while the menu was open: {r}");
+    assert!(r["chosen"].is_object() && r["marker_seen"] == json!(true), "the item was chosen: {r}");
+    assert_eq!(r["between"], json!([]), "no tooltip, icon or balloon from the choice: {r}");
+    let tip = &r["tip_then"];
+    assert_eq!(tip["tip"], json!("AutoEQ Studio\nSpeakers (Realtek)\nEQ: Speaker EQ A"), "{r}");
+    assert_eq!(tip["icon_colour"], json!("blue"), "{r}");
+}
+
+#[test]
+fn names_with_an_ampersand_are_read_as_drawn_and_keep_their_first_letter_as_key() {
+    let b = bare_run();
+    let r = &b["ampersands"];
+    let reader = &r["reader"];
+    let names = names_of(reader);
+    assert_eq!(names.get(2..6), Some(&["R&B Headphones", "Off", "Bass & Treble", "R&B"].map(String::from)[..]), "{r}");
+    let items = reader["items"].as_array().cloned().unwrap_or_default();
+    let keys: Vec<&str> = (2..6).map(|i| items.get(i).and_then(|x| x["shortcut"].as_str()).unwrap_or("?")).collect();
+    assert_eq!(keys, ["r", "o", "b", "r"], "each item's key is its first letter, not the one after an \"&\": {r}");
+    assert_eq!(r["closed"], json!(true));
+}
+
+#[test]
 fn the_tray_thread_and_the_window_draw_per_monitor_whatever_starts_first() {
     let m = r();
     let page = &m["window_round_1"]["page_ready"];
@@ -830,4 +958,58 @@ fn the_tray_thread_and_the_window_draw_per_monitor_whatever_starts_first() {
     println!("S7 late: {late}");
     assert_eq!(late["exit_code"], json!(0), "{late}");
     assert_eq!(late["added"]["per_monitor_v2"], json!(false), "the tray made first doesn't draw per monitor: {late}");
+}
+
+/// A menu as the checks read it from outside: after each Down, a reading of the item lit before, then one of none
+/// lit (the moment between one item's light going and the next one's coming: the runs' paths had -1 in them), then
+/// the new item. Enter chooses the item the menu has lit, whatever was read.
+struct ReadMenu {
+    stops: Vec<i64>,
+    at: Option<usize>,
+    readings: std::collections::VecDeque<i64>,
+    downs: usize,
+    chosen: Option<i64>,
+}
+
+impl ReadMenu {
+    fn lit_now(&self) -> i64 {
+        self.at.map_or(-1, |i| self.stops[i])
+    }
+
+    fn press(&mut self, vk: u16) {
+        if vk == VK_DOWN {
+            self.downs += 1;
+            let before = self.lit_now();
+            self.at = Some(self.at.map_or(0, |i| (i + 1) % self.stops.len()));
+            self.readings.extend([before, -1]);
+        } else if vk == VK_RETURN {
+            self.chosen = Some(self.lit_now());
+        }
+    }
+
+    fn read(&mut self) -> i64 {
+        self.readings.pop_front().unwrap_or_else(|| self.lit_now())
+    }
+}
+
+#[test]
+fn the_keys_walk_waits_for_the_next_item_to_light() {
+    // (where Down stops in the demo's menu: Open, the heading, Off, the two EQs, EQ off to compare, Exit)
+    let stops = [0, 2, 3, 4, 5, 7, 9];
+    for target in [5, 9] {
+        let menu = std::cell::RefCell::new(ReadMenu {
+            stops: stops.to_vec(),
+            at: None,
+            readings: Default::default(),
+            downs: 0,
+            chosen: None,
+        });
+        let path =
+            common::walk(target, Duration::from_secs(1), |vk| menu.borrow_mut().press(vk), || menu.borrow_mut().read());
+        let menu = menu.borrow();
+        let want: Vec<i64> = stops.iter().copied().take_while(|&s| s != target).chain([target]).collect();
+        assert_eq!(path, want, "one Down for each item, none skipped or counted twice");
+        assert_eq!(menu.chosen, Some(target), "Enter chose item {target}: {path:?}");
+        assert_eq!(menu.downs, want.len(), "no Down more than needed: {path:?}");
+    }
 }

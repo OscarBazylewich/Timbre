@@ -19,7 +19,7 @@ tray, keys or focus: every run was on a Windows desktop of its own, and the owne
 | Criterion (plan 3.3) | Answer | Shown by |
 |---|---|---|
 | winsys's tray: the icon, blue or grey | **Yes.** An icon made from pixels (CreateIconIndirect, 32-bit with alpha) at the small-icon size of the tray window's DPI: 20 px at 125 %. Blue with an EQ on, grey off to compare. 1.7.17's Qt hands Windows a 25 px icon at 125 % (measured), which the taskbar shows at its 20 px small-icon size (from memory): the new one is made at that size | the stand-in taskbar reads each icon back (tests\tray.rs, tests\qt.rs) |
-| The tooltip, 127 characters at most | **127 UTF-16 units** (NOTIFYICONDATAW's szTip holds 128 with its NUL); an emoji is 2. The new cut ends at a whole character (126 units when an emoji would be split); 1.7.17's (Qt's) cuts at 127 units and leaves half an emoji (measured: an older fault, below). The same for a balloon's title (63) and text (255) | tests\tray.rs, tests\qt.rs |
+| The tooltip, 127 characters at most | **127 UTF-16 units** (NOTIFYICONDATAW's szTip holds 128 with its NUL); an emoji of one code point is 2. The new cut ends at a code point's end, never inside a UTF-16 pair (126 units when such an emoji would be split); 1.7.17's (Qt's) cuts at 127 units and leaves half of it (measured: an older fault, below). An emoji of several code points (a flag, a family, a skin tone, a keycap) can still lose its end ("Not tried, and limits"). The same for a balloon's title (63) and text (255) | tests\tray.rs, tests\qt.rs, words.rs |
 | An owner-drawn menu in the demos' look: the bold default item, a readable heading, a tick at the right, the hotkey column | **Yes**, in light, dark and a contrast theme (pictures looked at; `S7_PICTURES` keeps them): Windows' own menu (its keys, its place, what a screen reader reads) with every item drawn by winsys: 32 px rows, the default semibold, the heading in 12 px secondary gray, the EQ in use and its tick in the accent's text colour, the hotkey at the right in 12 px gray, the row under the pointer or the keys filled with 6 px corners, the page's separators, the page's Poppins; the frame's border in the page's line colour, the rows 6 CSS px from the edges as in the page | the menu read back from outside (its items, MSAA), pictures taken inside the test build |
 | Balloons with the AppUserModelID | **Handed to Windows as 1.7.17 hands them** (the same flags, icon kind, time and icon size; measured call by call against Qt), with the program's AppUserModelID set before any window (read back). How Windows shows them (a notification, its header, its sound, how long) needs Explorer: the owner's look | tests\qt.rs; the look: look.ps1 |
 | Hotkeys on a hidden window | **Yes**: registered on the tray's hidden window (MOD_NOREPEAT); Windows' WM_HOTKEY reaches the app. A hotkey belongs to the whole Windows session, not to a desktop: a second desktop's copy is refused the same key (measured) | tests\tray.rs, tests\hotkeys.rs |
@@ -34,9 +34,9 @@ tray, keys or focus: every run was on a Windows desktop of its own, and the owne
   winsys will have them) starts first on a thread of its own; Tauri runs with no window; "Open AutoEQ Studio" or a
   click on the icon makes the main window (hidden until its page says ready); closing it hides it, and its web view
   is destroyed after S7_HIDE_MS (30 s in the app). The answers to the tray are 1.7.17's (app.py: an EQ chosen, off to
-  compare, the next EQ by the hotkey, each with its balloon), with a stand-in device (demo J's) in place of the
-  switcher. `--bare` is the same tray with no Tauri; `--look` is the owner's look. Commands come on stdin; every event
-  goes out as one JSON line.
+  compare, the next EQ by the hotkey, each with its balloon), with stand-in devices (demo J's first, each kept by its
+  key as the switcher's records are) in place of the switcher. `--bare` is the same tray with no Tauri; `--look` is
+  the owner's look. Commands come on stdin; every event goes out as one JSON line.
 - **Never on the owner's screen.** Every run starts on a Windows desktop of its own (CreateDesktop, never switched
   to), in a job object that ends it and its web view processes, after checking that Windows refuses input sent from
   that desktop (S1's way). The test build ends at once on the person's desktop (only `--look` may run there).
@@ -54,18 +54,23 @@ tray, keys or focus: every run was on a Windows desktop of its own, and the owne
   is from memory (ReactOS's shell code has this layout); what the app hands Windows is measured.
 - **The menu, read from outside**: its words, kinds and states as Windows keeps them (MN_GETHMENU,
   GetMenuItemInfoW), what a screen reader reads (MSAA through oleacc, as Narrator and NVDA read Windows' menus), and
-  the keys posted to its window (Down, Enter, Esc: the menu's own loop reads them). **Pictures** are taken inside the
+  the keys posted to its window (Down, Enter, Esc: the menu's own loop reads them). After each Down the checks wait
+  until another item is lit (tests\common's walk): a reading of none lit is the moment between two items, and taken
+  as a move it sent the next Down too early (the keys passed the target, or Enter chose another item: the
+  verifier's finding, shown by a stand-in menu in tests\tray.rs). **Pictures** are taken inside the
   test build: PrintWindow from another thread of the program makes the menu paint itself into a picture (WM_PRINT,
   the message Windows' menu animation uses: from memory); from another process the same call gave a black picture
-  on a desktop of its own (measured, with and without PW_RENDERFULLCONTENT).
+  on a desktop of its own (measured, with and without PW_RENDERFULLCONTENT). They are taken once the menu has faded
+  in (finding 19).
 - **1.7.17's own tray** (tests\qt.rs, python\qt_tray.py): in a copy of python-final (rust\tools\fixtures_common.py:
   stand-in folders, the registry guard, the copy to the Recycle Bin), Qt's QSystemTrayIcon is made as App.__init__
   makes it, and App's own update_tray_icon and tray_message run on it with a stand-in switcher, then a tooltip and a
   balloon longer than Windows' room. The test build then goes through the same steps next to the same stand-in
   taskbar, and the calls are compared. 1.7.17 itself is never started.
-- **Run**: `cargo test` in this folder (Rust 1.100.1; the project's .venv, git and PowerShell for tests\qt.rs): 41
-  tests in 7 binaries, 33 to 52 s once built, 21 to 36 s of it the tests (tests\tray.rs 10 to 17 s, tests\qt.rs 6 to
-  15 s, most of it the copy and Python's start); tests\tray.rs passed 3 runs in a row after its last change. `S7_SCRATCH=<folder>` puts the runs' folders there (default
+- **Run**: `cargo test` in this folder (Rust 1.100.1; the project's .venv, git and PowerShell for tests\qt.rs): 49
+  tests in 7 binaries, 20 s once built on a quiet PC (tests\tray.rs 9 to 10 s, tests\qt.rs 5 to 6 s, most of it the
+  copy and Python's start; tests\tray.rs took 24 s once while other agents built). After the verifier's findings
+  were fixed, tests\tray.rs passed 15 runs in a row. `S7_SCRATCH=<folder>` puts the runs' folders there (default
   `%TEMP%\aeq-s7-spike`, reused; about 6 MB of web view data each); `S7_PICTURES=<folder>` keeps the menu's pictures
   (`cargo test --test tray`). `cargo run --example write_icon` writes icons\icon.ico again from the drawing.
 
@@ -125,7 +130,8 @@ an EQ loaded; the Tauri trial's web view with its window open, 293 MB.
    "t", "e"…; measured).
 8. **A screen reader reads each owner-drawn item's words as handed to Windows** (MIIM_STRING with MFT_OWNERDRAW):
    "EQ off, to compare\tCtrl+Alt+Space" whole (the hotkey after a tab stays in the name), roles menu item and
-   separator, and the states default, checked and unavailable as set (measured through MSAA).
+   separator, and the states default, checked and unavailable as set (measured through MSAA); an "&" only when
+   doubled (finding 18).
 9. **The page's Poppins works in a native menu**: DirectWrite unpacks the page's .woff2 files itself
    (IDWriteFactory5::UnpackFontFile, Windows 10 1703 and later) into a font collection of the process: nothing
    installed. Direct2D draws in software (no graphics card: no driver cache, the same pictures every time).
@@ -153,7 +159,27 @@ an EQ loaded; the Tauri trial's web view with its window open, 293 MB.
     bytes stay (only Windows' paging decides those).
 16. **Older problems of 1.7.17 found** (reported, not changed): a device or profile name with an emoji at Windows'
     cut leaves half the emoji in the tooltip or a balloon (Qt cuts UTF-16 units: measured on all three fields); its
-    tray icon is a 25 px picture at 125 %, which the taskbar shows at 20 px (from memory), so a little soft.
+    tray icon is a 25 px picture at 125 %, which the taskbar shows at 20 px (from memory), so a little soft; a name
+    with "&" loses it in the tray menu (Qt takes it as the mark of the item's key: QAction("R&B") is drawn and read
+    "RB" with the B underlined, "Bass & Treble" read "Bass  Treble": the verifier's measurement in a copy).
+17. **The playing device can change while the menu is open, so a choice names its device and profile.** The state
+    reaches the tray thread inside the menu's loop (measured: the tooltip changed with the menu still open, still
+    showing the first device's items). A choice by its place in the list set the new device's EQ: a click on the
+    FiiO's "Truthear GATe (HMS II.3)" after "Speakers (Realtek)" started playing gave the balloon "Speakers
+    (Realtek)" / "EQ: Speaker EQ B", and with a profile gone the tooltip said "EQ off" under the blue icon
+    (measured before the fix: the verifier's finding). 1.7.17's build_menu ties each item to the device's key and
+    the profile's id, so its click sets the EQ shown; menu::Action::Choose now names both: the FiiO gets its EQ and
+    the balloon says the FiiO, the playing device keeps its own, and a choice whose profile went changes nothing
+    and says nothing (tests\tray.rs's bare run).
+18. **Windows takes a single "&" in an item's words as the mark of its key**, owner-drawn or not: a screen reader read
+    "R&B Headphones" as "RB Headphones" and "Bass & Treble" as "Bass  Treble", and Space became the key of "Bass &
+    Treble" (measured before the fix). reader_text doubles each "&": read as drawn, and each item's key is its first
+    letter again. The drawn words never had the problem (draw.rs draws item.text).
+19. **Windows fades a menu in as a layered window** (WS_EX_LAYERED, 120 to 170 ms after the right-click; Windows'
+    menu fade on: measured). A picture taken in that time usually matches the settled menu, but in 2 of 37 runs it
+    held pixels that no item drew (a band of the menu, and words from no window of the run, in place of its top and
+    frame), so the frame's check failed. The checks now take a picture only once the window is no longer layered
+    (then 15 runs of 15 passed). What the owner sees isn't affected: Windows' own fade.
 
 ## Rules for R16, R17 and G5
 
@@ -170,17 +196,23 @@ an EQ loaded; the Tauri trial's web view with its window open, 293 MB.
    NIM_SETVERSION 4. A refused NIM_ADD is not an error: the icon goes in at "TaskbarCreated"
    (RegisterWindowMessage), which also re-adds it whenever Explorer starts again. NIM_DELETE at quit (SH-ST-21).
 4. Sizes: the tray icon at `GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForWindow(tray window))`; the balloon icon the
-   256 px picture. Words: tooltip 127, balloon title 63, text 255 UTF-16 units, cut at a character's end
-   (words::cut).
+   256 px picture. Words: tooltip 127, balloon title 63, text 255 UTF-16 units, cut at a code point's end
+   (words::cut: never half of a UTF-16 pair; an emoji of several code points can still lose its end, "Not tried,
+   and limits").
 5. Balloons: NIM_MODIFY with NIF_INFO | NIF_SHOWTIP, NIIF_USER | NIIF_LARGE_ICON, uTimeout 4000 (1.7.17's; Windows
    decides the time itself since Vista: from memory). The words are 1.7.17's (SH-TR-03, 13 to 16, SH-HK-04, 05,
    SW-079 to 082); which ones show with notifications off stays as today (R26b).
 6. Clicks (version 4): NIN_SELECT and NIN_KEYSELECT show the window; WM_CONTEXTMENU opens the menu at the point in
    wParam (signed 16-bit x and y).
 7. The menu: built anew at each opening from studio's state (menu::items, words as 1.7.17's with "Add a profile"
-   without "…", the owner's chosen change). Items MFT_OWNERDRAW with their words as MIIM_STRING (the hotkey after a
-   tab), MFS_DEFAULT on Open, MFS_CHECKED on the EQ in use and on "EQ off, to compare" while off, MFS_DISABLED on the
-   heading and "No active device"; MENUINFO's background in --menu and MNS_NOCHECK. Before TrackPopupMenuEx
+   without "…", the owner's chosen change). Items MFT_OWNERDRAW with their words as MIIM_STRING (Item::reader_text:
+   the hotkey after a tab, each "&" doubled), MFS_DEFAULT on Open, MFS_CHECKED on the EQ in use and on "EQ off, to
+   compare" while off, MFS_DISABLED on the heading and "No active device"; MENUINFO's background in --menu and
+   MNS_NOCHECK. **A choice names the device and the profile the menu showed** (Action::Choose: the device's key and
+   the profile's id; "Add a profile" names its device): studio applies it to that device even when another one
+   plays by then, ignores it when that device or profile is gone (switcher's set_active; an EQ off to compare still
+   ends), and the balloon says that device (1.7.17's set_active_profile). "EQ off, to compare" acts on the device
+   playing at the click, as the on/off hotkey (1.7.17's). Before TrackPopupMenuEx
    (TPM_RETURNCMD | TPM_RIGHTBUTTON, right-aligned when SM_MENUDROPALIGNMENT says so): SetForegroundWindow on the
    tray's window, and WM_NULL posted after (Microsoft's TrackPopupMenu notes). The frame hook (frame.rs) only while
    the menu shows. The room: frame.rs and tray.rs measure Windows' own room at each paint and make it up to the
@@ -191,9 +223,11 @@ an EQ loaded; the Tauri trial's web view with its window open, 293 MB.
    of the two .woff2 files and OFL.txt (or the main session lets `rules` allow web\src\theme\fonts). Segoe UI when
    DirectWrite can't open them.
 9. Checks: the menu's model, words and cuts as unit tests (as here); the live tray against the stand-in taskbar on a
-   desktop of its own (tests\common: Desktop, Shell, Run), skipped with its reason where no desktop can be made. The
-   Python checks R17 ports (test_window_rules.py's tray checks, test_app.py's heading, test_onoff_hotkey.py's tray
-   item) keep their names; "the tray marks its EQ with a dot" becomes the tick (plan 6.2, I3 q17).
+   desktop of its own (tests\common: Desktop, Shell, Run, walk for the keys, faded_in before a picture), skipped
+   with its reason where no desktop can be made, with a state changed while the menu is open and names with "&"
+   (tests\tray.rs). The Python checks R17 ports (test_window_rules.py's tray checks, test_app.py's heading,
+   test_onoff_hotkey.py's tray item) keep their names; "the tray marks its EQ with a dot" becomes the tick (plan 6.2,
+   I3 q17).
 
 ### R16 (winsys part 1: the hotkeys and the rest)
 
@@ -224,7 +258,8 @@ an EQ loaded; the Tauri trial's web view with its window open, 293 MB.
    trim, a private working set under 5 MB (S7: 0.2 MB). The main session and the owner set the final numbers
    (plan 4.4) after G5 measures the real app.
 4. The e2e harness can put the stand-in taskbar (tests\common's Shell) on its test desktop: the tray's calls become
-   checkable, and clicks and menus can be sent the way Windows sends them.
+   checkable, and clicks and menus can be sent the way Windows sends them (keys one Down at a time, each waited out
+   as tests\common's walk does; a menu's picture only after its fade, finding 19).
 
 ## The owner's look (not run here)
 
@@ -269,6 +304,16 @@ are harmless; the main session can list and remove them with the owner's yes.
 - The main window's page is a small test page, not the app's: the window's 103 MB is WebView2's floor, not the
   app's (G5 measures the real page).
 - The real 30 s: the checks wait 1.5 s; the timer is the same code.
+- Emoji of several code points: words::cut keeps whole code points, not whole emoji. At the cut a flag can keep its
+  first regional letter alone, a family joined by U+200D its first person (with or without the joiner), a skin
+  tone or a keycap its base (measured: words.rs's tests). Whole ones need grapheme clusters (Unicode's UAX #29):
+  unicode-segmentation 1.14.0 comes into this spike's lock through Tauri, but plan 1.3 lists no such crate for
+  winsys: the main session's call. Rare: such an emoji must sit exactly at the 127th, 63rd or 255th unit.
+- Once, while other agents built (tests\tray.rs took 24 s, not 9), a menu's first item wasn't drawn within 10 s of
+  the right-click (the choice made in it still worked); not seen in the 27 runs after. Not explained: two guesses
+  were tried and ruled out (two menus opening at once on two desktops; a menu opened right after a choice, while
+  Windows fades the chosen item out: every menu drawn in 6 to 37 ms). The check's note now lists what the test
+  build said in that time.
 
 ## Changes the plan needs (for the main session)
 
@@ -287,7 +332,10 @@ are harmless; the main session can list and remove them with the owner's yes.
   while the guard is on". 4.1: the stand-in taskbar as e2e's tray model.
 - 6.2, I3 q20 and I7 q17: the balloons are 1.7.17's call for call; "4 s" is what the app asks, Windows decides
   (from memory).
-- 6.2, I3 q28: measured: 127 UTF-16 units, cut at a whole character.
+- 6.2, I3 q28: measured: 127 UTF-16 units, cut at a code point's end (never half of a UTF-16 pair). Whole emoji of
+  several code points only with grapheme clusters (1.3: a crate for winsys, if the main session wants it).
+- 3.9 for R26b: a tray choice names its device and profile (rule 7 for R17); studio applies it as switcher's
+  set_active(key, pid), to that device.
 - TS-A163 / TS-Q06: the proposed budget (rule 3 for G5).
 - 3.9: this file's rules for R16, R17, G5 and W1; and finding 7 (the keys stop on the heading) for W2's and X3's
   lists of differences from 1.7.17.
@@ -311,8 +359,8 @@ a real hotkey press (W1's test build, an owner check), the notification-area cho
   Poppins through DirectWrite; `src\frame.rs` the menu's frame; `src\theme.rs` the colours; `src\words.rs` the words
   and cuts; `src\icon.rs` the spike's icon; `src\hotkey.rs` test keys; `src\guard.rs` the desktop and name guards;
   `src\mem.rs` memory numbers; `src\png.rs` pictures; `src\main.rs` the test build.
-- `tests\common\mod.rs` the kit (desktop, job, stand-in taskbar, the menu read back, the watch); `tests\tray.rs` the
-  main, bare and late runs (18 tests); `tests\qt.rs` against 1.7.17's tray (5); `tests\hotkeys.rs` (1);
-  `tests\look.rs` (1); `tests\icon_file.rs` (1); `python\qt_tray.py` 1.7.17's tray on a copy.
+- `tests\common\mod.rs` the kit (desktop, job, stand-in taskbar, the menu read back, the key walk, the watch);
+  `tests\tray.rs` the main, bare and late runs (22 tests); `tests\qt.rs` against 1.7.17's tray (5);
+  `tests\hotkeys.rs` (1); `tests\look.rs` (1); `tests\icon_file.rs` (1); `python\qt_tray.py` 1.7.17's tray on a copy.
 - `look.ps1` the owner's look; `examples\write_icon.rs`; `icons\icon.ico`; `page\`; `Cargo.toml`, `Cargo.lock`,
   `build.rs`, `tauri.conf.json`, `capabilities\`, `rustfmt.toml`.

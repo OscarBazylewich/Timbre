@@ -3,35 +3,13 @@
 
 mod common;
 
-use common::{Desktop, Run, Shell, find_menu, limit, menu_gone, menu_items, menu_key, scratch, tray_message};
+use common::{Desktop, Run, Shell, find_menu, limit, menu_gone, menu_items, scratch, tray_message, walk_menu};
 use windows::Win32::UI::WindowsAndMessaging::WM_CONTEXTMENU;
-
-const VK_DOWN: u16 = 0x28;
-const VK_RETURN: u16 = 0x0D;
-
-fn hilited(menu: isize) -> Option<usize> {
-    menu_items(menu).iter().position(|i| i["state"].as_u64().unwrap_or(0) & 0x80 != 0)
-}
 
 /// Down until the item at `target` is lit, then Enter.
 fn choose(menu: isize, target: usize) {
-    for _ in 0..20 {
-        let before = hilited(menu);
-        menu_key(menu, VK_DOWN);
-        let mut now = before;
-        for _ in 0..200 {
-            now = hilited(menu);
-            if now != before {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        if now == Some(target) {
-            menu_key(menu, VK_RETURN);
-            return;
-        }
-    }
-    panic!("the keys never reached item {target}");
+    let path = walk_menu(menu, target);
+    assert_eq!(path.last(), Some(&(target as i64)), "the keys never reached item {target}: {path:?}");
 }
 
 #[test]

@@ -50,11 +50,11 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, GetClassNameW, GetForegroundWindow, GetIconInfo,
-    GetMenuItemCount, GetMenuItemInfoW, GetMenuItemRect, GetMessageW, GetWindowRect, GetWindowThreadProcessId, HICON,
-    HMENU, ICONINFO, IsWindowVisible, MENUITEMINFOW, MIIM_FTYPE, MIIM_ID, MIIM_STATE, MIIM_STRING, MSG, PostMessageW,
-    PostQuitMessage, RegisterClassExW, SendMessageW, TranslateMessage, WM_CLOSE, WM_COPYDATA, WM_KEYDOWN, WM_KEYUP,
-    WNDCLASSEXW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DispatchMessageW, EnumWindows, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow,
+    GetIconInfo, GetMenuItemCount, GetMenuItemInfoW, GetMenuItemRect, GetMessageW, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, HICON, HMENU, ICONINFO, IsWindowVisible, MENUITEMINFOW, MIIM_FTYPE, MIIM_ID, MIIM_STATE,
+    MIIM_STRING, MSG, PostMessageW, PostQuitMessage, RegisterClassExW, SendMessageW, TranslateMessage, WM_CLOSE,
+    WM_COPYDATA, WM_KEYDOWN, WM_KEYUP, WNDCLASSEXW, WS_EX_LAYERED, WS_POPUP,
 };
 use windows::core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR, w};
 
@@ -912,6 +912,71 @@ pub fn menu_key(menu_window: isize, vk: u16) {
     unsafe {
         let _ = PostMessageW(hwnd, WM_KEYDOWN, WPARAM(vk as usize), LPARAM(1));
         let _ = PostMessageW(hwnd, WM_KEYUP, WPARAM(vk as usize), LPARAM(1 | (0xC000_0000u32 as isize)));
+    }
+}
+
+pub const VK_DOWN: u16 = 0x28;
+pub const VK_RETURN: u16 = 0x0D;
+
+/// The place in a menu the keys are on now (Windows' MFS_HILITE on the item), -1 when none.
+pub fn lit(menu_window: isize) -> i64 {
+    menu_items(menu_window)
+        .iter()
+        .position(|i| i["state"].as_u64().unwrap_or(0) & 0x80 != 0)
+        .map(|p| p as i64)
+        .unwrap_or(-1)
+}
+
+/// Down until the item at `target` is lit, then Enter: the places lit after each Down. `press` sends a key, `lit`
+/// reads the place lit now (-1: none). Stops when an item doesn't light within `step` of a Down, or after 20.
+pub fn walk(target: i64, step: Duration, mut press: impl FnMut(u16), mut lit: impl FnMut() -> i64) -> Vec<i64> {
+    let mut path = Vec::new();
+    let mut at = lit();
+    for _ in 0..20 {
+        press(VK_DOWN);
+        let asked = Instant::now();
+        let moved = loop {
+            let now = lit();
+            // (none lit is the moment between the old item's light going and the new one's coming, not a move:
+            // counted as one, the next Down went too early and the keys passed the target, or Enter chose another)
+            if now >= 0 && now != at {
+                break Some(now);
+            }
+            if asked.elapsed() >= step {
+                break None;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        let Some(now) = moved else { break };
+        path.push(now);
+        at = now;
+        if now == target {
+            press(VK_RETURN);
+            break;
+        }
+    }
+    path
+}
+
+/// `walk` in a menu window of the test build: keys posted to it, its lit item read back from outside.
+pub fn walk_menu(menu_window: isize, target: usize) -> Vec<i64> {
+    walk(target as i64, limit(5.0), |vk| menu_key(menu_window, vk), || lit(menu_window))
+}
+
+/// Waits until a menu window has faded in: while Windows' menu fade runs, the window is layered (WS_EX_LAYERED: 120
+/// to 170 ms after the right-click, measured with the fade on), and a picture taken then once held pixels that no
+/// item of the menu drew. False when it is still layered after `within`.
+pub fn faded_in(menu_window: isize, within: Duration) -> bool {
+    let t = Instant::now();
+    loop {
+        let style = unsafe { GetWindowLongPtrW(HWND(menu_window as *mut c_void), GWL_EXSTYLE) };
+        if style & WS_EX_LAYERED.0 as isize == 0 {
+            return true;
+        }
+        if t.elapsed() >= within {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(5));
     }
 }
 

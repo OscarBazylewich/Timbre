@@ -151,12 +151,12 @@ fn a_balloon_asks_windows_what_1717s_did() {
 }
 
 #[test]
-fn long_words_are_cut_where_1717_cut_them_but_never_inside_an_emoji() {
+fn long_words_are_cut_where_1717_cut_them_but_never_inside_a_utf16_pair() {
     let b = both();
     let qt_tip = of(&b.qt, |r| r.tip_text().contains("Headphones with a long name")).expect("Qt's long tooltip");
     let rust_tip = of(&b.rust, |r| r.tip_text().contains("Headphones with a long name")).expect("the Rust one");
     assert!(qt_tip.tip.len() <= 127 && rust_tip.tip.len() <= 127);
-    assert!(String::from_utf16(&rust_tip.tip).is_ok(), "the Rust cut keeps whole characters");
+    assert!(String::from_utf16(&rust_tip.tip).is_ok(), "the Rust cut keeps whole code points");
     assert_eq!(&qt_tip.tip[..rust_tip.tip.len()], &rust_tip.tip[..], "the same words up to the cut");
     let qt_b =
         of(&b.qt, |r| r.flags & 0x10 != 0 && r.title_text().starts_with("A device's")).expect("Qt's long balloon");
