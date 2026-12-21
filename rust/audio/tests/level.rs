@@ -57,3 +57,28 @@ fn loudness_as_listen_measures_it() {
         &got,
     );
 }
+
+#[test]
+fn same_level_counts_only_the_filters_the_card_plays() {
+    let mut c = checks();
+    let eq = [pk(1000.0, 6.0, 1.0)];
+    let with_high = [pk(1000.0, 6.0, 1.0), pk(16000.0, 9.0, 1.0)];
+    // (each version's gain, Same level on and off)
+    let gains = |rate: f64, filters: &[EqFilter]| {
+        [true, false].map(|on| {
+            let mut eng = Engine::new(rate);
+            eng.set_level_match(on);
+            eng.set_versions(&[version("off", &[]), version("eq", filters)]);
+            eng.levels().into_iter().map(|l| l.db).collect::<Vec<f64>>()
+        })
+    };
+    let slow = (gains(32000.0, &eq), gains(32000.0, &with_high));
+    let fast = (gains(48000.0, &eq), gains(48000.0, &with_high));
+    c.check(
+        "level: Same level counts only the filters the card plays: one at or above 49 % of its rate (16 kHz on a card \
+         of 32 kHz) changes no version's gain, with Same level on or off, as it changes no sound (the owner, \
+         2026-12-21; 1.7.17 counted it); on a card of 48 kHz it counts",
+        slow.0 == slow.1 && fast.0[0] != fast.1[0] && fast.0[1] != fast.1[1],
+        &(slow, fast),
+    );
+}

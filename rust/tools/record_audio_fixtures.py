@@ -17,8 +17,11 @@ samples.
 - sections: sos_of (each filter's biquad at the card's rate, and the ones left out); sosfilt of a signal through
   them; scipy's Butterworth sections of the music and lfilter's pink-noise filter on a signal.
 - gains: the level-matching gains (Same level on and off) of sets of versions at both rates.
+- gains heard: the same, of the filters the card plays only (heard: the owner's decision of 2026-12-21, Same level
+  counts no filter at or above 49 % of the rate, which 1.7.17 counted), as 1.7.17's engine gives them for those.
 - scenarios: steps on one Engine (versions, the version chosen, Same level, the volume, the tone, the sound, Stop's
   fade and resets, blocks of many sizes) and what each render, gain, fading count and marker was.
+- scenarios heard: the scenarios with a filter the card doesn't play, again with the filters it plays only.
 The copy goes to the Recycle Bin at the end.
 """
 import contextlib
@@ -61,6 +64,12 @@ EQ_HIGH = [pk(21700, 6, 1)]  # (above 49 % of 44.1 kHz, below 49 % of 48 kHz: le
 
 SECTION_CASES = [BOOST, EQ_A, EQ_B, EQ_C, EQ_EDGES, EQ_HIGH, [pk(30000, 3, 1)], [pk(21609, 3, 1), pk(21608.99, 3, 1)],
                  [pk(20, 12, 0.3, "LSQ"), pk(20000, -12, 6, "HSQ"), pk(19000, 35, 10), pk(40, -36, 0.1)]]
+
+
+def heard(filters, sr):
+    """The filters the card plays at this rate (sos_of leaves out one at or above 49 % of it): what Same level counts
+    in the new app."""
+    return [f for f in filters if not (f.get("freq") and f["freq"] >= sr * 0.49)]
 
 
 def random_eqs(rnd, count):
@@ -330,18 +339,23 @@ def record_filters(audio):
     return {"sections": sections, "sosfilt": runs, "butter": butter, "pink filter": pink, "band filter": band}
 
 
-def record_gains(audio, rnd):
+def gain_sets(rnd):
     sets = [versions(("off", []), ("sel", BOOST)), versions(("sel", BOOST)), versions(("off", [])),
             versions(("off", []), ("a", EQ_A), ("b", EQ_B), ("c", EQ_C)), versions(("e", EQ_EDGES), ("hi", EQ_HIGH)),
             [["off", []]] + [[f"r{i}", eq] for i, eq in enumerate(random_eqs(rnd, 6))]]
     sets += [[["off", []], ["r", eq]] for eq in random_eqs(rnd, 20)]
+    return sets
+
+
+def record_gains(audio, sets, keep=lambda fl, sr: fl):
+    """Each set's gains at both rates, Same level on and off, of the filters keep() gives (all of them, or heard)."""
     out = []
     for vs in sets:
         for sr in (RATE, RATE_ALSO):
             for lm in (True, False):
                 eng = audio.Engine(sr)
                 eng.set_level_match(lm)
-                eng.set_versions([(k, k, fl) for k, fl in vs])
+                eng.set_versions([(k, k, keep(fl, sr)) for k, fl in vs])
                 out.append({"versions": vs, "rate": sr, "level_match": lm,
                             "gains": [[s["key"], exact(s["gain_db"])] for s in eng.slots]})
     return out
@@ -351,13 +365,19 @@ def record(app):
     from ui import audio
     from_copy(app, audio)
     rnd = random.Random(2026)
-    found = {"sounds": record_sounds(audio), **record_filters(audio), "gains": record_gains(audio, rnd),
-             "fixed step": FIXED_STEP, "bands": [exact(fc) for fc in BANDS], "band q": exact(BAND_Q)}
-    found["scenarios"] = []
+    found = {"sounds": record_sounds(audio), **record_filters(audio)}
+    sets = gain_sets(rnd)
+    found.update({"gains": record_gains(audio, sets), "gains heard": record_gains(audio, sets, heard),
+                  "fixed step": FIXED_STEP, "bands": [exact(fc) for fc in BANDS], "band q": exact(BAND_Q)})
+    found["scenarios"], found["scenarios heard"] = [], []
     for name, sc in scenarios(rnd).items():
         sounds = made_sounds(audio, sc["rate"])
         found["scenarios"].append({"name": name, "rate": sc["rate"], "steps": sc["steps"],
                                    "said": run(audio, sounds, sc["steps"], sc["rate"])})
+        steps = [["versions", [[k, heard(fl, sc["rate"])] for k, fl in s[1]]] if s[0] == "versions" else s
+                 for s in sc["steps"]]
+        if steps != sc["steps"]:
+            found["scenarios heard"].append({"name": name, "said": run(audio, sounds, steps, sc["rate"])})
     if "sounddevice" in sys.modules:
         raise SystemExit("the sound library was loaded (a sound card could have been opened): nothing recorded")
     return found

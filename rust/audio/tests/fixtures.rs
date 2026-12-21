@@ -3,7 +3,9 @@
 //! the ones left out, the filters run as SciPy runs them, the level-matching gains, the test sounds, and scenarios of
 //! steps on one engine with every block's level, every band, gain, fade and marker. Where the sound is the same
 //! (the tone, the sweep, and the music and noises made with the fixed numbers), levels agree within 0.0001 dB; the
-//! sounds made with random numbers (NumPy's there, others here) are alike in level and spectrum.
+//! sounds made with random numbers (NumPy's there, others here) are alike in level and spectrum. Same level counts
+//! only the filters the card plays (the owner, 2026-12-21): where a version has one it doesn't play (at or above 49 %
+//! of the rate), the gains are 1.7.17's for the filters it plays ("gains heard", "scenarios heard").
 
 mod common;
 
@@ -146,12 +148,14 @@ fn every_scenario_plays_as_1_7_17_s_engine() {
         let rate = number(field(sc, "rate"));
         let steps = list(field(sc, "steps"));
         let got = run(rate, steps);
-        let want = recorded(steps, list(field(sc, "said")));
+        let heard = list(part("scenarios heard")).iter().find(|h| text(field(h, "name")) == name);
+        let want = recorded(steps, list(field(heard.unwrap_or(sc), "said")));
         let wrong = first_difference(&got, &want);
+        let of = if heard.is_some() { " for the filters the card plays (the owner, 2026-12-21)" } else { "" };
         c.check(
             &format!(
                 "audio: {name}: every block's level and band, every gain, fade and marker as 1.7.17's engine gives \
-                 them (within 0.0001 dB)"
+                 them{of} (within 0.0001 dB)"
             ),
             wrong.is_none(),
             &wrong,
@@ -411,10 +415,16 @@ fn the_filters_run_as_scipy_runs_them() {
     );
 }
 
+/// Whether a version of the case has a filter the card doesn't play: at or above 49 % of its rate.
+fn unheard(case: &Value) -> bool {
+    let rate = number(field(case, "rate"));
+    versions(field(case, "versions")).iter().any(|v| v.filters.iter().any(|f| f.enabled && f.freq >= rate * 0.49))
+}
+
 #[test]
 fn the_level_matching_gains_are_1_7_17_s() {
     let mut c = checks();
-    let wrong: Vec<String> = list(part("gains"))
+    let wrong: Vec<String> = list(part("gains heard"))
         .iter()
         .filter_map(|case| {
             let mut eng = Engine::new(number(field(case, "rate")));
@@ -434,8 +444,21 @@ fn the_level_matching_gains_are_1_7_17_s() {
         })
         .collect();
     c.check(
-        "audio: each version's level (the gain it plays at) is 1.7.17's, with Same level on and off, at 48 and 44.1 kHz",
+        "audio: each version's level (the gain it plays at) is 1.7.17's, with Same level on and off, at 48 and 44.1 \
+         kHz, of the filters the card plays (the owner, 2026-12-21)",
         wrong.is_empty(),
         &wrong,
+    );
+    // (the recordings of all the filters and of those heard differ where a filter isn't heard, and only there)
+    let differ: Vec<(bool, bool)> = list(part("gains"))
+        .iter()
+        .zip(list(part("gains heard")))
+        .map(|(all, heard)| (field(all, "gains") != field(heard, "gains"), unheard(all)))
+        .collect();
+    c.check(
+        "audio: 1.7.17 counted a filter the card doesn't play in each version's level; only such a version's level \
+         differs from 1.7.17's",
+        differ.len() == list(part("gains")).len() && differ.iter().all(|(d, u)| d == u) && differ.iter().any(|d| d.0),
+        &differ,
     );
 }
