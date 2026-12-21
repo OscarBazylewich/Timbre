@@ -10,6 +10,7 @@
 //! - `curves`: the curve rows and tools: add, select, rename, remove, Undo and Redo, Smooth, Draw, Erase, Clear.
 //! - `save`: the points and the file text, the files to save, a target added back, and 3 Save's words.
 
+pub mod auto;
 pub mod core_axes;
 pub mod curves;
 pub mod labels;
