@@ -231,6 +231,7 @@ fn sample_task(top: usize, fight: f64) -> Task {
         q_max: 5.0,
         shelves: Shelves { low: false, high: false, low_freq: [20.0, 400.0], high_freq: [1000.0, 16000.0] },
         fight,
+        seed: 0,
     }
 }
 

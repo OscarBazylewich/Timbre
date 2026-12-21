@@ -3,7 +3,8 @@
 //! within the filters' range (at most 16 kHz); the 2 largest places at least half an octave apart are tried, each
 //! starting with the error's size there as its gain and the error's width as its Q; then every filter is fitted
 //! again (bounded least squares, 600 steps at most) and the better of the places kept. Shelves start at 105 Hz and
-//! 10 kHz, 0 dB, Q 0.7. Each count of the task is a result.
+//! 10 kHz, 0 dB, Q 0.7. Each count of the task is a result. That is 1.7.17's method (`Method::Scipy`); the app's
+//! (`Method::Best`) grows the same way with more starts and moves: best.rs.
 //!
 //! The run around a task follows it through a `Watch`: it can end the task before a count (another task reached the
 //! target with fewer filters), after a kept count (it sounds the same as the target, or more filters stopped
@@ -24,18 +25,22 @@ use crate::params::{bounds, params_to_filters};
 use crate::response::Kind;
 use crate::task::Task;
 
-/// The places tried for each new filter, the app's method's.
+/// The places tried for each new filter, 1.7.17's method's.
 pub const GROW_TRIES: usize = 2;
 /// The most residuals of one fit (it starts close: the filters before are fitted already).
 pub const GROW_NFEV: usize = 600;
 /// The new filter's place is at most this high (Hz).
-const PLACE_TOP: f64 = 16000.0;
+pub(crate) const PLACE_TOP: f64 = 16000.0;
 
 /// How a task's fits are worked out.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Method {
-    /// The Python app's method, ported: its EQs (the main session's T5).
+    /// The app's method (best.rs): the fit-method study's winner, U-p4g2-1e4-all-r2 (the owner's decision of
+    /// 2026-12-21; reports\fit-methods-2026-12-20\README.md). Its EQs are the study harness's, but those its rounding
+    /// finish left with near twins that the saving merges (best.rs).
     #[default]
+    Best,
+    /// The Python app 1.7.17's method, ported: its EQs (the main session's T5), kept to compare with.
     Scipy,
     /// The trial's faster method (rust-fit): derivatives from the filters' formula, each fit stopped at a relative
     /// change of 1e-4, 4 places tried; other EQs. On the bench's 4,608 peaking EQs (measured 2026-12-20 on 8 threads):
@@ -46,17 +51,17 @@ pub enum Method {
 }
 
 impl Method {
-    fn tries(self) -> usize {
+    pub(crate) fn tries(self) -> usize {
         match self {
             Method::Scipy => GROW_TRIES,
-            Method::Fast => 4,
+            Method::Fast | Method::Best => 4,
         }
     }
 
-    fn tol(self) -> f64 {
+    pub(crate) fn tol(self) -> f64 {
         match self {
             Method::Scipy => 1e-8,
-            Method::Fast => 1e-4,
+            Method::Fast | Method::Best => 1e-4,
         }
     }
 }
@@ -126,6 +131,9 @@ fn grow_counted(
     watch: &mut dyn Watch,
     fitted: &mut usize,
 ) -> Result<ByCount, FitError> {
+    if method == Method::Best {
+        return crate::best::grow(data, task, watch, fitted, &mut Vec::new());
+    }
     let mut out = ByCount::new();
     let Some(&top) = task.counts.iter().max() else { return Ok(out) };
     let mut growing = Growing::new(data, task, method);
@@ -174,7 +182,7 @@ pub(crate) struct Count {
     pub scale: Vec<f64>,
 }
 
-/// A task as it grows: what each of its fits starts from.
+/// A task as it grows by 1.7.17's method or the fast one: what each of its fits starts from.
 pub(crate) struct Growing<'a> {
     data: &'a FitData,
     task: &'a Task,
@@ -243,7 +251,8 @@ impl<'a> Growing<'a> {
     /// One fit of the count from x0 (GROW_NFEV residuals at most), `stop` read before every least-squares step.
     pub(crate) fn fit(&self, count: &Count, x0: &[f64], stop: &dyn Fn() -> bool) -> Result<Solution, Halt> {
         let mut fitter: Box<dyn Fitter> = match self.method {
-            Method::Scipy => Box::new(Model::new(self.data, &count.kinds, self.task.fight)),
+            // (the app's method never grows here: best.rs)
+            Method::Scipy | Method::Best => Box::new(Model::new(self.data, &count.kinds, self.task.fight)),
             Method::Fast => Box::new(FastModel::new(self.data, count.n, self.task.fight)),
         };
         least_squares(&mut *fitter, x0, &count.lb, &count.ub, &count.scale, GROW_NFEV, self.method.tol(), stop)
@@ -260,7 +269,7 @@ impl<'a> Growing<'a> {
 
 /// Where a new filter may start: the scored range's frequencies within Filters from–to and at most 16 kHz; all of
 /// them when none is.
-fn start_range(fb: &[f64], task: &Task) -> Vec<bool> {
+pub(crate) fn start_range(fb: &[f64], task: &Task) -> Vec<bool> {
     let within: Vec<bool> = fb.iter().map(|&f| f >= task.freq_low && f <= task.freq_high.min(PLACE_TOP)).collect();
     if within.contains(&true) { within } else { vec![true; fb.len()] }
 }
@@ -268,7 +277,7 @@ fn start_range(fb: &[f64], task: &Task) -> Vec<bool> {
 /// For each frequency of the scored range, the frequencies within a sixth of an octave of it, and 1 / their number
 /// (engines._third_octave: each row of the matrix that averages over a third of an octave). The frequencies rise, so
 /// each row's are the ones next to it.
-fn third_octave(fb: &[f64]) -> Vec<(Range<usize>, f64)> {
+pub(crate) fn third_octave(fb: &[f64]) -> Vec<(Range<usize>, f64)> {
     let near = |i: usize, j: usize| (fb[j] / fb[i]).log2().abs() <= 1.0 / 6.0;
     (0..fb.len())
         .map(|i| {
@@ -285,13 +294,13 @@ fn third_octave(fb: &[f64]) -> Vec<(Range<usize>, f64)> {
 }
 
 /// The error averaged over a third of an octave around each frequency (third_octave's matrix times the error).
-fn smoothed(windows: &[(Range<usize>, f64)], err: &[f64]) -> Vec<f64> {
+pub(crate) fn smoothed(windows: &[(Range<usize>, f64)], err: &[f64]) -> Vec<f64> {
     windows.iter().map(|(range, w)| err[range.clone()].iter().fold(0.0, |s, e| s + w * e)).collect()
 }
 
 /// Where the new filter is tried: the frequencies where the smoothed error is largest within the filters' range,
 /// each more than half an octave from the ones before, at most `tries` of them.
-fn places(fb: &[f64], sm: &[f64], within: &[bool], tries: usize) -> Vec<usize> {
+pub(crate) fn places(fb: &[f64], sm: &[f64], within: &[bool], tries: usize) -> Vec<usize> {
     let size = |i: usize| if within[i] { sm[i].abs() } else { 0.0 };
     let mut order: Vec<usize> = (0..fb.len()).collect();
     order.sort_by(|&a, &b| size(b).partial_cmp(&size(a)).unwrap_or(std::cmp::Ordering::Equal));
@@ -310,7 +319,7 @@ fn places(fb: &[f64], sm: &[f64], within: &[bool], tries: usize) -> Vec<usize> {
 /// The new filter at the frequency fb[i] (its parameters: log10 Hz, dB, ln Q): the smoothed error's size there as
 /// its gain (turned round), and as wide as the error stays above half of it on that side of 0 dB (at least a fifth
 /// of an octave), within the task's limits.
-fn new_filter(fb: &[f64], sm: &[f64], i: usize, task: &Task) -> (f64, f64, f64) {
+pub(crate) fn new_filter(fb: &[f64], sm: &[f64], i: usize, task: &Task) -> (f64, f64, f64) {
     let half = |j: usize| sm[j].abs() > sm[i].abs() / 2.0 && sign(sm[j]) == sign(sm[i]);
     let (mut a, mut c) = (i, i);
     while a > 0 && half(a - 1) {
@@ -370,6 +379,7 @@ mod tests {
                 high_freq: [1000.0, 16000.0],
             },
             fight: 0.01,
+            seed: 0,
         }
     }
 

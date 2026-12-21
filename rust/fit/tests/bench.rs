@@ -79,6 +79,7 @@ fn task(t: &Value, top: usize) -> Task {
             high_freq: pair(get(shelves, "high_freq")),
         },
         fight: num("fight"),
+        seed: 0,
     }
 }
 

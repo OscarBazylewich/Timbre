@@ -74,13 +74,7 @@ pub fn params_to_filters(kinds: &[Kind], x: &[f64], lb: Option<&[f64]>, ub: Opti
     for r in raw {
         if let Some(m) = merged.last_mut() {
             let sum = m.gain + r.gain;
-            if r.kind == Kind::Peak
-                && m.kind == Kind::Peak
-                && (r.fc / m.fc).log2().abs() < 0.02
-                && (r.q / m.q).ln().abs() < 0.05
-                && r.lo.max(m.lo) <= sum
-                && sum <= r.hi.min(m.hi)
-            {
+            if twins((m.kind, m.fc, m.q), (r.kind, r.fc, r.q)) && r.lo.max(m.lo) <= sum && sum <= r.hi.min(m.hi) {
                 m.gain = sum;
                 (m.lo, m.hi) = (r.lo.max(m.lo), r.hi.min(m.hi));
                 continue;
@@ -94,6 +88,48 @@ pub fn params_to_filters(kinds: &[Kind], x: &[f64], lb: Option<&[f64]>, ub: Opti
             let gain = py::round_places(m.gain, 1);
             (gain.abs() >= 0.1)
                 .then(|| Filter::new(m.kind.code(), m.fc.round_ties_even(), gain, py::round_places(m.q, 2)))
+        })
+        .collect()
+}
+
+/// Two filters next to each other by frequency, (type, Hz, Q) each, that the saving makes one: both peaking, within
+/// 0.02 octave and 5 % in Q.
+fn twins(a: (Kind, f64, f64), b: (Kind, f64, f64)) -> bool {
+    a.0 == Kind::Peak && b.0 == Kind::Peak && (b.1 / a.1).log2().abs() < 0.02 && (b.2 / a.2).ln().abs() < 0.05
+}
+
+/// Two saved filters that `merge_twins` would make one: near twins whose gains together stay within the task's
+/// limits.
+pub(crate) fn mergeable(a: &Filter, b: &Filter, task: &Task) -> bool {
+    let kind = |f: &Filter| Kind::of(&f.kind).unwrap_or(Kind::Peak);
+    let (lo, hi) = if a.freq <= b.freq { (a, b) } else { (b, a) };
+    let sum = lo.gain + hi.gain;
+    twins((kind(lo), lo.freq, lo.q), (kind(hi), hi.freq, hi.q)) && task.gain_min <= sum && sum <= task.gain_max
+}
+
+/// Saved filters (by frequency, on the saving's steps) with their near twins made one again as `params_to_filters`
+/// makes them, within the task's gain limits: the gains added and rounded to 0.1 dB, a filter under 0.1 dB left out.
+/// The others are kept as they are.
+pub(crate) fn merge_twins(filters: Vec<Filter>, task: &Task) -> Vec<Filter> {
+    let kind = |f: &Filter| Kind::of(&f.kind).unwrap_or(Kind::Peak);
+    let mut out: Vec<(Filter, bool)> = Vec::new();
+    for f in filters {
+        if let Some((m, merged)) = out.last_mut() {
+            let sum = m.gain + f.gain;
+            if twins((kind(m), m.freq, m.q), (kind(&f), f.freq, f.q)) && task.gain_min <= sum && sum <= task.gain_max {
+                m.gain = sum;
+                *merged = true;
+                continue;
+            }
+        }
+        out.push((f, false));
+    }
+    out.into_iter()
+        .filter_map(|(mut f, merged)| {
+            if merged {
+                f.gain = py::round_places(f.gain, 1);
+            }
+            (f.gain.abs() >= 0.1).then_some(f)
         })
         .collect()
 }

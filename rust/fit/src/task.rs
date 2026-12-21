@@ -29,6 +29,9 @@ pub struct Task {
     pub shelves: Shelves,
     /// The penalty for filters that fight (boost on top of cut).
     pub fight: f64,
+    /// Where the random moves of the app's method (`Method::Best`) start: a run's tasks are numbered by their place in
+    /// its list, so a run repeats exactly.
+    pub seed: u64,
 }
 
 /// The penalties for filters that fight that a run tries (best_fit.fight_penalty: a list, or one number in older
@@ -99,6 +102,7 @@ pub fn tasks(bf: &Value) -> Vec<Task> {
                     q_max,
                     shelves: shelves.clone(),
                     fight,
+                    seed: out.len() as u64,
                 });
             }
         }

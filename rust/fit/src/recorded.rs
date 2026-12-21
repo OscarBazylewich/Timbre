@@ -130,6 +130,7 @@ fn cases() -> Vec<Case> {
                     high_freq: pair(get(sh, "high_freq")),
                 },
                 fight: number(t, "fight"),
+                seed: 0,
             };
             let fits = list(get(c, "fits"))
                 .iter()

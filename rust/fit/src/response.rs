@@ -120,7 +120,12 @@ impl Response {
 
     /// Its dB at phi(f, fs).
     pub(crate) fn db(&self, phi: f64) -> f64 {
-        10.0 * ((self.n0 + (self.n1 * phi - self.n2) * phi) / (self.m0 + (self.m1 * phi - self.m2) * phi)).log10()
+        10.0 * self.ratio(phi).log10()
+    }
+
+    /// Its power ratio at phi(f, fs), what `db` takes the logarithm of.
+    pub(crate) fn ratio(&self, phi: f64) -> f64 {
+        (self.n0 + (self.n1 * phi - self.n2) * phi) / (self.m0 + (self.m1 * phi - self.m2) * phi)
     }
 }
 

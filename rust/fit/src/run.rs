@@ -195,7 +195,7 @@ pub struct Run {
 }
 
 /// One run of Best fit with these Make an EQ settings (as with_auto leaves them, with the automatic values put in)
-/// on these curves, its fits on `threads` threads by `method` (the app's: Method::Scipy). `progress` is told how the
+/// on these curves, its fits on `threads` threads by `method` (the app's: Method::Best). `progress` is told how the
 /// run goes (from the fits' threads too); `stop` set ends it within a least-squares step: Err(Canceled).
 pub fn run(
     cfg: &Value,
@@ -205,6 +205,20 @@ pub fn run(
     stop: &AtomicBool,
     progress: &(dyn Fn(&Progress) + Sync),
 ) -> Result<Run, RunError> {
+    run_numbered(cfg, curves, method, threads, stop, progress, 0)
+}
+
+/// `run` with the run's number in its tasks' seeds (task t's: number × 2³² + t): the fit-method study's harness
+/// numbered its runs so, and the checks against its files make them again. The app's runs are number 0.
+pub(crate) fn run_numbered(
+    cfg: &Value,
+    curves: RunCurves,
+    method: Method,
+    threads: usize,
+    stop: &AtomicBool,
+    progress: &(dyn Fn(&Progress) + Sync),
+    number: u64,
+) -> Result<Run, RunError> {
     check_run(cfg, curves.f).map_err(RunError::Refused)?;
     let bf = section(cfg, "best_fit");
     let mut results = if layouts::is_fixed(bf.get("layout").and_then(Value::as_str).unwrap_or("")) {
@@ -213,7 +227,7 @@ pub fn run(
         // (Best fit's settings kept within a device's limits: an EQ app with a set number of filters and ranges)
         let mut device = cfg.clone();
         py::set_path(&mut device, "best_fit", layouts::device_settings(bf));
-        crate::run_grow::grown(&device, curves, method, threads, stop, progress)?
+        crate::run_grow::grown(&device, curves, method, threads, stop, progress, number)?
     };
     put_in_order(&mut results);
     if results.is_empty() {
