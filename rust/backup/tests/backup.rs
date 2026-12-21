@@ -4,10 +4,11 @@
 //! backup's odd names never written outside its parts, and a file that isn't a backup, or one from a newer AutoEQ
 //! Studio, said plainly. Backups made by hand or by another program: nothing written before every file is read and
 //! checked, and its place on this PC (no restore half done: a drive that isn't there, a read-only file there, one
-//! another program holds open, a folder you may not add to), a zip bomb refused by its size, names that are a file and
-//! a folder refused, names Windows refuses or changes left out (its device names, < > " | ? *, names longer than it
-//! takes), a profile's file must be an EQ file as one imported in Profiles. And a backup made and one restored through
-//! a power cut: each file whole, no temporary file left. (Very deep names: deep_names.rs, a program of its own.)
+//! another program holds open, a folder you may not add to, a folder link whose folder is gone), a zip bomb refused by
+//! its size, names that are a file and a folder refused, names Windows refuses or changes left out (its device names,
+//! < > " | ? *, names longer than it takes), a profile's file must be an EQ file as one imported in Profiles. And a
+//! backup made and one restored through a power cut: each file whole, no temporary file left. (Very deep names:
+//! deep_names.rs, a program of its own.)
 //!
 //! Each test has its own place (the app's folders in a folder of the test's own, as the Python tests pointed them
 //! there); test_backup.py's three tests ran as a chain on one place, and run so here, in one test.
@@ -22,7 +23,7 @@ use std::path::PathBuf;
 use backup::restore::{DAMAGED, NOT_A_BACKUP, restorable};
 use backup::{Error, MAX_FILE};
 use base::files;
-use common::{Place, a_drive_that_isnt_there, may_not_add_to, names, put, tree, zip_of};
+use common::{Place, a_drive_that_isnt_there, junction, may_not_add_to, names, put, tree, zip_of};
 use testkit::{checks, saved_under_cut, session};
 
 const MANIFEST: &[u8] = br#"{"app": "AutoEQ Studio", "format": 1}"#;
@@ -237,6 +238,54 @@ fn a_file_and_a_folder_of_one_name_to_windows() {
             && unchanged,
         &(&said[2..], unchanged),
     );
+}
+
+#[test]
+fn a_folder_link_whose_folder_is_gone() {
+    let mut c = checks();
+    // (a folder link (a junction) left where Targets and Measurements go, its folder deleted or on a drive taken away:
+    // no folder can be made in its place, and the restore wrote the copy kept before it and settings.json, then
+    // stopped)
+    let clock = testkit::clock_at(2026, 12, 19, 12, 0, 0);
+    let p = Place::new("a link whose folder is gone");
+    files::make_folder(&p.prof).unwrap();
+    let settings = put(&p.top, "data/settings.json", br#"{"before": 1}"#, None);
+    let gone = p.path("gone");
+    files::make_folder(&gone).unwrap();
+    let links = [p.path("Targets"), p.path("Measurements")];
+    let made = links.iter().all(|link| junction(&gone, link));
+    files::remove_tree(&gone).unwrap();
+    let zips = session().folder("a link whose folder is gone, the backups");
+    let good: Members = vec![("backup.json", MANIFEST), ("data/settings.json", br#"{"x": 1}"#)];
+    let cases: [(&str, Members); 2] = [
+        ("its folder", vec![("inputs/target/A.txt", b"20 1\n")]),
+        ("a folder in it", vec![("inputs/measurement/M/L.txt", b"20 2\n")]),
+    ];
+    let said: Vec<String> = cases
+        .iter()
+        .map(|(name, members)| {
+            let z = zip_of(&zips.join(format!("{name}.zip")), &[good.clone(), members.clone()].concat(), false);
+            words(backup::restore(&z, &p.yours(true), None, &*clock))
+        })
+        .collect();
+    let dangling = |link: &PathBuf| !link.exists() && std::fs::symlink_metadata(link).is_ok();
+    let unchanged = files::read(&settings).ok().as_deref() == Some(r#"{"before": 1}"#)
+        && !p.path("data/backups").exists()
+        && links.iter().all(dangling);
+    for link in &links {
+        files::remove_tree(link).expect("the link only");
+    }
+    let exists = |q: PathBuf| format!("[WinError 183] Cannot create a file when that file already exists: {}", repr(q));
+    c.check(
+        "backup: a backup whose folder goes where a folder link (a junction) stands whose folder is gone is refused \
+         before anything is written, in the words its write gave (1.7.17 wrote the files before it, then stopped)",
+        made && said == [exists(p.path("Targets")), exists(p.path("Measurements/M"))] && unchanged,
+        &(made, &said, unchanged),
+    );
+}
+
+fn repr(q: PathBuf) -> String {
+    base::words::repr(&q.to_string_lossy())
 }
 
 #[test]
