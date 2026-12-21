@@ -4,13 +4,16 @@
 //! (each boost limit × Q limit × penalty, peaking filters only) and 3 with shelves, each grown from 1 to 16 filters
 //! with no early stop. Each EQ is scored by the app's rule (RMS error over the fit range, dB) and set against
 //! Python's EQ of the same task and count: a fit is a search, so its EQs are compared by their error, not value by
-//! value (plan.md 6.2, I6 q7: at least 95 % within 0.01 dB of Python's error and none worse by more than 0.05 dB).
+//! value. The rule is the owner's measured one (2026-12-20, plan.md 6.2, I6 q7): at least 95 % within 0.01 dB of
+//! Python's error, at most 2 % worse by more than 0.05 dB, none worse by more than 0.3 dB, the mean difference within
+//! 0.002 dB, every count made. The plan's first rule ("none worse by more than 0.05 dB") can't be kept by any copy,
+//! Python's own included.
 //!
 //! Python's own EQs move as much from one PC to another (measured 2026-12-20: the bench run again in Python on a copy of
 //! python-final with the math-library kernels of other PCs, OpenBLAS's Haswell and Sandybridge, against the recording,
 //! made with this PC's): 96.3 % and 95.5 % within 0.01 dB, 43 and 36 EQs worse by more than 0.05 dB (worst +0.27 and
-//! +0.16 dB), 37 and 47 better. Rust's: 95.7 %, 50 worse (worst +0.25), 30 better. So no port keeps the rule's
-//! "none worse"; most of the spread is problem 2's, in Python's runs too. Rust's one difference of its own is the first
+//! +0.16 dB), 37 and 47 better. Rust's: 95.7 %, 50 worse (worst +0.25), 30 better. Most of the spread is problem 2's,
+//! in Python's runs too. Rust's one difference of its own is the first
 //! fit of a task with shelves (model.rs says why): problem 6's task 38 at 1 to 4 filters.
 //!
 //! The whole bench (4,992 EQs, about 5 minutes on 8 threads) is a slow test; 3 of its problems, 6 tasks to 6 filters,
@@ -27,10 +30,14 @@ use base::pyjson::Value;
 use fit::{Every, FitData, Method, Penalties, Shelves, Task, eq_gain, grow_all};
 use testkit::checks;
 
-/// The plan's rule (6.2, I6 q7).
+/// The owner's measured rule (plan 6.2, I6 q7, 2026-12-20). Python against itself with other PCs' math kernels:
+/// 96.3 % and 95.5 % within, 0.86 % and 0.72 % worse, worst +0.27 and +0.16 dB, mean +0.0000 and -0.0004 dB.
 const WITHIN_DB: f64 = 0.01;
 const WITHIN_SHARE: f64 = 0.95;
 const WORSE_DB: f64 = 0.05;
+const WORSE_SHARE: f64 = 0.02;
+const WORST_DB: f64 = 0.3;
+const MEAN_DB: f64 = 0.002;
 /// The quick check's rule: each of its EQs within this of Python's error (dB).
 const SAMPLE_DB: f64 = 0.001;
 
@@ -153,10 +160,18 @@ impl Compared {
         self.differences.iter().filter(|(_, d)| d.is_nan() || d.abs() > db).collect()
     }
 
+    fn mean(&self) -> f64 {
+        self.differences.iter().map(|(_, d)| *d).sum::<f64>() / self.differences.len().max(1) as f64
+    }
+
     fn passes(&self) -> bool {
-        !self.differences.is_empty()
+        let n = self.differences.len();
+        n > 0
             && self.share_within(WITHIN_DB) >= WITHIN_SHARE
-            && self.worse(WORSE_DB).is_empty()
+            && self.worse(WORSE_DB).len() as f64 <= WORSE_SHARE * n as f64
+            && self.worse(WORST_DB).is_empty()
+            && self.differences.iter().all(|(_, d)| !d.is_nan())
+            && self.mean().abs() <= MEAN_DB
             && self.missing.is_empty()
     }
 
@@ -169,7 +184,7 @@ impl Compared {
              missing: {}",
             self.seconds,
             100.0 * self.share_within(WITHIN_DB),
-            d().sum::<f64>() / n.max(1) as f64,
+            self.mean(),
             d().fold(f64::NEG_INFINITY, f64::max),
             d().fold(f64::INFINITY, f64::min),
             d().fold(0.0, |m: f64, d| m.max(d.abs())),
@@ -246,7 +261,8 @@ fn the_whole_bench_as_python() {
     println!("{}", got.summary());
     c.check(
         "Best fit's EQs on the bench's 8 problems (every task, 1 to 16 filters): at least 95 % within 0.01 dB of \
-         Python's error, none worse by more than 0.05 dB, every count made",
+         Python's error, at most 2 % worse by more than 0.05 dB, none worse by more than 0.3 dB, the mean within \
+         0.002 dB, every count made",
         got.passes() && got.differences.len() == 4992,
         &got.detail(),
     );
