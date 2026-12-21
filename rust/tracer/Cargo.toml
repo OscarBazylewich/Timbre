@@ -1,0 +1,21 @@
+[package]
+name = "tracer"
+version = "0.1.0"
+edition = "2024"
+description = "AutoEQ Studio's tracer: a graph picture read as 1.7.17 reads it, its grid, axes, labels and calibration, and the default values with their marks"
+publish = false
+
+[dependencies]
+adler2 = { workspace = true }
+base = { workspace = true }
+crc32fast = { workspace = true }
+eqset = { workspace = true }
+image = { workspace = true }
+rayon = { workspace = true }
+regex = { workspace = true }
+
+[dev-dependencies]
+testkit = { workspace = true }
+
+[lints]
+workspace = true

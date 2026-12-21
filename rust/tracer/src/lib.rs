@@ -1,0 +1,20 @@
+//! AutoEQ Studio's tracer, "Trace a graph image" (ui\trace_core.py, and the picture part of ui\trace_window.py).
+//!
+//! - `picture`: a picture file read as 1.7.17 reads it with Qt: the six kinds, Qt's size limit, transparent parts on
+//!   white, the 16 MP scale, the same-picture mark, the picture's name and its JPEG mark.
+//! - `core_axes`: the Tracer's state, the background and colour distances, the grid lines, the plot's frame, the
+//!   frequencies of the grid lines, the calibration (pixels to Hz and dB) and the red and blue lines.
+//! - `labels`: the axis labels read with a text reader, matched to the grid lines, and put into the values.
+//! - `values`: the values of the boxes, the app's own values for each picture ("default") and the user's ("custom").
+
+pub mod core_axes;
+pub mod labels;
+pub mod picture;
+pub mod values;
+
+pub use core_axes::{
+    Arrow, Cache, Cal, CalLine, Calib, Curve, Frame, GridLine, Line, Marks, Piecewise, Snapshot, Tracer,
+};
+pub use labels::{LabelJob, LabelsRead, Pair, Part, Reader};
+pub use picture::{CANT_READ, Mark, Picture, Refusal, Rgb};
+pub use values::{Adjusted, Auto, Setting, Typed, ValueBox, Values};
