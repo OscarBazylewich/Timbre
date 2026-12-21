@@ -198,6 +198,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "autoset"
+version = "0.1.0"
+dependencies = [
+ "base",
+ "curves",
+ "eqset",
+ "fit",
+ "serde",
+ "sha1",
+ "testkit",
+ "ts-rs",
+]
+
+[[package]]
 name = "backup"
 version = "0.1.0"
 dependencies = [
