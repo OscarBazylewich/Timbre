@@ -24,13 +24,13 @@ use std::collections::HashMap;
 use std::f64::consts::{LN_2, PI};
 use std::sync::LazyLock;
 
-use base::words;
+use base::words::{self, SPACE_CLASS as S};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::apoline::{self, Kind, Parsed};
-use crate::py::{self, Arith, S, ci};
+use crate::py::{self, Arith, ci};
 
 /// The sample rate a width in octaves is read at when none is given.
 pub const FS: f64 = 48000.0;
@@ -246,10 +246,10 @@ impl LeftOut {
 
 static PEACE: LazyLock<Regex> = LazyLock::new(|| {
     let names = format!("{}|{}|{}", ci("frequencies"), ci("gains"), ci("qualities"));
-    Regex::new(&format!(r"(?m)^{S}*\[(?:{names})\]{S}*$")).expect("a valid pattern")
+    Regex::new(&format!(r"(?m)^[{S}]*\[(?:{names})\][{S}]*$")).expect("a valid pattern")
 });
 static REW: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r"{}{S}*{}|{}", ci("room"), ci("eq"), ci("filter settings file"))).expect("a valid pattern")
+    Regex::new(&format!(r"{}[{S}]*{}|{}", ci("room"), ci("eq"), ci("filter settings file"))).expect("a valid pattern")
 });
 
 /// Channel: or Device: with "all" (or nothing): the lines after it are for every channel or device.

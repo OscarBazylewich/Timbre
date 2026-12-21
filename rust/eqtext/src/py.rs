@@ -6,7 +6,7 @@
 //! - sum() of floats: Neumaier's compensated sum (Python 3.12 and later);
 //! - x ** y and math.sinh: the C library's own pow and sinh, and the ArithmeticError Python raised for a division by
 //!   zero or a result too large (`Arith`), so each place that caught it still does;
-//! - its regular expressions' classes: \s (`S`) and a letter under re.IGNORECASE (`ci`).
+//! - its regular expressions' letters under re.IGNORECASE (`ci`; its \s is base::words::SPACE_CLASS).
 
 use std::fmt;
 
@@ -232,9 +232,6 @@ pub fn sum(values: impl IntoIterator<Item = f64>) -> f64 {
     }
     total
 }
-
-/// Python's \s in a pattern of text: Unicode's white space and the separators \x1c to \x1f (what str.isspace says).
-pub const S: &str = r"[\s\x1C-\x1F]";
 
 /// A pattern for these words as Python's re.IGNORECASE matches them: each letter in either case, an "i" also as the
 /// Turkish "İ" and "ı", an "s" as the long "ſ" and a "k" as the Kelvin sign (Python matches a character whose lower

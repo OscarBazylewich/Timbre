@@ -4,8 +4,8 @@
 //! - os.path.abspath on Windows (a profile's From), and how 1.7.17 compared two paths.
 //!
 //! The words of an OSError, which 1.7.17 put inside its own ("Couldn't read the settings file ([Errno 13] Permission
-//! denied: 'C:\\…\\settings.json')"), repr() of a text and os.path.join (an Include of config.txt joined to APO's
-//! folder) are base's, here under the switcher's names: each rule lives in one place.
+//! denied: 'C:\\…\\settings.json')"), repr() of a text, os.path.join (an Include of config.txt joined to APO's
+//! folder) and os.path.basename are base's, here under the switcher's names: each rule lives in one place.
 
 use std::path::{Path, PathBuf};
 
@@ -71,9 +71,10 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
     words::normcase(&abspath(a).to_string_lossy()) == words::normcase(&abspath(b).to_string_lossy())
 }
 
-/// A path's last part (os.path.basename), as text.
+/// A path's last part as text (os.path.basename, as base has it: nothing for a path ending in "\", ".." for one
+/// ending in "..").
 pub fn basename(p: &Path) -> String {
-    p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+    base::ntpath::basename(&p.to_string_lossy()).to_owned()
 }
 
 #[cfg(test)]
@@ -93,5 +94,13 @@ mod tests {
         assert_eq!(nt_join("C:\\conf", "/x.txt"), "C:/x.txt");
         assert_eq!(nt_join("C:\\conf", "\\\\server\\share\\x.txt"), "\\\\server\\share\\x.txt");
         assert_eq!(nt_join("C:\\conf", "D:x.txt"), "D:x.txt");
+    }
+
+    #[test]
+    fn basename_as_python_has_it() {
+        // (os.path.basename of Python 3.14.7; Rust's file_name gives "x" for the first and nothing for the second)
+        let got = ["C:\\conf\\x\\", "C:\\conf\\x\\..", "C:/conf/a.txt", "C:a.txt", "\\\\server\\share"]
+            .map(|p| basename(Path::new(p)));
+        assert_eq!(got, ["", "..", "a.txt", "a.txt", ""]);
     }
 }

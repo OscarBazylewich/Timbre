@@ -308,7 +308,7 @@ fn python_s_character_classes() {
     let classes = part("python").get("classes").expect("the classes");
     let one = |p: &str| Regex::new(&format!("^(?:{p})$")).expect("a valid pattern");
     let mut buf = [0u8; 4];
-    let (space, digit) = (one(py::S), one(r"\d"));
+    let (space, digit) = (one(&format!("[{}]", base::words::SPACE_CLASS)), one(r"\d"));
     let (mut spaces, mut digits, mut words) = (Vec::new(), Vec::new(), Vec::new());
     sweep(classes.get("space").expect("space"), |ch, python| {
         if space.is_match(ch.encode_utf8(&mut buf)) != python || base::words::is_space(ch) != python {

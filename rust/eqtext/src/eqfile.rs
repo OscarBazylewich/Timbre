@@ -11,13 +11,14 @@
 use std::fmt;
 use std::sync::LazyLock;
 
-use base::words;
+use base::ntpath;
+use base::words::{self, SPACE_CLASS as S};
 use regex::Regex;
 use serde::Serialize;
 use ts_rs::TS;
 
 use crate::apoline;
-use crate::py::{self, S, ci};
+use crate::py::{self, ci};
 
 /// What a profile's EQ file holds, for its record.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, TS)]
@@ -42,12 +43,13 @@ impl fmt::Display for NotAnEqFile {
 
 impl std::error::Error for NotAnEqFile {}
 
-static PREAMP: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"^{S}*([-+]?\d+(?:[.,]\d+)?){S}*{}", ci("dB"))).expect("a valid pattern"));
+static PREAMP: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(r"^[{S}]*([-+]?\d+(?:[.,]\d+)?)[{S}]*{}", ci("dB"))).expect("a valid pattern")
+});
 // (a convolution's file by a full path: a drive's "C:\" or a share's "\\")
 static FULL_PATH: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"^{S}*(?:[A-Za-z]:\\|\\\\)")).expect("a valid pattern"));
-static ON: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"^{S}*{}", ci("ON"))).expect("a valid pattern"));
+    LazyLock::new(|| Regex::new(&format!(r"^[{S}]*(?:[A-Za-z]:\\|\\\\)")).expect("a valid pattern"));
+static ON: LazyLock<Regex> = LazyLock::new(|| Regex::new(&format!(r"^[{S}]*{}", ci("ON"))).expect("a valid pattern"));
 
 /// Whether a Filter line's rest starts with the word "ON" (in any case).
 fn switched_on(rest: &str) -> bool {
@@ -108,56 +110,18 @@ pub fn summary(text: &str) -> Result<Summary, NotAnEqFile> {
 
 // words that only say where a file came from, taken off the end of a name made from it
 static TAILS: LazyLock<Regex> = LazyLock::new(|| {
-    let dashed = format!(r"{S}*[-–]{S}*(?:{}|{}.*|{}{}?)", ci("best fit"), ci("website autoeq"), ci("filter"), ci("s"));
+    let dashed =
+        format!(r"[{S}]*[-–][{S}]*(?:{}|{}.*|{}{}?)", ci("best fit"), ci("website autoeq"), ci("filter"), ci("s"));
     let words = ["equalizerapo", "parametriceq", "fixedbandeq", "graphiceq", "eq"].map(ci).join("|");
-    let plain = format!(r"{S}*(?:{words}|{}{}?)", ci("filter"), ci("s"));
+    let plain = format!(r"[{S}]*(?:{words}|{}{}?)", ci("filter"), ci("s"));
     // (Python's "$" also before a last "\n", which then stays in the name)
     Regex::new(&format!(r"(?:{dashed}|{plain})+(\n?)\z")).expect("a valid pattern")
 });
 
-/// Where a path's drive and root end (Python 3.14's os.path.splitroot on Windows, "/" as "\"): "\\server\share\",
-/// "\\?\UNC\server\share\", "X:\" or "X:" ("X" one UTF-16 unit), or a lone "\".
-fn root_end(p: &str) -> usize {
-    let p = p.replace('/', "\\");
-    if let Some(after) = p.strip_prefix('\\') {
-        if !after.starts_with('\\') {
-            return 1;
-        }
-        let start = if p.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("\\\\?\\UNC\\")) { 8 } else { 2 };
-        let Some(server_end) = p[start..].find('\\').map(|i| start + i) else { return p.len() };
-        let Some(share_end) = p[server_end + 1..].find('\\').map(|i| server_end + 1 + i) else { return p.len() };
-        return share_end + 1;
-    }
-    let mut chars = p.chars();
-    if let (Some(first), Some(':')) = (chars.next(), chars.next())
-        && first.len_utf16() == 1
-        && first != '\0'
-    {
-        let drive = first.len_utf8() + 1;
-        return if p[drive..].starts_with('\\') { drive + 1 } else { drive };
-    }
-    0
-}
-
-/// A path's last part (Python's os.path.basename on Windows): after its drive and root, after the last "\" or "/".
-fn basename(path: &str) -> &str {
-    let rest = &path[root_end(path)..];
-    &rest[rest.rfind(['\\', '/']).map_or(0, |i| i + 1)..]
-}
-
-/// A name without its extension (Python's os.path.splitext: from the last "." that isn't one of the dots it starts
-/// with).
-fn without_extension(name: &str) -> &str {
-    match name.rfind('.') {
-        Some(dot) if name[..dot].chars().any(|c| c != '.') => &name[..dot],
-        _ => name,
-    }
-}
-
 /// A profile's name from its file: "Truthear GATe ... - Best fit - filters.txt" is "Truthear GATe ...", at most 80
 /// characters.
 pub fn name_from_file(path: &str) -> String {
-    let stem = without_extension(basename(path));
+    let stem = ntpath::splitext(ntpath::basename(path)).0;
     let cut = match TAILS.captures(stem) {
         Some(m) => format!("{}{}", &stem[..m.get(0).map_or(stem.len(), |all| all.start())], &m[1]),
         None => stem.to_owned(),

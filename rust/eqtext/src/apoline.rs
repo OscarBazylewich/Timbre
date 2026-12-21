@@ -8,15 +8,16 @@
 //! 1/√2, a notch Q 30; "LS"/"HS" with a Q or slope are at their corner, "LSC"/"HSC" at their centre; gain counts for
 //! peaks and shelves only.
 //!
-//! The patterns are apoline.py's, with Python's own classes written out (py::S for \s, py::ci for re.IGNORECASE).
+//! The patterns are apoline.py's, with Python's own classes written out (base's SPACE_CLASS for \s, py::ci for
+//! re.IGNORECASE).
 
 use std::f64::consts::{LN_2, PI};
 use std::sync::LazyLock;
 
-use base::words;
+use base::words::{self, SPACE_CLASS as S};
 use regex::Regex;
 
-use crate::py::{self, Arith, LETTER_CI, S, ci};
+use crate::py::{self, Arith, LETTER_CI, ci};
 
 /// The kinds of filter APO makes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,17 +138,20 @@ fn pattern(p: &str) -> Regex {
 const NUMBER: &str = r"([-+0-9.eE]+)";
 
 static TYPE: LazyLock<Regex> =
-    LazyLock::new(|| pattern(&format!(r"^{S}*({}|{}){S}+({LETTER_CI}+)(\d*)", ci("ON"), ci("OFF"))));
+    LazyLock::new(|| pattern(&format!(r"^[{S}]*({}|{})[{S}]+({LETTER_CI}+)(\d*)", ci("ON"), ci("OFF"))));
 // (the frequency's number may hold no-break spaces, as apoline.py's pattern lets it: read_freq leaves them out)
-static FREQ: LazyLock<Regex> =
-    LazyLock::new(|| pattern(&format!(r"{S}+{}{S}*([-+0-9.eE\x{{A0}}]+){S}*{}{S}*{}", ci("Fc"), ci("H"), ci("z"))));
-static GAIN: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"{S}+{}{S}*{NUMBER}{S}*{}", ci("Gain"), ci("dB"))));
-static Q: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"{S}+{}{S}*{NUMBER}", ci("Q"))));
-static BW: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"{S}+{}{S}+{}{S}*{NUMBER}", ci("BW"), ci("Oct"))));
+static FREQ: LazyLock<Regex> = LazyLock::new(|| {
+    pattern(&format!(r"[{S}]+{}[{S}]*([-+0-9.eE\x{{A0}}]+)[{S}]*{}[{S}]*{}", ci("Fc"), ci("H"), ci("z")))
+});
+static GAIN: LazyLock<Regex> =
+    LazyLock::new(|| pattern(&format!(r"[{S}]+{}[{S}]*{NUMBER}[{S}]*{}", ci("Gain"), ci("dB"))));
+static Q: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"[{S}]+{}[{S}]*{NUMBER}", ci("Q"))));
+static BW: LazyLock<Regex> =
+    LazyLock::new(|| pattern(&format!(r"[{S}]+{}[{S}]+{}[{S}]*{NUMBER}", ci("BW"), ci("Oct"))));
 // (Python's "$" also before a last "\n": the line break is taken, never part of the rest)
 static COMMAND: LazyLock<Regex> =
-    LazyLock::new(|| pattern(&format!(r"^{S}*([A-Za-z]+)(?:{S}*\d+)?{S}*:{S}*(.*)\n?\z")));
-static DB: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"^{S}*{NUMBER}{S}*{}", ci("dB"))));
+    LazyLock::new(|| pattern(&format!(r"^[{S}]*([A-Za-z]+)(?:[{S}]*\d+)?[{S}]*:[{S}]*(.*)\n?\z")));
+static DB: LazyLock<Regex> = LazyLock::new(|| pattern(&format!(r"^[{S}]*{NUMBER}[{S}]*{}", ci("dB"))));
 
 /// apoline.COMMAND: a whole line of an EQ file read as APO's "Command: rest" ("Filter 1: ON PK …" is "filter" and
 /// "ON PK …"; the number after the word left out): the command in small letters, and the rest (spaces before it
