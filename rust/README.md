@@ -23,7 +23,8 @@ is pinned in `rust-toolchain.toml`.
 - `fit\`: Best fit's core: an EQ grown one filter at a time as the Python app grows it (SciPy's trust-region least
   squares ported step by step), checked against python-final's results in `fit\tests\fixtures\fit.json` (the whole
   bench, about 5 minutes on 8 threads, is a bench test, run on demand). The December trial's fast method is kept
-  behind a switch.
+  behind a switch. The run as Calculate makes it: which counts to make, the early stop at the audible pick, the
+  progress lines, Cancel and the pick, with 1.7.17's refusals word for word.
 - `store\`: Make an EQ's own files: Targets, Measurements, History, Listen's EQs, where an added file came from,
   and the bring-over from AutoEQ Local, each written in 1.7.17's exact bytes.
 - `switcher\`: the device switcher: settings.json, profiles, devices, switcher.txt and Equalizer APO's config.txt,
@@ -32,13 +33,17 @@ is pinned in `rust-toolchain.toml`.
 - `net\`: the app's only web access: the offline switch, the web client with its limits and redirects, the proxy
   rules 1.7.17 followed, and the stand-in fetcher that tests use instead of going online.
 - `databases\`: the online lists (squig.link's sites, their configs and phone books, AutoEq's tree, the added
-  databases), their cache and refresh rules; the downloads come later.
+  databases), their cache and refresh rules, and the downloads (both channels, the 7-day mark, the copies already
+  on this PC, the refusals that make a database list-only).
 - `exports\`: Save filters' eight file types, byte for byte as 1.7.17 writes them, the convolution WAV included.
 - `rigs\`: which rig a curve comes from and how that is known, the rig map, and a target converted to the
   measurement's rig (the rig data embedded from `rigs\data\`).
 - `audio\`: Listen's sound: the test sounds, each version through its own filters, the crossfades, Same level,
   the volume's glide and the marker frequency, without waiting on a lock on the sound card's thread (the sound
   card and audio files come later).
+- `tracer\`: Trace a graph image, part 1: a picture read as 1.7.17 reads it (Qt's limits, white under transparent
+  parts, the 16 MP scale), the grid, frame and calibration, the axis labels through a text reader, the default
+  values and their marks, and the arrow keys' steps.
 - `tools\`: the recorders, which run the Python app's own functions on a temporary copy of it and save what they
   give as the fixtures the Rust parts are checked against. `fixtures_common.py` is their shared kit: it always
   takes the Python app as tagged `python-final` from git (`--self-test` checks the kit in about 5 s). The recorders:
@@ -46,7 +51,9 @@ is pinned in `rust-toolchain.toml`.
   `record_fit_fixtures.py` (about 8 minutes on 8 processes; `--again <run>` runs chosen runs again and compares
   them; `--starts` records only its fit starts), `record_store_fixtures.py`, `record_switcher_fixtures.py`,
   `record_databases_fixtures.py`, `record_exports_fixtures.py`, `record_rigs_fixtures.py`,
-  `record_audio_fixtures.py`. `make_char_tables.py` and `make_loudness_tables.py` write two generated tables of
+  `record_audio_fixtures.py`, `record_run_fixtures.py`, `record_downloads_fixtures.py` (TEMP's path must stay under
+  about 50 characters), `record_tracer_pictures.py` and `record_tracer_fixtures.py` (it needs Windows' text
+  reader). `make_char_tables.py` and `make_loudness_tables.py` write two generated tables of
   `curves\src`; `make_printable_table.py` writes `base\src\printable.rs` (which characters Python prints as they
   are) from the project's Python.
 

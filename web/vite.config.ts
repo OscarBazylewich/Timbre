@@ -61,6 +61,15 @@ export default defineConfig({
         // (Svelte's own build for the page is the engine's: testing-library's plugin would set the resolve
         // conditions to none here)
         plugins: [svelteTesting({ resolveBrowser: false })],
+        // (bundled before the first test: found later, Vite reloads the test page and the whole run fails)
+        optimizeDeps: {
+          include: [
+            "@tauri-apps/api/core",
+            "@tauri-apps/api/event",
+            "@tauri-apps/api/mocks",
+            "@tauri-apps/plugin-dialog",
+          ],
+        },
         test: {
           name: "layout",
           include: ["tests/layout/**/*.test.ts"],

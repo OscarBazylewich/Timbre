@@ -33,4 +33,6 @@ rust/target/
 /spikes/**/gen/
 /rust/app/gen/
 node_modules/
+# (pictures the page tests' scripts write when no folder is given)
+/web/pictures/
 /web/dist/
