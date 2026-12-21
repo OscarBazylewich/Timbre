@@ -282,7 +282,8 @@ most 2^26 frames).
    `RustOpus`, `split_streams`, `self_delimited` and `length`, and decode Opus with `Libopus` at 48 kHz. Keep as they
    are: the Vorbis refusal of more than 2 channels (with its reason), `clean`, `MAX_RATE`, the capped reservation and
    `shrink_to_fit`, the cut and damaged-packet rules of `next_packet`, the chunk of an even number of blocks,
-   `process_all_into_buffer` into the result, and the length in integers.
+   `process_all_into_buffer` into the result, and the length in integers. `to_rate` may take the sound by value, so a
+   file at the card's rate is handed on rather than copied (here it copies: 13 ms and 115 MB for 5 minutes).
 3. **What it gives the engine**: `audio::Frames` (`Vec<[f32; 2]>`) at `engine.rate()`, handed over as
    `Source::File(Arc<Frames>)` (R18's note).
 4. **Words** (EW-L12, EW-L13): any error of reading is "Couldn't read <name>. Use an MP3, FLAC, WAV, or OGG file." on
