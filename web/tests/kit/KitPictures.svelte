@@ -122,7 +122,7 @@
     display: flex;
     flex-direction: column;
     gap: 24px;
-    width: 1040px;
+    width: 1100px;
     padding: 24px;
   }
   .card {

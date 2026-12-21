@@ -30,7 +30,7 @@ async function shot(page, part, name) {
 
 try {
   for (const look of ["light", "dark"]) {
-    const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, colorScheme: look, reducedMotion: "reduce" });
+    const page = await browser.newPage({ viewport: { width: 1160, height: 900 }, colorScheme: look, reducedMotion: "reduce" });
     await page.goto(url);
     await page.waitForSelector("html[data-ready]");
     // (a wrong value typed: the box red, its reason as its tooltip)
