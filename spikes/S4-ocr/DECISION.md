@@ -51,8 +51,8 @@ python-final's app (app\ui\ocr.py with the winrt packages 3.2.1; Python 3.14.7, 
   words. `tests\reader.rs` holds the reader's own rules: one read at a time, padding, Python's strip, the
   unavailable words, Windows' side limit, the 9,000 px part. The checks that need Windows' reader are said as
   skipped, with the reason, where Windows has none (tried by standing in a language without a reader).
-  Each check was shown to catch a planted fault: a zoom rounding 0.499 in place of 0.5, the black last row of
-  SciPy's zoom left out, no lock, the colours in RGB order.
+  Four faults planted in turn were each caught: a zoom rounding 0.499 in place of 0.5, the black last row of
+  SciPy's zoom left out, no lock (the stand-in and the live check both failed), the colours in RGB order.
 - **The measurements**: `cargo run --release --example measure` prints the times, the edges, two reads at once,
   and how much a picture may change before its words do, next to 1.7.17's.
 
