@@ -10,14 +10,16 @@
 //!   profile Use on device put it into still follows it, but the changes written before are no longer its to undo.
 //!
 //! The live edit (EQ-LIVE-01): the EQ shown is in a profile that a device has on (Use on device or an Update row put
-//! it there, or it is an EQ by hand begun from that profile): each edit goes into the profile's file (Make an EQ
-//! sends at most one edit every 200 ms), so the device plays it as you edit. Nothing is written while the file
-//! already holds exactly that EQ (an EQ only shown never changes a file). Undo changes puts the profile's file back
+//! it there, or it is an EQ by hand begun from that profile): each edit goes into the profile's file (at most every
+//! PACE, the newest one always), so the device plays it as you edit. Nothing is written while the file already holds
+//! exactly that EQ (an EQ only shown never changes a file). Undo changes puts the profile's file back
 //! byte for byte (the page puts back the filters it had then). An edit with no EQ named (the Guide's demo) writes
 //! nothing.
 
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use base::pyjson::Value;
 use serde::{Deserialize, Serialize};
@@ -162,6 +164,9 @@ struct Live {
     start: Option<Vec<u8>>,
 }
 
+/// How many Update messages' Undos are kept.
+const UNDOS_KEPT: u64 = 50;
+
 /// What Undo of an Update row's message needs.
 #[derive(Clone, Debug)]
 struct UpdateUndo {
@@ -181,6 +186,12 @@ pub struct LiveState {
     opened: HashMap<String, Option<Vec<u8>>>,
     /// The file each EQ by hand began from (its profile's last opening, at its first edit).
     started: HashMap<String, Option<Vec<u8>>>,
+    /// The newest edit waiting for its turn, whether a timer waits for it, and when the last write was.
+    pending: Option<Edit>,
+    timer: bool,
+    last: Option<Instant>,
+    /// The words of a waiting edit's write that failed, for that EQ's next edit.
+    late: Option<(String, String)>,
 }
 
 impl LiveState {
@@ -272,10 +283,65 @@ fn said(say: Option<String>, undo: bool) -> Option<LiveWrite> {
     Some(LiveWrite { say, undo })
 }
 
-/// An edit of the EQ shown, written into the profile a device has on (sync_applied and _write_applied).
-pub(crate) fn edited(s: &Studio, part: &ShellPart, edit: &Edit) -> Option<LiveWrite> {
-    let id = edit.id.as_deref()?;
+/// The shortest time between two live writes of an EQ (EQ-LIVE-01: at most every 200 ms): the page sends an edit at
+/// every step of a drag. An EQ's first write goes at once; a later edit within this time waits, and the newest one
+/// waiting is written when it is over.
+pub const PACE: Duration = Duration::from_millis(200);
+
+/// An edit of the EQ shown (sync_applied): written into the profile a device has on, at most every PACE.
+pub(crate) fn edited(s: &Studio, part: &Arc<ShellPart>, edit: &Edit) -> Option<LiveWrite> {
+    let id = edit.id.clone()?;
     let mut st = lock(&part.live);
+    // (the last edit of another EQ, still waiting: written before this one)
+    if st.pending.as_ref().is_some_and(|p| p.id.as_deref() != Some(id.as_str())) {
+        flush(s, part, &mut st);
+    }
+    let late = st.late.take_if(|(of, _)| *of == id).map(|(_, w)| w);
+    let since = st.last.map(|at| at.elapsed());
+    let out = match since.filter(|since| *since < PACE && st.live_of(&id).is_some()) {
+        Some(since) => {
+            st.pending = Some(edit.clone());
+            schedule(part, &mut st, PACE - since);
+            said(None, true)
+        }
+        None => {
+            st.pending = None;
+            write(s, part, &mut st, edit)
+        }
+    };
+    match (late, out) {
+        (Some(w), Some(o)) if o.say.is_none() => said(Some(w), o.undo),
+        (_, out) => out,
+    }
+}
+
+/// The edit waiting written now; what it says (a write that failed: its words) waits for the EQ's next edit.
+pub(crate) fn flush(s: &Studio, part: &ShellPart, st: &mut LiveState) {
+    let Some(p) = st.pending.take() else { return };
+    if let Some(LiveWrite { say: Some(w), .. }) = write(s, part, st, &p) {
+        st.late = Some((p.id.unwrap_or_default(), w));
+    }
+}
+
+/// The edit waiting written once `wait` is over (one timer at a time).
+fn schedule(part: &Arc<ShellPart>, st: &mut LiveState, wait: Duration) {
+    if st.timer {
+        return;
+    }
+    let part = part.clone();
+    let started = std::thread::Builder::new().name("live edit".to_owned()).spawn(move || {
+        std::thread::sleep(wait);
+        let Some(s) = part.studio.upgrade() else { return };
+        let mut st = lock(&part.live);
+        st.timer = false;
+        flush(&s, &part, &mut st);
+    });
+    st.timer = started.is_ok();
+}
+
+/// An edit written into the profile a device has on (_write_applied).
+fn write(s: &Studio, part: &ShellPart, st: &mut LiveState, edit: &Edit) -> Option<LiveWrite> {
+    let id = edit.id.as_deref()?;
     // (a calculated result shown again from its own filters: what was written before is no longer its to undo)
     if st.live.as_ref().is_some_and(|l| l.id != id && eq_of(&l.id) == eq_of(id) && !id.starts_with("profile:")) {
         st.live = None;
@@ -303,7 +369,8 @@ pub(crate) fn edited(s: &Studio, part: &ShellPart, edit: &Edit) -> Option<LiveWr
     if on.is_empty() || st.live.as_ref().is_some_and(|l| l.id == id && l.pid != pid) {
         return said(None, undo_shows);
     }
-    let text = eq_text(s, None, &edit.filters, edit.preamp).ok()?;
+    // (the pre-amp follows the filters, as Make an EQ shows it: minus their highest boost)
+    let text = eq_text(s, None, &edit.filters, None).ok()?;
     if st.live_of(id).is_some_and(|l| l.text == text) {
         return said(None, true);
     }
@@ -318,6 +385,7 @@ pub(crate) fn edited(s: &Studio, part: &ShellPart, edit: &Edit) -> Option<LiveWr
         Ok(Err(e)) => return said(Some(format!("Couldn't update “{name}”: {e}")), undo_shows),
         Err(e) => return said(Some(format!("Couldn't update “{name}”: {e}")), undo_shows),
     };
+    st.last = Some(Instant::now());
     // (an Update row's message: its Undo still puts back the EQ before it)
     for u in st.updates.values_mut().filter(|u| u.pid == pid) {
         u.before.written = before.written.clone();
@@ -638,7 +706,9 @@ pub fn eq_use_on_device(s: &Studio, a: UseArgs) -> Result<UsedOn, CmdError> {
         Ok::<String, CmdError>(format!("“{name}” is now active on {}.{extra}", switcher::shown(sw.record(&a.device))))
     })?;
     if let Some(id) = a.shown.as_deref() {
-        lock(&part.live).applied_now(id, &pid, text.into_bytes(), None);
+        let mut st = lock(&part.live);
+        st.pending = None;
+        st.applied_now(id, &pid, text.into_bytes(), None);
     }
     Ok(UsedOn { words, id: pid })
 }
@@ -661,11 +731,15 @@ pub fn eq_update_profile(s: &Studio, a: UpdateArgs) -> Result<Updated, CmdError>
     let before = wrote.map_err(|e| words(e.to_string()))?;
     let mut st = lock(&part.live);
     if let Some(id) = a.shown.as_deref() {
+        // (the filters just written are newer than an edit waiting)
+        st.pending = None;
         st.applied_now(id, &pid, before.written.clone(), Some((&before, &text)));
     }
     st.next += 1;
     let undo = st.next;
     st.updates.insert(undo, UpdateUndo { pid: pid.clone(), before, name: name.clone() });
+    // (a message's Undo shows for 20 s: older ones' files needn't be kept)
+    st.updates.retain(|n, _| *n + UNDOS_KEPT > undo);
     drop(st);
     let who = part.with_sw(s, |sw| on_sentences(sw, &sw.on_for(&pid), unlinked(sw), true));
     let who = if who.is_empty() { "Not active on any device.".to_owned() } else { who };
@@ -679,6 +753,7 @@ pub fn eq_update_profile(s: &Studio, a: UpdateArgs) -> Result<Updated, CmdError>
 pub fn eq_restore_profile(s: &Studio, a: RestoreArgs) -> Result<String, CmdError> {
     let part = shell(s)?;
     let mut st = lock(&part.live);
+    flush(s, &part, &mut st);
     let Some(u) = st.updates.get(&a.undo).cloned() else {
         return Err(CmdError::Missing { field: "undo".to_owned() });
     };
@@ -703,6 +778,7 @@ pub fn eq_restore_profile(s: &Studio, a: RestoreArgs) -> Result<String, CmdError
 pub fn eq_live_undo(s: &Studio, a: LiveUndoArgs) -> Result<LiveUndone, CmdError> {
     let part = shell(s)?;
     let mut st = lock(&part.live);
+    st.pending = None;
     let Some(live) = a.shown.as_deref().and_then(|id| st.live_of(id)).cloned() else {
         return Ok(LiveUndone { words: String::new(), done: false });
     };

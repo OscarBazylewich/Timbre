@@ -191,7 +191,7 @@ impl Keys for StandKeys {
 // ---------------------------------------------------------------- a test's studio with its shell
 
 pub struct Kit {
-    pub studio: Studio,
+    pub studio: Arc<Studio>,
     pub part: Arc<ShellPart>,
     pub folder: PathBuf,
     pub conf: PathBuf,
@@ -294,14 +294,14 @@ pub fn open(folder: &Path, setup: Setup) -> Kit {
     let places = base::places::Places::locate(&env, &folder.join("app"), &folder, &session.system());
     let events = Arc::new(Events::default());
     let shell = Arc::new(winsys::programs::Recorder::new());
-    let studio = Studio::new(World {
+    let studio = Arc::new(Studio::new(World {
         places,
         clock: testkit::clock_at(2026, 12, 21, 12, 0, 0),
         net: net::Net::with_fetcher("2.0.0", Arc::new(net::StandIn::new())),
         shell: shell.clone(),
         clipboard: Arc::new(winsys::clipboard::StandIn::new()),
         emit: events.clone(),
-    });
+    }));
     let devices = switcher::StandIn::new(setup.endpoints.clone(), setup.playing);
     let registry = Arc::new(winsys::registry::StandIn::new());
     let tray = Arc::new(Tray::default());

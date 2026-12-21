@@ -5,6 +5,7 @@
 
 mod backups;
 mod devices;
+mod features;
 mod kit;
 mod live;
 mod settings;

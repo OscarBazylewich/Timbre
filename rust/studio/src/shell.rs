@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock, Weak};
 use std::time::SystemTime;
 
 use base::pyjson::Value;
@@ -124,10 +124,41 @@ pub struct ShellWorld {
     pub old_switcher: Arc<dyn OldSwitcher>,
 }
 
+impl ShellWorld {
+    /// What the app gives the shell on a real PC, but for the hotkeys, the tray and the app's own life (W1's): APO's
+    /// folders as Windows (or the stand-in variables) name them, Windows' playback devices and registry, and EQ
+    /// Switcher's channel.
+    pub fn on_this_pc(
+        places: &base::places::Places,
+        system: &dyn base::places::System,
+        version: &str,
+        exe: &Path,
+        keys: Arc<dyn Keys>,
+        tray: Arc<dyn TrayHook>,
+        life: Arc<dyn Life>,
+    ) -> ShellWorld {
+        let registry: Arc<dyn Registry> = Arc::new(winsys::registry::Windows);
+        let (install, config) = places.apo_folders(system).map_or((None, None), |(i, c)| (Some(i), Some(c)));
+        ShellWorld {
+            version: version.to_owned(),
+            exe: exe.to_path_buf(),
+            apo: Apo::new(config, install),
+            devices: Box::new(winsys::devices::WindowsDevices::new(registry.clone())),
+            registry,
+            keys,
+            tray,
+            life,
+            old_switcher: Arc::new(WindowsOldSwitcher),
+        }
+    }
+}
+
 // ---------------------------------------------------------------- the shell's state
 
 /// The shell's part of the Studio.
 pub struct ShellPart {
+    /// The Studio it belongs to (the live edit writes a waiting edit from a timer).
+    pub(crate) studio: Weak<Studio>,
     sw: Mutex<Switcher>,
     /// The changes the switcher told since the last look (its one listener keeps them here).
     told: Arc<Mutex<Vec<Told>>>,
@@ -235,12 +266,7 @@ pub struct SwitcherChange {
 
 impl From<&Told> for SwitcherChange {
     fn from(t: &Told) -> SwitcherChange {
-        SwitcherChange {
-            what: t.what,
-            playing_changed: t.playing_changed,
-            key: t.key.clone(),
-            error: t.error.clone(),
-        }
+        SwitcherChange { what: t.what, playing_changed: t.playing_changed, key: t.key.clone(), error: t.error.clone() }
     }
 }
 
@@ -291,7 +317,7 @@ impl Hotkey {
 /// Switcher's profiles and choices brought over (with APO found); Offline as saved; switcher.txt written again as
 /// the settings say (not when they couldn't be read: every EQ would go off), and their problem kept to be said once
 /// (notices_take); Start with Windows brought up to date; both hotkeys registered without saving; the tray's state.
-pub fn start(s: &Studio, world: ShellWorld) -> Result<Arc<ShellPart>, String> {
+pub fn start(s: &Arc<Studio>, world: ShellWorld) -> Result<Arc<ShellPart>, String> {
     let places = &s.places;
     let mut sw = Switcher::new(&places.settings, world.apo, world.devices).map_err(|e| e.to_string())?;
     sw.set_clock(s.clock.clone());
@@ -312,6 +338,7 @@ pub fn start(s: &Studio, world: ShellWorld) -> Result<Arc<ShellPart>, String> {
     }
     let saved: Vec<(Which, String)> = Which::BOTH.iter().map(|w| (*w, text_of(&sw, w.setting()))).collect();
     let part = Arc::new(ShellPart {
+        studio: Arc::downgrade(s),
         sw: Mutex::new(sw),
         told,
         version: world.version,
@@ -379,6 +406,8 @@ pub fn poll(s: &Studio) {
 /// file (nothing written after Load a backup), both hotkeys let go. The app then takes the tray's icon away and ends.
 pub fn quit(s: &Studio) {
     let Ok(part) = shell(s) else { return };
+    // (an edit of the EQ shown still waiting for its turn)
+    crate::live::flush(s, &part, &mut lock(&part.live));
     part.with_sw(s, Switcher::compare_end);
     part.keys.release();
 }

@@ -4,7 +4,7 @@
 
 use serde_json::{Value as J, json};
 
-use crate::kit::{KEY, Kit, kit, peak};
+use crate::kit::{KEY, Kit, kit, peak, until};
 
 const EQ: &str = "Preamp: -3 dB\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\n";
 
@@ -68,9 +68,10 @@ fn a_profile_that_a_device_has_on_follows_the_edits() {
         &(&first["live"], name),
     );
     let second = edit(&k, Some(&id), 1000.0, -2.0);
+    let landed = until(5.0, || has(&k, &pid, "Gain -2.0 dB"));
     c.check(
         "live edit: the next edit goes into the file too, with no second message",
-        has(&k, &pid, "Gain -2.0 dB") && second["live"] == json!({ "say": null, "undo": true }),
+        landed && second["live"] == json!({ "say": null, "undo": true }),
         &second["live"],
     );
     let undone = undo(&k, &id);
@@ -159,7 +160,7 @@ fn after_use_on_device_and_after_update() {
     // (Use on device › Update “Applied”: the file as the edit left it, written again)
     k.must("eq_update_profile", json!({ "id": pid, "filters": peak(500.0, 5.5), "name": "Applied", "shown": id }));
     edit(&k, Some(id), 500.0, 7.0);
-    let after_update = has(&k, &pid, "Gain 7.0 dB");
+    let after_update = until(5.0, || has(&k, &pid, "Gain 7.0 dB"));
     let undone = undo(&k, id);
     c.check(
         "live edit: an Update row between two edits keeps one Undo changes for all of them: the file as Use on \
@@ -318,6 +319,38 @@ fn a_write_that_fails_is_said() {
         "live edit: a write that fails says “Couldn't update “<name>”: <error>” and the file stays as it was",
         stayed && say.starts_with("Couldn't update “Locked”: ") && edited["live"]["undo"] == json!(false),
         &edited["live"],
+    );
+    c.done();
+}
+
+#[test]
+fn edits_in_quick_succession_are_paced() {
+    let mut c = testkit::checks();
+    let k = kit("live paced");
+    let pid = profile(&k, "Dragged", true);
+    let was = k.raw(&pid);
+    let id = open(&k, &pid, 1);
+    k.events.clear();
+    // (a handle dragged: an edit every 30 ms)
+    for step in 1..=5 {
+        edit(&k, Some(&id), 1000.0, 3.0 + f64::from(step));
+    }
+    let first = has(&k, &pid, "Gain 4.0 dB");
+    let last = until(5.0, || has(&k, &pid, "Gain 8.0 dB"));
+    let writes = k.events.of("switcher").iter().filter(|t| t["what"] == json!("profiles")).count();
+    c.check(
+        "live edit: edits in quick succession are written at most every 200 ms, the first at once and the last one \
+         always",
+        first && last && writes == 2,
+        &(first, last, writes),
+    );
+    edit(&k, Some(&id), 1000.0, 9.0);
+    let undone = undo(&k, &id);
+    std::thread::sleep(studio::live::PACE + std::time::Duration::from_millis(50));
+    c.check(
+        "live edit: Undo changes drops an edit still waiting to be written",
+        undone["done"] == json!(true) && k.raw(&pid) == was,
+        &undone,
     );
     c.done();
 }

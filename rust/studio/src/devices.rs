@@ -4,10 +4,10 @@
 //! whether its EQ applies, and the compare bar's "Enable it again". For W2 and W1.
 
 use serde::{Deserialize, Serialize};
+use switcher::Switcher;
 use switcher::check::{self, Answer, Look};
 use switcher::py::truthy;
 use switcher::remove::Removed;
-use switcher::Switcher;
 use ts_rs::TS;
 
 use crate::contract::{CmdError, Command, Event, NoArgs};

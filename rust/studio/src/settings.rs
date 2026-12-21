@@ -234,7 +234,7 @@ pub fn features_of(s: &Dict) -> Features {
 
 /// The boxes of Make an EQ's Settings fold, in their order (eq_settings.py's form and adv_form): what "eq settings"
 /// puts aside.
-fn settings_paths() -> Vec<String> {
+pub fn settings_paths() -> Vec<String> {
     let mut out: Vec<String> = [
         "scoring.band_hz.0",
         "scoring.band_hz.1",
@@ -948,6 +948,9 @@ pub struct FolderArgs {
 /// Change…'s folder (SH-SE-13, SW-105): why it can't hold your files (inside the program's folder, inside one of your
 /// folders, not writable), or none.
 pub fn files_folder_check(s: &Studio, a: FolderArgs) -> Result<Option<String>, CmdError> {
+    if a.folder.is_empty() {
+        return Err(CmdError::Missing { field: "folder".to_owned() });
+    }
     Ok(backup::userfiles::problem_with(&s.places, Path::new(&a.folder)))
 }
 

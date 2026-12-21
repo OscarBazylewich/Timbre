@@ -344,7 +344,21 @@ fn make_an_eqs_values_put_aside() {
             && num(&kept["eq settings"]["values"]["best_fit.q_max"]) == Some(3.0),
         &(&got["target_adjust"], &got["best_fit"]["q_max"], &kept),
     );
-    let back = k.must("features_set", json!({ "mode": "advanced", "settings": got }));
+    // (another EQ app chosen meanwhile: its layout, sliders and file types stay when Settings shows)
+    let mut s2 = got.clone();
+    s2["export"]["graphic"] = json!(!s["export"]["graphic"].as_bool().unwrap_or(false));
+    let hidden = k.must("features_set", json!({ "mode": "simple", "settings": s2 }));
+    let forgotten = {
+        k.must("features_set", json!({ "app_chosen": true, "settings": hidden["settings"] }));
+        saved(&k, "features_kept")["eq settings"]["values"].clone()
+    };
+    c.check(
+        "kept values: a forgotten value does not come back",
+        !forgotten.as_object().is_some_and(|v| v.contains_key("export.graphic"))
+            && forgotten["best_fit.q_max"] == json!([3.0]),
+        &forgotten,
+    );
+    let back = k.must("features_set", json!({ "mode": "advanced", "settings": hidden["settings"] }));
     let got = &back["settings"];
     c.check(
         "kept values: shown again, the target adjustments and Settings' own values are yours again",

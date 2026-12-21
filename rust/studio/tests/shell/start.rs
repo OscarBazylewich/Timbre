@@ -253,3 +253,50 @@ fn the_tray_and_the_hotkeys_switch_the_playing_device() {
     );
     c.done();
 }
+
+#[test]
+fn what_a_real_pc_gives_the_shell() {
+    let mut c = testkit::checks();
+    let session = testkit::session();
+    let places = session.places();
+    let k = kit("real pc");
+    let world = shell::ShellWorld::on_this_pc(
+        &places,
+        &session.system(),
+        "2.0.0",
+        std::path::Path::new("AutoEQ Studio.exe"),
+        k.keys.clone(),
+        k.tray.clone(),
+        k.life.clone(),
+    );
+    c.check(
+        "start: on a PC the shell gets Equalizer APO's folders the places name (here the stand-in folder)",
+        world.apo.config.as_deref() == Some(session.apo_config.as_path()),
+        &world.apo,
+    );
+    c.done();
+}
+
+#[test]
+fn odd_arguments_are_answered_in_plain_words() {
+    let mut c = testkit::checks();
+    let k = kit("odd arguments");
+    let odd =
+        [json!(null), json!([1, 2]), json!("x"), json!({ "key": 5, "id": [], "path": {}, "on": "yes", "filters": 3 })];
+    let mut wrong = Vec::new();
+    for command in shell::CALLED {
+        for args in &odd {
+            match shell::call(&k.studio, command, args.clone()) {
+                Err(studio::contract::CmdError::Internal { words }) => wrong.push((*command, args.clone(), words)),
+                Err(e) if e.to_string().is_empty() => wrong.push((*command, args.clone(), String::new())),
+                _ => {}
+            }
+        }
+    }
+    c.check(
+        "requests: every command of the shell answers odd arguments with its answer or plain words, never a fault",
+        wrong.is_empty(),
+        &wrong,
+    );
+    c.done();
+}
