@@ -1,13 +1,18 @@
-"""Spike S3: Listen's test files, written by the Python app's soundfile, and what 1.7.17's read_file makes of each
-(plan 3.3, S3).
+"""Listen's test files ("Your audio file…"), written by the Python app's soundfile, and what 1.7.17's read_file makes
+of each: the fixtures the Rust audio crate's file reading is checked against (rust\\audio\\tests\\fixtures\\files\\
+and rust\\audio\\tests\\fixtures\\read_file.json; spike S3 made them, spikes\\S3-audio\\DECISION.md).
 
     PY = "<main folder>\\.venv\\Scripts\\python.exe" -X utf8
-    PY spikes\\S3-audio\\record_files.py             makes files\\ and records python\\read_file.json
-    PY spikes\\S3-audio\\record_files.py --raw DIR   the same, and keeps each of read_file's results in DIR as raw
-                                                    float32 (<case>@<rate>.f32, never committed), for the compare
-                                                    example's sample-by-sample numbers
-    PY spikes\\S3-audio\\record_files.py --long DIR  five-minute files made in DIR, and read_file's time for each
-                                                    (DIR\\python-times.json, never committed)
+    PY rust\\tools\\record_audio_files_fixtures.py             makes files\\ and records read_file.json, all of them
+    PY rust\\tools\\record_audio_files_fixtures.py --only NAME  makes and records only these cases (one or more
+                                                               names of CASES), the others' files and record kept as
+                                                               they are (a full run changes every Ogg, float and
+                                                               double file: see below)
+    PY rust\\tools\\record_audio_files_fixtures.py --raw DIR    the same as the first, and keeps each of read_file's
+                                                               results in DIR as raw float32 (<case>@<rate>.f32,
+                                                               never committed), for sample-by-sample numbers
+    PY rust\\tools\\record_audio_files_fixtures.py --long DIR   five-minute files made in DIR, and read_file's time
+                                                               for each (DIR\\python-times.json, never committed)
 
 Everything runs in a copy of python-final (rust\\tools\\fixtures_common.py). The sound in every file is the app's own
 music loop (ui\\audio.music_loop at the file's rate; mono files: left and right averaged), so the files are the same
@@ -19,7 +24,7 @@ the first 2 channels (mono in both ears), resampled by SciPy's resample_poly; an
 neither (soundfile's own samples, nothing resampled). Nothing asks for a sound device: the sound library (sounddevice)
 is never loaded, and the record is refused if it was.
 
-What is recorded of each result (python\\read_file.json): the frames, the level of each ear (dB), the RMS of each
+What is recorded of each result (read_file.json): the frames, the level of each ear (dB), the RMS of each
 50 ms block, the RMS in each third-octave band (a band-pass biquad of Q 4.32 run as SciPy's lfilter runs it, as
 rust\\audio's checks measure Listen's sounds), the CRC-32 of the float32 samples and the first frames. A file
 1.7.17 can't read is recorded with the words it raised. For the files of 3 to 8 channels, the levels and bands of
@@ -35,10 +40,11 @@ import zlib
 
 import numpy as np
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-ROOT = os.path.dirname(os.path.dirname(HERE))
-FILES = os.path.join(HERE, "files")
-RECORD = os.path.join(HERE, "python", "read_file.json")
+from fixtures_common import ROOT
+
+FIXTURES = os.path.join(ROOT, "rust", "audio", "tests", "fixtures")
+FILES = os.path.join(FIXTURES, "files")
+RECORD = os.path.join(FIXTURES, "read_file.json")
 LIMIT = 2_000_000  # (bytes: the files committed, all together)
 CARD_RATES = (48000, 44100)
 # (third-octave bands from 25 Hz to 20 kHz: rust\\audio's 25 Hz to 16 kHz, and 20 kHz for the top of a resampler)
@@ -46,8 +52,6 @@ BANDS = [1000 * 2 ** (k / 3) for k in range(-16, 14)]
 BAND_Q = 2 ** (1 / 6) / (2 ** (1 / 3) - 1)
 BLOCK = 0.05  # (seconds a block)
 HEAD = 4  # (frames kept as they are)
-
-sys.path.insert(0, os.path.join(ROOT, "rust", "tools"))
 
 # name: (soundfile format, subtype, rate, channels, seconds, what else)
 #   "vorbis order": more than 2 channels in Ogg's order (front left, centre, front right, …): the music's left in
@@ -60,7 +64,8 @@ sys.path.insert(0, os.path.join(ROOT, "rust", "tools"))
 #   and reads at any width; "in wav": the MP3 in a WAV file of format 0x55 (MPEGLAYER3WAVEFORMAT), which libsndfile
 #   can't write; "zeros": 100 zero bytes before the MP3
 #   The files of 8 kHz and 22.05 kHz from "wavex-alaw" on are the kinds DECISION.md's "Kinds that can't be kept" names
-#   (those mended here and those refused) and the MP3 behind zero bytes of its damaged files.
+#   (those mended here and those refused) and the MP3 behind zero bytes of its damaged files; the Opus file of 9
+#   channels is the last of those kinds (more than 8 channels: libsndfile writes channel mapping family 255).
 CASES = {
     "wav-pcm16-44100-2.wav": ("WAV", "PCM_16", 44100, 2, 1.0, None),
     "wav-pcm24-48000-1.wav": ("WAV", "PCM_24", 48000, 1, 0.75, None),
@@ -140,6 +145,7 @@ CASES = {
     "wav-pcm16-8000-27.wav": ("WAV", "PCM_16", 8000, 27, 0.02, "wav order"),
     "wavex-pcm16-8000-19.wav": ("WAVEX", "PCM_16", 8000, 19, 0.02, "wav order"),
     "caf-pcm16-8000-27.caf": ("CAF", "PCM_16", 8000, 27, 0.02, "wav order"),
+    "opus-48000-9.opus": ("OGG", "OPUS", 48000, 9, 0.25, "wav order"),
 }
 
 
@@ -320,16 +326,20 @@ def said(e, folder):
 
 # ---------------------------------------------------------------- the record
 
-def record(app, raw_dir=None):
+def record(app, raw_dir=None, only=None):
+    """Every case made and read, or with `only` (names of CASES) those alone, merged into the record kept, whose
+    other cases and files stay as they are."""
     from fixtures_common import from_copy, write_fixture
     from ui import audio
     from_copy(app, audio)
     import soundfile as sf
-    work = os.path.join(app.base, "s3-files")
+    work = os.path.join(app.base, "audio-files")
     os.makedirs(work)
     musics = {}
     cases = {}
-    for name, case in CASES.items():
+    names = list(CASES) if only is None else only
+    for name in names:
+        case = CASES[name]
         fmt, subtype, rate, channels, seconds, what = case
         if rate and rate not in musics:
             musics[rate] = audio.music_loop(rate)
@@ -361,15 +371,23 @@ def record(app, raw_dir=None):
               {k: v.get("frames", v.get("error")) for k, v in rec["read_file"].items()}, flush=True)
     if "sounddevice" in sys.modules:
         raise SystemExit("the sound library was loaded (a sound device could have been opened): nothing recorded")
-    total = sum(c["bytes"] for c in cases.values())
-    if total >= LIMIT:
-        raise SystemExit(f"the files hold {total} bytes, over {LIMIT}: nothing recorded")
     import scipy
     about = {"soundfile": sf.__version__, "libsndfile": sf.__libsndfile_version__, "numpy": np.__version__,
              "scipy": scipy.__version__, "python": sys.version.split()[0], "card_rates": list(CARD_RATES),
-             "bands": BANDS, "band_q": BAND_Q, "block_seconds": BLOCK, "files_bytes": total}
-    write_fixture(RECORD, {"about": about, "cases": cases})
+             "bands": BANDS, "band_q": BAND_Q, "block_seconds": BLOCK}
+    if only is not None:
+        cases = merged(cases, about)
+    total = sum(c["bytes"] for c in cases.values())
+    if total >= LIMIT:
+        raise SystemExit(f"the files hold {total} bytes, over {LIMIT}: nothing recorded")
+    write_fixture(RECORD, {"about": dict(about, files_bytes=total), "cases": cases})
     # (the files go in only after the record: write_fixture refuses when the copy saw anything amiss)
+    if only is not None:
+        for name in only:
+            shutil.copyfile(os.path.join(work, name), os.path.join(FILES, name + ".tmp"))
+            os.replace(os.path.join(FILES, name + ".tmp"), os.path.join(FILES, name))
+        print(f"{len(only)} of {len(CASES)} files recorded again, {total / 1e6:.3f} MB in all, in {FILES}")
+        return
     fresh = FILES + ".tmp"
     if os.path.exists(fresh):
         raise SystemExit(f"{fresh} is left from an earlier run: send it to the Recycle Bin first")
@@ -381,6 +399,23 @@ def record(app, raw_dir=None):
         recycle(FILES)
     os.replace(fresh, FILES)
     print(f"{len(CASES)} files, {total / 1e6:.3f} MB, in {FILES}")
+
+
+def merged(fresh, about):
+    """The record kept with these cases made again or added, in CASES' order. Refused when the record kept was made
+    with other versions or measures (record everything again then), or lacks a case of CASES or its file."""
+    with open(RECORD, encoding="utf-8") as fh:
+        kept = json.load(fh)
+    old = {k: v for k, v in kept["about"].items() if k != "files_bytes"}
+    if old != about:
+        raise SystemExit(f"the record kept was made with {old}, not {about}: record every case again")
+    cases = {}
+    for name in CASES:
+        rec = fresh.get(name) or kept["cases"].get(name)
+        if rec is None or (name not in fresh and not os.path.isfile(os.path.join(FILES, name))):
+            raise SystemExit(f"the record kept has no {name} or its file: record every case again")
+        cases[name] = rec
+    return cases
 
 
 # ---------------------------------------------------------------- the time for long files (--long)
@@ -431,14 +466,19 @@ def main():
         with app_copy() as app:
             record_long(app, os.path.abspath(args[1]))
         return
-    raw_dir = None
+    raw_dir, only = None, None
     if args[:1] == ["--raw"] and len(args) == 2:
         raw_dir = os.path.abspath(args[1])
         os.makedirs(raw_dir, exist_ok=True)
+    elif args[:1] == ["--only"] and len(args) > 1:
+        only = list(dict.fromkeys(args[1:]))
+        unknown = [n for n in only if n not in CASES]
+        if unknown:
+            raise SystemExit(f"not cases of this recorder: {', '.join(unknown)}")
     elif args:
         raise SystemExit(__doc__)
     with app_copy() as app:
-        record(app, raw_dir)
+        record(app, raw_dir, only)
 
 
 if __name__ == "__main__":
