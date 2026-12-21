@@ -3822,11 +3822,30 @@ checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 name = "studio"
 version = "0.1.0"
 dependencies = [
+ "audio",
+ "autoset",
+ "backup",
  "base",
+ "compare",
+ "curves",
+ "databases",
+ "eqset",
+ "eqtext",
+ "exports",
+ "find",
+ "fit",
+ "indexmap 2.15.0",
+ "library",
+ "net",
+ "rigs",
  "serde",
  "serde_json",
+ "store",
+ "switcher",
  "testkit",
+ "tracer",
  "ts-rs",
+ "winsys",
 ]
 
 [[package]]
