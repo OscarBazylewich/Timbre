@@ -352,16 +352,23 @@ fn the_requests_in_order() {
     );
     let no_kind = t.ask("files_move", json!({ "settings": s }));
     c.check("requests: missing field named", no_kind.as_ref().is_err_and(|e| fx["no_kind"]["error"] == *e), &no_kind);
-    // (the fourth route of the Python check, /api/listen, is R26a's listen_list: its "Missing device" is checked there)
-    let wrong: Vec<String> = ["files_add", "files_remove", "files_move"]
+    // (the fourth route, /api/listen, is listen_list of Make an EQ's windows: python-final's answer is in their fixture)
+    let wrong: Vec<String> = ["files_add", "files_remove", "files_move", "listen_list"]
         .iter()
         .map(|cmd| {
-            t.ask(cmd, json!({ "kind": "measurement", "name": 5, "names": 4, "content": 9 })).err().unwrap_or_default()
+            let bad = json!({ "kind": "measurement", "name": 5, "names": 4, "content": 9 });
+            studio::eq_windows::call(&t.studio, cmd, bad).err().map(|e| e.to_string()).unwrap_or_default()
         })
         .collect();
+    let windows = testkit::fixture(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("service_windows.json"),
+    );
+    let listen_said = windows.get("listen").and_then(|l| l.get("wrong_kinds")).and_then(|w| w.get("error"));
     c.check(
         "requests: wrong kinds of values get plain messages",
-        wrong == ["Missing name", "Missing names", "Missing name"] && json!(wrong) == fx["wrong_kinds"],
+        wrong == ["Missing name", "Missing names", "Missing name", "Missing device"]
+            && json!(wrong[..3]) == fx["wrong_kinds"]
+            && listen_said.and_then(|w| w.as_str()) == Some(wrong[3].as_str()),
         &wrong,
     );
     let refused = t.ask("eq_open_folder", json!({ "path": "C:\\Windows" }));

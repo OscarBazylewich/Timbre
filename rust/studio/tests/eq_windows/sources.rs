@@ -1,0 +1,337 @@
+//! Sources' table with its changes (test_sources.py's checks that Rust decides, their labels kept: the window's own,
+//! its tabs, focus and bubbles, are the page's), and This PC's gray line.
+
+use base::pyjson::Value;
+use library::LibraryStatus;
+use serde_json::{Value as J, json};
+
+use crate::common::Test;
+use crate::{ask, load_lists, studio};
+
+/// A Sources request on the settings `s`.
+fn view(t: &Test, s: &J, more: J) -> J {
+    let mut body = json!({ "settings": s });
+    for (k, v) in more.as_object().into_iter().flatten() {
+        body[k] = v.clone();
+    }
+    ask(t, "sources_view", body).unwrap_or_else(|e| json!({ "error": e }))
+}
+
+/// A change made to the view's settings.
+fn change(t: &Test, v: &J, c: J) -> J {
+    view(t, &v["settings"], json!({ "change": c }))
+}
+
+fn settings(t: &Test) -> J {
+    serde_json::to_value(t.studio.load_settings().unwrap()).unwrap()
+}
+
+fn groups(v: &J) -> &[J] {
+    v["groups"].as_array().map(Vec::as_slice).unwrap_or_default()
+}
+
+fn group_of<'a>(v: &'a J, url: &str) -> Option<&'a J> {
+    groups(v).iter().find(|g| g["rows"].as_array().is_some_and(|r| r.iter().any(|r| r["url"] == url)))
+}
+
+fn row(v: &J, url: &str) -> J {
+    group_of(v, url).and_then(|g| g["rows"].as_array()?.iter().find(|r| r["url"] == url).cloned()).unwrap_or_default()
+}
+
+/// The addresses a view lists, in its order.
+fn urls(v: &J) -> Vec<&str> {
+    groups(v)
+        .iter()
+        .flat_map(|g| g["rows"].as_array().into_iter().flatten())
+        .filter_map(|r| r["url"].as_str())
+        .collect()
+}
+
+const MINE: &str = "https://example.squig.link/";
+
+#[test]
+fn the_table() {
+    let mut c = testkit::checks();
+    let (t, _) = studio("sources");
+    load_lists(&t);
+    let s = settings(&t);
+    let v = view(&t, &s, json!({}));
+    let st = t.studio.lists.status();
+    let on = groups(&v).iter().flat_map(|g| g["rows"].as_array().into_iter().flatten()).filter(|r| r["on"] == true);
+    let on = on.count();
+    let url = st.sites.iter().find(|x| x.url.contains("hangout") && x.count > 0).map(|x| x.url.clone());
+    let url = url.unwrap_or_default();
+    let hangout = row(&v, &url);
+    let cells: Vec<&str> = groups(&v)
+        .iter()
+        .flat_map(|g| g["rows"].as_array().into_iter().flatten())
+        .filter_map(|r| r["curves"].as_str())
+        .collect();
+    c.check(
+        "sources: a database that the app traces from a picture says “· from image” after its count",
+        hangout["curves"].as_str().is_some_and(|w| w.ends_with(" · from image"))
+            && !cells.iter().any(|w| w.contains("only in the list")),
+        &hangout,
+    );
+    let first = groups(&v).first().cloned().unwrap_or_default();
+    c.check(
+        "sources: each database with its type and rig, each group with how many are on and their curves, the line \"N on \
+         · N curves\"",
+        hangout["type"] == "IEM"
+            && hangout["rig"] == "5128"
+            && first["title"] == "Groups (many measurement sources)"
+            && first["line"].as_str().is_some_and(|l| l.contains(" on"))
+            && first["tick"] == "on"
+            && v["db_line"] == format!("{on} on · {} curves", find::commas(st.count)),
+        &(&hangout, &first["line"], &v["db_line"]),
+    );
+    let name = hangout["name"].clone();
+    let off = change(&t, &v, json!({ "do": "turn", "urls": [url], "on": false }));
+    let back = change(&t, &off, json!({ "do": "turn", "urls": [url], "on": true }));
+    let refused: Vec<J> = ["example.squig.link", MINE, "https://example.squig.link", &url]
+        .iter()
+        .scan(v.clone(), |v, u| {
+            let next = change(&t, v, json!({ "do": "add", "url": u }));
+            v["settings"] = next["settings"].clone();
+            Some(next["refused"].clone())
+        })
+        .collect();
+    let there = json!("Database already added");
+    c.check(
+        "sources: a database's tick off puts its name in the settings' disabled list (its Curves cell says off), on again \
+         takes it out; an address added is refused when it isn't a web one or is listed already, in their words",
+        off["settings"]["databases"]["disabled"] == json!([name])
+            && row(&off, &url)["curves"] == "off"
+            && group_of(&off, &url).is_some_and(|g| g["tick"] == "mixed")
+            && back["settings"]["databases"]["disabled"] == json!([])
+            && refused
+                == [json!("Enter a database URL starting with https:// or http://"), J::Null, there.clone(), there],
+        &(&off["settings"]["databases"], &refused),
+    );
+    let none = [json!({ "search": "zzzz" }), json!({ "show": "off" })].map(|m| view(&t, &s, m)["nothing"].clone());
+    c.check(
+        "sources: with nothing to show, the list says why",
+        none.iter().all(|w| w == "No matches. Try a different search or select All."),
+        &none,
+    );
+    c.done();
+}
+
+#[test]
+fn databases_you_added() {
+    let mut c = testkit::checks();
+    let (t, _) = studio("sources added");
+    load_lists(&t);
+    let s = settings(&t);
+    let offline = view(&t, &s, json!({ "change": { "do": "add", "url": format!(" {MINE} ") } }));
+    t.studio.lists.net().set_offline(false);
+    let online = view(&t, &s, json!({ "change": { "do": "add", "url": MINE } }));
+    t.studio.lists.net().set_offline(true);
+    c.check(
+        "sources: a database added says “Database added” offline, and “Database added. Loading list…” online",
+        offline["said"] == "Database added"
+            && online["said"] == "Database added. Loading list…"
+            && offline["settings"]["databases"]["extra"] == json!([MINE])
+            && row(&offline, MINE)["name"] == "example.squig.link",
+        &(&offline["said"], &online["said"], row(&offline, MINE)),
+    );
+    let in_group: Vec<&J> = group_of(&offline, MINE).and_then(|g| g["rows"].as_array()).into_iter().flatten().collect();
+    let in_group: Vec<&J> = in_group.into_iter().map(|r| &r["url"]).collect();
+    let group_off = change(&t, &offline, json!({ "do": "turn", "urls": in_group, "on": false }));
+    c.check(
+        "sources: switching off a group with ones you added asks nothing, and they stay in the list, off",
+        group_off["settings"]["databases"]["extra"] == json!([MINE])
+            && group_off["settings"]["databases"]["extra_off"] == json!([MINE])
+            && row(&group_off, MINE)["on"] == false,
+        &group_off["settings"]["databases"],
+    );
+
+    let mine = ["https://first.example.org/", "https://second.example.org/", "https://third.example.org/"];
+    let mut three = s.clone();
+    three["databases"]["extra"] = json!(mine);
+    let v = view(&t, &three, json!({}));
+    let off = change(&t, &v, json!({ "do": "turn", "urls": [mine[1]], "on": false }));
+    let r = row(&off, mine[1]);
+    c.check(
+        "sources: unticking a database that you added only switches it off: it stays in the list, unticked, “off”",
+        off["settings"]["databases"]["extra"] == json!(mine)
+            && off["settings"]["databases"]["extra_off"] == json!([mine[1]])
+            && r["on"] == false
+            && r["curves"] == "off",
+        &(&off["settings"]["databases"], &r),
+    );
+    let only_off = view(&t, &off["settings"], json!({ "show": "off" }));
+    c.check(
+        "sources: the Off list shows a database that you added and switched off",
+        urls(&only_off) == [mine[1]] && row(&only_off, mine[1])["name"] == "second.example.org",
+        &urls(&only_off),
+    );
+    let gone = change(&t, &off, json!({ "do": "remove", "url": mine[1] }));
+    let undone = change(&t, &gone, gone["undo"].clone());
+    let twice = change(&t, &undone, gone["undo"].clone());
+    c.check(
+        "sources: a database's ✕ removes it, with “Removed …” and Undo; Undo puts it back in its place, still off",
+        gone["settings"]["databases"]["extra"] == json!([mine[0], mine[2]])
+            && gone["settings"]["databases"]["extra_off"] == json!([])
+            && gone["said"] == "Removed “second.example.org”"
+            && undone["settings"]["databases"]["extra"] == json!(mine)
+            && undone["settings"]["databases"]["extra_off"] == json!([mine[1]])
+            && twice["settings"]["databases"] == undone["settings"]["databases"],
+        &(&gone["said"], &gone["undo"], &undone["settings"]["databases"]),
+    );
+    let mut odd = s.clone();
+    odd["databases"]["extra"] = json!(["file:///C:/Windows/System32/calc.exe", "\\\\attacker.example\\share\\x.exe"]);
+    let v = view(&t, &odd, json!({}));
+    c.check(
+        "sources: an added address that is no web page has no row, and is never opened",
+        !urls(&v).iter().any(|u| u.contains("calc.exe") || u.contains("attacker")) && t.shell.asked().is_empty(),
+        &t.shell.asked(),
+    );
+    c.done();
+}
+
+#[test]
+fn an_added_database_of_squig_link_s_list() {
+    // (squig.link's list saved after the databases were last looked at: the settings hold one of it as added, which the
+    // app doesn't list yet as its own)
+    let mut c = testkit::checks();
+    let (t, _) = studio("sources from squig.link");
+    let before = view(&t, &settings(&t), json!({}));
+    let file = &t.studio.lists.files().directory;
+    let mut saved = base::files::read_json(file).unwrap();
+    let url = "https://new.squig.link/";
+    let new =
+        base::pyjson::loads(&json!({ "name": "New one", "type": "IEMs", "group": "iem", "url": url }).to_string());
+    let Value::Dict(d) = &mut saved else { panic!("squig.link's saved list") };
+    let Some(Value::List(items)) = d.get_mut("items") else { panic!("its items") };
+    items.push(new.unwrap());
+    base::files::write_json(file, &saved, None).unwrap();
+    let mut s = before["settings"].clone();
+    s["databases"]["extra"] = json!([url]);
+    s["databases"]["extra_off"] = json!([url]);
+    let v = view(&t, &s, json!({}));
+    let r = row(&v, url);
+    let group = group_of(&v, url).cloned().unwrap_or_default();
+    c.check(
+        "sources: a database added from squig.link's list and switched off keeps its name and group from that list",
+        r["name"] == "New one" && r["on"] == false && r["extra"] == true && group["key"] == "iem",
+        &(&r, &group["key"]),
+    );
+    let of_group: Vec<&J> = group["rows"].as_array().into_iter().flatten().map(|r| &r["url"]).collect();
+    let on = change(&t, &v, json!({ "do": "turn", "urls": of_group, "on": true }));
+    c.check(
+        "sources: its group's tick box switches it on again",
+        on["settings"]["databases"]["extra_off"] == json!([]) && row(&on, url)["on"] == true,
+        &on["settings"]["databases"],
+    );
+    c.done();
+}
+
+#[test]
+fn folders_to_search() {
+    let mut c = testkit::checks();
+    let (t, _) = studio("sources folders");
+    let s = settings(&t);
+    let empty = view(&t, &s, json!({}));
+    let said = |v: &J| {
+        v["folders_empty"]
+            .as_str()
+            .is_some_and(|w| w.starts_with("No folders added, so ") && w.ends_with(" are searched"))
+    };
+    c.check(
+        "sources: an empty list of folders says that Downloads, Documents, Desktop and Music are searched",
+        empty["folders"] == json!([]) && said(&empty),
+        &empty["folders_empty"],
+    );
+    let one = change(&t, &empty, json!({ "do": "add_folder", "folder": "C:/Music" }));
+    let two = change(&t, &one, json!({ "do": "add_folder", "folder": "D:\\Curves" }));
+    let again = change(&t, &two, json!({ "do": "add_folder", "folder": "c:\\music\\" }));
+    let folders = |v: &J| v["settings"]["library"]["folders"].clone();
+    c.check(
+        "sources: a folder chosen goes at the end of the list; one listed already is refused in its words",
+        folders(&two) == json!(["C:\\Music", "D:\\Curves"])
+            && two["refused"].is_null()
+            && again["refused"] == "Folder already added"
+            && folders(&again) == folders(&two),
+        &(folders(&two), &again["refused"]),
+    );
+    let gone = change(&t, &two, json!({ "do": "remove_folder", "folder": "C:\\Music" }));
+    let undone = change(&t, &gone, gone["undo"].clone());
+    let none = change(&t, &gone, json!({ "do": "remove_folder", "folder": "D:\\Curves" }));
+    c.check(
+        "sources: a folder's ✕ removes it, with “Removed …” and Undo; Undo puts it back in its place; with none left, the \
+         list says what is searched",
+        folders(&gone) == json!(["D:\\Curves"])
+            && gone["said"] == "Removed “Music”"
+            && folders(&undone) == json!(["C:\\Music", "D:\\Curves"])
+            && folders(&none) == json!([])
+            && said(&none),
+        &(&gone["said"], folders(&undone), folders(&none)),
+    );
+    let mut twice = s.clone();
+    twice["library"]["folders"] = json!(["C:\\Music", "D:\\Curves", "C:\\Music"]);
+    let removed = view(&t, &twice, json!({ "change": { "do": "remove_folder", "folder": "C:\\Music" } }));
+    let undone = change(&t, &removed, removed["undo"].clone());
+    c.check(
+        "sources: Undo puts back a folder that the list had twice, in its place",
+        folders(&removed) == json!(["D:\\Curves", "C:\\Music"])
+            && folders(&undone) == json!(["C:\\Music", "D:\\Curves", "C:\\Music"]),
+        &(folders(&removed), folders(&undone)),
+    );
+    let measurements = t.folder.join("Measurements");
+    let path = measurements.to_string_lossy().into_owned();
+    let mut counted = s.clone();
+    counted["library"]["folders"] = json!([path, format!("{path} 2")]);
+    t.studio.library.scan(std::slice::from_ref(&path));
+    let files = std::fs::read_dir(&measurements).unwrap().count();
+    let v = view(&t, &counted, json!({}));
+    c.check(
+        "sources: each folder has the number of curve files that This PC's search found in it",
+        files > 0
+            && v["folders"] == json!([{ "path": path, "curves": files }, { "path": format!("{path} 2"), "curves": 0 }]),
+        &(&v["folders"], files),
+    );
+    c.done();
+}
+
+#[test]
+fn this_pc_s_gray_line() {
+    let mut c = testkit::checks();
+    let st = |scanning: bool, found: u64, cloud: u64, folders: &[&str], error: &str| {
+        studio::find::search_line(&LibraryStatus {
+            scanning,
+            seen: 0,
+            found,
+            cloud,
+            folders: folders.iter().map(|f| (*f).to_owned()).collect(),
+            finished: None,
+            error: error.to_owned(),
+            count: 0,
+            app_changes: 0,
+            changes: 0,
+        })
+    };
+    let said = [
+        st(true, 1, 0, &[], ""),
+        st(true, 2, 0, &[], ""),
+        st(false, 1, 1, &["C:\\Music"], ""),
+        st(false, 3, 2, &["C:\\Music"], ""),
+    ];
+    c.check(
+        "sources: This PC's gray line says “1 curve file” and “1 cloud-only OneDrive file” for one, the plural for more",
+        said == [
+            "Searching… 1 curve file",
+            "Searching… 2 curve files",
+            "1 curve file in Music (1 cloud-only OneDrive file skipped; download to include)",
+            "3 curve files in Music (2 cloud-only OneDrive files skipped; download to include)",
+        ],
+        &said,
+    );
+    let errors = [st(false, 0, 0, &[], "no answer"), st(false, 4, 0, &["C:\\Music"], "no answer")];
+    c.check(
+        "sources: This PC's gray line says a search that failed, or one interrupted, with its reason",
+        errors == ["Search failed: no answer", "Search interrupted: no answer"],
+        &errors,
+    );
+    c.done();
+}

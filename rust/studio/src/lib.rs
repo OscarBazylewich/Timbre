@@ -16,6 +16,7 @@ pub mod backup;
 pub mod compare;
 pub mod devices;
 pub mod eq;
+pub mod eq_windows;
 pub mod files;
 pub mod find;
 pub mod help;
