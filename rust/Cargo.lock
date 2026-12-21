@@ -398,6 +398,8 @@ checksum = "79f7d9f3c5adb32b20c91a75e49ba642d67cf8a0c3df7432e685f2bfefa14b78"
 dependencies = [
  "equivalent",
  "hashbrown",
+ "serde",
+ "serde_core",
 ]
 
 [[package]]
@@ -604,6 +606,21 @@ name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
+
+[[package]]
+name = "rigs"
+version = "0.1.0"
+dependencies = [
+ "base",
+ "eqset",
+ "eqtext",
+ "indexmap",
+ "regex",
+ "serde",
+ "store",
+ "testkit",
+ "ts-rs",
+]
 
 [[package]]
 name = "rules"
