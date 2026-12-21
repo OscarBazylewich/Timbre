@@ -573,7 +573,9 @@ pub fn features_set(s: &Studio, a: FeaturesArgs) -> Result<FeaturesSet, CmdError
         (saved.map(|()| features_of(sw.settings())), changed)
     });
     let features = features.map_err(|e| words(e.to_string()))?;
-    if let Some(c) = cfg.as_ref().filter(|_| changed.iter().any(|n| n != "eq graph")) {
+    // (after Load a backup its own settings of Make an EQ stay as they are too, until the restart)
+    let stopped = part.stopped.load(std::sync::atomic::Ordering::SeqCst);
+    if let Some(c) = cfg.as_ref().filter(|_| !stopped && changed.iter().any(|n| n != "eq graph")) {
         s.save_settings(c)?;
     }
     Ok(FeaturesSet { features, settings: cfg, changed })

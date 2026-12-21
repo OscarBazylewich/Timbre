@@ -11,11 +11,13 @@
 //!
 //! The live edit (EQ-LIVE-01): the EQ shown is in a profile that a device has on (Use on device or an Update row put
 //! it there, or it is an EQ by hand begun from that profile): each edit goes into the profile's file (at most every
-//! PACE, the newest one always), so the device plays it as you edit. Nothing is written while the file already holds
-//! exactly that EQ (an EQ only shown never changes a file). Undo changes puts the profile's file back
-//! byte for byte (the page puts back the filters it had then). An edit with no EQ named (the Guide's demo) writes
-//! nothing.
+//! PACE, the newest one always), so the device plays it as you edit. Before the first write, an edit whose filters are,
+//! in any order, the ones the EQ had when it was shown or applied writes nothing (Sort, a value put back): the file
+//! keeps its notes and its own pre-amp. Undo changes puts the profile's file back byte for byte (the page puts back
+//! the filters it had then). An edit with no EQ named (the Guide's demo) writes nothing. An edit that waited for its
+//! turn answers through the event live-edit when its write fails: no answer of eq_edit is left to say it.
 
+use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -27,10 +29,10 @@ use switcher::Switcher;
 use switcher::profile_update::{Restore, Update};
 use ts_rs::TS;
 
-use crate::contract::{CmdError, Command};
+use crate::contract::{CmdError, Command, Event};
 use crate::devices::profile_line;
 use crate::eq::{Edit, LiveWrite, NumbersArgs, Studio, lock, words};
-use crate::shell::{ShellPart, shell};
+use crate::shell::{ShellPart, emit, shell};
 
 // ---------------------------------------------------------------- the words
 
@@ -143,13 +145,58 @@ fn unlinked(sw: &Switcher) -> bool {
 
 // ---------------------------------------------------------------- the live edit's state
 
+/// An EQ's filters as 1.7.17 compared them (filters_key: on or off, type, Hz, dB, Q): the same ones in another order
+/// (after Sort) are the same EQ.
+#[derive(Clone, Debug, PartialEq)]
+struct Filters(Vec<(bool, String, [f64; 3])>);
+
+impl Filters {
+    fn new(mut all: Vec<(bool, String, [f64; 3])>) -> Filters {
+        for (_, _, numbers) in &mut all {
+            // (-0.0 sorts apart from 0.0, though they are equal)
+            *numbers = numbers.map(|x| x + 0.0);
+        }
+        all.sort_by(|a, b| {
+            let numbers = || a.2.iter().zip(&b.2).map(|(x, y)| x.total_cmp(y)).find(|o| o.is_ne());
+            (a.0, &a.1).cmp(&(b.0, &b.1)).then_with(|| numbers().unwrap_or(Ordering::Equal))
+        });
+        Filters(all)
+    }
+
+    /// The filters as the page sends them.
+    fn sent(filters: &[Value]) -> Filters {
+        let number = |f: &Value, k: &str| f.get(k).and_then(eqset::py::as_f64).unwrap_or(f64::NAN);
+        Filters::new(
+            filters
+                .iter()
+                .map(|f| {
+                    let kind = f.get("type").and_then(Value::as_str).unwrap_or("PK").to_owned();
+                    let on = f.get("enabled") != Some(&Value::Bool(false));
+                    (on, kind, ["freq", "gain", "q"].map(|k| number(f, k)))
+                })
+                .collect(),
+        )
+    }
+
+    /// The filters eq_read_profile gives the page of a profile's text.
+    fn read(eq: &eqtext::EqText) -> Filters {
+        Filters::new(eq.filters.iter().map(|f| (f.enabled, f.kind.clone(), [f.freq, f.gain, f.q])).collect())
+    }
+}
+
+/// A profile as it was when it was opened as an EQ by hand.
+#[derive(Clone, Debug)]
+struct Opened {
+    filters: Filters,
+    /// Its file had items an EQ here can't show: it stays as it is.
+    left_out: bool,
+}
+
 /// The EQ shown that Use on device or an Update row put into a profile.
 #[derive(Clone, Debug)]
 struct Applied {
     id: String,
     pid: String,
-    /// The profile's file as it was written then.
-    start: Option<Vec<u8>>,
 }
 
 /// The changes written so far for an EQ shown, with what Undo changes needs.
@@ -160,8 +207,8 @@ struct Live {
     before: Update,
     /// The text written last.
     text: String,
-    /// The profile's file the EQ began from.
-    start: Option<Vec<u8>>,
+    /// The filters the EQ had before them (what the page puts back).
+    start: Option<Filters>,
 }
 
 /// How many Update messages' Undos are kept.
@@ -182,22 +229,44 @@ pub struct LiveState {
     live: Option<Live>,
     updates: HashMap<u64, UpdateUndo>,
     next: u64,
-    /// Each profile's file when it was last opened as an EQ by hand (eq_read_profile).
-    opened: HashMap<String, Option<Vec<u8>>>,
-    /// The file each EQ by hand began from (its profile's last opening, at its first edit).
-    started: HashMap<String, Option<Vec<u8>>>,
+    /// Each profile as it was when it was last opened as an EQ by hand (eq_read_profile; none: it couldn't be read).
+    opened: HashMap<String, Option<Opened>>,
+    /// What each EQ by hand began from (its profile's last opening, at its first edit).
+    began: HashMap<String, Option<Opened>>,
+    /// Each EQ's filters when it was applied, or shown again after another one: what its next edit is a change of
+    /// (1.7.17's _calm). None here: those it began from.
+    calm: HashMap<String, Filters>,
+    /// The filters of the EQ edited or applied last, as it is on the page now.
+    newest: Option<(String, Filters)>,
     /// The newest edit waiting for its turn, whether a timer waits for it, and when the last write was.
     pending: Option<Edit>,
     timer: bool,
     last: Option<Instant>,
-    /// The words of a waiting edit's write that failed, for that EQ's next edit.
-    late: Option<(String, String)>,
 }
 
 impl LiveState {
-    /// A profile opened as an EQ by hand: its file as it is now.
-    pub(crate) fn opened(&mut self, pid: &str, bytes: Option<Vec<u8>>) {
-        self.opened.insert(pid.to_owned(), bytes);
+    /// A profile opened as an EQ by hand: its file as it is now, read at this sample rate.
+    pub(crate) fn opened(&mut self, pid: &str, bytes: Option<Vec<u8>>, rate: f64) {
+        let opened = bytes.map(|b| {
+            let eq = eqtext::read(&base::files::decode(&b), rate);
+            Opened { filters: Filters::read(&eq), left_out: !eq.left_out.is_empty() }
+        });
+        self.opened.insert(pid.to_owned(), opened);
+    }
+
+    /// The EQ shown has these filters now. The one edited before it, if another: shown again it still has the filters it
+    /// was left with (an EQ by hand keeps its edits), so its next edit is a change of those.
+    fn has_now(&mut self, id: &str, filters: Filters) {
+        if let Some((was, left)) = self.newest.replace((id.to_owned(), filters))
+            && was != id
+        {
+            self.calm.insert(was, left);
+        }
+    }
+
+    /// The filters this EQ had when it was shown or applied (none: not known here).
+    fn start_of(&self, id: &str) -> Option<&Filters> {
+        self.calm.get(id).or_else(|| Some(&self.began.get(id)?.as_ref()?.filters))
     }
 
     /// The changes written for this EQ shown.
@@ -205,10 +274,11 @@ impl LiveState {
         self.live.as_ref().filter(|l| l.id == id)
     }
 
-    /// Use on device or an Update row put the EQ shown into this profile: from now on it follows the edits. `update`:
-    /// an Update row wrote the file (what it returned, and the text): changes written before it stay undone by one
-    /// Undo changes (applied_now).
-    fn applied_now(&mut self, id: &str, pid: &str, written: Vec<u8>, update: Option<(&Update, &str)>) {
+    /// Use on device or an Update row put the EQ shown (these filters) into this profile: from now on it follows the
+    /// edits. `update`: an Update row wrote the file (what it returned, and the text): changes written before it stay
+    /// undone by one Undo changes (applied_now).
+    fn applied_now(&mut self, id: &str, pid: &str, filters: Filters, update: Option<(&Update, &str)>) {
+        self.has_now(id, filters.clone());
         if let (Some(live), Some((before, text))) = (self.live.as_mut().filter(|l| l.id == id && l.pid == pid), update)
         {
             live.text = text.to_owned();
@@ -221,7 +291,8 @@ impl LiveState {
             // EQ than the one whose changes it had: nothing of that to undo any more)
             self.live = None;
         }
-        self.applied = Some(Applied { id: id.to_owned(), pid: pid.to_owned(), start: Some(written) });
+        self.applied = Some(Applied { id: id.to_owned(), pid: pid.to_owned() });
+        self.calm.insert(id.to_owned(), filters);
     }
 }
 
@@ -235,27 +306,30 @@ fn eq_of(id: &str) -> &str {
     id.split('#').next().unwrap_or(id)
 }
 
-/// A file's text read as an EQ: items an EQ here can't show ("" bytes: none).
-fn left_out(bytes: &[u8]) -> bool {
-    !eqtext::read(&base::files::decode(bytes), eqtext::FS).left_out.is_empty()
+/// Whether these are the filters of a result of the last run: a calculated result is shown again from its own filters,
+/// so an edit that leaves it with them changed nothing.
+fn a_results_own(s: &Studio, filters: &Filters) -> bool {
+    let results = crate::run::run_state(s).result.map(|r| r.results).unwrap_or_default();
+    results.iter().filter_map(|r| r.get("filters")?.as_list()).any(|own| Filters::sent(own) == *filters)
 }
 
 /// The EQ's text as Equalizer APO reads it (what Copy, Use on device, Update and the live edit write): the
-/// switched-on filters, with the pre-amp of the EQ shown (minus its highest boost, as Make an EQ shows it).
-fn eq_text(s: &Studio, settings: Option<&Value>, filters: &[Value], preamp: Option<f64>) -> Result<String, CmdError> {
+/// switched-on filters, with the pre-amp of the EQ shown (minus its highest boost, as Make an EQ shows it). `cfg`: Make
+/// an EQ's settings (the pre-amp is worked out at their Sample rate).
+fn eq_text(s: &Studio, cfg: &Value, filters: &[Value], preamp: Option<f64>) -> Result<String, CmdError> {
     let on: Vec<Value> = filters.iter().filter(|f| f.get("enabled") != Some(&Value::Bool(false))).cloned().collect();
     let preamp = match preamp {
         Some(p) => p,
         None => {
             let numbers = s.eq_numbers(NumbersArgs {
                 filters: Some(Value::List(on.clone())),
-                settings: settings.cloned(),
+                settings: Some(cfg.clone()),
                 ..NumbersArgs::default()
             })?;
             numbers.preamp_raw
         }
     };
-    crate::result::apo_text(s, settings, Some(&Value::List(on)), Some(&Value::Float(preamp))).map(|(text, _)| text)
+    crate::result::apo_text(s, Some(cfg), Some(&Value::List(on)), Some(&Value::Float(preamp))).map(|(text, _)| text)
 }
 
 /// A random folder name's ending, as tempfile names its folders.
@@ -288,6 +362,18 @@ fn said(say: Option<String>, undo: bool) -> Option<LiveWrite> {
 /// waiting is written when it is over.
 pub const PACE: Duration = Duration::from_millis(200);
 
+/// live-edit: what a live write has to say that no eq_edit is left to answer: an edit that waited for its turn (the
+/// last one of a drag) and couldn't be written.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct LiveSaid {
+    /// The page's name for the EQ (eq_edit's `id`).
+    pub id: String,
+    /// "Couldn't update “<name>”: <error>" (the window's message, 6 s).
+    pub words: String,
+    /// Whether Undo changes shows for that EQ.
+    pub undo: bool,
+}
+
 /// An edit of the EQ shown (sync_applied): written into the profile a device has on, at most every PACE.
 pub(crate) fn edited(s: &Studio, part: &Arc<ShellPart>, edit: &Edit) -> Option<LiveWrite> {
     let id = edit.id.clone()?;
@@ -296,9 +382,9 @@ pub(crate) fn edited(s: &Studio, part: &Arc<ShellPart>, edit: &Edit) -> Option<L
     if st.pending.as_ref().is_some_and(|p| p.id.as_deref() != Some(id.as_str())) {
         flush(s, part, &mut st);
     }
-    let late = st.late.take_if(|(of, _)| *of == id).map(|(_, w)| w);
+    st.has_now(&id, Filters::sent(&edit.filters));
     let since = st.last.map(|at| at.elapsed());
-    let out = match since.filter(|since| *since < PACE && st.live_of(&id).is_some()) {
+    match since.filter(|since| *since < PACE && st.live_of(&id).is_some()) {
         Some(since) => {
             st.pending = Some(edit.clone());
             schedule(part, &mut st, PACE - since);
@@ -308,18 +394,15 @@ pub(crate) fn edited(s: &Studio, part: &Arc<ShellPart>, edit: &Edit) -> Option<L
             st.pending = None;
             write(s, part, &mut st, edit)
         }
-    };
-    match (late, out) {
-        (Some(w), Some(o)) if o.say.is_none() => said(Some(w), o.undo),
-        (_, out) => out,
     }
 }
 
-/// The edit waiting written now; what it says (a write that failed: its words) waits for the EQ's next edit.
+/// The edit waiting written now; what it has to say (a write that failed: why) goes to the page at once, as the event
+/// live-edit: no edit may come after it.
 pub(crate) fn flush(s: &Studio, part: &ShellPart, st: &mut LiveState) {
     let Some(p) = st.pending.take() else { return };
-    if let Some(LiveWrite { say: Some(w), .. }) = write(s, part, st, &p) {
-        st.late = Some((p.id.unwrap_or_default(), w));
+    if let Some(LiveWrite { say: Some(words), undo }) = write(s, part, st, &p) {
+        emit(s, LIVE_EDIT.name, &LiveSaid { id: p.id.unwrap_or_default(), words, undo });
     }
 }
 
@@ -346,20 +429,20 @@ fn write(s: &Studio, part: &ShellPart, st: &mut LiveState, edit: &Edit) -> Optio
     if st.live.as_ref().is_some_and(|l| l.id != id && eq_of(&l.id) == eq_of(id) && !id.starts_with("profile:")) {
         st.live = None;
     }
-    let (pid, start) = match st.applied.clone() {
-        Some(a) if eq_of(&a.id) == eq_of(id) => (a.pid, a.start),
+    let undo_shows = st.live_of(id).is_some();
+    let pid = match &st.applied {
+        Some(a) if eq_of(&a.id) == eq_of(id) => a.pid.clone(),
         _ => {
             let pid = profile_of(id)?.to_owned();
             let opened = st.opened.get(&pid).cloned().flatten();
-            let start = st.started.entry(id.to_owned()).or_insert(opened).clone();
             // (its file had items an EQ here can't show: it stays as it is)
-            if start.as_deref().is_some_and(left_out) {
-                return said(None, st.live_of(id).is_some());
+            if st.began.entry(id.to_owned()).or_insert(opened).as_ref().is_some_and(|o| o.left_out) {
+                return said(None, undo_shows);
             }
-            (pid, start)
+            pid
         }
     };
-    let undo_shows = st.live_of(id).is_some();
+    let start = st.start_of(id).cloned();
     let (on, name, file) = part.with_sw(s, |sw| {
         let p = sw.profile(&pid);
         let file = p.as_ref().map(|p| sw.apo().profiles().join(&p.file));
@@ -369,8 +452,16 @@ fn write(s: &Studio, part: &ShellPart, st: &mut LiveState, edit: &Edit) -> Optio
     if on.is_empty() || st.live.as_ref().is_some_and(|l| l.id == id && l.pid != pid) {
         return said(None, undo_shows);
     }
-    // (the pre-amp follows the filters, as Make an EQ shows it: minus their highest boost)
-    let text = eq_text(s, None, &edit.filters, None).ok()?;
+    let now = Filters::sent(&edit.filters);
+    if !undo_shows && start.as_ref().map_or_else(|| a_results_own(s, &now), |start| *start == now) {
+        return said(None, false);
+    }
+    // (the pre-amp follows the filters, as Make an EQ shows it: minus their highest boost, at the saved Sample rate)
+    let cfg = match s.load_settings() {
+        Ok(cfg) => cfg,
+        Err(e) => return said(Some(format!("Couldn't update “{name}”: {e}")), undo_shows),
+    };
+    let text = eq_text(s, &cfg, &edit.filters, None).ok()?;
     if st.live_of(id).is_some_and(|l| l.text == text) {
         return said(None, true);
     }
@@ -396,7 +487,7 @@ fn write(s: &Studio, part: &ShellPart, st: &mut LiveState, edit: &Edit) -> Optio
         return said(None, true);
     }
     let mut before = before;
-    if let Some(old) = st.live.as_ref().filter(|old| old.pid == pid && old.start == start) {
+    if let Some(old) = st.live.as_ref().filter(|old| old.pid == pid && start.is_some() && old.start == start) {
         // (the same profile opened a second time, edited in the first: one Undo changes for the two, to the file
         // that both began from)
         before.raw = old.before.raw.clone();
@@ -689,7 +780,7 @@ fn profile_name_of(name: &str) -> String {
 /// on device"'s words.
 pub fn eq_use_on_device(s: &Studio, a: UseArgs) -> Result<UsedOn, CmdError> {
     let part = shell(s)?;
-    let text = eq_text(s, a.settings.as_ref(), &a.filters, a.preamp)?;
+    let text = eq_text(s, &s.cfg_from(a.settings.as_ref())?, &a.filters, a.preamp)?;
     let name = profile_name_of(&a.name);
     let made = with_temp_file(s, &text, &name, |path| part.with_sw(s, |sw| sw.import_profile(path, Some(&name))))?;
     let pid = made.map_err(|e| words(e.to_string()))?;
@@ -708,7 +799,7 @@ pub fn eq_use_on_device(s: &Studio, a: UseArgs) -> Result<UsedOn, CmdError> {
     if let Some(id) = a.shown.as_deref() {
         let mut st = lock(&part.live);
         st.pending = None;
-        st.applied_now(id, &pid, text.into_bytes(), None);
+        st.applied_now(id, &pid, Filters::sent(&a.filters), None);
     }
     Ok(UsedOn { words, id: pid })
 }
@@ -720,7 +811,7 @@ pub fn eq_use_on_device(s: &Studio, a: UseArgs) -> Result<UsedOn, CmdError> {
 pub fn eq_update_profile(s: &Studio, a: UpdateArgs) -> Result<Updated, CmdError> {
     let part = shell(s)?;
     let pid = a.id.clone();
-    let text = eq_text(s, a.settings.as_ref(), &a.filters, a.preamp)?;
+    let text = eq_text(s, &s.cfg_from(a.settings.as_ref())?, &a.filters, a.preamp)?;
     let name = part.with_sw(s, |sw| sw.profile_name(&pid)).unwrap_or_else(|| "EQ".to_owned());
     let own = a.own.unwrap_or_else(|| a.shown.as_deref().and_then(profile_of) == Some(pid.as_str()));
     let file_name = if own { name.clone() } else { profile_name_of(&a.name) };
@@ -733,7 +824,7 @@ pub fn eq_update_profile(s: &Studio, a: UpdateArgs) -> Result<Updated, CmdError>
     if let Some(id) = a.shown.as_deref() {
         // (the filters just written are newer than an edit waiting)
         st.pending = None;
-        st.applied_now(id, &pid, before.written.clone(), Some((&before, &text)));
+        st.applied_now(id, &pid, Filters::sent(&a.filters), Some((&before, &text)));
     }
     st.next += 1;
     let undo = st.next;
@@ -793,13 +884,12 @@ pub fn eq_live_undo(s: &Studio, a: LiveUndoArgs) -> Result<LiveUndone, CmdError>
         Restore::Deleted => format!("Can't undo: “{name}” was deleted from Profiles"),
         Restore::Changed => format!("Can't undo: “{name}” was modified externally"),
     };
-    // (the next edit starts from the filters put back: the file holds them again)
-    if let Some(id) = a.shown.as_deref()
-        && why == Restore::Done
-        && st.applied.as_ref().is_some_and(|ap| eq_of(&ap.id) == eq_of(id))
-        && let Some(ap) = st.applied.as_mut()
-    {
-        ap.start = live.before.raw.clone();
+    // (the page puts the filters back too: the next edit is a change of those)
+    if why == Restore::Done {
+        st.newest = live.start.map(|start| {
+            st.calm.insert(live.id.clone(), start.clone());
+            (live.id, start)
+        });
     }
     Ok(LiveUndone { words, done: why == Restore::Done })
 }
@@ -811,3 +901,5 @@ pub const EQ_USE_ON_DEVICE: Command = Command::new::<UseArgs, UsedOn>("eq_use_on
 pub const EQ_UPDATE_PROFILE: Command = Command::new::<UpdateArgs, Updated>("eq_update_profile");
 pub const EQ_RESTORE_PROFILE: Command = Command::new::<RestoreArgs, String>("eq_restore_profile");
 pub const EQ_LIVE_UNDO: Command = Command::new::<LiveUndoArgs, LiveUndone>("eq_live_undo");
+/// live-edit's row belongs in result.rs's events too.
+pub const LIVE_EDIT: Event = Event::new::<LiveSaid>("live-edit");

@@ -7,7 +7,7 @@ use switcher::Endpoint;
 use switcher::devices::ACTIVE;
 use winsys::programs::{Asked, Ran};
 
-use crate::kit::{EQ, KEY, KEY2, Setup, away, headset, kit, kit_with, speakers, write};
+use crate::kit::{EQ, KEY, KEY2, Setup, away, headset, kit, kit_with, speakers, until, write};
 
 #[test]
 fn the_list_and_the_card() {
@@ -242,6 +242,123 @@ fn whether_the_eq_applies_is_asked_once_until_something_changes() {
         gone["words"] == json!("Not connected: connect this device to check its EQ")
             && forced == Err("Device not found in Windows. Connect it first.".to_owned()),
         &(&gone, &forced),
+    );
+    c.done();
+}
+
+#[test]
+fn each_device_is_asked_on_its_own() {
+    let mut c = testkit::checks();
+    let id = |n: u8| format!("{{d3bfcd09-14ce-41c7-b4f5-e8327871602{n}}}");
+    let names = [("Headset", "EarPods"), ("Speakers", "Realtek"), ("TV", "NVIDIA")];
+    let endpoints = names.iter().zip(1..).map(|((n, conn), i)| Endpoint::new(&id(i), n, conn, ACTIVE, true)).collect();
+    let k = kit_with("devices check apart", Setup { endpoints, playing: None, ..Setup::default() });
+    write(&k.install.join("Benchmark.exe"), b"stand-in");
+    k.must("sw_check", json!({ "key": KEY }));
+    // (Benchmark for Speakers answers when `go` is sent)
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let (wait, slow) = (std::sync::Mutex::new(wait), id(2));
+    k.shell.answer(move |asked| {
+        if matches!(asked, Asked::RunHidden { args, .. } if args.contains(&slow)) {
+            let _ = wait.lock().unwrap().recv_timeout(testkit::seconds(20.0));
+        }
+        Ok(Ran::Done { code: Some(0), out: Vec::new(), err: Vec::new() })
+    });
+    let asked = |k: &crate::kit::Kit| k.shell.asked().iter().filter(|a| matches!(a, Asked::RunHidden { .. })).count();
+    let (kept, apart, unplugged, speakers) = std::thread::scope(|t| {
+        let speakers = t.spawn(|| k.ask("sw_check", json!({ "key": KEY2 })));
+        until(5.0, || asked(&k) == 2);
+        // (an answer that comes while Speakers is still asked about, or none)
+        let at_once = |key: &'static str| {
+            let (told, answer) = std::sync::mpsc::channel();
+            let k = &k;
+            t.spawn(move || told.send(k.ask("sw_check", json!({ "key": key }))));
+            answer.recv_timeout(testkit::seconds(3.0))
+        };
+        let kept = at_once(KEY);
+        t.spawn(|| k.ask("sw_check", json!({ "key": "TV|NVIDIA" })));
+        let apart = until(3.0, || asked(&k) == 3);
+        k.endpoints(vec![Endpoint::new(&id(1), "Headset", "EarPods", ACTIVE, true)]);
+        let unplugged = at_once(KEY2);
+        go.send(()).unwrap();
+        (kept, apart, unplugged, speakers.join().unwrap())
+    });
+    let not_connected = json!("Not connected: connect this device to check its EQ");
+    c.check(
+        "devices: while Equalizer APO is asked about one device, another's kept answer shows at once, and a third is \
+         asked on its own",
+        kept.as_ref().is_ok_and(Result::is_ok) && apart && asked(&k) == 3,
+        &(&kept, apart, asked(&k)),
+    );
+    c.check(
+        "devices: a device unplugged while Equalizer APO is asked about it says so at once, and its late answer isn't \
+         shown",
+        unplugged.as_ref().is_ok_and(|a| a.as_ref().is_ok_and(|l| l["words"] == not_connected))
+            && speakers.as_ref().is_ok_and(|l| l["words"] == not_connected),
+        &(&unplugged, &speakers),
+    );
+    c.done();
+}
+
+#[test]
+fn the_words_of_a_device_and_its_profiles() {
+    let mut c = testkit::checks();
+    let k = kit_with(
+        "devices words",
+        Setup { settings: Some(json!({ "hotkey": "", "onoff_hotkey": "" })), ..Setup::default() },
+    );
+    let ids = k.profiles(&[("Daily", &[(KEY, "on")]), ("Spare", &[])], EQ);
+    k.must("sw_rename_device", json!({ "key": KEY, "name": "My headset" }));
+    let v = k.must("sw_devices", json!({}));
+    c.check(
+        "devices: a device you renamed says Windows' name on its card and in its row's tooltip",
+        v["rows"][0]["name"] == json!("My headset")
+            && v["rows"][0]["tip"] == json!("My headset\nActive · EQ: Daily\nWindows name: Headset (EarPods)")
+            && v["card"]["state"] == json!("Active · Windows name: Headset (EarPods)"),
+        &(&v["rows"][0], &v["card"]["state"]),
+    );
+    c.check(
+        "devices: with no hotkeys the card's last line names the tray menu only",
+        v["card"]["last_line"] == json!("Switch profiles in the tray menu."),
+        &v["card"]["last_line"],
+    );
+    for id in &ids {
+        base::files::remove_file(&k.file(id)).unwrap();
+    }
+    let line = k.must("sw_devices", json!({}))["card"]["profiles"][0]["line"].clone();
+    let rows = k.must("sw_profiles", json!({}));
+    c.check(
+        "devices: a profile whose file is gone from Equalizer APO's folder says so, on the card and in Profiles, where \
+         one that no device has shows a dash",
+        line == json!("1 filter, pre-amp -3 dB  (missing from APO folder)")
+            && rows[0]["eq"] == json!("1 filter, pre-amp -3 dB  (file missing)")
+            && rows[0]["used_by"] == json!("My headset")
+            && rows[1]["used_by"] == json!("–"),
+        &(&line, &rows),
+    );
+    c.done();
+}
+
+#[test]
+fn how_off_plays() {
+    let mut c = testkit::checks();
+    let k = kit("devices off note");
+    let note = |text: &str| {
+        k.profiles(&[("Mine", &[(KEY, "on")])], text);
+        k.must("sw_set_active", json!({ "key": KEY }));
+        k.must("sw_devices", json!({ "key": KEY }))["card"]["off_note"].clone()
+    };
+    // (Copy: a line whose sound can't be measured; the second EQ plays louder than none)
+    let approximate = note("Preamp: -6 dB\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\nCopy: L=R\n");
+    let louder = note("Preamp: 0 dB\nFilter 1: ON PK Fc 1000 Hz Gain 9 dB Q 0.5\n");
+    c.check(
+        "devices: under Off, the pre-amp for the same loudness says when it is approximate, and an EQ louder than none \
+         that its level isn't matched",
+        approximate
+            .as_str()
+            .is_some_and(|n| n.starts_with("Pre-amp -") && n.ends_with("same loudness as “Mine” (approximate)"))
+            && louder == json!("Level match skipped to avoid clipping"),
+        &(&approximate, &louder),
     );
     c.done();
 }

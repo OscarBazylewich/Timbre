@@ -223,6 +223,8 @@ pub struct Setup {
     pub keys: Option<Arc<dyn Keys>>,
     /// EQ Switcher's settings.json, with its profile file EarPods.txt in APO's "EQ Switcher\\profiles".
     pub old: Option<J>,
+    /// The registry as it is before the start (none: an empty one).
+    pub registry: Option<Arc<winsys::registry::StandIn>>,
 }
 
 impl Default for Setup {
@@ -236,6 +238,7 @@ impl Default for Setup {
             held: Vec::new(),
             keys: None,
             old: None,
+            registry: None,
         }
     }
 }
@@ -303,7 +306,7 @@ pub fn open(folder: &Path, setup: Setup) -> Kit {
         emit: events.clone(),
     }));
     let devices = switcher::StandIn::new(setup.endpoints.clone(), setup.playing);
-    let registry = Arc::new(winsys::registry::StandIn::new());
+    let registry = setup.registry.clone().unwrap_or_default();
     let tray = Arc::new(Tray::default());
     let stand_keys = Arc::new(StandKeys::default());
     *stand_keys.held.lock().unwrap() = setup.held.clone();

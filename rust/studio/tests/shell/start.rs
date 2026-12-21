@@ -11,7 +11,7 @@ use serde_json::json;
 use studio::shell::{self, Keys};
 use winsys::hotkey::{Hotkeys, Registrar, Which};
 
-use crate::kit::{EQ, KEY, KEY2, Setup, headset, kit, kit_with, open, speakers};
+use crate::kit::{EQ, KEY, KEY2, Setup, headset, kit, kit_with, open, prepare, speakers};
 
 #[test]
 fn the_first_start_brings_eq_switcher_over_and_offline_is_kept() {
@@ -71,6 +71,62 @@ fn each_start_writes_switcher_txt_again() {
         "start: settings that couldn't be read leave Equalizer APO's file as it was, and are said once",
         broken.switcher_txt() == "# changed by hand\r\n" && said == json!([words]) && twice == json!([]),
         &(broken.switcher_txt(), said, twice),
+    );
+    c.done();
+}
+
+#[test]
+fn settings_another_program_holds() {
+    let mut c = testkit::checks();
+    let k = kit("start held");
+    k.profiles(&[("Daily", &[(KEY, "on")])], EQ);
+    let (settings, own) =
+        (k.folder.join("data").join("settings.json"), k.conf.join("AutoEQ Studio").join("switcher.txt"));
+    base::files::write_atomic(&own, b"# changed by hand\r\n").unwrap();
+    let was = std::fs::read(&settings).unwrap();
+    let held = base::files::open_exclusive(&settings).unwrap();
+    let again = open(&k.folder, Setup { settings: None, ..Setup::default() });
+    drop(held);
+    let said = again.must("notices_take", json!({}));
+    again.must("app_set_notify", json!({ "on": false }));
+    let words = format!(
+        "Couldn't read the settings file ([Errno 13] Permission denied: {}). Your device EQs are unchanged. Close any \
+         app using this file and restart AutoEQ Studio.",
+        switcher::py::repr(&settings.to_string_lossy())
+    );
+    c.check(
+        "start: settings that another program holds are said once, and neither they nor Equalizer APO's file change",
+        said == json!([words])
+            && std::fs::read(&settings).unwrap() == was
+            && again.switcher_txt() == "# changed by hand\r\n",
+        &(&said, again.switcher_txt()),
+    );
+    c.done();
+}
+
+#[test]
+fn start_with_windows_brought_up_to_date() {
+    use winsys::autostart::{RUN_KEY, RUN_NAME, value};
+    use winsys::registry::Hive::CurrentUser;
+    let mut c = testkit::checks();
+    let folder = testkit::session().folder("start autostart");
+    prepare(&folder, &Setup::default());
+    let program = folder.join("app").join("start.py").to_string_lossy().into_owned();
+    // (this copy's value as an older version wrote it, then another copy's)
+    let started = |was: &str| {
+        let registry = Arc::new(winsys::registry::StandIn::new());
+        registry.put_text(CurrentUser, RUN_KEY, RUN_NAME, was);
+        open(&folder, Setup { registry: Some(registry.clone()), ..Setup::default() });
+        value(&*registry)
+    };
+    let older = started(&format!("\"C:\\Python\\pythonw.exe\" \"{program}\" --tray"));
+    let others = "\"D:\\Other\\runtime\\AutoEQ Studio.exe\" \"D:\\Other\\app\\start.py\" --tray";
+    let kept = started(others);
+    let exe = folder.join("runtime").join("AutoEQ Studio.exe");
+    c.check(
+        "start: this copy's Start with Windows entry is brought up to date, and another copy's is left alone",
+        older == Some(winsys::autostart::command(&exe)) && kept.as_deref() == Some(others),
+        &(&older, &kept),
     );
     c.done();
 }

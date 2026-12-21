@@ -431,28 +431,42 @@ pub fn sw_remove_from_device(s: &Studio, a: DeviceProfile) -> Result<Option<Take
 /// "Does the EQ apply?" (SH-DV-20 to 23): Equalizer APO's Benchmark asked about the device (up to 60 s, off the
 /// window's thread), unless its answer is kept and nothing it depends on changed (the EQ on, APO on the device,
 /// connected, config.txt's and switcher.txt's times). An answer is dropped and asked again when the EQ changed during
-/// the ask. Check again (force) asks now, after the ask running; for a device Windows doesn't list it says so.
+/// the ask. Each device is asked on its own: a kept answer shows at once while APO is asked about another. Check again
+/// (force) asks now, after the ask running for this device; for a device Windows doesn't list it says so.
 pub fn sw_check(s: &Studio, a: CheckArgs) -> Result<CheckLine, CmdError> {
     let part = shell(s)?;
     let force = a.force.unwrap_or(false);
-    let _one = lock(&part.asking);
-    let mut tries = 0;
-    loop {
+    // (the line known without asking, or what to ask)
+    let look = || {
         let (job, sig, apo) = part.with_sw(s, |sw| (sw.check_job(&a.key), sw.check_sig(&a.key), sw.apo().clone()));
         let Some(job) = job else {
-            if force {
-                return Err(words(check::NOT_FOUND));
-            }
             let line = check::NOT_CONNECTED.to_owned();
-            return Ok(CheckLine { words: line.clone(), look: Look::Muted, answer: line });
+            return Err(if force {
+                Err(words(check::NOT_FOUND))
+            } else {
+                Ok(CheckLine { words: line.clone(), look: Look::Muted, answer: line })
+            });
         };
-        if !force
-            && tries == 0
-            && let Some((was, kept)) = lock(&part.checks).get(&a.key)
-            && *was == sig
-        {
-            return Ok(line_of(kept));
+        match lock(&part.checks).get(&a.key) {
+            Some((was, kept)) if !force && *was == sig => Err(Ok(line_of(kept))),
+            _ => Ok((job, sig, apo)),
         }
+    };
+    // (a device just unplugged says so at once, also while APO is still asked about it)
+    if let Err(line) = look() {
+        return line;
+    }
+    let one = lock(&part.asking).entry(a.key.clone()).or_default().clone();
+    let _one = lock(&one);
+    let mut tries = 0;
+    loop {
+        // (looked at again: the ask waited for may have answered)
+        let (job, sig, apo) = match look() {
+            Ok(ask) => ask,
+            Err(line) => return line,
+        };
+        // (the answer before isn't shown while a new one is asked for)
+        lock(&part.checks).remove(&a.key);
         let found = winsys::programs::run_benchmark(&*s.shell, &apo, &job.guid, &s.places.temp);
         let answer = job.answer(found.as_ref().map_err(String::as_str));
         tries += 1;

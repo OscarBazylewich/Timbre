@@ -354,3 +354,218 @@ fn edits_in_quick_succession_are_paced() {
     );
     c.done();
 }
+
+/// Two filters, and the same two in the order Sort gives them; a profile's text with them, a pre-amp of its own and
+/// a note, as another program writes one.
+const NOTED: &str = "Preamp: -4 dB\nFilter 1: ON PK Fc 3000 Hz Gain 3 dB Q 1\nFilter 2: ON PK Fc 100 Hz Gain 2 dB Q 1\n\
+                     # a note\n";
+
+fn two(high: f64, sorted: bool) -> J {
+    let (a, b) = (peak(3000.0, high)[0].clone(), peak(100.0, 2.0)[0].clone());
+    if sorted { json!([b, a]) } else { json!([a, b]) }
+}
+
+fn sent(k: &Kit, id: &str, filters: J) -> J {
+    k.eq("eq_edit", json!({ "id": id, "filters": filters })).unwrap()["live"].clone()
+}
+
+#[test]
+fn an_edit_that_changes_no_filter_writes_nothing() {
+    let mut c = testkit::checks();
+    let k = kit("live nothing changed");
+    let nothing = json!({ "say": null, "undo": false });
+    let pid = k.profiles(&[("Mine", &[(KEY, "on")])], NOTED)[0].clone();
+    let was = k.raw(&pid);
+    let read = k.eq("eq_read_profile", json!({ "id": pid })).unwrap();
+    let id = format!("profile:{pid}:1");
+    let sorted = sent(&k, &id, two(3.0, true));
+    let same = sent(&k, &id, read["filters"].clone());
+    c.check(
+        "live edit: Sort, or a value put back, writes nothing into a profile that a device has on (its notes and its \
+         own pre-amp stay) and shows no Undo changes",
+        sorted == nothing && same == nothing && k.raw(&pid) == was,
+        &(&sorted, &same, String::from_utf8_lossy(&k.raw(&pid))),
+    );
+    let edited = sent(&k, &id, two(5.0, true));
+    let written = has(&k, &pid, "Gain 5.0 dB");
+    undo(&k, &id);
+    let after = sent(&k, &id, two(3.0, true));
+    c.check(
+        "live edit: a change after Sort is written, and Sort after Undo changes writes nothing again",
+        written && edited["undo"] == json!(true) && after == nothing && k.raw(&pid) == was,
+        &(&edited, &after),
+    );
+    // (the same after Use on device and after Update a profile: the filters put there are the ones to compare)
+    let used = k.must(
+        "eq_use_on_device",
+        json!({ "device": KEY, "filters": two(3.0, false), "name": "Applied", "shown": "manual:1" }),
+    );
+    let applied = used["id"].as_str().unwrap().to_owned();
+    let first = k.raw(&applied);
+    let one = sent(&k, "manual:1", two(3.0, true));
+    let stayed = k.raw(&applied) == first;
+    k.must(
+        "eq_update_profile",
+        json!({ "id": applied, "filters": two(6.0, false), "name": "Applied", "shown": "manual:2" }),
+    );
+    let second = k.raw(&applied);
+    let other = sent(&k, "manual:2", two(6.0, true));
+    c.check(
+        "live edit: after Use on device, and after an Update row, Sort writes nothing",
+        one == nothing && stayed && other == nothing && k.raw(&applied) == second,
+        &(&one, &other),
+    );
+    c.done();
+}
+
+#[test]
+fn an_eq_shown_again_after_another_was_edited() {
+    let mut c = testkit::checks();
+    let k = kit("live shown again by hand");
+    k.endpoints(vec![crate::kit::headset(), crate::kit::speakers()]);
+    let ids = k.profiles(&[("One", &[(KEY, "on")]), ("Two", &[(crate::kit::KEY2, "on")])], NOTED);
+    let (one, two_) = (open(&k, &ids[0], 1), open(&k, &ids[1], 2));
+    sent(&k, &one, two(5.0, false));
+    sent(&k, &two_, two(7.0, false));
+    // (the first EQ shown again, with its edit: Sort is no change of it, the value it began with is one)
+    let raw = k.raw(&ids[0]);
+    let sorted = sent(&k, &one, two(5.0, true));
+    let stayed = k.raw(&ids[0]) == raw;
+    let back = sent(&k, &one, two(3.0, true));
+    c.check(
+        "live edit: an EQ by hand shown again after another one was edited: Sort writes nothing, and the value it began \
+         with goes into the file, which held the edited one",
+        sorted == json!({ "say": null, "undo": false })
+            && stayed
+            && back["undo"] == json!(true)
+            && has(&k, &ids[0], "Gain 3.0 dB"),
+        &(&sorted, &back, String::from_utf8_lossy(&k.raw(&ids[0]))),
+    );
+    c.done();
+}
+
+#[test]
+fn sort_of_a_result_shown_again() {
+    let mut c = testkit::checks();
+    let k = kit("live result sorted");
+    // (a run of its own: two short curves, Best fit with 3 filters)
+    let curve = |wave: bool| -> String {
+        let db = |i: i32| if wave { 80.0 + 4.0 * (f64::from(i) / 6.0).sin() } else { 80.0 };
+        (0..70).map(|i| format!("{:.2} {:.3}\n", 20.0 * 1.1f64.powi(i), db(i))).collect()
+    };
+    crate::kit::write(&k.studio.places.targets.join("Flat.txt"), curve(false).as_bytes());
+    crate::kit::write(&k.studio.places.measurements.join("Wave.txt"), curve(true).as_bytes());
+    let mut s = k.eq("eq_state", json!({})).unwrap()["settings"].clone();
+    s["auto"]["enabled"] = json!(false);
+    s["best_fit"]["filter_counts"] = json!([3]);
+    k.eq("run_start", json!({ "mode": "best_fit", "settings": s })).unwrap();
+    until(30.0, || !k.events.of("run-ended").is_empty());
+    let run = k.eq("run_state", json!({})).unwrap();
+    let mut own = run["result"]["results"][0]["filters"].as_array().cloned().unwrap_or_default();
+    // (the result edited and put on the device; another count shown, then this one again, from its own filters)
+    let mut edited = own.clone();
+    edited[0]["gain"] = json!(edited[0]["gain"].as_f64().unwrap() + 1.5);
+    let args = json!({ "device": KEY, "filters": edited, "name": "Edited", "shown": "run 1:1#1" });
+    let pid = k.must("eq_use_on_device", args)["id"].as_str().unwrap().to_owned();
+    let applied = k.raw(&pid);
+    own.reverse();
+    let sorted = sent(&k, "run 1:1#2", json!(own));
+    let stayed = k.raw(&pid) == applied;
+    own[0]["gain"] = json!(own[0]["gain"].as_f64().unwrap() - 0.5);
+    let change = sent(&k, "run 1:1#2", json!(own));
+    c.check(
+        "live edit: a calculated result shown again from its own filters: Sort writes nothing into the profile that \
+         Use on device made of its edits, and a change of it does",
+        run["status"] == json!("done")
+            && own.len() == 3
+            && sorted == json!({ "say": null, "undo": false })
+            && stayed
+            && change["undo"] == json!(true)
+            && k.raw(&pid) != applied,
+        &(&run["status"], &run["message"], own.len(), &sorted, stayed, &change),
+    );
+    c.done();
+}
+
+#[test]
+fn the_pre_amp_follows_the_sample_rate() {
+    let mut c = testkit::checks();
+    let k = kit("live sample rate");
+    let pid = profile(&k, "Rate", true);
+    let filters = json!([
+        { "type": "HSQ", "freq": 14000, "gain": 9.0, "q": 0.7 },
+        { "type": "PK", "freq": 17000, "gain": 4.0, "q": 2.0 },
+    ]);
+    let mut seen = Vec::new();
+    for (n, rate) in [44100, 48000, 96000].into_iter().enumerate() {
+        let mut s = serde_json::to_value(k.studio.load_settings().unwrap()).unwrap();
+        s["site"]["sample_rate"] = json!(rate);
+        k.eq("eq_save_settings", json!({ "settings": s })).unwrap();
+        let id = open(&k, &pid, n as u32);
+        let got = k.eq("eq_edit", json!({ "id": id, "filters": filters, "settings": s })).unwrap();
+        let line = format!("Preamp: {:.1} dB", got["preamp"].as_f64().unwrap());
+        seen.push((rate, has(&k, &pid, &line), line, String::from_utf8_lossy(&k.raw(&pid)).into_owned()));
+        undo(&k, &id);
+    }
+    let lines: std::collections::HashSet<&String> = seen.iter().map(|(_, _, l, _)| l).collect();
+    c.check(
+        "live edit: the pre-amp written is the one Make an EQ shows at the Sample rate in Settings, with no curves shown",
+        seen.iter().all(|(_, same, _, _)| *same) && lines.len() == 3,
+        &seen,
+    );
+    c.done();
+}
+
+#[test]
+fn a_waiting_edit_that_fails_is_said() {
+    let mut c = testkit::checks();
+    let k = kit("live fails late");
+    let pid = profile(&k, "Mine", true);
+    let id = open(&k, &pid, 1);
+    edit(&k, Some(&id), 1000.0, 4.0);
+    base::files::set_read_only(&k.file(&pid), true).unwrap();
+    // (within 200 ms of the first one: it waits for its turn, and its write fails with no edit after it)
+    let waits = edit(&k, Some(&id), 1000.0, 7.0)["live"].clone();
+    until(5.0, || !k.events.of("live-edit").is_empty());
+    let said = k.events.of("live-edit");
+    base::files::set_read_only(&k.file(&pid), false).unwrap();
+    let next = edit(&k, Some(&id), 1000.0, 7.5)["live"].clone();
+    c.check(
+        "live edit: an edit that waited for its turn and couldn't be written is said at once, with no edit after it, \
+         and once",
+        waits == json!({ "say": null, "undo": true })
+            && said.len() == 1
+            && said[0]["id"] == json!(id)
+            && said[0]["undo"] == json!(true)
+            && said[0]["words"].as_str().is_some_and(|w| w.starts_with("Couldn't update “Mine”: "))
+            && next == json!({ "say": null, "undo": true })
+            && has(&k, &pid, "Gain 7.5 dB"),
+        &(&waits, &said, &next),
+    );
+    c.done();
+}
+
+#[test]
+fn undo_changes_that_cant_be_done() {
+    let mut c = testkit::checks();
+    let k = kit("live cant undo");
+    let pid = profile(&k, "Mine", true);
+    let id = open(&k, &pid, 1);
+    edit(&k, Some(&id), 1000.0, 4.0);
+    base::files::write_atomic(&k.file(&pid), b"Preamp: -1 dB\r\n").unwrap();
+    let changed = undo(&k, &id);
+    let left = k.raw(&pid) == b"Preamp: -1 dB\r\n";
+    edit(&k, Some(&id), 1000.0, 5.0);
+    k.must("sw_delete_profile", json!({ "id": pid }));
+    let deleted = undo(&k, &id);
+    // (a deleted profile has no name any more: 1.7.17 says "EQ" there)
+    c.check(
+        "live edit: Undo changes after another program changed the file leaves it and says so, and after the profile was \
+         deleted it says that",
+        changed == json!({ "words": "Can't undo: “Mine” was modified externally", "done": false })
+            && left
+            && deleted == json!({ "words": "Can't undo: “EQ” was deleted from Profiles", "done": false }),
+        &(&changed, left, &deleted),
+    );
+    c.done();
+}

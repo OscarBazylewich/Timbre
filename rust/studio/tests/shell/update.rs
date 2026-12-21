@@ -135,6 +135,23 @@ fn use_on_device_says_when_apo_is_not_linked() {
     c.done();
 }
 
+#[test]
+fn use_on_a_device_without_equalizer_apo() {
+    let mut c = testkit::checks();
+    let k = kit("use no apo");
+    k.endpoints(vec![headset(), Endpoint::new("{7}", "TV", "NVIDIA", ACTIVE, false)]);
+    let used = k
+        .must("eq_use_on_device", json!({ "device": "TV|NVIDIA", "filters": peak(1000.0, 4.5), "name": "For the TV" }));
+    c.check(
+        "use on device: a device without Equalizer APO gets the EQ, and the message says that APO isn't installed on it",
+        words_of(&used)
+            == "“For the TV” is now active on TV (NVIDIA). Equalizer APO isn't installed on this device (see Devices)."
+            && k.active("TV|NVIDIA").as_deref() == used["id"].as_str(),
+        &used,
+    );
+    c.done();
+}
+
 // ---------------------------------------------------------------- the menu
 
 #[test]

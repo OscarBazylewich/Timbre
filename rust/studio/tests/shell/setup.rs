@@ -61,6 +61,24 @@ fn setting_up_adds_the_eq_files() {
 }
 
 #[test]
+fn a_config_txt_that_cant_be_written() {
+    let mut c = testkit::checks();
+    let k = kit_with("setup read only", Setup { linked: false, ..Setup::default() });
+    let config = k.conf.join("config.txt");
+    let was = std::fs::read(&config).unwrap();
+    base::files::set_read_only(&config, true).unwrap();
+    let refused = k.ask("apo_add", json!({ "turn_off": true }));
+    base::files::set_read_only(&config, false).unwrap();
+    c.check(
+        "set up: a config.txt that can't be written says why, and its lines stay as they were",
+        refused.as_ref().is_err_and(|w| w.starts_with("Couldn't update config.txt: [WinError 5] Access is denied"))
+            && std::fs::read(&config).unwrap() == was,
+        &refused,
+    );
+    c.done();
+}
+
+#[test]
 fn eq_switcher_turned_off_and_quit() {
     let mut c = testkit::checks();
     let k = kit_with("setup eq switcher", Setup { linked: false, ..Setup::default() });

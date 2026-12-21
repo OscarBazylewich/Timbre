@@ -50,6 +50,29 @@ fn the_state_and_the_banner() {
             && no_apo["apo"]["state"] == json!("Equalizer APO isn't installed, or its config folder couldn't be found"),
         &(&unlinked["banner"], &no_apo["banner"]),
     );
+    // (a folder where the app writes its probe file: Windows refuses the file, as in a folder you may not write in)
+    let probe = k.conf.join(format!(".autoeq-studio-probe-{}", std::process::id()));
+    base::files::make_folder(&probe).unwrap();
+    let refused = state(&k)["banner"].clone();
+    base::files::remove_tree(&probe).unwrap();
+    let allowed = state(&k)["banner"].clone();
+    c.check(
+        "settings: with Equalizer APO's config folder not writable the banner says so and offers the folder, until it is \
+         writable again",
+        refused
+            == json!({
+                "words": format!(
+                    "Cannot write to Equalizer APO's config folder ({}). Check your Windows folder permissions, then \
+                     restart AutoEQ Studio.",
+                    k.conf.display()
+                ),
+                "button": "Open APO's config folder",
+                "action": "folder",
+                "on_settings": true,
+            })
+            && allowed.is_null(),
+        &(&refused, &allowed),
+    );
     c.done();
 }
 

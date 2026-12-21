@@ -28,7 +28,7 @@ use winsys::hotkey::{Hotkeys, Registrar, Which};
 use winsys::registry::Registry;
 
 use crate::contract::CmdError;
-use crate::eq::{Edit, EditFollower, LiveWrite, ProfileFiles, Studio, lock};
+use crate::eq::{Edit, EditFollower, LiveWrite, ProfileFiles, Studio, lock, site_of};
 
 // ---------------------------------------------------------------- what the app gives the shell
 
@@ -180,8 +180,8 @@ pub struct ShellPart {
     pub(crate) stopped: AtomicBool,
     /// The APO check's answer for each device, with what it depended on (asked again when that changes).
     pub(crate) checks: Mutex<HashMap<String, (CheckSig, Answer)>>,
-    /// One APO check at a time: Check again waits for the one running.
-    pub(crate) asking: Mutex<()>,
+    /// One APO check at a time for each device: Check again waits for the one running for it.
+    pub(crate) asking: Mutex<HashMap<String, Arc<Mutex<()>>>>,
     pub(crate) live: Mutex<crate::live::LiveState>,
 }
 
@@ -353,7 +353,7 @@ pub fn start(s: &Arc<Studio>, world: ShellWorld) -> Result<Arc<ShellPart>, Strin
         times: Mutex::new(None),
         stopped: AtomicBool::new(false),
         checks: Mutex::new(HashMap::new()),
-        asking: Mutex::new(()),
+        asking: Mutex::new(HashMap::new()),
         live: Mutex::new(crate::live::LiveState::default()),
     });
     for (which, key) in &saved {
@@ -375,15 +375,17 @@ pub fn start(s: &Arc<Studio>, world: ShellWorld) -> Result<Arc<ShellPart>, Strin
 /// the banner, the check line): the page told ("apo"). Nothing after Load a backup.
 pub fn poll(s: &Studio) {
     let Ok(part) = shell(s) else { return };
-    if part.stopped.load(Ordering::SeqCst) {
-        return;
-    }
     let saved = part.with_sw(s, |sw| {
+        // (asked with the switcher in hand: a restore holds it, and a poll that waited for it must do nothing)
+        if part.stopped.load(Ordering::SeqCst) {
+            return None;
+        }
         if let Err(e) = sw.refresh(false) {
             base::log::say(&format!("The devices couldn't be read again: {e}"));
         }
-        Which::BOTH.map(|w| text_of(sw, w.setting()))
+        Some(Which::BOTH.map(|w| text_of(sw, w.setting())))
     });
+    let Some(saved) = saved else { return };
     for (which, key) in Which::BOTH.iter().zip(&saved) {
         if part.keys.retry(*which, key) {
             emit(s, "hotkey-note", &HotkeyNote { which: Hotkey::of(*which), note: String::new() });
@@ -501,7 +503,9 @@ impl ProfileFiles for ShellPart {
             let p = sw.profile(id)?;
             (p.name, sw.apo().profiles().join(p.file))
         };
-        lock(&self.live).opened(id, std::fs::read(&path).ok());
+        // (read at the Sample rate in Settings, as the page's EQ is: a width in octaves gives another Q at another rate)
+        let rate = self.studio.upgrade().and_then(|s| s.load_settings().ok()).map(|cfg| site_of(&cfg).sample_rate);
+        lock(&self.live).opened(id, std::fs::read(&path).ok(), rate.unwrap_or(eqtext::FS));
         Some((name, path))
     }
 }
