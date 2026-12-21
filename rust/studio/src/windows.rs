@@ -1,6 +1,6 @@
 //! The windows and the shell's own commands (plan 2.7's app_*, win_*, open_url, notices_take, session_*, and 2.10's
 //! calls between windows): the window plumbing is rust\app's (windows.rs: G5); the shell's state and its commands are
-//! settings.rs's and devices.rs's (R26b); the session snapshot and set-aside are W1's.
+//! settings.rs's and devices.rs's; the session snapshot and set-aside are the Studio's own (eq.rs).
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -192,6 +192,25 @@ pub enum Message {
     InputsChanged,
 }
 
+/// The main window's screens, by the names settings.json's "page" keeps.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum Screen {
+    Eq,
+    Devices,
+    Profiles,
+    Settings,
+}
+
+/// The `nav` event: the main window goes to a screen, on a device (the tray's "Add a profile") or a profile (Edit in
+/// Make an EQ). For a window still being made it comes as `nav` in win_args.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct Nav {
+    pub screen: Screen,
+    pub device: Option<String>,
+    pub profile: Option<String>,
+}
+
 /// The `pointer-pressed` event: a mouse press in a window of the app (its page tells the others, `from` naming the
 /// page), or on a title bar (Rust tells every page, with nothing): every page forgets that the keys were in use
 /// (spikes\S2-webview2\DECISION.md, the focus ring).
@@ -207,8 +226,9 @@ pub const COMMANDS: &[Command] = &[
     Command::new::<NoArgs, u64>("app_idle_ms"),
     crate::settings::OPEN_URL,
     crate::settings::NOTICES_TAKE,
-    Command::stub("session_save"),
-    Command::stub("session_load"),
+    // (the page's own snapshot: Rust keeps it as it is; null from session_load: none since the app started)
+    Command::new::<Stub, ()>("session_save"),
+    Command::new::<NoArgs, Option<Stub>>("session_load"),
     crate::devices::SW_COMPARE_TOGGLE,
     Command::new::<WinOpen, Opened>("win_open"),
     Command::new::<NoArgs, ()>("win_ready"),
@@ -221,9 +241,9 @@ pub const COMMANDS: &[Command] = &[
 
 pub const EVENTS: &[Event] = &[
     crate::settings::OFFLINE,
-    Event::stub("set-aside"),
+    Event::new::<crate::eq::SetAside>("set-aside"),
     Event::new::<Told>("told"),
-    Event::stub("nav"),
+    Event::new::<Nav>("nav"),
     Event::new::<()>("window-hiding"),
     Event::new::<Option<PointerPressed>>("pointer-pressed"),
     Event::new::<MaxButton>("max-button"),

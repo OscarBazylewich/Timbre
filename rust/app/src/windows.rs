@@ -95,8 +95,13 @@ pub struct State {
     /// The test build's stand-in for the person's pointer on the screen (physical pixels): on a desktop of its own the
     /// real one is on another desktop.
     pub stand_in_pointer: Option<(i32, i32)>,
+    /// The test build's stand-in for how long the person has used no key or mouse (ms).
+    pub stand_in_idle: Option<u64>,
     /// Counts the main window's hides: a hide's later step (life.rs) belongs to it only while it is the last.
     pub main_hides: u64,
+    /// The main window was asked for from outside the app's windows (the tray, a second start): it comes before other
+    /// programs' windows once it shows.
+    pub main_to_front: bool,
     pub log: Vec<Value>,
 }
 
@@ -447,6 +452,7 @@ pub fn show_now(app: &AppHandle, label: &str) -> Result<(), String> {
     let h = raw(w.hwnd().map_err(|e| e.to_string())?);
     let top = shell(app).st().stack.top().filter(|t| *t != label).map(str::to_owned);
     let top = top.and_then(|t| hwnd_of(app, &t));
+    let to_front = label == "main" && std::mem::take(&mut shell(app).st().main_to_front);
     let handle = app.clone();
     on_main(app, move || {
         if let Some(t) = top {
@@ -461,6 +467,9 @@ pub fn show_now(app: &AppHandle, label: &str) -> Result<(), String> {
         if let Some(t) = top.filter(|&t| win::shown(hwnd(t))) {
             win::activate(hwnd(t));
         }
+        if to_front {
+            win::to_front(hwnd(top.filter(|&t| win::shown(hwnd(t))).unwrap_or(h)));
+        }
         shown
     })
     .unwrap_or_else(|| Err("the window thread didn't answer".into()))
@@ -474,6 +483,7 @@ pub fn front(app: &AppHandle, label: &str) {
     let Some(h) = hwnd_of(app, label) else { return };
     let top = shell(app).st().stack.top().filter(|t| *t != label).map(str::to_owned);
     let to = top.and_then(|t| hwnd_of(app, &t)).unwrap_or(h);
+    let to_front = label == "main" && std::mem::take(&mut shell(app).st().main_to_front);
     let handle = app.clone();
     on_main(app, move || {
         // (the owners first: the window itself shows only once they do)
@@ -499,6 +509,9 @@ pub fn front(app: &AppHandle, label: &str) {
         apply_inputs(&handle);
         if win::shown(hwnd(to)) {
             win::activate(hwnd(to));
+            if to_front {
+                win::to_front(hwnd(to));
+            }
         }
     });
 }

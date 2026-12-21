@@ -26,8 +26,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetGUIThreadInfo, GetSystemMenu, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
     IsWindowVisible, IsZoomed, MENU_ITEM_FLAGS, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, MINMAXINFO, PostMessageW,
     SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetWindowLongPtrW, SetWindowPos, TPM_RETURNCMD,
-    TPM_RIGHTBUTTON, TrackPopupMenu, WA_INACTIVE, WINDOWPOS, WM_ACTIVATE, WM_APP, WM_CHAR, WM_DEADCHAR,
+    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
+    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WA_INACTIVE, WINDOWPOS, WM_ACTIVATE, WM_APP, WM_CHAR, WM_DEADCHAR,
     WM_GETMINMAXINFO, WM_KEYDOWN, WM_KEYUP, WM_NCHITTEST, WM_SYSCHAR, WM_SYSCOMMAND, WM_SYSDEADCHAR, WM_SYSKEYDOWN,
     WM_SYSKEYUP, WM_WINDOWPOSCHANGED, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME,
     WindowFromPoint,
@@ -271,6 +271,15 @@ pub fn find_child(top: HWND, class: &str) -> Option<HWND> {
 /// Call on the window's own thread.
 pub fn activate(h: HWND) {
     let _ = unsafe { SetActiveWindow(h) };
+}
+
+/// Brings a window before other programs' windows, for a click on the tray's icon or a second start: Windows allows
+/// it then (the click was the app's; the second start passed its right on: winsys's ask_running), and otherwise only
+/// makes the taskbar button flash. It sends no input. Never on a test's desktop: the owner's screen has another one.
+pub fn to_front(h: HWND) {
+    if !on_own_desktop() {
+        let _ = unsafe { SetForegroundWindow(h) };
+    }
 }
 
 pub fn post(h: HWND, msg: u32, w: usize, l: isize) -> bool {

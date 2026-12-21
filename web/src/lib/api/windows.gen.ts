@@ -4,12 +4,14 @@ import type { AppStateArgs } from "./types/AppStateArgs.gen";
 import type { JsonValue } from "./types/JsonValue.gen";
 import type { MaxButton } from "./types/MaxButton.gen";
 import type { MaxRect } from "./types/MaxRect.gen";
+import type { Nav } from "./types/Nav.gen";
 import type { NoArgs } from "./types/NoArgs.gen";
 import type { OfflineNow } from "./types/OfflineNow.gen";
 import type { OnOff } from "./types/OnOff.gen";
 import type { OpenUrl } from "./types/OpenUrl.gen";
 import type { Opened } from "./types/Opened.gen";
 import type { PointerPressed } from "./types/PointerPressed.gen";
+import type { SetAside } from "./types/SetAside.gen";
 import type { SetUi } from "./types/SetUi.gen";
 import type { Told } from "./types/Told.gen";
 import type { WinCaption } from "./types/WinCaption.gen";
@@ -25,8 +27,8 @@ declare module "./maps" {
     app_idle_ms: { args: NoArgs; answer: number };
     open_url: { args: OpenUrl; answer: null };
     notices_take: { args: NoArgs; answer: Array<string> };
-    session_save: { args: JsonValue; answer: JsonValue };
-    session_load: { args: JsonValue; answer: JsonValue };
+    session_save: { args: JsonValue; answer: null };
+    session_load: { args: NoArgs; answer: JsonValue | null };
     sw_compare_toggle: { args: NoArgs; answer: null };
     win_open: { args: WinOpen; answer: Opened };
     win_ready: { args: NoArgs; answer: null };
@@ -38,9 +40,9 @@ declare module "./maps" {
   }
   interface Events {
     "offline": OfflineNow;
-    "set-aside": JsonValue;
+    "set-aside": SetAside;
     "told": Told;
-    "nav": JsonValue;
+    "nav": Nav;
     "window-hiding": null;
     "pointer-pressed": PointerPressed | null;
     "max-button": MaxButton;

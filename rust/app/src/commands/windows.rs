@@ -1,5 +1,5 @@
-//! The windows and the shell's commands (plan 2.7, 2.10): the window plumbing is here (G5: rust\app\src\windows.rs);
-//! the shell's state (app_state, the settings of the page, Offline, the session snapshot) is W1's, a stub until then.
+//! The windows and the shell's commands (plan 2.7, 2.10): the windows' own are rust\app's (windows.rs); the shell's
+//! state, the page's settings, Offline and the session snapshot are the Studio's.
 
 use serde_json::json;
 use tauri::{AppHandle, Manager, WebviewWindow};
@@ -7,66 +7,77 @@ use tauri::{AppHandle, Manager, WebviewWindow};
 use studio::contract::{CmdError, NoArgs, Stub};
 use studio::windows::{Caption, MaxRect, Opened, WinCaption, WinClose, WinOpen, WinTell};
 
-use super::{guarded, internal, stub};
+use super::{apart, guarded, internal, studio};
 use crate::{titlebar, win, windows};
 
+/// The shell's state for the page (settings.rs's AppState). Asked while a window shows: it tries whether Equalizer
+/// APO's folder can be written after a change of it.
 #[tauri::command]
-pub async fn app_state(args: Stub) -> Result<Stub, CmdError> {
-    stub("app_state", args)
+pub async fn app_state(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "app_state", args).await
 }
 
 #[tauri::command]
-pub async fn app_set_ui(args: Stub) -> Result<Stub, CmdError> {
-    stub("app_set_ui", args)
+pub async fn app_set_ui(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "app_set_ui", args).await
 }
 
 #[tauri::command]
-pub async fn app_set_offline(args: Stub) -> Result<Stub, CmdError> {
-    stub("app_set_offline", args)
+pub async fn app_set_offline(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "app_set_offline", args).await
 }
 
-/// How long since the last key or mouse use in any program, in ms (winsys's idle_ms, R17): where a message goes.
+/// How long since the last key or mouse use in any program, in ms: where a message goes (SH-MS-02).
 #[tauri::command]
-pub async fn app_idle_ms(args: NoArgs) -> Result<u64, CmdError> {
+pub async fn app_idle_ms(app: AppHandle, args: NoArgs) -> Result<u64, CmdError> {
     let _ = args;
-    guarded("app_idle_ms", || Err(CmdError::not_built("app_idle_ms")))
+    guarded("app_idle_ms", || {
+        // (a test's desktop gets no real input: Windows' answer there is the owner's own use of the PC)
+        if let Some(ms) = windows::shell(&app).st().stand_in_idle {
+            return Ok(ms);
+        }
+        Ok(u64::from(winsys::system::idle_ms()))
+    })
 }
 
 #[tauri::command]
-pub async fn open_url(args: Stub) -> Result<Stub, CmdError> {
-    stub("open_url", args)
+pub async fn open_url(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "open_url", args).await
 }
 
 #[tauri::command]
-pub async fn notices_take(args: Stub) -> Result<Stub, CmdError> {
-    stub("notices_take", args)
+pub async fn notices_take(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "notices_take", args).await
 }
 
 #[tauri::command]
-pub async fn session_save(args: Stub) -> Result<Stub, CmdError> {
-    stub("session_save", args)
+pub async fn session_save(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "session_save", args).await
 }
 
 #[tauri::command]
-pub async fn session_load(args: Stub) -> Result<Stub, CmdError> {
-    stub("session_load", args)
+pub async fn session_load(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "session_load", args).await
 }
 
 #[tauri::command]
-pub async fn sw_compare_toggle(args: Stub) -> Result<Stub, CmdError> {
-    stub("sw_compare_toggle", args)
+pub async fn sw_compare_toggle(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "sw_compare_toggle", args).await
 }
 
 /// A window opened over the window that asks, or brought to the front (plan 1.4, S6's rules).
-/// (async: a window made in a plain command never comes, as the command would hold the thread that makes windows: S1)
+/// (off the window's thread, which makes the window: S1; and on a thread that may wait, as making one takes 0.1 to
+/// 0.3 s)
 #[tauri::command]
 pub async fn win_open(app: AppHandle, window: WebviewWindow, args: WinOpen) -> Result<Opened, CmdError> {
-    guarded("win_open", || {
-        let opened = windows::open(&app, args.label.as_str(), window.label(), args.args.unwrap_or_else(|| json!({})))
+    let from = window.label().to_owned();
+    apart("win_open", move || {
+        let opened = windows::open(&app, args.label.as_str(), &from, args.args.unwrap_or_else(|| json!({})))
             .map_err(internal)?;
         windows::shell(&app).note(json!({"event": "asked", "window": args.label.as_str(), "answer": opened}));
         Ok(opened)
     })
+    .await
 }
 
 /// The asking window's page is ready: the window shows once it is placed.

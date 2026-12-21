@@ -8,8 +8,12 @@ use std::sync::OnceLock;
 
 use ::windows::Win32::UI::WindowsAndMessaging::{SC_CLOSE, WM_SYSCOMMAND};
 use serde_json::{Value, json};
+use switcher::devices::{ACTIVE, Endpoint};
 use tauri::{AppHandle, LogicalSize, Manager};
+use winsys::hotkey::Which;
+use winsys::tray::{Action, TrayState, menu};
 
+use crate::running::{self, running};
 use crate::win::{self, hwnd, raw};
 use crate::windows::{self, label_of, ours, shell};
 use crate::{life, names, rules};
@@ -140,13 +144,13 @@ pub fn places(app: AppHandle) -> Result<Value, String> {
         "eq_switcher_settings": text(&p.eq_switcher_settings),
         "temp": text(&p.temp),
         "webview": text(&shell.webview),
-        "apo": p.apo_folders(&crate::winsys::WindowsFolders).map(|(i, c)| [text(&i), text(&c)]),
+        "apo": p.apo_folders(&*running(&app).parts.system).map(|(i, c)| [text(&i), text(&c)]),
         "test_build": p.test_build,
         "installed": p.installed,
         "channel": shell.identity.channel,
         "mutex": shell.identity.mutex,
         "app_id": shell.identity.app_id,
-        "app_id_set": crate::winsys::app_id(),
+        "app_id_set": winsys::app_id::get(),
         "name": names::NAME,
     }))
 }
@@ -360,6 +364,90 @@ pub async fn show_main(app: AppHandle) -> Result<String, String> {
 #[tauri::command]
 pub fn quit(app: AppHandle) -> Result<(), String> {
     refused(&app)?;
-    app.exit(0);
+    running::quit(&app);
     Ok(())
+}
+
+/// The stand-ins of this copy's parts (parts.rs): whether every part is one, the tray's icon, tooltip and menu as the
+/// real one would draw them, each notification so far, and each program and web page asked for.
+#[tauri::command]
+pub fn stand_ins(app: AppHandle) -> Result<Value, String> {
+    refused(&app)?;
+    let r = running(&app);
+    let s = r.parts.stand_ins.as_ref().ok_or("this copy has the real parts")?;
+    let state = s.tray.state();
+    Ok(json!({
+        "real": r.parts.real,
+        "icon_on": state.as_ref().map(TrayState::icon_on),
+        "tooltip": state.as_ref().map(|t| t.tooltip(names::NAME)),
+        "menu": state.as_ref().map(|t| {
+            menu::items(t, names::NAME).into_iter().map(|i| json!({"text": i.text, "ticked": i.ticked})).collect::<Vec<_>>()
+        }),
+        "balloons": s.tray.balloons(),
+        "asked": s.programs.asked().iter().map(|a| format!("{a:?}")).collect::<Vec<_>>(),
+    }))
+}
+
+/// Playback devices plugged in and the one playing (their ids), read at the next poll; `apo`: Equalizer APO works on
+/// each.
+#[tauri::command]
+pub fn stand_in_devices(
+    app: AppHandle,
+    devices: Vec<(String, String, String)>,
+    playing: Option<String>,
+) -> Result<(), String> {
+    refused(&app)?;
+    let r = running(&app);
+    let s = r.parts.stand_ins.as_ref().ok_or("this copy has the real parts")?;
+    let list = devices.iter().map(|(id, name, conn)| Endpoint::new(id, name, conn, ACTIVE, true)).collect();
+    s.devices.change(|all| *all = list);
+    s.devices.set_playing(playing.as_deref());
+    Ok(())
+}
+
+/// A stand-in for how long the person has used no key or mouse (ms); none: Windows' own answer.
+#[tauri::command]
+pub fn stand_in_idle(app: AppHandle, ms: Option<u64>) -> Result<(), String> {
+    refused(&app)?;
+    shell(&app).st().stand_in_idle = ms;
+    Ok(())
+}
+
+/// The 1.5 s poll, now.
+#[tauri::command]
+pub async fn poll_now(app: AppHandle) -> Result<(), String> {
+    refused(&app)?;
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || studio::shell::poll(&running(&app).studio))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+/// An item of the tray's menu chosen, as the tray's thread hands it on: "open", "exit", "compare", "add" (Add a
+/// profile, for `device`), "choose" (Off, or `profile`, for `device`).
+#[tauri::command]
+pub async fn tray(app: AppHandle, item: String, device: Option<String>, profile: Option<String>) -> Result<(), String> {
+    refused(&app)?;
+    let device = device.unwrap_or_default();
+    let action = match item.as_str() {
+        "open" => Action::Open,
+        "exit" => Action::Exit,
+        "compare" => Action::Compare,
+        "add" => Action::AddProfile { device },
+        "choose" => Action::Choose { device, profile },
+        other => return Err(format!("no item {other}")),
+    };
+    tauri::async_runtime::spawn_blocking(move || running::act(&app, action)).await.map_err(|e| e.to_string())
+}
+
+/// A hotkey pressed: "next" or "onoff".
+#[tauri::command]
+pub async fn hotkey(app: AppHandle, which: String) -> Result<(), String> {
+    refused(&app)?;
+    let which = match which.as_str() {
+        "next" => Which::Next,
+        "onoff" => Which::OnOff,
+        other => return Err(format!("no hotkey {other}")),
+    };
+    tauri::async_runtime::spawn_blocking(move || running::hotkey(&app, which)).await.map_err(|e| e.to_string())
 }

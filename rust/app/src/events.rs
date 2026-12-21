@@ -11,6 +11,8 @@ pub const POINTER_PRESSED: &str = "pointer-pressed";
 pub const HELP_ENTRY: &str = "help-entry";
 /// The pointer over the main window's Maximize, or pressing it: studio::windows::MaxButton.
 pub const MAX_BUTTON: &str = "max-button";
+/// The main window goes to a screen: studio::windows::Nav.
+pub const NAV: &str = "nav";
 
 #[cfg(test)]
 mod tests {
@@ -19,7 +21,7 @@ mod tests {
     #[test]
     fn the_app_s_events_are_the_contract_s() {
         let mut c = testkit::checks();
-        let ours = [TOLD, WINDOW_HIDING, POINTER_PRESSED, HELP_ENTRY, MAX_BUTTON];
+        let ours = [TOLD, WINDOW_HIDING, POINTER_PRESSED, HELP_ENTRY, MAX_BUTTON, NAV];
         let missing: Vec<&str> =
             ours.into_iter().filter(|e| !studio::contract::events().any(|(_, x)| x.name == *e)).collect();
         c.check(

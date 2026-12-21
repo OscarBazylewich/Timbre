@@ -1,6 +1,7 @@
 //! AutoEQ Studio, the program (plan 1.4): its start (start.rs), its windows (windows.rs, rules.rs, win.rs, the title
 //! bars' parts in titlebar.rs, the main window's life in life.rs), the commands the page calls (commands\), the
-//! app's names (names.rs) and a stand-in for winsys until R16 and R17's crate is in (winsys.rs).
+//! app's names (names.rs), the parts of this PC it joins or their stand-ins (parts.rs), the app at work: the Studio,
+//! the tray, the poll, the quit (running.rs), and what the start sets for its process (process.rs).
 // (no console window: the app's lines go to its log)
 #![windows_subsystem = "windows"]
 
@@ -8,12 +9,14 @@ mod commands;
 mod events;
 mod life;
 mod names;
+mod parts;
+mod process;
 mod rules;
+mod running;
 mod start;
 mod titlebar;
 mod win;
 mod windows;
-mod winsys;
 
 // (Windows' own allocator made the fit's threads wait for each other: 32 threads ran slower than 16 without this one,
 // framework-2026-12-15\research.md)

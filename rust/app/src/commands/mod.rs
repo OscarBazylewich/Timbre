@@ -2,7 +2,15 @@
 //! the same name: every command of the contract is in the one list of `handler`, which rust\studio's tests hold to
 //! studio's tables and to the plan's names (a new command needs all three). Each runs off the window's thread
 //! (async) and inside `guarded`: a panic becomes an internal error, never a promise that never ends (plan 2.1).
-//! A part's unit fills in its own file; until then each command answers "not built yet".
+//! A part's unit fills in its own file; until then each command answers "not built yet". A command of the Studio's
+//! is one line there, whatever its arguments and answer (studio's tables give the page their types):
+//!
+//! ```ignore
+//! #[tauri::command]
+//! pub async fn sw_devices(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+//!     studio(&app, "sw_devices", args).await
+//! }
+//! ```
 //!
 //! The test build's own commands (test.rs) come last in the list; each refuses unless the program is the test build
 //! on a desktop of its own.
@@ -10,6 +18,9 @@
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use studio::contract::{CmdError, Stub};
+use tauri::AppHandle;
+
+use crate::running;
 
 mod apo;
 mod backup;
@@ -49,6 +60,33 @@ pub fn guarded<T>(name: &str, body: impl FnOnce() -> Result<T, CmdError>) -> Res
 /// A fault's words as an internal error.
 pub fn internal(words: impl Into<String>) -> CmdError {
     CmdError::Internal { words: words.into() }
+}
+
+/// A command of the Studio's, from the page's JSON to its answer's, on a thread that may wait (Tauri's pool for work
+/// that blocks, 512 threads at most): the short ones, the slow ones and those that write files alike, so none ever
+/// holds the thread of the windows or keeps another command waiting for a free thread. Commands asked at once may end
+/// in another order: a page that needs an order waits for each answer, or numbers its requests.
+pub async fn studio(app: &AppHandle, name: &'static str, args: Stub) -> Result<Stub, CmdError> {
+    let app = app.clone();
+    apart(name, move || {
+        let studio = &running::running(&app).studio;
+        if studio::shell::CALLED.contains(&name) {
+            studio::shell::call(studio, name, args)
+        } else {
+            studio::eq_windows::call(studio, name, args)
+        }
+    })
+    .await
+}
+
+/// Any command's body on such a thread, inside `guarded`.
+pub async fn apart<T: Send + 'static>(
+    name: &'static str,
+    body: impl FnOnce() -> Result<T, CmdError> + Send + 'static,
+) -> Result<T, CmdError> {
+    tauri::async_runtime::spawn_blocking(move || guarded(name, body))
+        .await
+        .unwrap_or_else(|e| Err(internal(format!("{name}: {e}"))))
 }
 
 /// A command whose part isn't built yet.
@@ -202,12 +240,38 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         test::hit_test,
         test::show_main,
         test::quit,
+        test::stand_ins,
+        test::stand_in_devices,
+        test::stand_in_idle,
+        test::poll_now,
+        test::tray,
+        test::hotkey,
     ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_command_of_the_contract_reaches_the_studio_or_the_app() {
+        let mut c = testkit::checks();
+        // (the commands about the windows and the person's input: rust\app's own)
+        let here = ["app_idle_ms", "help_open", "help_hover"];
+        let lost: Vec<&str> = studio::contract::commands()
+            .map(|(_, command)| command.name)
+            .filter(|n| !n.starts_with("win_") && !n.starts_with("trace_") && !here.contains(n))
+            .filter(|n| {
+                ![studio::shell::CALLED, studio::eq_windows::CALLED, studio::eq::CALLED].iter().any(|l| l.contains(n))
+            })
+            .collect();
+        c.check(
+            "commands: the one way to the Studio (commands::studio) knows every command of the contract but the \
+             windows' own and the tracer's",
+            lost.is_empty(),
+            &lost,
+        );
+    }
 
     #[test]
     fn a_panic_in_a_command_becomes_an_internal_error() {
