@@ -271,9 +271,8 @@ The file dialog's "Audio" filter lists *.mp3 *.flac *.wav *.ogg *.opus *.aiff *.
 1.7.17 read every kind soundfile writes in WAV, WAVEX, RF64, AIFF, FLAC, Ogg and MP3 (the scratch run of every kind,
 above). Here every one is read, with 1.7.17's samples where lossless, but GSM 6.10, G.721 and NMS ADPCM in a WAV,
 GSM 6.10 and IMA ADPCM in an AIFF-C, Ogg Vorbis of more than 2 channels, Opus of more than 8 channels, and WAV
-files of more than 26 channels
-(WAVEX and RF64: more than 18). Listen's words for a refused file stay "Couldn't read <name>. Use an MP3, FLAC, WAV,
-or OGG file." (EW-L12).
+files of more than 26 channels (WAVEX and RF64: more than 18). Listen's words for a refused file stay "Couldn't
+read <name>. Use an MP3, FLAC, WAV, or OGG file." (EW-L12).
 
 ### Time and memory
 
