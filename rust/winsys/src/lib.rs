@@ -19,11 +19,15 @@
 
 pub mod app_id;
 pub mod autostart;
+pub mod clipboard;
 pub mod devices;
 pub mod folders;
 pub mod hotkey;
 pub mod instance;
+pub mod ocr;
 pub mod programs;
 pub mod proxy;
 pub mod registry;
+pub mod system;
+pub mod tray;
 mod win;
