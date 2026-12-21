@@ -18,6 +18,8 @@ rustfft = { workspace = true }
 
 [dev-dependencies]
 testkit = { workspace = true }
+# (the whole read with Windows' own text reader, as test_trace_website.py's test_real_reader)
+winsys = { workspace = true }
 
 [lints]
 workspace = true
