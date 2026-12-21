@@ -46,7 +46,7 @@ use windows::Win32::System::StationsAndDesktops::{
 };
 use windows::Win32::System::Threading::{
     CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess,
-    PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, WaitForSingleObject,
+    PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput,
@@ -469,6 +469,39 @@ fn measure(job: HANDLE, process: HANDLE, desk: HDESK) -> Value {
     })
 }
 
+/// The suspended test build put in the job that ends it, and every process it starts, with the run. When Windows
+/// refuses, the test build is ended there and then (it never ran a line), and its handles and the job's are closed:
+/// the refusal's words.
+fn contain(job: HANDLE, pi: &PROCESS_INFORMATION) -> Result<(), String> {
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags =
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+    let joined = unsafe {
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+            size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        )
+        .and_then(|_| AssignProcessToJobObject(job, pi.hProcess))
+    };
+    let Err(e) = joined else { return Ok(()) };
+    // (closing the job wouldn't end it: a process the job refused isn't in it. TerminateProcess only starts the end,
+    // so it is waited for: nothing of the test build is left when the launcher says it failed)
+    let ended = unsafe { TerminateProcess(pi.hProcess, 1) }
+        .map(|()| unsafe { WaitForSingleObject(pi.hProcess, 5_000) } == WAIT_OBJECT_0);
+    let _ = unsafe { CloseHandle(pi.hThread) };
+    let _ = unsafe { CloseHandle(pi.hProcess) };
+    let _ = unsafe { CloseHandle(job) };
+    Err(match ended {
+        Ok(true) => format!("the job object: {}", e.message()),
+        Ok(false) => format!("the job object: {}; the suspended test build didn't end within 5 s", e.message()),
+        Err(t) => {
+            format!("the job object: {}; the suspended test build couldn't be ended: {}", e.message(), t.message())
+        }
+    })
+}
+
 /// The test build in the session: a copy of the exe in program\ with test-build.txt beside it, and the session's
 /// folders made.
 fn prepare(args: &Args, f: &Folders) -> Result<PathBuf, String> {
@@ -564,22 +597,9 @@ fn main() {
     }
     .unwrap_or_else(|e| fail(format!("the test build didn't start: {}", e.message())));
     let job = unsafe { CreateJobObjectW(None, PCWSTR::null()) }.unwrap_or_else(|e| fail(e.message()));
-    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-    limits.BasicLimitInformation.LimitFlags =
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
-    let joined = unsafe {
-        SetInformationJobObject(
-            job,
-            JobObjectExtendedLimitInformation,
-            (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
-            size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-        )
-        .and_then(|_| AssignProcessToJobObject(job, pi.hProcess))
-    };
-    if let Err(e) = joined {
-        // (closing the job ends the suspended test build: it never ran outside a job)
-        let _ = unsafe { CloseHandle(job) };
-        fail(format!("the job object: {}", e.message()));
+    if let Err(why) = contain(job, &pi) {
+        let _ = unsafe { CloseDesktop(desk) };
+        fail(why);
     }
     unsafe { ResumeThread(pi.hThread) };
 
@@ -730,6 +750,67 @@ mod tests {
                     && a.test_copy
             }) && refused.iter().all(Result::is_err),
             &(good, refused),
+        );
+    }
+
+    #[test]
+    fn a_refused_job_ends_the_suspended_test_build() {
+        use windows::Win32::Foundation::{DUPLICATE_HANDLE_OPTIONS, DuplicateHandle};
+        use windows::Win32::System::Threading::{
+            GetCurrentProcess, OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+        };
+        // (winnt.h's JOB_OBJECT_QUERY: a handle to a job with it alone may ask about the job, not set it up)
+        const JOB_OBJECT_QUERY: u32 = 0x0004;
+        let mut c = testkit::checks();
+        // (this test program itself, started suspended and with no window: it never runs a line)
+        let exe = std::env::current_exe().expect("this test program");
+        let mut command: Vec<u16> = format!("\"{}\"", exe.display()).encode_utf16().chain([0]).collect();
+        let si = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, ..Default::default() };
+        let mut pi = PROCESS_INFORMATION::default();
+        unsafe {
+            CreateProcessW(
+                &HSTRING::from(exe.as_os_str()),
+                Some(PWSTR(command.as_mut_ptr())),
+                None,
+                None,
+                false,
+                CREATE_NO_WINDOW | CREATE_SUSPENDED,
+                None,
+                None,
+                &si,
+                &mut pi,
+            )
+        }
+        .expect("a suspended process");
+        let watch = unsafe { OpenProcess(PROCESS_SYNCHRONIZE | PROCESS_TERMINATE, false, pi.dwProcessId) }
+            .expect("a handle to watch it with");
+        // (a job Windows refuses to set up: a handle to it that may only ask, not set)
+        let job = unsafe { CreateJobObjectW(None, PCWSTR::null()) }.expect("a job");
+        let mut asks_only = HANDLE::default();
+        unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                job,
+                GetCurrentProcess(),
+                &mut asks_only,
+                JOB_OBJECT_QUERY,
+                false,
+                DUPLICATE_HANDLE_OPTIONS(0),
+            )
+        }
+        .expect("a handle that only asks");
+        let refused = contain(asks_only, &pi);
+        let ended = unsafe { WaitForSingleObject(watch, (5_000.0 * time_factor()) as u32) } == WAIT_OBJECT_0;
+        if !ended {
+            let _ = unsafe { TerminateProcess(watch, 1) };
+        }
+        let _ = unsafe { CloseHandle(watch) };
+        let _ = unsafe { CloseHandle(job) };
+        c.check(
+            "e2e launcher: when Windows refuses the job object, the suspended test build is ended there and then, \
+             never left running outside a job",
+            refused.is_err() && ended,
+            &(refused, ended),
         );
     }
 
