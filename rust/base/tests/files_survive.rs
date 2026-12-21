@@ -15,8 +15,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use base::clock::SystemClock;
-use base::files::{self, RETRIES};
+use base::files::{self, Kind, RETRIES};
 use base::log::Log;
+use base::pyjson::Value;
 use testkit::{checks, other_drive, saved_under_cut, seconds, session};
 
 /// Windows' share modes: others may read and write the file, but not rename or delete it (FILE_SHARE_DELETE left
@@ -406,5 +407,40 @@ fn a_move_to_another_drive_of_a_file_in_use_leaves_no_duplicate() {
         "files: a move whose source is in use leaves the file once, where it was",
         in_use && src.is_file() && !dst.exists(),
         &said,
+    );
+}
+
+#[test]
+fn the_app_s_files_that_windows_refuses_are_named() {
+    let mut c = checks();
+    // (Windows' own words named no file: "Access is denied. (os error 5)")
+    let folder = session().folder("words of refusals");
+    let q = |p: &Path| base::words::repr(&p.to_string_lossy());
+    let settings = folder.join("settings.json");
+    files::write_atomic(&settings, b"[1, 2]").unwrap();
+    let words = |r: std::io::Result<()>| r.err().map(|e| e.to_string());
+    let held = OpenOptions::new().read(true).share_mode(READ_WRITE_SHARING).open(&settings).unwrap();
+    let unwritten = words(files::write_json(&settings, &Value::Null, None));
+    let not_aside = words(files::set_aside(&settings).map(|_| ()));
+    drop(held);
+    let below = settings.join("eq").join("settings.json");
+    let no_folder = words(files::write_json(&below, &Value::Null, None));
+    let held = files::open_exclusive(&settings).unwrap();
+    let unread = words(files::read_json_kept(&settings, Kind::Dict).map(|_| ()));
+    let no_log = words(Log::open(&settings, Arc::new(SystemClock)).map(|_| ()));
+    let no_copy = words(files::copy_atomic(&settings, &folder.join("copy.json"), 0));
+    drop(held);
+    let in_use = "The process cannot access the file because it is being used by another process";
+    let bad = folder.join("settings.json.bad");
+    let denied = Some(format!("[Errno 13] Permission denied: {}", q(&settings)));
+    c.check(
+        "files: a settings file, History or log that Windows refuses is said in Python's words, naming the file",
+        unwritten == Some(format!("[WinError 5] Access is denied: {}", q(&settings)))
+            && not_aside == Some(format!("[WinError 32] {in_use}: {} -> {}", q(&settings), q(&bad)))
+            && no_folder.as_ref().is_some_and(|w| w.starts_with("[WinError ") && w.ends_with(&q(&settings.join("eq"))))
+            && unread == denied
+            && no_log == denied
+            && no_copy == denied,
+        &(&unwritten, &not_aside, &no_folder, &unread, &no_log, &no_copy),
     );
 }

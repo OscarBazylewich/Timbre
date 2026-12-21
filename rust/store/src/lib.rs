@@ -46,7 +46,8 @@ pub enum StoreError {
     Words(String),
     /// A number of a hand-edited file too large for any float (what Python raised as OverflowError, with its words).
     TooLarge,
-    /// A file that couldn't be read or written (another program has it open, the disk refused).
+    /// A file that couldn't be read or written (another program has it open, the disk refused), in Python's words, the
+    /// file named, as 1.7.17 said it: "[WinError 5] Access is denied: 'C:\\…\\history.json'" (base::words::worded).
     Io(io::Error),
 }
 

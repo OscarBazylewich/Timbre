@@ -555,6 +555,9 @@ pub struct CurvesAnswer {
     pub rig: RigNote,
 }
 
+/// The files of a row of Find… or of the app: (paths, name, kind), else the entry the app can't download, or the error.
+type SourceFiles = Result<(Vec<PathBuf>, String, Kind), Result<databases::ListOnly, CmdError>>;
+
 /// A row of Find… or a file of the app to draw (eq_preview) or put in use (files_use).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 pub struct SourceArgs {
@@ -741,7 +744,7 @@ pub fn stem_of(p: &Path) -> String {
 /// A curve file's text as the app reads one (within 20 MB, decimal commas made points); a file that can't be read is
 /// said in Python's words, as 1.7.17 said its OSError ("[Errno 2] No such file or directory: '…'").
 pub fn read_curve_text(p: &Path) -> Result<String, CmdError> {
-    store::inputs::read_text(p).map_err(|e| words(base::words::os_words(&e, base::words::Call::Open, p)))
+    store::inputs::read_text(p).map_err(|e| words(e.to_string()))
 }
 
 /// The selected files' curves (pipeline.load): each file read, the rig state (never failing), the target converted
@@ -850,7 +853,7 @@ impl Studio {
         let state = self.state_of(cfg)?;
         // (1.7.17 opened with History empty when it couldn't be read: its words went to the log only)
         let history = self.store.history.entries().unwrap_or_else(|e| {
-            base::log::say(&format!("History couldn't be read: {}", crate::history::failed(self, e)));
+            base::log::say(&format!("History couldn't be read: {e}"));
             Vec::new()
         });
         notices.set_aside = self.notices_take();
@@ -911,11 +914,19 @@ impl Studio {
     }
 
     /// The files of a row of Find… or of the app (service._source_files): (paths, name, kind). A database entry is
-    /// downloaded first; one the app can't download is Err(Ok(ListOnly)).
-    pub(crate) fn source_files(
-        &self,
-        a: &SourceArgs,
-    ) -> Result<(Vec<PathBuf>, String, Kind), Result<databases::ListOnly, CmdError>> {
+    /// downloaded first; one the app can't download is Err(Ok(ListOnly)). An error goes to the log too (plan 2.3), as
+    /// 1.7.17's did, but for Offline.
+    pub(crate) fn source_files(&self, a: &SourceArgs) -> SourceFiles {
+        let found = self.find_source_files(a);
+        if let Err(Err(e)) = &found
+            && !matches!(e, CmdError::Offline { .. })
+        {
+            base::log::say(&format!("The files of a row (Use, the preview): {e}"));
+        }
+        found
+    }
+
+    fn find_source_files(&self, a: &SourceArgs) -> SourceFiles {
         match a.src.as_ref().and_then(Value::as_str) {
             Some("app") => {
                 let kind = args::kind(a.kind.as_ref()).map_err(Err)?;

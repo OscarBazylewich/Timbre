@@ -105,18 +105,6 @@ pub(crate) fn worded(call: Call, path: &Path) -> impl FnOnce(io::Error) -> io::E
     switcher::py::worded(call, path)
 }
 
-/// The error of a rename (os.replace) with Python's words, both files named: "[WinError 5] Access is denied: 'a' ->
-/// 'b'".
-pub(crate) fn replace_worded<'a>(src: &'a Path, dst: &'a Path) -> impl FnOnce(io::Error) -> io::Error + 'a {
-    move |e| match e.raw_os_error() {
-        None => e,
-        Some(_) => {
-            let one = os_words(&e, Call::Windows, src);
-            io::Error::new(e.kind(), format!("{one} -> {}", words::repr(&dst.to_string_lossy())))
-        }
-    }
-}
-
 /// An OSError's strerror as Python gave it: the words alone, without the error's number and file ("Permission
 /// denied", "Access is denied"); an error that isn't Windows' gives its own words.
 pub(crate) fn strerror(e: &io::Error, call: Call) -> String {
@@ -144,7 +132,5 @@ mod tests {
         assert_eq!(strerror(&denied, Call::Windows), "Access is denied");
         assert_eq!(strerror(&denied, Call::Open), "Permission denied");
         assert_eq!(strerror(&io::Error::other("test guard: x"), Call::Open), "test guard: x");
-        let renamed = replace_worded(Path::new("C:\\a.part"), Path::new("C:\\a.zip"))(denied);
-        assert_eq!(renamed.to_string(), "[WinError 5] Access is denied: 'C:\\\\a.part' -> 'C:\\\\a.zip'");
     }
 }

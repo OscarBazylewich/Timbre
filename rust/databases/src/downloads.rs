@@ -26,6 +26,7 @@ use std::sync::{Arc, Mutex};
 
 use base::files::{self, TextOptions};
 use base::pyjson::Value;
+use base::words::{self, Call};
 use net::{Limits, url};
 use serde::Serialize;
 use sha1::{Digest, Sha1};
@@ -251,7 +252,7 @@ impl Downloads {
         let folder = self
             .folder
             .join(folder_name(&it.site, room_for_folder.clamp(SHORTEST as isize, LONGEST as isize) as usize));
-        files::make_folder(&folder).map_err(|e| DownloadError::Words(e.to_string()))?;
+        files::make_folder(&folder).map_err(|e| DownloadError::Words(words::os_words(&e, Call::Windows, &folder)))?;
         let missing_ref = || DownloadError::Missing("ref".to_owned());
         // (another entry of that database has this name: told apart by its file, or for AutoEq's by its address)
         let own = if it.dup {
@@ -378,7 +379,7 @@ impl Downloads {
     }
 
     /// One try's files, 8 at a time: each one's path when it is on this PC now, in the try's order (a failed fetch
-    /// left out); the first error of a file that couldn't be written.
+    /// left out); the first error of a file that couldn't be written, in Python's words, the file named.
     fn fetch_all(
         &self,
         jobs: &[(String, PathBuf)],
@@ -433,7 +434,7 @@ impl Downloads {
         if count_points(&page.text) < WHOLE {
             return Ok(None);
         }
-        files::write_text(path, &page.text, &TextOptions::default())?;
+        files::write_text(path, &page.text, &TextOptions::default()).map_err(words::worded(Call::Windows, path))?;
         Ok(Some(path.to_path_buf()))
     }
 

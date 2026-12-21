@@ -161,6 +161,58 @@ fn file_in_use_removed_once_free() {
     );
 }
 
+/// Windows' own errors as the page shows them: Python's words with the file named, as 1.7.17 said them ("Access is
+/// denied. (os error 5)" named none).
+#[test]
+fn a_file_windows_refuses_is_named() {
+    let mut c = checks();
+    // (no folder can be made where a file is)
+    let top = session().folder("words of refusals");
+    let in_the_way = top.join("Targets");
+    files::write_atomic(&in_the_way, b"a file").unwrap();
+    let inp = Inputs::new(in_the_way.clone(), top.join("Measurements"));
+    let curve = curve();
+    let q = |p: &Path| base::words::repr(&p.to_string_lossy());
+    let no_folder = add(&inp, Kind::Target, &[("Flat.txt", &curve)]);
+    add(&inp, Kind::Measurement, &[("Held L.txt", &curve)]).unwrap();
+    let held_path = top.join("Measurements").join("Held L.txt");
+    let no_move_to = inp.move_file(Kind::Measurement, "Held L.txt").map_err(|e| e.to_string());
+    let exists = format!("[WinError 183] Cannot create a file when that file already exists: {}", q(&in_the_way));
+    c.check(
+        "files: an add or a move into a folder that can't be made is said in Python's words, naming the folder",
+        no_folder.as_ref().err() == Some(&exists) && no_move_to.as_ref().err() == Some(&exists),
+        &(&no_folder, &no_move_to),
+    );
+    // (held as a program reading it holds it: others may read and write it, not remove or replace it)
+    let inp = Inputs::new(top.join("Targets 2"), top.join("Measurements"));
+    let held = std::fs::OpenOptions::new().read(true).share_mode(0x1 | 0x2).open(&held_path).unwrap();
+    let added = add(&inp, Kind::Measurement, &[("Held L.txt", &curve)]);
+    let removed = inp.remove_file(Kind::Measurement, "Held L.txt").map_err(|e| e.to_string());
+    let moved = inp.move_file(Kind::Measurement, "Held L.txt").map_err(|e| e.to_string());
+    drop(held);
+    let in_use = "The process cannot access the file because it is being used by another process";
+    let to = top.join("Targets 2").join("Held L.txt");
+    c.check(
+        "files: a file another program holds is said in Python's words, naming it, when it can't be written, removed \
+         or moved (a move names both)",
+        added.as_ref().err() == Some(&format!("[WinError 5] Access is denied: {}", q(&held_path)))
+            && removed.as_ref().err() == Some(&format!("[WinError 32] {in_use}: {}", q(&held_path)))
+            && moved.as_ref().err() == Some(&format!("[WinError 32] {in_use}: {} -> {}", q(&held_path), q(&to))),
+        &(&added, &removed, &moved),
+    );
+    let held = files::open_exclusive(&held_path).unwrap();
+    let unread = inputs::read_text(&held_path).map_err(|e| e.to_string());
+    drop(held);
+    let gone = top.join("Gone.txt");
+    let missing = inputs::read_text(&gone).map_err(|e| e.to_string());
+    c.check(
+        "files: a file you chose that can't be read is said in the words of Python's open(), naming it",
+        unread.as_ref().err() == Some(&format!("[Errno 13] Permission denied: {}", q(&held_path)))
+            && missing.as_ref().err() == Some(&format!("[Errno 2] No such file or directory: {}", q(&gone))),
+        &(&unread, &missing),
+    );
+}
+
 /// The chain of files of the same name: a set of two "Dup" files added, one of them again (the same file: kept as it
 /// is), then a set holding a different file of that name (numbered as one device); then one moved onto Targets.
 #[test]

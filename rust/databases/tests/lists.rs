@@ -685,6 +685,23 @@ fn test_added_database_switched_off_not_loaded() {
 }
 
 #[test]
+fn an_address_the_settings_hold_twice_is_one_database() {
+    let mut c = checks();
+    // (a hand edit of the settings, or two addresses that differ in capitals or the last "/" only: 1.7.17 loaded the
+    // database twice and counted and listed it twice)
+    let t = TestLists::new(&testkit::session().folder("added twice"));
+    let cfg = v(
+        r#"{"databases": {"extra": ["https://twice.example.org/", "https://other.example.org/", "https://twice.example.org", "https://twice.example.org/"]}}"#,
+    );
+    let urls: Vec<String> = t.lists.sites_for(&cfg).into_iter().filter(|s| s.extra).map(|s| s.url).collect();
+    c.check(
+        "databases: an address the settings hold twice is one database, in its first place",
+        urls == ["https://twice.example.org/", "https://other.example.org/"],
+        &urls,
+    );
+}
+
+#[test]
 fn a_refresh_soon_after_another_is_skipped() {
     let mut c = checks();
     // (BE-DB-06 and 13: each Find… asked for the lists, and loading 55,000 entries again held the window up. One

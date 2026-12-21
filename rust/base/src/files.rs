@@ -14,6 +14,10 @@
 //! file as 1.7.17's did (a difference the owner hears about at X3). Renaming a read-only file itself is allowed, also
 //! to its own name in other capitals.
 //!
+//! An error of Windows comes as Windows gave it, its number kept (the callers that try again look at it), and the caller
+//! gives it Python's words with the file's name before a person sees it (words::worded). The functions for the app's
+//! JSON files do it themselves: write_json, read_json_kept, set_aside.
+//!
 //! Encodings read: UTF-8 (with or without the byte-order mark Notepad adds), UTF-16 (Notepad's "Unicode", with its
 //! mark, or without: many zero bytes), else Windows-1252 (rust\curves's decode, the same rules).
 
@@ -26,7 +30,8 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime};
 
 use crate::pyjson::{self, Style, Value};
-use crate::{guard, log, words};
+use crate::words::{self, Call, replace_worded, worded};
+use crate::{guard, log};
 
 /// The largest file read as a curve or an EQ file you chose (the largest real ones are under 1 MB): a file of
 /// gigabytes chosen under "All files" was read whole, and the app froze or ran out of memory.
@@ -409,23 +414,25 @@ pub fn write_text(path: &Path, text: &str, opts: &TextOptions) -> io::Result<()>
 }
 
 /// A value saved as JSON (textfile.write_json): its folder made if needed, json.dumps' text with this indent,
-/// UTF-8, CRLF line ends. A cache that couldn't be saved is simply not kept: the caller ignores the error then.
+/// UTF-8, CRLF line ends. A cache that couldn't be saved is simply not kept: the caller ignores the error then. An
+/// error has Python's words, the file named ("[WinError 5] Access is denied: '<file>'").
 pub fn write_json(path: &Path, value: &Value, indent: Option<usize>) -> io::Result<()> {
     if let Some(folder) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-        make_folder(folder)?;
+        make_folder(folder).map_err(worded(Call::Windows, folder))?;
     }
     let style = Style { indent, ..Style::COMPACT };
-    write_text(path, &pyjson::dumps(value, &style), &TextOptions::default())
+    write_text(path, &pyjson::dumps(value, &style), &TextOptions::default()).map_err(worded(Call::Windows, path))
 }
 
 /// A file copied in one step: its bytes streamed into a temporary file beside `dst` (any size), on the disk, its
 /// times and read-only mark kept, then renamed onto `dst`. `tries`: renames tried while a reader holds `dst`
-/// (RETRIES as a rule; 0 gives up at once, for a file in use that may stay as it is).
+/// (RETRIES as a rule; 0 gives up at once, for a file in use that may stay as it is). A `src` that can't be opened is said
+/// here, in Python's words: only so does the caller know which of the two files an error is of (any other is `dst`'s).
 pub fn copy_atomic(src: &Path, dst: &Path, tries: usize) -> io::Result<()> {
     guard::check(dst, "copy")?;
     let tmp = temporary(dst);
     let done = (|| {
-        let mut from = File::open(src)?;
+        let mut from = File::open(src).map_err(worded(Call::Open, src))?;
         let meta = from.metadata()?;
         let mut to = OpenOptions::new().write(true).create(true).truncate(true).open(&tmp)?;
         let mut buf = vec![0u8; 1 << 20];
@@ -800,12 +807,12 @@ impl Kind {
 /// A data file of yours that is written back whole (History, EQs to compare): its value, or an empty one when it
 /// isn't there. One that isn't of its kind (a hand edit gone wrong, a cut-off copy) is set aside as <file>.bad
 /// instead of being written over; one another program has open right now is an error, so nothing is written over
-/// it either.
+/// it either (in Python's words, the file named: "[Errno 13] Permission denied: '<file>'").
 pub fn read_json_kept(path: &Path, kind: Kind) -> io::Result<Value> {
     if !path.exists() {
         return Ok(kind.empty());
     }
-    let text = read(path)?;
+    let text = read(path).map_err(worded(Call::Open, path))?;
     match pyjson::loads(&text) {
         Ok(v) if kind.holds(&v) => Ok(v),
         _ => {
@@ -819,7 +826,8 @@ pub fn read_json_kept(path: &Path, kind: Kind) -> io::Result<Value> {
 static SET_ASIDE: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
 
 /// A file that can't be read, kept beside it as <file>.bad (<file>.2.bad … when there is one already: an earlier
-/// copy is never replaced), said in the log and kept to be said once. Returns where it went.
+/// copy is never replaced), said in the log and kept to be said once. Returns where it went; an error has Python's words,
+/// both files named.
 pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
     let mut bad = PathBuf::from(format!("{}.bad", path.display()));
     let mut n = 2;
@@ -827,7 +835,7 @@ pub fn set_aside(path: &Path) -> io::Result<PathBuf> {
         bad = PathBuf::from(format!("{}.{n}.bad", path.display()));
         n += 1;
     }
-    replace(path, &bad)?;
+    replace(path, &bad).map_err(replace_worded(path, &bad))?;
     log::say(&set_aside_log_line(path, &bad));
     SET_ASIDE.lock().unwrap_or_else(|e| e.into_inner()).push((path.to_path_buf(), bad.clone()));
     Ok(bad)

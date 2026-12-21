@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use crate::clock::Clock;
 use crate::files;
+use crate::words::{Call, worded};
 
 /// The size above which the log is set aside as app.log.old when the app starts.
 pub const ROTATE_ABOVE: u64 = 1_000_000;
@@ -23,16 +24,16 @@ pub struct Log {
 
 impl Log {
     /// The log at `path` opened to add to: its folder made, and set aside as "<path>.old" first when over
-    /// ROTATE_ABOVE bytes.
+    /// ROTATE_ABOVE bytes. An error has Python's words, the file named (the box of a failed start shows it).
     pub fn open(path: &Path, clock: Arc<dyn Clock>) -> io::Result<Log> {
         if let Some(folder) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
-            files::make_folder(folder)?;
+            files::make_folder(folder).map_err(worded(Call::Windows, folder))?;
         }
         if std::fs::metadata(path).is_ok_and(|m| m.len() > ROTATE_ABOVE) {
             let old = PathBuf::from(format!("{}.old", path.display()));
             let _ = files::replace(path, &old);
         }
-        let file = files::open_append(path)?;
+        let file = files::open_append(path).map_err(worded(Call::Open, path))?;
         Ok(Log { path: path.to_path_buf(), open: Mutex::new((file, true)), clock })
     }
 

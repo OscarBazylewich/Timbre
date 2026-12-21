@@ -23,6 +23,7 @@ use std::path::{Path, PathBuf};
 use base::clock::{Clock, Moment};
 use base::files;
 use base::pyjson::{self, Dict, Style, Value};
+use base::words::replace_worded;
 use serde::Serialize;
 use switcher::apo::OLD_TRIAL_FILE;
 use switcher::py::Call;
@@ -30,7 +31,7 @@ use ts_rs::TS;
 use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
-use crate::py::{relative, replace_worded, walk, worded};
+use crate::py::{relative, walk, worded};
 use crate::{DATA_FILES, Error, FORMAT, MANIFEST, PROFILES, SOURCES, Yours};
 
 /// What a backup holds, as its manifest says it: when it was made ("YYYY-MM-DD HH:MM", local time), how many files,
