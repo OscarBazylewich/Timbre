@@ -1,9 +1,10 @@
 // The check of the page's names (src\lib\api\conventions.ts): every control of a screen has data-guide with a name no
-// other control of the window has, and every data-help holds a Help key. A screen's tests run it on what they render:
+// other control of the window has, and every data-help holds a Help key that has its Help entry (src\lib\help: F1
+// opens it). A screen's tests run it on what they render:
 //   expect(conventionProblems(container)).toEqual([])
-// W13 adds that every key has its Help entry.
 
 import { GUIDE_ATTR, GUIDE_NAME, HELP_ATTR, HELP_KEY } from "../../src/lib/api/conventions";
+import { entryFor } from "../../src/lib/help/data";
 
 /** What a person can use: buttons, boxes, drop-downs, tick and round buttons, sliders, tabs, a fold's title, links. */
 const CONTROLS =
@@ -35,7 +36,7 @@ function nameOf(el: Element): string | null {
 }
 
 /** What breaks the conventions in `root`: a control with no name, a name that isn't one, a name on two controls, a
- * Help key that isn't one. `skip`: a selector of parts the screen leaves out on purpose. */
+ * Help key that isn't one or that has no Help entry. `skip`: a selector of parts the screen leaves out on purpose. */
 export function conventionProblems(root: ParentNode, { skip }: { skip?: string } = {}): string[] {
   const out: string[] = [];
   const names = new Map<string, Element[]>();
@@ -55,6 +56,7 @@ export function conventionProblems(root: ParentNode, { skip }: { skip?: string }
   for (const el of root.querySelectorAll(`[${HELP_ATTR}]`)) {
     const key = el.getAttribute(HELP_ATTR) ?? "";
     if (!HELP_KEY.test(key)) out.push(`${describe(el)}: ${HELP_ATTR} "${key}" isn't a Help key`);
+    else if (!entryFor(key)) out.push(`${describe(el)}: ${HELP_ATTR} "${key}" has no Help entry`);
   }
   return out;
 }
