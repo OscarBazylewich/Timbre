@@ -403,6 +403,22 @@ fn the_requests_in_order() {
 }
 
 #[test]
+fn a_folder_that_cannot_be_made() {
+    let mut c = testkit::checks();
+    let t = studio("a blocked folder");
+    let folder = t.folder.join("Saved EQs");
+    base::files::write_atomic(&folder, b"a file in the folder's place").unwrap();
+    let refused = t.ask("eq_open_folder", json!({ "what": "output" }));
+    c.check(
+        "the Saved EQs folder: when it can't be made, Windows' reason and the folder show",
+        refused.as_ref().is_err_and(|e| e.starts_with("[WinError ") && e.ends_with("Saved EQs'")),
+        &refused,
+    );
+    c.check("the Saved EQs folder: nothing opens then", t.shell.asked().is_empty(), &t.shell.asked());
+    c.done();
+}
+
+#[test]
 fn a_run_uses_only_its_own_analysis() {
     let mut c = testkit::checks();
     let t = studio("a run's own analysis");
