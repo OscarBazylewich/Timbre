@@ -11,8 +11,9 @@
 
 import { afterEach, expect, test } from "vitest";
 import { render } from "@testing-library/svelte";
-import { commands } from "vitest/browser";
+import { commands, userEvent } from "vitest/browser";
 import Window from "../../../src/screens/help/Window.svelte";
+import { focusRing } from "../../../src/lib/api/focus-ring";
 import { standIn, standInOff } from "../../../src/lib/api/mock";
 import { computed, nextFrame, windowColour } from "../drawn";
 
@@ -136,6 +137,36 @@ test("help: a group opened or closed in the contents moves neither the page nor 
     group: [0, "true"],
     chosen: [true, true, 0],
   });
+});
+
+test("help: Tab from the search box into the contents with no current row makes the first row the current one, ringed while the keys are in use, as 1.7.17's tree; a click below the rows gives the contents the focus with no row marked", async () => {
+  const w = await open(1000, 760);
+  const stopRing = focusRing();
+  try {
+    await userEvent.click(w.q("input[data-guide='help-search']"));
+    await userEvent.keyboard("{Tab}");
+    await nextFrame();
+    const tree = w.q("[role='tree']");
+    const current = w.host.querySelector<HTMLElement>("[role='treeitem'][aria-selected='true']");
+    const tabbed = {
+      focus: document.activeElement === tree,
+      current: current?.dataset.row ?? null,
+      ring: current ? getComputedStyle(current).outlineStyle : "none",
+      named: tree.getAttribute("aria-activedescendant"),
+    };
+    w.host.remove();
+    const v = await open(1000, 760);
+    const tree2 = v.q("[role='tree']");
+    await userEvent.click(tree2, { position: { x: 40, y: rect(tree2).height - 8 } });
+    await nextFrame();
+    const clicked = { focus: document.activeElement === tree2, current: v.host.querySelector("[aria-selected='true']") };
+    expect({ tabbed, clicked }).toEqual({
+      tabbed: { focus: true, current: "start", ring: "solid", named: "help-row-start" },
+      clicked: { focus: true, current: null },
+    });
+  } finally {
+    stopRing();
+  }
 });
 
 test("help: at the window's smallest size (680 x 420) the page beside the contents is still wide enough to read (300 px or more), and the contents and the page scroll in their own column", async () => {

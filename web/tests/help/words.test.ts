@@ -222,6 +222,9 @@ test("help: the Guide's words are all here, as TS-D18 asks: besides what each de
   const want: [string, keyof DemoWords, string][] = [
     ["Many results?", "notes", "The list shows only the measurements on the same rig as your target, or changed for it."],
     ["Many results?", "notes", "The list shows only the measurements on that rig. Type, Source, “Known rig” and “Available to download” make the list shorter."],
+    // (typed through a name the demo gives its words first: q = "harman" …, word = "crin" …)
+    ["Select a target", "typed", "harman"],
+    ["Many results?", "typed", "crin"],
     ["Calculate", "notes", "With the EQ: near the target"],
     ["Calculate", "lines", "In progress…"],
     ["Calculate", "lines", "Best fit (adding filters): "],

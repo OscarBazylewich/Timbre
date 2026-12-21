@@ -2708,6 +2708,28 @@
       "says": [
        "Type a part of a name",
        "Click the target that you want. The graph shows it"
+      ],
+      "typed": [
+       {
+        "pieces": [
+         {
+          "code": "q",
+          "is": [
+           {
+            "if": "any(\"harman\" in n.lower() for n in mine) or not mine",
+            "then": [
+             "harman"
+            ],
+            "else": [
+             {
+              "code": "\" \".join(w for w in mine[0].rsplit(\".\", 1)[0].replace(\"_\", \" \").split()[:2]).lower()"
+             }
+            ]
+           }
+          ]
+         }
+        ]
+       }
       ]
      }
     }
@@ -2761,6 +2783,36 @@
           ],
           "else": [
            "The list shows only the measurements on that rig. Type, Source, “Known rig” and “Available to download” make the list shorter."
+          ]
+         }
+        ]
+       }
+      ],
+      "typed": [
+       {
+        "pieces": [
+         {
+          "code": "word",
+          "is": [
+           {
+            "if": "any(\"crin\" in n.lower() for n in names)",
+            "then": [
+             "crin"
+            ],
+            "else": [
+             {
+              "if": "names",
+              "then": [
+               {
+                "code": "names[-1][:4].lower()"
+               }
+              ],
+              "else": [
+               ""
+              ]
+             }
+            ]
+           }
           ]
          }
         ]

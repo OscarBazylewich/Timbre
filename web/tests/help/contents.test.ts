@@ -65,6 +65,30 @@ test("help: the contents and the page follow 1.7.17's for each search and each e
   expect(seen).toEqual(want);
 });
 
+test("help: the contents' keys follow 1.7.17's while the current row is out of sight (its group closed, or a search hid it: it stays the current one), and with no current row (Tab into the contents makes the first row the current one, a click below the rows none)", () => {
+  const seen: unknown[] = [];
+  const want: unknown[] = [];
+  for (const s of PY.keys) {
+    const c = new Contents();
+    for (const [i, [kind, arg = ""]] of s.steps.entries()) {
+      if (kind === "entry") c.showEntry(arg);
+      else if (kind === "search") c.setSearch(arg);
+      else if (kind === "chevron") c.setGroupOpen(arg, !c.isOpen(arg));
+      else if (kind === "click") {
+        // (a row clicked: ContentsTree's choose)
+        c.current = arg;
+        c.choose(arg);
+      } else if (kind === "tab") c.focusIn();
+      else if (kind === "key") c.key(arg);
+      // (click_empty: the focus a press of the pointer gives marks no row)
+      seen.push([s.name, i, { ...shown(c), search: c.search }]);
+      want.push([s.name, i, s.after[i]]);
+    }
+  }
+  expect(seen.length).toBeGreaterThan(40);
+  expect(seen).toEqual(want);
+});
+
 test("help: the search keeps the entries with every word; going to an entry clears a search that hid it and lights it", () => {
   const c = new Contents();
   c.setSearch("rig change database"); // ("rig change" alone is in 16 entries)

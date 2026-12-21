@@ -10,8 +10,9 @@ source), and records how 1.7.17's Help window shows them, for the new Help's che
   check finds every other string of the Guide's files in the export, but those that NOT_SHOWN names;
 - web\\tests\\help\\fixtures\\python-help.json: what 1.7.17's help_window.py makes of them: its contents (groups and
   entry ids), each entry's Related links, help_key and entry_for of every key and the variants a settings box asks
-  with, tag()'s tooltip and screen-reader name for every key, every page as plain text (QTextBrowser's), and what the
-  contents and the page show for a list of searches;
+  with, tag()'s tooltip and screen-reader name for every key, every page as plain text (QTextBrowser's), what the
+  contents and the page show for a list of searches, and after each of KEY_STEPS (the contents' keys while the
+  current row is out of sight, the contents given the focus with no current row);
 - with --pictures DIR: today's Help window drawn off screen (Qt's offscreen platform, no window), light and dark, at
   its start page and at Filter counts to try (demo J's entry), as help-today-<look>-<page>.png in DIR.
 
@@ -39,6 +40,40 @@ SEARCHES = ["rig change database", "zzzz qqqq", "rig", "filter", "rig change", "
 # (a search made while another entry is on the page: (entry shown first, words))
 SEARCHES_FROM = [("unit-conversion", "rig change"), ("rig-tags", "zzzz qqqq"), ("set-best-fit-filter-counts", "filter"),
                  ("start", "filter"), ("settings", "rig"), ("q-error", "")]
+# (steps on the contents of a fresh Help, each step's result recorded: the keys while the current row is out of sight,
+# its group closed by its chevron or hidden by a search (Qt's tree keeps it the current one), and the contents given
+# the focus with no current row, by Tab and by a click below their rows. A step: ["entry", id] (show_entry: F1 or a
+# link), ["search", words], ["chevron", id] (a group opened or closed by its chevron), ["click", id] (a row),
+# ["tab"] (Tab from the search box), ["click_empty"], ["key", name] (the key's name as the page has it))
+KEY_STEPS = [
+    ["its group closed, Left", [["entry", "set-best-fit-filter-counts"], ["chevron", "settings"], ["key", "ArrowLeft"],
+                                ["key", "ArrowLeft"], ["key", "ArrowDown"]]],
+    ["Tab in, Down", [["tab"], ["key", "ArrowDown"], ["key", "ArrowDown"]]],
+    ["a search hid it, Left", [["entry", "q-error"], ["search", "zzzz"], ["key", "ArrowLeft"]]],
+    ["its group closed, Down", [["entry", "q-error"], ["chevron", "questions"], ["key", "ArrowDown"]]],
+    ["its group closed, Up", [["entry", "q-error"], ["chevron", "questions"], ["key", "ArrowUp"]]],
+    ["its group closed, Right", [["entry", "q-error"], ["chevron", "questions"], ["key", "ArrowRight"],
+                                 ["key", "ArrowDown"]]],
+    ["its group closed, Home", [["entry", "set-pk-f-sure"], ["chevron", "settings"], ["key", "Home"]]],
+    ["its group closed, End", [["entry", "q-error"], ["chevron", "questions"], ["key", "End"]]],
+    ["its group closed, Enter", [["entry", "q-error"], ["chevron", "questions"], ["key", "Enter"], ["key", "ArrowLeft"]]],
+    ["a search hid it, Down Up Home End Right", [["entry", "rig-tags"], ["search", "zzzz qqqq"], ["key", "ArrowDown"],
+                                                 ["key", "ArrowUp"], ["key", "Home"], ["key", "End"],
+                                                 ["key", "ArrowRight"]]],
+    ["a search hid the start, Left", [["entry", "start"], ["search", "zzzz"], ["key", "ArrowLeft"],
+                                      ["key", "ArrowDown"]]],
+    ["a result's group closed in a search, Left Down", [["search", "rig"], ["click", "target"],
+                                                       ["chevron", "g-curves-and-sound"], ["key", "ArrowLeft"],
+                                                       ["key", "ArrowDown"]]],
+    ["a result's group closed in a search, Right", [["search", "rig"], ["chevron", "questions"], ["key", "ArrowRight"],
+                                                   ["key", "ArrowRight"], ["key", "ArrowDown"]]],
+    ["Tab in with a current row", [["entry", "q-error"], ["tab"], ["key", "ArrowDown"]]],
+    ["Tab in, no row in sight", [["search", "zzzz"], ["tab"], ["key", "ArrowDown"], ["search", ""],
+                                 ["key", "ArrowDown"]]],
+    ["a click below the rows, Down", [["click_empty"], ["key", "ArrowDown"], ["key", "ArrowDown"]]],
+    ["a click below the rows, Right", [["click_empty"], ["key", "ArrowRight"]]],
+    ["a click below the rows, End", [["click_empty"], ["key", "End"]]],
+]
 
 
 def write(path, text, app):
@@ -212,17 +247,20 @@ KINDS = ("says", "notes", "typed", "labels", "lines", "curves", "menus", "keys")
 def _shows(node, src, scope=None, module=None):
     """Every word a demo shows inside `node`, by kind (KINDS), each kind in the code's order: says: {"say": ...} in a
     demo action, say=... and api.say(...); notes: api.note(words) and a "note" action's text; typed: api.type(field,
-    words), type_search(api, list, words) and a "type" action's text; labels: a "drag" action's label (what its
-    function gives back); lines: setText(words), api.stage_text(control, words) and load_image(picture, name);
-    curves: api.curve(..., name=words); menus: mock_menu(api, control, rows) and api.mock(control, rows,
-    search=words), each menu's rows as one list; keys: api.key(name) and a "key" action. The kinds other than says
-    keep only words with letters of their own (a number typed, a value put back, are none). With the `module`, a
-    loop's name in `scope` has the words it takes in turn (_loop_words)."""
+    words), type_search(api, list, words), api.mock(..., search=words, typed=True) (typed in a list's search box) and
+    a "type" action's text; labels: a "drag" action's label (what its function gives back); lines: setText(words),
+    api.stage_text(control, words) and load_image(picture, name); curves: api.curve(..., name=words); menus:
+    mock_menu(api, control, rows) and api.mock(control, rows, search=words) (its search box's words shown, not
+    typed), each menu's rows as one list; keys: api.key(name) and a "key" action. The kinds other than says
+    keep only words with letters of their own (a number typed, a value put back, are none). A name that the function
+    `scope` gives words has those words, as in a step's text (_locals_with_words: find_target_demo's q, typed); with
+    the `module`, a loop's name in `scope` has the words it takes in turn (_loop_words)."""
     found = {k: [] for k in KINDS}
+    local = _locals_with_words(scope) if isinstance(scope, ast.FunctionDef) else {}
     each = _loop_words(scope, src, module) if module is not None else {}
 
     def words(x):
-        return _words(x, src, None, each)
+        return _words(x, src, local, each)
 
     def add(kind, at, words):
         if kind == "says" or _has_words(words):
@@ -269,7 +307,11 @@ def _shows(node, src, scope=None, module=None):
                 add("menus", n, _rows(args[2], src, scope))
             elif method == "mock" and len(args) > 1:
                 search = [words(kw.value) for kw in n.keywords if kw.arg == "search"]
-                add("menus", n, _rows(args[1], src, scope) + [w for w in search if _has_words(w)])
+                typed = any(kw.arg == "typed" and isinstance(kw.value, ast.Constant) and kw.value.value is True
+                            for kw in n.keywords)
+                add("menus", n, _rows(args[1], src, scope) + ([] if typed else [w for w in search if _has_words(w)]))
+                for w in search if typed else []:
+                    add("typed", n, w)
             elif method == "key" and args:
                 add("keys", n, words(args[0]))
     return {k: [w for _l, _c, w in sorted(v, key=lambda x: (x[0], x[1]))] for k, v in found.items() if v}
@@ -405,6 +447,28 @@ NOT_SHOWN = {
     "From an EQ file…": "a button, found by its words",
     "Paste filters…": "a button, found by its words",
     "from scratch": "where a manual EQ began, given to the page's start_manual (Your result shows it in its own words)",
+    **dict.fromkeys(("chapter", "title", "say", "alt", "alt_text", "alt_demo", "ready", "avoid", "hold", "feature"),
+                    "a key of a step or of a demo's action (its words are exported under it)"),
+    **dict.fromkeys(("live_graph", "_handles", "hand_rows_held", "hand_before", "open_help", "nav", "target_rig",
+                     "rig_note", "sample_open", "listen", "has_search_box", "_target_item", "_drawn", "_box", "way",
+                     "role"),
+                    "a name in the app's code, asked for by getattr, hasattr, setattr or property()"),
+    **dict.fromkeys(("enabled", "rig_convert", "active_target", "targets", "bg", "applied", "with_eq", "rigs",
+                     "scoring", "ear_db", "preamp", "sample_rate", "band_hz", "n_filters", "rms", "layout", "q_max",
+                     "gain_max", "ear_at", "target_name", "pick_case", "best_fit", "vals", "target_adjust", "src",
+                     "current", "link", "series", "bass_freq", "treble_freq", "_freq", "_q"),
+                    "a key of the app's data, settings, colours or rows, or a part of one"),
+    **dict.fromkeys(("site.sample_rate", "performance.cores", "scoring.band_hz.0", "scoring.band_hz.1",
+                     "best_fit.gain_min", "best_fit.bands.gain_min", "export.apo", "target_adjust."),
+                    "a setting's path, to find its box in a form"),
+    **dict.fromkeys(("poweramp", "wavelet", "apo", "peace", "other_graphic_10", "other_graphic_15"),
+                    "an EQ app's key in the Your EQ app list (the list shows its name)"),
+    **dict.fromkeys(("advanced", "update_profile"), "the features' mode or a feature, by its key"),
+    **dict.fromkeys(("fits", "yours", "intlist", "numlist", "rel", "inside", "chip", "valid", "guide", "pc"),
+                    "a value the code sets or compares (a filter's choice, a tag's state, a box's kind, a view, a "
+                    "note's place, a label's role, numpy's mode, a made-up result's id, where a row is from)"),
+    **dict.fromkeys(("erase", "pan"), "a tool's key in the tracer: guide.tool_demo has it as its key"),
+    **dict.fromkeys(("d1", "d2", "f1", "f2"), "a value box's key in the tracer's window"),
 }
 
 
@@ -420,10 +484,11 @@ def word_texts(v):
 
 
 def missing_words(paths, guide):
-    """The strings with a letter in the Guide's files that the export has nowhere and NOT_SHOWN doesn't name:
-    [file:line: string]. Docstrings and names in code (lower case, no space) are none."""
+    """The strings with a letter in the Guide's files, single lower-case words too, that the export has nowhere and
+    NOT_SHOWN doesn't name: [file:line: string]. Docstrings are none. Then a NOT_SHOWN string that the files no longer
+    have: [NOT_SHOWN: string]."""
     texts = "\n".join(word_texts(guide))
-    out = []
+    out, found = [], set()
     for path in paths:
         with open(path, encoding="utf-8") as fh:
             src = fh.read()
@@ -432,10 +497,11 @@ def missing_words(paths, guide):
                 and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
         for n in ast.walk(tree):
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs \
-                    and re.search(r"[A-Za-z]", n.value) and not re.fullmatch(r"[a-z0-9_.#:\-]+", n.value) \
-                    and n.value not in NOT_SHOWN and n.value.strip() not in texts:
-                out.append(f"{os.path.basename(path)}:{n.lineno}: {n.value!r}")
-    return out
+                    and re.search(r"[A-Za-z]", n.value):
+                found.add(n.value)
+                if n.value not in NOT_SHOWN and n.value.strip() not in texts:
+                    out.append(f"{os.path.basename(path)}:{n.lineno}: {n.value!r}")
+    return out + [f"NOT_SHOWN: {w!r}" for w in NOT_SHOWN if w not in found]
 
 
 # ---------------------------------------------------------------- 1.7.17's Help window, read back
@@ -560,6 +626,55 @@ def record_window(hw, checks):
     return out
 
 
+def record_keys(hw, qapp, checks):
+    """KEY_STEPS on 1.7.17's contents, each list of steps on a fresh Help window shown (off screen) and active, its
+    search box with the focus: after each step, the contents (contents_state), the page and the search box's words."""
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication
+    keys = {"ArrowUp": Qt.Key_Up, "ArrowDown": Qt.Key_Down, "ArrowLeft": Qt.Key_Left, "ArrowRight": Qt.Key_Right,
+            "Home": Qt.Key_Home, "End": Qt.Key_End, "Enter": Qt.Key_Return}
+    out, focused = [], []
+    for name, steps in KEY_STEPS:
+        w = hw.HelpWindow()
+        w.resize(1000, 760)
+        w.show()
+        w.activateWindow()
+        active = QTest.qWaitForWindowActive(w, 2000)
+        w.q.setFocus()
+        qapp.processEvents()
+        focused.append(active and QApplication.focusWidget() is w.q)
+        after = []
+        for step in steps:
+            kind = step[0]
+            if kind == "entry":
+                w.show_entry(step[1])
+            elif kind == "search":
+                w.q.setText(step[1])
+            elif kind == "chevron":
+                w.items[step[1]].setExpanded(not w.items[step[1]].isExpanded())
+            elif kind == "click":
+                QTest.mouseClick(w.toc.viewport(), Qt.LeftButton, Qt.NoModifier,
+                                 w.toc.visualItemRect(w.items[step[1]]).center())
+            elif kind == "click_empty":
+                QTest.mouseClick(w.toc.viewport(), Qt.LeftButton, Qt.NoModifier,
+                                 QPoint(20, w.toc.viewport().height() - 4))
+                focused.append(QApplication.focusWidget() is w.toc)
+            elif kind == "tab":
+                QTest.keyClick(QApplication.focusWidget(), Qt.Key_Tab)
+                focused.append(QApplication.focusWidget() is w.toc)
+            else:
+                QTest.keyClick(w.toc, keys[step[1]])
+            qapp.processEvents()
+            after.append(dict(contents_state(w), page=w.page_now, search=w.q.text()))
+        out.append({"name": name, "steps": steps, "after": after})
+        w.close()
+        w.deleteLater()
+    checks.check("1.7.17's Help shown off screen and active, its search box with the focus; Tab and a click below the "
+                 "rows gave the contents the focus", all(focused), focused)
+    return out
+
+
 def pictures(hw, folder, theme, qapp):
     """Today's Help window, light and dark, at its start page and at Filter counts to try, drawn off screen."""
     os.makedirs(folder, exist_ok=True)
@@ -640,6 +755,7 @@ def main():
         theme.apply(qapp, dark=False, contrast=False)
         data, guide_files = data_of(app)
         fixture = record_window(hw, checks)
+        fixture["keys"] = record_keys(hw, qapp, checks)
         intro = fixture["pages"]["settings"][1]
         checks.check("All settings' own line is its page's second line", intro.startswith("Each setting in full."),
                      intro)

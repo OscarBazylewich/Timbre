@@ -26,6 +26,17 @@ export interface Go extends Shown {
   search: string;
 }
 
+/** A step on the contents (export_help.py's KEY_STEPS): ["entry", id], ["search", words], ["chevron", id], ["click",
+ * id], ["tab"], ["click_empty"] or ["key", name]. */
+export type Step = [string, string?];
+
+/** Steps on a fresh Help's contents, and what showed after each (the search box's words too). */
+export interface KeySteps {
+  name: string;
+  steps: Step[];
+  after: (Shown & { search: string })[];
+}
+
 export interface PythonHelp {
   sections: [string, string, string[]][];
   by_id: Record<string, { title: string; see: string[] }>;
@@ -41,6 +52,8 @@ export interface PythonHelp {
   first: Shown;
   searches: Search[];
   goes: Go[];
+  /** the contents' keys while the current row is out of sight, and the contents given the focus with none */
+  keys: KeySteps[];
 }
 
 export const PY: PythonHelp = JSON.parse(text);

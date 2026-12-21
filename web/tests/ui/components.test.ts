@@ -51,6 +51,24 @@ test(
   },
 );
 
+test("search box: its ✕ empties the box and leaves the keys in it; the box's input event finds it empty, so a search that follows the box (bind:value, oninput) is cleared too", async () => {
+  const heard: string[] = [];
+  const { container } = render(Field, {
+    search: true,
+    value: "rig",
+    placeholder: "Search Help…",
+    oninput: (e: Event) => heard.push((e.target as HTMLInputElement).value),
+  });
+  const box = container.querySelector("input") as HTMLInputElement;
+  await fireEvent.click(container.querySelector("button.clear") as HTMLElement);
+  expect({ box: box.value, heard, keys: document.activeElement === box, clear: container.querySelector("button.clear") }).toEqual({
+    box: "",
+    heard: [""],
+    keys: true,
+    clear: null,
+  });
+});
+
 test(
   "tooltips: a control's tooltip shows once the pointer rests on it and goes when the pointer leaves or presses; " +
     "a screen reader has its words as the control's description, unless they are its name already",

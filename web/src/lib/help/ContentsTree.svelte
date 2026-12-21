@@ -1,7 +1,8 @@
 <!-- Help's contents (demo J's tree): How to make an EQ, Frequent problems, the groups of terms and All settings with
      its groups, each group opened and closed by its chevron (a double-click, ← →). The row that becomes the current one
      opens its page (a click, the arrow keys, Home, End; Enter too). A long row goes on to more lines, never cut; a
-     row's tooltip is its words. One element takes the keys (named "Contents"); the current row is its active one. -->
+     row's tooltip is its words. One element takes the keys (named "Contents"); the current row is its active one.
+     Tab into them with no current row makes the first row the current one. -->
 <script lang="ts">
   import Icon from "../ui/Icon.svelte";
   import { tip } from "../ui/tooltip";
@@ -43,6 +44,27 @@
     }
   }
 
+  // (the contents given the focus by the keys with no current row: the first row becomes the current one, as Qt's
+  // tree on a Tab; a press of the pointer in them gives the focus with none, as Qt's on a click)
+  let pressing = false;
+  function press() {
+    pressing = true;
+  }
+  function focus(e: FocusEvent) {
+    if (e.target === tree && !pressing && contents.focusIn()) changed();
+  }
+  $effect(() => {
+    const up = () => {
+      pressing = false;
+    };
+    window.addEventListener("pointerup", up, true);
+    window.addEventListener("pointercancel", up, true);
+    return () => {
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", up, true);
+    };
+  });
+
   // (the current row brought in sight each time one is made the current one, as Qt's tree scrolls to it: also when a
   // search or a link chose it. A group opened or closed leaves the contents where they were)
   let seen = 0;
@@ -65,6 +87,8 @@
   data-own-focus
   aria-activedescendant={view.current && view.rows.some((r) => r.id === view.current) ? rowId(view.current) : undefined}
   onkeydown={keydown}
+  onfocus={focus}
+  onpointerdown={press}
 >
   {#each view.rows as r (r.id)}
     <!-- (the tree takes the keys for its rows: the current row is its active one) -->

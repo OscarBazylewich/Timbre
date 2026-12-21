@@ -18,28 +18,22 @@
   /** The page shows once the entry it opens at is known, so no other page flashes first. */
   let started = $state(false);
   let page: HTMLElement | undefined = $state();
-  let box: HTMLInputElement | undefined = $state();
 
+  // (the search box follows the contents too: going to a row that a search hid clears it, by a link or a key)
   function changed() {
     view = contents.view();
+    typed = contents.search;
   }
 
   function go(entry: string | null | undefined) {
     if (!entry) return;
     contents.showEntry(entry);
-    typed = contents.search;
     changed();
   }
 
   function search() {
     contents.setSearch(typed);
     changed();
-  }
-
-  // (Field's ✕ sends its input event before Svelte has emptied the box, so bind:value read the old words back and the
-  // search stayed: the box is emptied first, in the click's capture phase)
-  function clearFirst(e: MouseEvent) {
-    if (box && e.target instanceof Element && e.target.closest("button.clear")) box.value = "";
   }
 
   // (each page drawn from its top, unless drawn again where it was: a search that keeps the entry shown, the search
@@ -79,8 +73,8 @@
 
 {#if started}
   <main class="help">
-    <nav class="help-nav" onclickcapture={clearFirst}>
-      <Field search bind:value={typed} bind:el={box} placeholder="Search Help…" oninput={search} data-guide="help-search" />
+    <nav class="help-nav">
+      <Field search bind:value={typed} placeholder="Search Help…" oninput={search} data-guide="help-search" />
       <ContentsTree {contents} {view} {changed} />
     </nav>
     <!-- (named for a screen reader, and scrolled by the keys: Tab reaches it) -->

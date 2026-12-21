@@ -67,6 +67,8 @@ function tree(): Map<string, Node> {
 
 const NODES = tree();
 const ORDER = [...NODES.keys()];
+/** The keys that move the current row (Enter opens its page). */
+const MOVES = new Set(["ArrowDown", "ArrowUp", "Home", "End", "ArrowRight", "ArrowLeft"]);
 
 /** Whether a page can show: the start, All settings, a group or an entry. */
 export function isPage(id: string): boolean {
@@ -218,52 +220,66 @@ export class Contents {
     return ORDER.filter((id) => this.opened.has(id) && !this.hidden.has(id));
   }
 
-  /** A key in the contents, as Qt's tree takes it: Up, Down, Home and End move the current row (its page opens);
-   * Right opens a closed group, then goes to its first row; Left closes an open group, else goes to the group around;
-   * Enter opens the current row's page. Whether the key was the contents'. */
+  /** A key in the contents, as Qt's tree takes it (QTreeView.moveCursor): Up, Down, Home and End move the current row
+   * (its page opens); Right opens a closed group, then goes to its first row; Left closes an open group, else goes to
+   * the group around; Enter opens the current row's page. With no current row, each of them but Enter goes to the
+   * first row in sight. A current row out of sight (its group closed, or hidden by a search) stays the current one:
+   * Left goes to the group around it, and the other keys count from the first row in sight, as if it were there.
+   * Whether the key was the contents'. */
   key(k: string): boolean {
-    const rows = this.rows();
-    const at = rows.findIndex((r) => r.id === this.current);
-    const row = at >= 0 ? rows[at] : undefined;
-    const go = (i: number) => {
-      const r = rows[Math.max(0, Math.min(rows.length - 1, i))];
-      if (!r) return;
-      const was = this.current;
-      this.current = r.id;
-      if (r.id !== was) {
-        this.picked++;
-        this.choose(r.id);
-      }
-    };
+    if (k === "Enter") {
+      this.choose(this.current);
+      return true;
+    }
+    if (!MOVES.has(k)) return false;
+    const to = this.cursor(k, this.rows());
+    if (to && to !== this.current) {
+      this.current = to;
+      this.picked++;
+      this.choose(to);
+    }
+    return true;
+  }
+
+  /** The row a key goes to, or null (a group opened or closed instead, or no row to go to). */
+  private cursor(k: string, rows: Row[]): string | null {
+    if (this.current === null) return rows[0]?.id ?? null;
+    const at = Math.max(0, rows.findIndex((r) => r.id === this.current));
+    const row = rows[at];
+    const below = rows[at + 1] ?? row;
     switch (k) {
       case "ArrowDown":
-        go(at < 0 ? 0 : at + 1);
-        return true;
+        return below?.id ?? null;
       case "ArrowUp":
-        go(at < 0 ? 0 : at - 1);
-        return true;
+        return (rows[at - 1] ?? row)?.id ?? null;
       case "Home":
-        go(0);
-        return true;
+        return rows[0]?.id ?? null;
       case "End":
-        go(rows.length - 1);
-        return true;
+        return rows.at(-1)?.id ?? null;
       case "ArrowRight":
-        if (row?.kind === "group") {
-          if (!row.open) this.setOpen(row.id, true);
-          else if (rows[at + 1]?.parent === row.id) go(at + 1);
+        if (row && !row.open && NODES.get(row.id)?.children.some((c) => !this.hidden.has(c))) {
+          this.setOpen(row.id, true);
+          return null;
         }
-        return true;
-      case "ArrowLeft":
-        if (row?.kind === "group" && row.open) this.setOpen(row.id, false);
-        else if (row?.parent) go(rows.findIndex((r) => r.id === row.parent));
-        return true;
-      case "Enter":
-        this.choose(this.current);
-        return true;
+        return below && below.parent === this.current ? below.id : null;
       default:
-        return false;
+        if (row?.open) {
+          this.setOpen(row.id, false);
+          return null;
+        }
+        return NODES.get(this.current)?.parent ?? null;
     }
+  }
+
+  /** The contents given the keyboard's focus (Tab, not a click) with no current row: the first row in sight becomes
+   * the current one, its page opened if another shows, as Qt's tree does then; without scrolling to it. Whether that
+   * changed anything. */
+  focusIn(): boolean {
+    const first = this.rows()[0];
+    if (this.current !== null || !first) return false;
+    this.current = first.id;
+    this.choose(first.id);
+    return true;
   }
 
   view(): View {

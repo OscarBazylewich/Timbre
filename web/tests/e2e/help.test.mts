@@ -3,11 +3,11 @@
 // the others (GH-H02, H03, H15, H16, GH-F01 to F06). Ported from tests\eq_screen\test_help_f1.py and
 // tests\ui\test_help_f1.py (names kept), as S6's spike ported them on its stand-in pages.
 //
-// Help is asked for from a window's page as that page's F1 asks for it (help_open with the entry of its control): the
-// windows Find, Sources, the wait, Other measurements, History and the tracer show no screen of their own yet (their
-// units build them), so their F1 rule is the page's (src\lib\help\f1.ts, tests\help\f1.test.ts); F1 in Help itself is
-// a real key, as Windows delivers it. One start of the test build for the file; each test starts and ends with only
-// the main window open (settle).
+// F1 is a real key, as Windows delivers it to a window's page, whose F1 rule src\App.svelte puts in. The main window,
+// Find, Sources, the wait, Other measurements, History and the tracer show no screen of their own yet (their units
+// build them): F1 there is pressed on a stand-in for the window's control, tagged with that control's Help key. A link
+// elsewhere and the Help button ask Rust for Help directly (help_open: an entry, or none). One start of the test build
+// for the file; each test starts and ends with only the main window open (settle).
 //
 // With AUTOEQSTUDIO_PICTURES=<folder>, the last test also takes pictures of the Help window, light and dark, into it.
 
@@ -17,7 +17,7 @@ import { join } from "node:path";
 import type { Page } from "playwright";
 import { Checks, Run, TIME_FACTOR, type Wins, endChecks } from "./harness.mts";
 
-const VK = { F1: 0x70, F24: 0x87 };
+const VK = { F1: 0x70, F23: 0x86, F24: 0x87 };
 
 let run: Run;
 let main: Page;
@@ -51,9 +51,48 @@ async function openFrom(page: Page, label: string, args: Record<string, unknown>
   return opened;
 }
 
-/** Help asked for from a page, as its F1 asks (the entry of its control) or its Help button (none). */
+/** Help asked for from a page by a link elsewhere (an entry) or the Help button (none). */
 async function helpFrom(page: Page, entry?: string): Promise<unknown> {
   return run.invoke(page, "help_open", { args: entry ? { entry } : {} });
+}
+
+/** A stand-in for a window's control in its page (the window's own controls are its unit's), tagged with Help key
+ * `key` ("": with none), given the focus; with no key, no control has the focus. */
+async function focusOn(page: Page, key?: string, id = "f1-stand-in"): Promise<void> {
+  await page.evaluate(
+    ([k, i]) => {
+      let box = document.getElementById(i as string) as HTMLInputElement | null;
+      if (k === null) {
+        (document.activeElement as HTMLElement | null)?.blur();
+        return;
+      }
+      if (!box) {
+        box = document.createElement("input");
+        box.id = i as string;
+        document.body.append(box);
+      }
+      if (k) box.dataset.help = k as string;
+      else delete box.dataset.help;
+      box.focus();
+    },
+    [key ?? null, id] as const,
+  );
+}
+
+/** The pointer moved in a window's page onto a stand-in for its control tagged with Help key `key`, by the driver's
+ * pointer events in that page (Windows' own pointer doesn't move): the page's pointer rule tells Rust. */
+async function pointTo(page: Page, key: string): Promise<void> {
+  await page.evaluate((k) => {
+    let part = document.getElementById("hover-stand-in");
+    if (!part) {
+      part = document.createElement("div");
+      part.id = "hover-stand-in";
+      part.style.cssText = "position: fixed; left: 10px; top: 10px; width: 80px; height: 30px";
+      document.body.append(part);
+    }
+    part.dataset.help = k;
+  }, key);
+  await page.mouse.move(40, 25);
 }
 
 /** What Help's page shows: its heading and the row chosen in its contents. */
@@ -83,13 +122,13 @@ async function helpEvents(): Promise<{ entry: string | null; from: string }[]> {
 }
 
 /** S2: the first key posted after a window showed was lost now and then, so F24 (no key of the app) goes until the
- * page has it. Gives the window it went to. */
+ * page has it; then every key Windows sent the page before is in it. The page's keys are kept from here on (__keys).
+ * Gives the window it went to. */
 async function keysReady(page: Page): Promise<string> {
   await page.evaluate(() => {
     const w = window as unknown as { __keys?: string[] };
-    if (w.__keys) return;
+    if (!w.__keys) window.addEventListener("keydown", (e) => w.__keys?.push(e.key), true);
     w.__keys = [];
-    window.addEventListener("keydown", (e) => w.__keys?.push(e.key), true);
   });
   for (let i = 0; i < 50; i++) {
     const to = await run.call<string>("post_key", { vk: VK.F24 });
@@ -101,15 +140,27 @@ async function keysReady(page: Page): Promise<string> {
   throw new Error("no posted key reached the page");
 }
 
+/** A real F1 in the page that has the keyboard (held for `repeats` repeats, `then` a second key right after it), once
+ * Rust has taken the request it makes: the window the key went to. */
+async function f1(page: Page, o: { repeats?: number; then?: number } = {}): Promise<string> {
+  await keysReady(page);
+  const n = (await helpEvents()).length;
+  const to = await run.call<string>("post_key", { vk: VK.F1, ...o });
+  for (let i = 0; i < 200 * TIME_FACTOR && (await helpEvents()).length === n; i++) await new Promise((r) => setTimeout(r, 10));
+  return to;
+}
+
 /** A real F1 in Help (its search box with the focus): the window the key went to. */
 async function f1InHelp(help: Page): Promise<string> {
   await help.locator("input[data-guide='help-search']").focus();
-  await keysReady(help);
-  const n = (await helpEvents()).length;
-  const to = await run.call<string>("post_key", { vk: VK.F1 });
-  // (Rust takes the request: the page asked once)
-  for (let i = 0; i < 200 && (await helpEvents()).length === n; i++) await new Promise((r) => setTimeout(r, 10));
-  return to;
+  return f1(help);
+}
+
+/** A real F1 in a window's page on a stand-in for its control tagged with Help key `key` (none: no control with the
+ * focus): the window the key went to. */
+async function f1At(page: Page, key?: string): Promise<string> {
+  await focusOn(page, key);
+  return f1(page);
 }
 
 /** Only the main window open and in front, Help hidden (each test's start and end). */
@@ -133,16 +184,17 @@ async function settle(): Promise<void> {
   if (!(w.stack.length === 0 && isInFront(w, "main"))) throw new Error(`the windows didn't settle: ${JSON.stringify(w)}`);
 }
 
-/** F1 on a control of the top blocking window `label` (its page asks for Help at `entry`): what Help shows and whether
- * it is usable, then Help closed and the window under it as it is then (test_help_f1.py's _f1_on). keep: a Help that
- * is open stays so. */
-async function f1On(page: Page, label: string, entry: string) {
-  const answer = await helpFrom(page, entry);
+/** A real F1 on a control of the top blocking window `label`, tagged with Help key `key` (its entry `entry`): what Help
+ * shows and whether it is usable, then Help closed and the window under it as it is then (test_help_f1.py's
+ * _f1_on). */
+async function f1On(page: Page, label: string, key: string, entry: string) {
+  const to = await f1At(page, key);
   const help = await run.window("help");
   const at = await helpAt(help, entry);
   const w = await inFront("help");
   const seen: Record<string, unknown> = {
     entry,
+    "F1 went to": to,
     "help shown": !!w.windows.help?.shown,
     "at the entry": at,
     "help on top (takes input)": w.stack.at(-1) === "help" && w.windows.help.owner === label && isInFront(w, "help"),
@@ -157,8 +209,8 @@ async function f1On(page: Page, label: string, entry: string) {
   await run.call("post_close", { label: "help" });
   const back = await inFront(label);
   seen["after Help closes: the window on top again"] = back.stack.at(-1) === label && isInFront(back, label);
-  seen.answer = answer;
   const ok =
+    to === label &&
     seen["help shown"] === true &&
     at &&
     seen["help on top (takes input)"] === true &&
@@ -199,7 +251,8 @@ blocking nothing; asked for the first time with no entry, it shows How to make a
 
   it("Help opens at the entry asked for, shows the newest, keeps its page when none is asked for, and F1 in it keeps it", async () => {
     const c = new Checks("help: Help opens at the entry asked for and shows the newest");
-    await helpFrom(main, "set-best-fit-filter-counts");
+    // (F1 on a setting in the main window, then a link elsewhere, then the Help button)
+    await f1At(main, "best_fit.filter_counts");
     const help = await run.window("help");
     const first = (await helpAt(help, "set-best-fit-filter-counts")) && (await helpShows(help)).heading === "Filter counts to try";
     await inFront("help");
@@ -268,7 +321,8 @@ shows the newest entry; asked with none, it keeps the page it shows",
       const before = w.windows.help.minimized;
       await run.call("activate", { label: "main" });
       await inFront("main");
-      await helpFrom(main, way === "F1" ? "set-best-fit-filter-counts" : undefined);
+      if (way === "F1") await f1At(main, "best_fit.filter_counts");
+      else await helpFrom(main);
       w = await run.until((x) => isInFront(x, "help") && !x.windows.help.minimized);
       seen[`${way}, maximized ${maximized}`] = [before, w.windows.help.shown, w.windows.help.minimized, w.windows.help.maximized];
       await settle();
@@ -290,7 +344,7 @@ comes back maximized",
   it("F1 in the windows that block the others: Help in front of the top one, with input; the window under stays", async () => {
     const c = new Checks("help: F1 in the windows that block the others");
     const find = await openFrom(main, "find", { kind: "measurement" });
-    let r = await f1On(find, "find", "set-pk-f-sure");
+    let r = await f1On(find, "find", "#pk-f-sure", "set-pk-f-sure");
     c.check(
       "F1: in Find… (it blocks the other windows), F1 on Known rig opens its entry in Help; Help is in front and takes \
 input, Find… stays open and is the top window again when Help closes",
@@ -298,7 +352,7 @@ input, Find… stays open and is the top window again when Help closes",
       r.seen,
     );
     const wait = await openFrom(find, "wait", { entry: "Truthear Gate" });
-    r = await f1On(wait, "wait", "set-pw-paste");
+    r = await f1On(wait, "wait", "#pw-paste", "set-pw-paste");
     c.check(
       "F1: in the wait for a picture (over Find…), F1 on Paste the image opens its entry in Help, which is in front and \
 takes input; the wait stays open",
@@ -308,7 +362,7 @@ takes input; the wait stays open",
     await run.fire(wait, "win_close", { args: {} });
     await inFront("find");
     const sources = await openFrom(find, "sources");
-    r = await f1On(sources, "sources", "set-library-folders");
+    r = await f1On(sources, "sources", "library.folders", "set-library-folders");
     c.check(
       "F1: in Sources (over Find…: two windows that block the others), F1 on the folders opens their entry in Help, in \
 front and with input; Sources stays open",
@@ -317,7 +371,7 @@ front and with input; Sources stays open",
     );
     await settle();
     const others = await openFrom(main, "others");
-    r = await f1On(others, "others", "set-cmp-q");
+    r = await f1On(others, "others", "#cmp-q", "set-cmp-q");
     c.check(
       "F1: in Which measurement, F1 on the model's box opens its entry in Help, in front and with input; the window \
 stays open",
@@ -326,7 +380,7 @@ stays open",
     );
     await settle();
     const history = await openFrom(main, "history");
-    r = await f1On(history, "history", "set-hist-this");
+    r = await f1On(history, "history", "#hist-this", "set-hist-this");
     c.check("F1: in History, F1 on Only this IEM opens its entry in Help, in front and with input; History stays open", r.ok, r.seen);
     await settle();
     c.done();
@@ -337,7 +391,7 @@ stays open",
       const c = new Checks(`help: Help over the wait when the wait ends (${f1InHelpToo ? "then F1 in Help too" : "F1 in the wait"})`);
       const find = await openFrom(main, "find", { kind: "measurement" });
       const wait = await openFrom(find, "wait", { entry: "Truthear Gate" });
-      await helpFrom(wait, "set-pw-paste");
+      await f1At(wait, "#pw-paste");
       const help = await run.window("help");
       await inFront("help");
       if (f1InHelpToo) await f1InHelp(help);
@@ -379,12 +433,12 @@ then blocks nothing (each window takes input again)",
   it("Help over Sources stays where it is when Find, under Sources, closes", async () => {
     const c = new Checks("help: Help over Sources when Find closes");
     const find = await openFrom(main, "find", { kind: "measurement" });
-    await helpFrom(find, "set-pk-f-sure");
+    await f1At(find, "#pk-f-sure");
     await inFront("help");
     await run.call("post_close", { label: "help" });
     await inFront("find");
     const sources = await openFrom(find, "sources");
-    await helpFrom(sources, "set-library-folders");
+    await f1At(sources, "library.folders");
     let w = await inFront("help");
     const out: Record<string, unknown> = { "Help over Sources": same(w.stack, ["find", "sources", "help"]) && w.windows.help.owner === "sources" };
     const before = showsOf(w);
@@ -409,9 +463,10 @@ then blocks nothing (each window takes input again)",
     const c = new Checks("help: when the windows under Help close, Help never hides and shows again");
     const find = await openFrom(main, "find", { kind: "measurement" });
     const wait = await openFrom(find, "wait", { entry: "Truthear Gate" });
-    await helpFrom(wait, "set-pw-paste");
+    await f1At(wait, "#pw-paste");
     await inFront("help");
-    // (the wait gets a picture; Help is closed and asked for again, over Find; then Find closes, as the page does)
+    // (the wait gets a picture; Help is closed and asked for again with no entry, over Find; then Find closes, as the
+    // page does)
     await run.fire(wait, "win_close", { args: {} });
     await run.until((x) => same(x.stack, ["find", "help"]));
     await run.call("post_close", { label: "help" });
@@ -442,7 +497,7 @@ nothing)",
       const c = new Checks(`help: a minimized Help when the window under it goes (${over ? "over a window that it blocks" : "a window of its own"})`);
       const find = await openFrom(main, "find", { kind: "measurement" });
       const wait = over ? await openFrom(find, "wait", { entry: "Truthear Gate" }) : null;
-      await helpFrom(wait ?? find, wait ? "set-pw-paste" : "set-pk-f-sure");
+      await f1At(wait ?? find, wait ? "#pw-paste" : "#pk-f-sure");
       await inFront("help");
       await run.call("set_state", { label: "help", state: "minimized" });
       let w = await run.until((x) => !!x.windows.help?.minimized);
@@ -472,14 +527,14 @@ Find… stays minimized when Find… closes (it then blocks nothing)",
     const find = await openFrom(main, "find", { kind: "measurement" });
     w = await run.wins();
     const waits = !!w.windows.help.shown && !w.windows.help.enabled && same(w.stack, ["find"]);
-    const r = await f1On(find, "find", "set-pk-f-sure");
+    const r = await f1On(find, "find", "#pk-f-sure", "set-pk-f-sure");
     c.check(
       "F1: with Help open before Find… opens, F1 in Find… opens the entry in Help, in front and with input; Find… stays \
 open",
       r.ok && before && waits,
       { ...r.seen, "Help open before Find…, it blocks nothing": before, "Help waits while Find is open": waits },
     );
-    await helpFrom(find, "set-pk-f-sure");
+    await f1At(find, "#pk-f-sure");
     const help = await run.window("help");
     await inFront("help");
     const to = await f1InHelp(help);
@@ -501,7 +556,7 @@ window again",
   it("with Help a window of its own again after it blocked Find, F1 in Help and in the page each open Help once", async () => {
     const c = new Checks("help: F1 in Help and in the page each open Help once");
     const find = await openFrom(main, "find", { kind: "measurement" });
-    await helpFrom(find, "set-pk-f-sure");
+    await f1At(find, "#pk-f-sure");
     const help = await run.window("help");
     await inFront("help");
     await run.fire(find, "win_close", { args: {} });
@@ -513,7 +568,7 @@ window again",
     await run.call("activate", { label: "main" });
     await inFront("main");
     n = (await helpEvents()).length;
-    await helpFrom(main, "set-best-fit-filter-counts");
+    await f1At(main, "best_fit.filter_counts");
     await inFront("help");
     const inPage = (await helpEvents()).slice(n);
     const seen = {
@@ -539,15 +594,15 @@ one time",
     await run.call("win_resize", { label: "main", w: 480, h: 400 });
     await run.call("place", { label: "main", x: 0, y: 0 });
     await run.call("place", { label: "tracer", x: 520, y: 0 });
-    // (the tracer's page tells Rust its setting under the pointer, as its pointer rule does, and the person's pointer
-    // is stood in on the tracer, where Windows finds it)
-    await run.invoke(tracer, "help_hover", { args: { entry: "set-tr-target-line" } });
+    // (the pointer over the tracer's setting: its page tells Rust, by its pointer rule; and the person's pointer is
+    // stood in on the tracer, where Windows finds it)
+    await pointTo(tracer, "#tr-target-line");
     await run.call("stand_in_pointer", { at: ["tracer", 100, 100] });
     await run.call("activate", { label: "main" });
     await inFront("main");
-    let w = await run.wins();
+    let w = await run.until((x) => x.hover.length > 0);
     const told = same(w.hover, [["tracer", "set-tr-target-line"]]) && w.pointer === "tracer";
-    await helpFrom(main, "set-best-fit-filter-counts");
+    await f1At(main, "best_fit.filter_counts");
     const help = await run.window("help");
     const atTracer = await helpAt(help, "set-tr-target-line");
     c.check(
@@ -561,7 +616,7 @@ not at the main window's control with the focus (1.7.17 looks under the pointer 
     await inFront("main");
     // (the pointer moves onto the main window; the tracer's page never heard it leave)
     await run.call("stand_in_pointer", { at: ["main", 100, 100] });
-    await helpFrom(main, "set-best-fit-filter-counts");
+    await f1At(main, "best_fit.filter_counts");
     const offTracer = await helpAt(help, "set-best-fit-filter-counts");
     c.check(
       "F1: with the pointer moved off the tracer onto the main window, the tracer's last setting under the pointer \
@@ -576,18 +631,22 @@ counts no more, though its page never heard the pointer leave: Help at the main 
     await inFront("main");
     const find = await openFrom(main, "find", { kind: "measurement" });
     // (the main window's page too says its setting is under the pointer, as a page that waits still believes)
-    await run.invoke(main, "help_hover", { args: { entry: "set-best-fit-filter-counts" } });
+    await pointTo(main, "best_fit.filter_counts");
+    await run.until((x) => x.hover.some(([l]) => l === "main"));
     await run.call("stand_in_pointer", { at: ["main", 100, 100] });
-    await helpFrom(find, "set-pk-f-sure");
+    await f1At(find, "#pk-f-sure");
     const behind = await helpAt(help, "set-pk-f-sure");
     w = await inFront("help");
     c.check(
       "F1: with Find… open and the pointer over Make an EQ behind it, F1 opens the entry of Find…'s control with the \
 focus, not the one of the setting behind",
-      behind && w.stack.at(-1) === "help",
-      { shows: await helpShows(help), stack: w.stack },
+      behind && w.stack.at(-1) === "help" && w.hover.some(([l, e]) => l === "main" && e === "set-best-fit-filter-counts"),
+      { shows: await helpShows(help), stack: w.stack, hover: w.hover },
     );
     await settle();
+    // (the main page's pointer off its setting: Rust keeps no setting of it for the tests after)
+    await main.mouse.move(200, 200);
+    await run.until((x) => !x.hover.some(([l]) => l === "main"));
     await run.call("win_resize", { label: "main", w: was.inner[0], h: was.inner[1] });
     if (was.area) await run.call("place", { label: "main", x: (was.frame[0] - was.area[0]) / was.scale, y: (was.frame[1] - was.area[1]) / was.scale });
     c.done();
@@ -596,15 +655,90 @@ focus, not the one of the setting behind",
   it("F1 in the tracer, a window of its own, opens Help as a window of its own", async () => {
     const c = new Checks("help: F1 in the tracer");
     const tracer = await openFrom(main, "tracer");
-    await helpFrom(tracer, "set-tr-target-line");
+    // (F1, then F23 right after it in the same step: the tracer's page asks for Help once, by the one F1 rule every
+    // page has, and takes the next key at once; the F1 of a window that blocks drops it until Rust answers)
+    await focusOn(tracer, "#tr-target-line");
+    const n = (await helpEvents()).length;
+    const to = await f1(tracer, { then: VK.F23 });
     const help = await run.window("help");
     const at = await helpAt(help, "set-tr-target-line");
     const w = await inFront("help");
+    const asked = (await helpEvents()).slice(n);
+    const next = await tracer
+      .waitForFunction(() => (window as unknown as { __keys: string[] }).__keys.includes("F23"), null, { timeout: 2_000 * TIME_FACTOR, polling: 10 })
+      .then(() => true, () => false);
     c.check(
       "F1: in the tracer (a window of its own), F1 on a tagged control opens its entry in Help, which blocks nothing, as \
-before",
-      at && w.stack.length === 0 && w.windows.help.owner === "" && w.windows.tracer.enabled && w.windows.main.enabled,
-      w,
+before; the tracer gets no F1 shortcut of its own",
+      to === "tracer, then tracer" &&
+        at &&
+        asked.length === 1 &&
+        asked[0].from === "tracer" &&
+        next &&
+        w.stack.length === 0 &&
+        w.windows.help.owner === "" &&
+        w.windows.tracer.enabled &&
+        w.windows.main.enabled,
+      { to, asked, "the next key went through": next, w },
+    );
+    await settle();
+    c.done();
+  });
+
+  it("Find gets one F1 of its own, which a held F1 gives once", async () => {
+    // (Find's F1 is the page's rule, which takes F1 from any of its controls: a stand-in for its search box)
+    const c = new Checks("help: Find's own F1");
+    const find = await openFrom(main, "find", { kind: "measurement" });
+    await focusOn(find, "");
+    const n = (await helpEvents()).length;
+    const to = await f1(find, { repeats: 3 });
+    await inFront("help");
+    await run.call("post_close", { label: "help" });
+    await inFront("find");
+    // (every key Windows sent Find's page is in it: no request came later)
+    await keysReady(find);
+    const asked = (await helpEvents()).slice(n);
+    c.check(
+      "F1: Find… gets one F1 of its own, an application shortcut, which a held F1 gives once",
+      to === "find" && asked.length === 1 && asked[0].from === "find",
+      { to, asked },
+    );
+    await settle();
+    c.done();
+  });
+
+  it("a window that blocks with no control that takes the focus gets its F1, a second one over it too, and the focus that moves keeps one F1", async () => {
+    const c = new Checks("help: F1 of a window with no control that takes the focus");
+    const seen: Record<string, unknown> = {};
+    // (a real F1 in the window `label`: where each request for Help came from, then Help closed)
+    const f1From = async (page: Page, label: string) => {
+      const n = (await helpEvents()).length;
+      await f1(page);
+      await inFront("help");
+      const asked = (await helpEvents()).slice(n);
+      await run.call("post_close", { label: "help" });
+      await inFront(label);
+      return asked.map((e) => e.from);
+    };
+    // (Find's page as its window opens: nothing in it takes the focus yet)
+    const find = await openFrom(main, "find", { kind: "measurement" });
+    seen["no control with the focus"] = await find.evaluate(() => document.activeElement === document.body);
+    seen["its F1"] = await f1From(find, "find");
+    const sources = await openFrom(find, "sources");
+    seen["second over it: its F1"] = await f1From(sources, "sources");
+    await focusOn(sources, "", "box-2");
+    await focusOn(sources, "", "box-1");
+    seen["the focus moves in the second: its F1"] = await f1From(sources, "sources");
+    c.check(
+      "F1: a window that blocks the others and has no control that takes the focus gets its F1; a second one over it \
+gets its F1; the focus that moves in a window keeps one F1 there",
+      same(seen, {
+        "no control with the focus": true,
+        "its F1": ["find"],
+        "second over it: its F1": ["sources"],
+        "the focus moves in the second: its F1": ["sources"],
+      }),
+      seen,
     );
     await settle();
     c.done();

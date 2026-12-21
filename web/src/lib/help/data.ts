@@ -159,10 +159,13 @@ export function helpOf(key: string): { line: string; name: string; entry: string
   return { line, name: title || (line ? line.split(".")[0] : ""), entry };
 }
 
+/** A part tagged with a Help key (an empty key is no tag: help_window.entry_of_widget passes over it). */
+export const TAGGED = "[data-help]:not([data-help=''])";
+
 /** The Help entry for the control `el` belongs to (its own data-help, or the nearest part around it with one), or
- * null: F1's entry. */
+ * null, also when that key has no entry (help_window.entry_of_widget). */
 export function entryOfElement(el: Element | null): string | null {
-  const key = el?.closest("[data-help]")?.getAttribute("data-help");
+  const key = el?.closest(TAGGED)?.getAttribute("data-help");
   return key ? entryFor(key) : null;
 }
 

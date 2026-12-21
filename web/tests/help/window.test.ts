@@ -87,6 +87,46 @@ test("help: the arrow keys in the contents open the entry (or group) they go to;
   ]);
 });
 
+test("help: the contents given the focus by the keys with no current row make the first row the current one (named for a screen reader), and Down goes on from it; given the focus by a press of the pointer, no row", async () => {
+  const w = await open();
+  w.tree.focus();
+  flushSync();
+  const tabbed = [w.current(), w.tree.getAttribute("aria-activedescendant"), w.heading()];
+  await key(w.tree, "ArrowDown");
+  const down = w.current();
+  cleanup();
+  const p = await open();
+  await fireEvent.pointerDown(p.tree);
+  p.tree.focus();
+  await fireEvent.pointerUp(p.tree);
+  const pressed = [document.activeElement === p.tree, p.current()];
+  // (the pointer let go, the keys' focus comes back: the first row is marked then)
+  p.tree.blur();
+  p.tree.focus();
+  flushSync();
+  expect({ tabbed, down, pressed, after: p.current() }).toEqual({
+    tabbed: ["start", "help-row-start", "How to make an EQ"],
+    down: "questions",
+    pressed: [true, null],
+    after: "start",
+  });
+});
+
+test("help: Left on a row that a search hid goes to its group and clears the search, in the search box too", async () => {
+  const w = await open("q-error");
+  await type(w.box, "zzzz");
+  const hidden = [w.rows().length, w.current()];
+  w.tree.focus();
+  await key(w.tree, "ArrowLeft");
+  expect({ hidden, box: w.box.value, current: w.current(), heading: w.heading(), open: w.open() }).toEqual({
+    hidden: [0, null],
+    box: "",
+    current: "questions",
+    heading: PY.ui.questions,
+    open: ["questions"],
+  });
+});
+
 test("help: Enter in the contents opens the chosen entry", async () => {
   const w = await open("start");
   w.tree.focus();
