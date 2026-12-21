@@ -1,0 +1,384 @@
+"""Spike S3: Listen's test files, written by the Python app's soundfile, and what 1.7.17's read_file makes of each
+(plan 3.3, S3).
+
+    PY = "<main folder>\\.venv\\Scripts\\python.exe" -X utf8
+    PY spikes\\S3-audio\\record_files.py             makes files\\ and records python\\read_file.json
+    PY spikes\\S3-audio\\record_files.py --raw DIR   the same, and keeps each of read_file's results in DIR as raw
+                                                    float32 (<case>@<rate>.f32, never committed), for the compare
+                                                    example's sample-by-sample numbers
+    PY spikes\\S3-audio\\record_files.py --long DIR  five-minute files made in DIR, and read_file's time for each
+                                                    (DIR\\python-times.json, never committed)
+
+Everything runs in a copy of python-final (rust\\tools\\fixtures_common.py). The sound in every file is the app's own
+music loop (ui\\audio.music_loop at the file's rate; mono files: left and right averaged), so the files are the same
+at every run except the Ogg files, whose stream serial number libsndfile draws at random. Each file is written by
+soundfile (libsndfile 1.2.2: libmpg123 and LAME for MP3, libvorbis, libopus, libFLAC), then read by the app's own
+ui\\audio.read_file at the two usual sound card rates, 48 and 44.1 kHz, as Listen reads "Your audio file…": whole,
+the first 2 channels (mono in both ears), resampled by SciPy's resample_poly. Nothing asks for a sound device: the
+sound library (sounddevice) is never loaded, and the record is refused if it was.
+
+What is recorded of each result (python\\read_file.json): the frames, the level of each ear (dB), the RMS of each
+50 ms block, the RMS in each third-octave band (a band-pass biquad of Q 4.32 run as SciPy's lfilter runs it, as
+rust\\audio's checks measure Listen's sounds), the CRC-32 of the float32 samples and the first frames. A file
+1.7.17 can't read is recorded with the words it raised. For the files of more than 2 channels, the levels and bands
+of each channel as soundfile reads them are recorded too, so a check can tell which channels a reader took.
+"""
+import json
+import os
+import shutil
+import sys
+import time
+import zlib
+
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+FILES = os.path.join(HERE, "files")
+RECORD = os.path.join(HERE, "python", "read_file.json")
+LIMIT = 2_000_000  # (bytes: the files committed, all together)
+CARD_RATES = (48000, 44100)
+# (third-octave bands from 25 Hz to 20 kHz: rust\\audio's 25 Hz to 16 kHz, and 20 kHz for the top of a resampler)
+BANDS = [1000 * 2 ** (k / 3) for k in range(-16, 14)]
+BAND_Q = 2 ** (1 / 6) / (2 ** (1 / 3) - 1)
+BLOCK = 0.05  # (seconds a block)
+HEAD = 4  # (frames kept as they are)
+
+sys.path.insert(0, os.path.join(ROOT, "rust", "tools"))
+
+# name: (soundfile format, subtype, rate, channels, seconds, what else)
+#   "vorbis order": more than 2 channels in Ogg's order (front left, centre, front right, …): the music's left in
+#   channel 0, its right in channel 2, other sounds in the rest; "wav order": left in 0, right in 1, others after;
+#   "cbr", "vbr": LAME's constant or variable bitrate; "cut": the file's bytes cut at 55 %; "id3": an ID3v2.3 tag with
+#   a 24 KB picture before the sound, an ID3v1 tag after it; "opus head": Opus's output gain set to +3 dB and its
+#   input rate to 44.1 kHz (the page's CRC made again); "text": a text file, not a sound
+CASES = {
+    "wav-pcm16-44100-2.wav": ("WAV", "PCM_16", 44100, 2, 1.0, None),
+    "wav-pcm24-48000-1.wav": ("WAV", "PCM_24", 48000, 1, 0.75, None),
+    "wav-pcm32-44100-2.wav": ("WAV", "PCM_32", 44100, 2, 0.25, None),
+    "wav-float-48000-2.wav": ("WAV", "FLOAT", 48000, 2, 0.25, None),
+    "wav-double-22050-1.wav": ("WAV", "DOUBLE", 22050, 1, 0.25, None),
+    "wav-u8-11025-1.wav": ("WAV", "PCM_U8", 11025, 1, 1.0, None),
+    "wav-ulaw-8000-1.wav": ("WAV", "ULAW", 8000, 1, 1.0, None),
+    "wav-alaw-8000-1.wav": ("WAV", "ALAW", 8000, 1, 1.0, None),
+    "wav-imaadpcm-22050-2.wav": ("WAV", "IMA_ADPCM", 22050, 2, 1.0, None),
+    "wav-msadpcm-22050-1.wav": ("WAV", "MS_ADPCM", 22050, 1, 1.0, None),
+    "wav-gsm610-8000-1.wav": ("WAV", "GSM610", 8000, 1, 1.0, None),
+    "wavex-pcm16-16000-4.wav": ("WAVEX", "PCM_16", 16000, 4, 0.5, "wav order"),
+    "wav-pcm16-44101-2.wav": ("WAV", "PCM_16", 44101, 2, 0.25, None),
+    "flac-16-44100-2.flac": ("FLAC", "PCM_16", 44100, 2, 1.5, None),
+    "flac-24-96000-2.flac": ("FLAC", "PCM_24", 96000, 2, 0.25, None),
+    "flac-16-48000-6.flac": ("FLAC", "PCM_16", 48000, 6, 0.3, "wav order"),
+    "flac-8-8000-1.flac": ("FLAC", "PCM_S8", 8000, 1, 1.0, None),
+    "ogg-vorbis-44100-2.ogg": ("OGG", "VORBIS", 44100, 2, 3.0, None),
+    "ogg-vorbis-22050-1.ogg": ("OGG", "VORBIS", 22050, 1, 2.0, None),
+    "ogg-vorbis-48000-6.ogg": ("OGG", "VORBIS", 48000, 6, 1.0, "vorbis order"),
+    "opus-48000-2.opus": ("OGG", "OPUS", 48000, 2, 3.0, None),
+    "opus-16000-1.opus": ("OGG", "OPUS", 16000, 1, 2.0, None),
+    "opus-48000-6.opus": ("OGG", "OPUS", 48000, 6, 1.0, "vorbis order"),
+    "opus-48000-2-head.opus": ("OGG", "OPUS", 48000, 2, 1.0, "opus head"),
+    "ogg-opus-48000-2.ogg": ("OGG", "OPUS", 48000, 2, 1.0, None),
+    "mp3-cbr-44100-2.mp3": ("MP3", "MPEG_LAYER_III", 44100, 2, 3.0, "cbr"),
+    "mp3-vbr-48000-2.mp3": ("MP3", "MPEG_LAYER_III", 48000, 2, 2.0, "vbr"),
+    "mp3-22050-1.mp3": ("MP3", "MPEG_LAYER_III", 22050, 1, 2.0, None),
+    "mp3-8000-1.mp3": ("MP3", "MPEG_LAYER_III", 8000, 1, 1.0, None),
+    "mp3-id3-44100-2.mp3": ("MP3", "MPEG_LAYER_III", 44100, 2, 1.0, "id3"),
+    "aiff-pcm16-44100-2.aiff": ("AIFF", "PCM_16", 44100, 2, 0.25, None),
+    "aiff-pcm24-48000-1.aif": ("AIFF", "PCM_24", 48000, 1, 0.5, None),
+    "aiff-float-22050-2.aiff": ("AIFF", "FLOAT", 22050, 2, 0.25, None),
+    "aiff-s8-8000-1.aiff": ("AIFF", "PCM_S8", 8000, 1, 1.0, None),
+    "au-pcm16-8000-1.au": ("AU", "PCM_16", 8000, 1, 0.25, None),
+    "caf-pcm16-8000-1.caf": ("CAF", "PCM_16", 8000, 1, 0.25, None),
+    "w64-pcm16-8000-1.w64": ("W64", "PCM_16", 8000, 1, 0.25, None),
+    "rf64-pcm16-8000-1.rf64": ("RF64", "PCM_16", 8000, 1, 0.25, None),
+    "empty-44100-2.wav": ("WAV", "PCM_16", 44100, 2, 0.0, None),
+    "cut-wav-22050-1.wav": ("WAV", "PCM_16", 22050, 1, 0.5, "cut"),
+    "cut-flac-22050-1.flac": ("FLAC", "PCM_16", 22050, 1, 0.5, "cut"),
+    "cut-mp3-44100-2.mp3": ("MP3", "MPEG_LAYER_III", 44100, 2, 1.0, "cut"),
+    "cut-ogg-44100-2.ogg": ("OGG", "VORBIS", 44100, 2, 1.0, "cut"),
+    "cut-opus-48000-2.opus": ("OGG", "OPUS", 48000, 2, 1.0, "cut"),
+    "text.mp3": (None, None, 0, 0, 0.0, "text"),
+}
+
+
+# ---------------------------------------------------------------- the files
+
+def other_sounds(rate, n, count):
+    """Sounds unlike the music for the channels a reader should not take: sines at 2, 4, 6 … kHz (at most 40 % of
+    the rate), each 4.4 dB under the one before."""
+    t = np.arange(n) / rate
+    return [0.25 * 0.6 ** k * np.sin(2 * np.pi * min(2000 * (k + 1), rate * 0.4) * t) for k in range(count)]
+
+
+def content(music, rate, channels, seconds, layout):
+    """frames x channels of float32: the music loop's first seconds, laid out as the case asks."""
+    n = int(round(rate * seconds))
+    left, right = music[:n, 0].astype(np.float64), music[:n, 1].astype(np.float64)
+    if channels == 1:
+        cols = [(left + right) / 2]
+    elif channels == 2:
+        cols = [left, right]
+    elif layout == "vorbis order":
+        others = other_sounds(rate, n, channels - 2)
+        cols = [left, others[0], right, *others[1:]]
+    else:
+        cols = [left, right, *other_sounds(rate, n, channels - 2)]
+    return np.column_stack(cols).astype(np.float32)
+
+
+def ogg_crc(page):
+    """The CRC-32 of an Ogg page (polynomial 0x04C11DB7, not reflected, starting at 0)."""
+    crc = 0
+    for b in page:
+        crc ^= b << 24
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x04C11DB7 if crc & 0x80000000 else crc << 1) & 0xFFFFFFFF
+    return crc
+
+
+def patch_opus_head(raw, gain_db, input_rate):
+    """The file with OpusHead's output gain (Q7.8 dB) and input rate changed, and its page's CRC made again."""
+    raw = bytearray(raw)
+    if raw[:4] != b"OggS":
+        raise SystemExit("an Opus file that doesn't start with an Ogg page: nothing recorded")
+    segments = raw[26]
+    length = 27 + segments + sum(raw[27:27 + segments])
+    head = raw.find(b"OpusHead", 0, length)
+    if head < 0:
+        raise SystemExit("no OpusHead in the first page: nothing recorded")
+    raw[head + 12:head + 16] = int(input_rate).to_bytes(4, "little")
+    raw[head + 16:head + 18] = int(round(gain_db * 256)).to_bytes(2, "little", signed=True)
+    raw[22:26] = b"\0\0\0\0"
+    raw[22:26] = ogg_crc(bytes(raw[:length])).to_bytes(4, "little")
+    return bytes(raw)
+
+
+def id3_tags(raw, seed=3):
+    """The MP3 with an ID3v2.3 tag in front (a title and a 24 KB picture of seeded bytes that hold MPEG sync words,
+    as pictures do) and an ID3v1 tag at the end."""
+    rng = np.random.default_rng(seed)
+    picture = b"\xff\xd8\xff\xe0" + rng.integers(0, 256, 24 * 1024, dtype=np.uint8).tobytes() + b"\xff\xd9"
+    frames = [("TIT2", b"\x00S3 test file"),
+              ("APIC", b"\x00image/jpeg\x00\x03\x00" + picture)]
+    body = b"".join(fid.encode() + len(data).to_bytes(4, "big") + b"\x00\x00" + data for fid, data in frames)
+    size = len(body)
+    synchsafe = bytes([(size >> 21) & 0x7F, (size >> 14) & 0x7F, (size >> 7) & 0x7F, size & 0x7F])
+    v1 = b"TAG" + b"S3 test file".ljust(30, b"\0") + b"".ljust(30, b"\0") + b"".ljust(30, b"\0") + b"2026" \
+        + b"".ljust(30, b"\0") + b"\xff"
+    return b"ID3\x03\x00\x00" + synchsafe + body + raw + v1
+
+
+def make_file(sf, music, path, case):
+    """Writes one case's file with soundfile (and the change the case asks for)."""
+    fmt, subtype, rate, channels, seconds, what = case
+    if what == "text":
+        with open(path, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write("This is a text file, not a sound.\n" * 8)
+        return
+    data = content(music, rate, channels, seconds, what)
+    # (soundfile sets a bitrate mode only with a compression level)
+    kw = {"bitrate_mode": {"vbr": "VARIABLE", "cbr": "CONSTANT"}[what], "compression_level": 0.5} \
+        if what in ("vbr", "cbr") else {}
+    sf.write(path, data, rate, format=fmt, subtype=subtype, **kw)
+    if what in ("cut", "id3", "opus head"):
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        raw = {"cut": lambda r: r[:int(len(r) * 0.55)], "id3": id3_tags,
+               "opus head": lambda r: patch_opus_head(r, 3.0, 44100)}[what](raw)
+        with open(path, "wb") as fh:
+            fh.write(raw)
+
+
+# ---------------------------------------------------------------- what is measured
+
+def band_filter(fc, rate, q=BAND_Q):
+    """The band-pass biquad at fc (the Audio EQ Cookbook's, 0 dB at its peak), as rust\\audio's checks make it."""
+    w0 = 2 * np.pi * fc / rate
+    alpha = np.sin(w0) / (2 * q)
+    a0 = 1 + alpha
+    return [alpha / a0, 0.0, -alpha / a0], [1.0, -2 * np.cos(w0) / a0, (1 - alpha) / a0]
+
+
+def bands_of(x, rate):
+    """The RMS of one ear in each band below 45 % of the rate."""
+    from scipy import signal
+    out = []
+    for fc in BANDS:
+        if fc >= rate * 0.45:
+            break
+        b, a = band_filter(fc, rate)
+        y = signal.lfilter(b, a, x)
+        out.append(float(np.sqrt(np.mean(y * y))) if len(y) else 0.0)
+    return out
+
+
+def rms(x):
+    return float(np.sqrt(np.mean(np.square(x, dtype=np.float64)))) if len(x) else 0.0
+
+
+def db(v):
+    return 20 * np.log10(v + 1e-12)
+
+
+def measure(data, rate):
+    """What a result is checked by: frames, level of each ear (dB), each 50 ms block's RMS, the bands, the CRC-32 of
+    the float32 samples and the first frames."""
+    from fixtures_common import num, nums
+    x = np.asarray(data, dtype=np.float32)
+    n, block = len(x), int(round(rate * BLOCK))
+    ears = [x[:, 0].astype(np.float64), x[:, 1].astype(np.float64)]
+    return {
+        "frames": n,
+        "level": nums([db(rms(e)) for e in ears]),
+        "block": block,
+        "blocks": [nums([rms(e[i:i + block]) for e in ears]) for i in range(0, n, block)],
+        "bands": [nums(bands_of(e, rate)) for e in ears],
+        "crc32": zlib.crc32(np.ascontiguousarray(x, dtype="<f4").tobytes()),
+        "head": [[num(float(v), None) for v in f] for f in x[:HEAD]],
+    }
+
+
+def channel_measures(sf, path):
+    """Each channel of a file of more than 2 channels as soundfile reads it (no resampling): its level and bands."""
+    from fixtures_common import nums
+    data, rate = sf.read(path, dtype="float32", always_2d=True)
+    return {"rate": rate, "frames": len(data),
+            "channels": [{"level": nums([db(rms(data[:, k]))])[0], "bands": nums(bands_of(data[:, k].astype(np.float64),
+                                                                                          rate))}
+                         for k in range(data.shape[1])]}
+
+
+def said(e, folder):
+    """An error's words, the folder taken out (as "Error opening '<name>': …"; soundfile writes the path as Python's
+    repr, its backslashes doubled)."""
+    words = f"{type(e).__name__}: {e}"
+    for spelled in (folder + os.sep, (folder + os.sep).replace("\\", "\\\\"), folder.replace(os.sep, "/") + "/"):
+        words = words.replace(spelled, "")
+    return words
+
+
+# ---------------------------------------------------------------- the record
+
+def record(app, raw_dir=None):
+    from fixtures_common import from_copy, write_fixture
+    from ui import audio
+    from_copy(app, audio)
+    import soundfile as sf
+    work = os.path.join(app.base, "s3-files")
+    os.makedirs(work)
+    musics = {}
+    cases = {}
+    for name, case in CASES.items():
+        fmt, subtype, rate, channels, seconds, what = case
+        if rate and rate not in musics:
+            musics[rate] = audio.music_loop(rate)
+        path = os.path.join(work, name)
+        make_file(sf, musics.get(rate), path, case)
+        with open(path, "rb") as fh:
+            raw = fh.read()
+        rec = {"bytes": len(raw), "file_crc32": zlib.crc32(raw), "what": what}
+        try:
+            info = sf.info(path)
+            rec["info"] = {"format": info.format, "subtype": info.subtype, "rate": info.samplerate,
+                           "channels": info.channels, "frames": info.frames}
+        except Exception as e:  # (soundfile can't read it at all)
+            rec["info"] = {"error": said(e, work)}
+        if channels > 2 and "error" not in rec["info"]:
+            rec["each_channel"] = channel_measures(sf, path)
+        rec["read_file"] = {}
+        for sr in CARD_RATES:
+            try:
+                data = audio.read_file(path, sr)
+            except Exception as e:  # (what the app's Listen shows as "Couldn't read <name>. …")
+                rec["read_file"][str(sr)] = {"error": said(e, work)}
+                continue
+            rec["read_file"][str(sr)] = measure(data, sr)
+            if raw_dir:
+                np.ascontiguousarray(data, dtype="<f4").tofile(os.path.join(raw_dir, f"{name}@{sr}.f32"))
+        cases[name] = rec
+        print(name, rec["bytes"], "bytes", rec["info"],
+              {k: v.get("frames", v.get("error")) for k, v in rec["read_file"].items()}, flush=True)
+    if "sounddevice" in sys.modules:
+        raise SystemExit("the sound library was loaded (a sound device could have been opened): nothing recorded")
+    total = sum(c["bytes"] for c in cases.values())
+    if total >= LIMIT:
+        raise SystemExit(f"the files hold {total} bytes, over {LIMIT}: nothing recorded")
+    import scipy
+    about = {"soundfile": sf.__version__, "libsndfile": sf.__libsndfile_version__, "numpy": np.__version__,
+             "scipy": scipy.__version__, "python": sys.version.split()[0], "card_rates": list(CARD_RATES),
+             "bands": BANDS, "band_q": BAND_Q, "block_seconds": BLOCK, "files_bytes": total}
+    write_fixture(RECORD, {"about": about, "cases": cases})
+    # (the files go in only after the record: write_fixture refuses when the copy saw anything amiss)
+    fresh = FILES + ".tmp"
+    if os.path.exists(fresh):
+        raise SystemExit(f"{fresh} is left from an earlier run: send it to the Recycle Bin first")
+    os.makedirs(fresh)
+    for name in CASES:
+        shutil.copyfile(os.path.join(work, name), os.path.join(fresh, name))
+    if os.path.exists(FILES):
+        from fixtures_common import recycle
+        recycle(FILES)
+    os.replace(fresh, FILES)
+    print(f"{len(CASES)} files, {total / 1e6:.3f} MB, in {FILES}")
+
+
+# ---------------------------------------------------------------- the time for long files (--long)
+
+LONG = {"long-44100-2.mp3": ("MP3", "MPEG_LAYER_III"), "long-44100-2.flac": ("FLAC", "PCM_16"),
+        "long-44100-2.wav": ("WAV", "PCM_16"), "long-44100-2.ogg": ("OGG", "VORBIS"),
+        "long-48000-2.opus": ("OGG", "OPUS")}
+LONG_SECONDS = 300
+
+
+def record_long(app, folder):
+    """Five-minute files (the music loop again and again) in folder, and read_file's time for each at 48 kHz (the
+    fastest of 3 runs)."""
+    from fixtures_common import from_copy
+    from ui import audio
+    from_copy(app, audio)
+    import soundfile as sf
+    os.makedirs(folder, exist_ok=True)
+    times = {}
+    for name, (fmt, subtype) in LONG.items():
+        rate = int(name.split("-")[1])
+        path = os.path.join(folder, name)
+        if not os.path.exists(path):
+            music = audio.music_loop(rate)
+            reps = int(np.ceil(LONG_SECONDS * rate / len(music)))
+            data = np.tile(music, (reps, 1))[:LONG_SECONDS * rate]
+            # (a second at a time: libsndfile's Vorbis writer stopped the process when handed five minutes at once)
+            with sf.SoundFile(path, "w", rate, 2, subtype, format=fmt) as fh:
+                for i in range(0, len(data), rate):
+                    fh.write(data[i:i + rate])
+        runs = []
+        for _ in range(3):
+            t0 = time.perf_counter()
+            data = audio.read_file(path, 48000)
+            runs.append(round(time.perf_counter() - t0, 3))
+        times[name] = {"seconds": min(runs), "runs": runs, "frames": len(data), "bytes": os.path.getsize(path)}
+        print(name, times[name], flush=True)
+    if "sounddevice" in sys.modules:
+        raise SystemExit("the sound library was loaded: nothing recorded")
+    with open(os.path.join(folder, "python-times.json"), "w", encoding="utf-8") as fh:
+        json.dump(times, fh, indent=1)
+
+
+def main():
+    from fixtures_common import app_copy
+    args = sys.argv[1:]
+    if args[:1] == ["--long"] and len(args) == 2:
+        with app_copy() as app:
+            record_long(app, os.path.abspath(args[1]))
+        return
+    raw_dir = None
+    if args[:1] == ["--raw"] and len(args) == 2:
+        raw_dir = os.path.abspath(args[1])
+        os.makedirs(raw_dir, exist_ok=True)
+    elif args:
+        raise SystemExit(__doc__)
+    with app_copy() as app:
+        record(app, raw_dir)
+
+
+if __name__ == "__main__":
+    main()
