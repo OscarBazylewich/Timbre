@@ -7,7 +7,7 @@ use std::io;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::{
-    ERROR_IO_PENDING, ERROR_PIPE_BUSY, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_OBJECT_0,
+    ERROR_IO_PENDING, ERROR_PIPE_BUSY, GENERIC_READ, GENERIC_WRITE, HANDLE, WAIT_EVENT, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
 use windows::Win32::Foundation::{HLOCAL, LocalFree};
 use windows::Win32::Security::Authorization::{
@@ -137,13 +137,29 @@ pub fn ask_running_as(
     let Some(wait) = wait_gone else { return Asked::Told { taken } };
     let gone = match &watch {
         // SAFETY: a process handle with SYNCHRONIZE.
-        Some(process) => (unsafe { WaitForSingleObject(process.0, ms(wait)) }) == WAIT_OBJECT_0,
+        Some(process) => process_gone(wait, |ms| unsafe { WaitForSingleObject(process.0, ms) }),
         // (its process can't be watched: start.py then waits for the channel to go quiet)
         None => channel_gone(channel, wait),
     };
     // (a "quit" still unread is kept pending while the wait runs, as Qt keeps a closing socket's write)
     end_write(pipe.take(), &mut ov, pending);
     if gone { Asked::Gone } else { Asked::StillRunning }
+}
+
+/// Whether a process ended within `wait`, by `wait_for` (Windows' timed wait on the process, given its time in ms; a
+/// stand-in in the checks). Windows' wait can end a little before its time (measured: 299.58 ms for 300), so what is
+/// left is waited again: "still runs" never comes before `wait` by this program's clock.
+pub fn process_gone(wait: Duration, mut wait_for: impl FnMut(u32) -> WAIT_EVENT) -> bool {
+    let until = Instant::now() + wait;
+    loop {
+        // (rounded up to whole ms: ms() rounds down)
+        let left = until.saturating_duration_since(Instant::now()).saturating_add(Duration::from_nanos(999_999));
+        match wait_for(ms(left)) {
+            WAIT_OBJECT_0 => return true,
+            WAIT_TIMEOUT if Instant::now() < until => {}
+            _ => return false,
+        }
+    }
 }
 
 /// Closes the client's end; a write still pending is cancelled and waited for first (Windows owns `ov` until then).

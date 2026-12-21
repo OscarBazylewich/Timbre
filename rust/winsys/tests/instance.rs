@@ -16,7 +16,7 @@ use common::*;
 use testkit::checks;
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED, GENERIC_READ,
-    GENERIC_WRITE, HANDLE, WIN32_ERROR,
+    GENERIC_WRITE, HANDLE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT, WIN32_ERROR,
 };
 use windows::Win32::Security::{
     CREATE_RESTRICTED_TOKEN_FLAGS, CreateRestrictedToken, GetTokenInformation, ImpersonateLoggedOnUser, RevertToSelf,
@@ -26,7 +26,7 @@ use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAG_OVERLAPPED, FIL
 use windows::Win32::System::Pipes::{PeekNamedPipe, WaitNamedPipeW};
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::PCWSTR;
-use winsys::instance::client::{QUIT_WAIT, RESTART_WAIT};
+use winsys::instance::client::{QUIT_WAIT, RESTART_WAIT, process_gone};
 use winsys::instance::names::{self, test_channel, test_mutex, user};
 use winsys::instance::user::{same_user_pid, user_and_group};
 use winsys::instance::{
@@ -403,6 +403,48 @@ fn quit_waits_for_the_process() {
             && stays.running()
             && took >= Duration::from_millis(300),
         &(asked, took, &stays.seen),
+    );
+}
+
+#[test]
+fn quit_s_wait_never_ends_before_its_time() {
+    let mut c = checks();
+    // (stand-ins for Windows' timed wait on the copy's process: one that ends at once, long before its time, then
+    // keeps the rest; one that sees the process end in the rest; one Windows refuses)
+    let wait = Duration::from_millis(40);
+    let mut asked = Vec::new();
+    let t = Instant::now();
+    let runs = process_gone(wait, |ms| {
+        asked.push(ms);
+        if asked.len() > 1 {
+            std::thread::sleep(Duration::from_millis(u64::from(ms) + 1));
+        }
+        WAIT_TIMEOUT
+    });
+    let took = t.elapsed();
+    // (these two end at their second and first ask: their long wait is never spent)
+    let mut ends = 0;
+    let ended = process_gone(QUIT_WAIT, |_| {
+        ends += 1;
+        if ends == 1 { WAIT_TIMEOUT } else { WAIT_OBJECT_0 }
+    });
+    let mut refused = 0;
+    let failed = process_gone(QUIT_WAIT, |_| {
+        refused += 1;
+        WAIT_FAILED
+    });
+    c.check(
+        "installer: --quit's wait for the copy's process never ends before its time: what is left of a wait Windows \
+         ended early is waited again; the process ending meanwhile counts, and a wait Windows refuses ends at once",
+        !runs
+            && took >= wait
+            && asked.first() == Some(&40)
+            && asked.is_sorted_by(|a, b| a >= b)
+            && ended
+            && ends == 2
+            && !failed
+            && refused == 1,
+        &(took, asked, ends, refused),
     );
 }
 

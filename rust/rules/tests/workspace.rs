@@ -46,6 +46,14 @@ const GUARD_SETUP_ALLOWED: &[(&str, &str)] = &[
 const GUARD_START_ALLOWED: &[(&str, &str)] =
     &[("rust/testkit/tests/guard.rs", "the guard's own tests of a program's start, each in a process of its own")];
 
+/// Files that may build in files from outside their crate: (file, the folder it takes them from, why). Data only
+/// (include_bytes! and include_str!), never code.
+const INCLUDES_ALLOWED: &[(&str, &str, &str)] = &[(
+    "rust/winsys/src/tray/font.rs",
+    "web/src/theme/fonts/",
+    "the tray menu's Poppins: the page's own font files, built in, no second copy",
+)];
+
 /// Characters that show as nothing, known and left for their owner: (file, line, why).
 const INVISIBLE_ALLOWED: &[(&str, usize, &str)] = &[];
 
@@ -79,6 +87,23 @@ fn findings(files: &[PathBuf], scan: impl Fn(&Path, &str) -> Vec<(usize, String)
     files.iter().flat_map(|f| scan(f, &read(f)).into_iter().map(move |(n, w)| format!("{}:{n}: {w}", rel(f)))).collect()
 }
 
+/// `outside_includes` of a file under `project`, less the data INCLUDES_ALLOWED lets that file build in.
+fn includes_outside(text: &str, file: &Path, crate_dir: &Path, project: &Path) -> Vec<(usize, String)> {
+    let name = file.strip_prefix(project).map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+    let allowed = |found: &str| {
+        INCLUDES_ALLOWED.iter().any(|(f, folder, _)| {
+            *f == name
+                && ["include_bytes!( ", "include_str!( "].iter().any(|mac| {
+                    found
+                        .strip_prefix(mac)
+                        .and_then(|t| t.strip_suffix(" is outside the crate"))
+                        .is_some_and(|t| Path::new(t).starts_with(normalize(&project.join(folder))))
+                })
+        })
+    };
+    outside_includes(text, file, crate_dir).into_iter().filter(|(_, found)| !allowed(found)).collect()
+}
+
 #[test]
 fn no_javascript_engine_in_the_build() {
     let mut c = checks();
@@ -109,7 +134,7 @@ fn none_of_squig_link_s_code() {
     let words: Vec<String> = findings(&[code.clone(), page.clone()].concat(), |_, t| squig_findings(t));
     let includes = findings(&code, |f, t| {
         let crate_dir = crates().into_iter().map(|(_, d)| d).find(|d| f.starts_with(d)).unwrap_or_default();
-        outside_includes(t, f, &crate_dir)
+        includes_outside(t, f, &crate_dir, &project())
     });
     let imports =
         findings(&page.iter().filter(|p| p.starts_with(web().join("src"))).cloned().collect::<Vec<_>>(), |f, t| {
@@ -117,7 +142,8 @@ fn none_of_squig_link_s_code() {
         });
     c.check(
         "own code: no file of rust\\*\\src, web\\src or the built page holds squig.link's code (its function and file names, \
-         its folder app\\eq\\vendor) or includes a file from outside its own crate or page",
+         its folder app\\eq\\vendor) or includes a file from outside its own crate or page (but the data INCLUDES_ALLOWED \
+         lists)",
         words.is_empty() && includes.is_empty() && imports.is_empty() && code.iter().any(|f| f.ends_with("smooth.rs")),
         &(words, includes, imports),
     );
@@ -518,6 +544,23 @@ fn each_rule_catches_a_planted_case() {
          and up) and a path it can't check, and leaves the crate's own data and the build's output alone",
         found == [2, 3, 5, 7],
         &found,
+    );
+
+    // (the font file's includes, as winsys's are, then the same lines in another file of the crate)
+    let root = Path::new(r"C:\p");
+    let winsys = root.join("rust").join("winsys");
+    let fonts = "const A: &[u8] = include_bytes!(\"../../../../web/src/theme/fonts/Poppins-Regular.woff2\");\nconst B: &str = include_str!(\"../../../../web/src/theme/fonts/OFL.txt\");\nconst C: &[u8] = include_bytes!(\"../../../../web/src/theme/base.css\");\ninclude!(\"../../../../web/src/theme/fonts/x.rs\");\nconst D: &[u8] = include_bytes!(\"../../../../web/src/theme/fonts/../../main.ts\");";
+    let font_file = winsys.join("src").join("tray").join("font.rs");
+    let found_there: Vec<usize> =
+        includes_outside(fonts, &font_file, &winsys, root).into_iter().map(|(n, _)| n).collect();
+    let menu_file = winsys.join("src").join("tray").join("menu.rs");
+    let found_elsewhere: Vec<usize> =
+        includes_outside(fonts, &menu_file, &winsys, root).into_iter().map(|(n, _)| n).collect();
+    c.check(
+        "rules: the include check lets only winsys's tray font file build in data from the page's fonts folder; the \
+         same include in another file, a file of another folder, or code from there is still found",
+        found_there == [3, 4, 5] && found_elsewhere == [1, 2, 3, 4, 5],
+        &(found_there, found_elsewhere),
     );
 
     let web_dir = Path::new(r"C:\p\web");

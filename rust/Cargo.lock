@@ -5562,7 +5562,9 @@ dependencies = [
  "net",
  "switcher",
  "testkit",
+ "unicode-segmentation",
  "windows 0.101.0",
+ "windows-numerics 0.101.0",
  "windows-registry",
 ]
 
