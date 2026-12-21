@@ -1,0 +1,59 @@
+// Pictures of what the page kit draws (tests\kit\KitPictures.svelte) in light and dark, for a look:
+//   node tests/kit/pictures.mjs <folder>
+// Headless Edge (already on the PC: no browser is downloaded, no window shows); the page served by Vite on this PC
+// only. Each look: the settings boxes with a wrong value typed and the focus ring on "custom ↺" (reached with Tab),
+// then the ring on the accent button, on a tick box and on a tab with no padding at its sides.
+
+import { mkdirSync } from "node:fs";
+import { resolve } from "node:path";
+import { createServer } from "vite";
+import { chromium } from "playwright";
+
+const out = resolve(process.argv[2] ?? "pictures");
+mkdirSync(out, { recursive: true });
+
+const server = await createServer({
+  server: { host: "127.0.0.1", port: 0, strictPort: false },
+  logLevel: "error",
+  clearScreen: false,
+});
+await server.listen();
+const url = `${server.resolvedUrls?.local[0]}tests/kit/pictures.html`;
+const browser = await chromium.launch({ channel: "msedge", headless: true });
+
+/** A picture of one part of the page. */
+async function shot(page, part, name) {
+  const path = `${out}\\${name}.png`;
+  await page.locator(`[data-part='${part}']`).screenshot({ path, animations: "disabled" });
+  console.log(path);
+}
+
+try {
+  for (const look of ["light", "dark"]) {
+    const page = await browser.newPage({ viewport: { width: 1100, height: 900 }, colorScheme: look, reducedMotion: "reduce" });
+    await page.goto(url);
+    await page.waitForSelector("html[data-ready]");
+    // (a wrong value typed: the box red, its reason as its tooltip)
+    await page.getByRole("textbox", { name: "Filter counts to try" }).fill("4 to 9");
+    // (Tab from the box before "custom ↺": the ring on the tag)
+    await page.getByRole("textbox", { name: "Fit range (Hz) (to)" }).click();
+    await page.getByRole("textbox", { name: "Same sound below (dB)" }).click();
+    await page.keyboard.press("Tab");
+    await shot(page, "form", `kit-form-${look}`);
+    for (const [name, locate] of [
+      ["accent", (p) => p.getByRole("button", { name: "Calculate" })],
+      ["tick", (p) => p.getByRole("checkbox", { name: "Tick box" })],
+      ["flush", (p) => p.getByRole("button", { name: "Automatic" })],
+    ]) {
+      await page.locator("[data-part='ring']").click({ position: { x: 900, y: 10 } });
+      await locate(page).focus();
+      await page.keyboard.press("Shift+Tab");
+      await page.keyboard.press("Tab");
+      await shot(page, "ring", `kit-ring-${name}-${look}`);
+    }
+    await page.close();
+  }
+} finally {
+  await browser.close();
+  await server.close();
+}
