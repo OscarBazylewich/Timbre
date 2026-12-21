@@ -24,6 +24,7 @@
 //! error lost on the bench (two half-gain filters at one spot are not the shape of one whole-gain filter); kept apart,
 //! up to 0.09 dB on the new devices.
 
+use std::collections::BTreeMap;
 use std::f64::consts::{LOG2_10, LOG10_2, PI};
 use std::ops::Range;
 
@@ -54,15 +55,23 @@ const HOP_PLACES: usize = 6;
 /// The rounding finish's passes at most.
 const ROUND_PASSES: usize = 200;
 
+/// What the checks against the study's files read of a grown task (study.rs; the app reads none of it): each count's
+/// objective as fitted, before the saving, and each count whose rounding finish left near twins that the saving
+/// merges, with that finish's filters (the harness's EQ, which kept them).
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Seen {
+    pub(crate) costs: Vec<f64>,
+    pub(crate) twin_finishes: BTreeMap<usize, Vec<Filter>>,
+}
+
 /// A task grown by the app's method: its counts' filters. Err only when the watch stopped it. `fitted` counts the
-/// counts fitted, for the watch's end; `costs` gets each count's objective as fitted, before the saving (the checks
-/// against the study's files compare it).
+/// counts fitted, for the watch's end; `seen` gets what the checks against the study's files compare.
 pub(crate) fn grow(
     data: &FitData,
     task: &Task,
     watch: &mut dyn Watch,
     fitted: &mut usize,
-    costs: &mut Vec<f64>,
+    seen: &mut Seen,
 ) -> Result<ByCount, FitError> {
     let mut out = ByCount::new();
     let Some(&top) = task.counts.iter().max() else { return Ok(out) };
@@ -82,7 +91,7 @@ pub(crate) fn grow(
         let Some(best) = cands.into_iter().next() else { break };
         let best = g.exchange(best, &count, &*watch)?;
         let best = g.hops(best, &count, &*watch)?;
-        costs.push(best.cost);
+        seen.costs.push(best.cost);
         states = vec![best.x];
         *fitted += 1;
         watch.fitted(n);
@@ -90,7 +99,10 @@ pub(crate) fn grow(
             continue;
         }
         let filters = params_to_filters(&count.kinds, &states[0], Some(&count.lb), Some(&count.ub));
-        let filters = saved(data, task, &filters, &|| watch.stopped()).ok_or(FitError::Stopped)?;
+        let (filters, twin_finish) = saved(data, task, &filters, &|| watch.stopped()).ok_or(FitError::Stopped)?;
+        if let Some(plain) = twin_finish {
+            seen.twin_finishes.insert(n, plain);
+        }
         let go_on = watch.kept(n, &filters);
         out.insert(n, filters);
         if !go_on {
@@ -459,15 +471,20 @@ impl Grid {
 
 /// Filters as the app saves them: the rounding finish; when it leaves near twins that the saving merges, the better
 /// (lower objective) of two EQs without them: those twins merged and finished again, and the finish made again
-/// without a step into twins. None when `stop` said so.
-fn saved(data: &FitData, task: &Task, filters: &[Filter], stop: &dyn Fn() -> bool) -> Option<Vec<Filter>> {
+/// without a step into twins. With them, in that case, the finish that left the twins. None when `stop` said so.
+fn saved(
+    data: &FitData,
+    task: &Task,
+    filters: &[Filter],
+    stop: &dyn Fn() -> bool,
+) -> Option<(Vec<Filter>, Option<Vec<Filter>>)> {
     let (plain, _) = round_finish(data, task, filters, false, stop)?;
     if merge_twins(plain.clone(), task).len() == plain.len() {
-        return Some(plain);
+        return Some((plain, None));
     }
-    let merged = twin_free(data, task, merge_twins(plain, task), stop)?;
+    let merged = twin_free(data, task, merge_twins(plain.clone(), task), stop)?;
     let kept_apart = twin_free(data, task, filters.to_vec(), stop)?;
-    Some(if kept_apart.1 < merged.1 { kept_apart.0 } else { merged.0 })
+    Some((if kept_apart.1 < merged.1 { kept_apart.0 } else { merged.0 }, Some(plain)))
 }
 
 /// The rounding finish with no step into near twins that the saving merges; twins that were there merged as the
@@ -765,9 +782,9 @@ mod tests {
     fn a_task_repeats_exactly_and_its_seed_moves_its_random_jumps() {
         let d = data();
         let grown = |seed: u64| {
-            let (mut fitted, mut costs) = (0, Vec::new());
-            let by_count = grow(&d, &task(6, true, seed), &mut Every, &mut fitted, &mut costs).expect("the fits");
-            (by_count, costs, fitted)
+            let (mut fitted, mut seen) = (0, Seen::default());
+            let by_count = grow(&d, &task(6, true, seed), &mut Every, &mut fitted, &mut seen).expect("the fits");
+            (by_count, seen.costs, fitted)
         };
         let (first, again, other) = (grown(5), grown(5), grown(6));
         assert_eq!(first, again);
@@ -834,15 +851,16 @@ mod tests {
         assert!((apart[0].q.max(apart[1].q) / apart[0].q.min(apart[1].q)).ln() >= 0.05, "{apart:?}");
         assert!(objective_of(&d, &apart, t.fight) < objective_of(&d, &start, t.fight));
         // (saved: the better of the twins merged and finished again, and the finish kept apart)
-        let (merged, merged_cost) = twin_free(&d, &t, merge_twins(plain, &t), &|| false).expect("not stopped");
+        let (merged, merged_cost) = twin_free(&d, &t, merge_twins(plain.clone(), &t), &|| false).expect("not stopped");
         assert!(merged.len() == 1 && !twins_left(&merged, &t), "{merged:?}");
         let kept = saved(&d, &t, &start, &|| false).expect("not stopped");
-        assert_eq!(kept, if apart_cost < merged_cost { apart } else { merged });
+        // (and the finish that left the twins, for the checks against the study's files)
+        assert_eq!(kept, (if apart_cost < merged_cost { apart } else { merged }, Some(plain)));
         // (twins that rounding itself made: merged as the saving merges them, then finished again)
         let rounded = vec![peak(3000.0, 5.0, 3.0), peak(3003.0, 5.0, 3.05)];
         assert!(twins_left(&rounded, &t));
         let (again, _) = twin_free(&d, &t, rounded.clone(), &|| false).expect("not stopped");
         assert!(again.len() == 1 && !twins_left(&again, &t), "{again:?}");
-        assert!(!twins_left(&saved(&d, &t, &rounded, &|| false).expect("not stopped"), &t));
+        assert!(!twins_left(&saved(&d, &t, &rounded, &|| false).expect("not stopped").0, &t));
     }
 }

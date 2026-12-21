@@ -138,7 +138,7 @@ fn grow_counted(
         return Err(FitError::Stopped);
     }
     if method == Method::Best {
-        return crate::best::grow(data, task, watch, fitted, &mut Vec::new());
+        return crate::best::grow(data, task, watch, fitted, &mut crate::best::Seen::default());
     }
     let mut out = ByCount::new();
     let Some(&top) = task.counts.iter().max() else { return Ok(out) };

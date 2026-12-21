@@ -4,7 +4,9 @@
 //! fit's objective before the saving, and how many filters were saved; the method here must give each one bit for
 //! bit. The one difference is by design: the rounding finish keeps clear of near twins that the saving merges
 //! (best.rs says why). An EQ whose finish the harness took through such twins keeps the harness's fit (its objective
-//! bit for bit) and is finished otherwise; the bench checks list each one with its error beside the harness's.
+//! bit for bit) and is finished otherwise; the bench checks list each one with its error beside the harness's, count
+//! them (35 on round 2's bench, 41 on its hold-out, 262 on the new devices: 338 of 29,952) and check that each is
+//! one whose plain finish, the harness's EQ to the last bit, left those twins.
 //!
 //! - In every run: a sample of the bench (tests\fixtures\best.json, which rust\tools\record_fit_best_fixtures.py copies
 //!   from the study's files, its tasks chosen with a fixed seed; the bench's curves are fit.json's, equal to the
@@ -18,7 +20,7 @@
 //! The random jumps' seeds are the harness's: a bench task's is its problem's place in its set × 2³² + its own place;
 //! an app-like run's tasks are numbered by the run's place in the harness's list (run.rs's run_numbered).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -254,11 +256,13 @@ struct Figures {
 
 type Key = (usize, usize, usize);
 
-/// What the app's method made of some (problem, task) jobs: each EQ's figures, and the EQs saved with near twins the
-/// saving merges (none may be).
+/// What the app's method made of some (problem, task) jobs: each EQ's figures, the EQs saved with near twins the
+/// saving merges (none may be), and the EQs the near-twin rule finished otherwise, each with the figures of the plain
+/// finish that left the twins (the harness's EQ).
 struct Grown {
     eqs: BTreeMap<Key, Figures>,
     with_twins: Vec<Key>,
+    twin_finishes: BTreeMap<Key, Figures>,
     seconds: f64,
 }
 
@@ -267,7 +271,7 @@ struct Grown {
 fn grow_jobs(set: &Set, jobs: &[(usize, usize)], top: Option<usize>, threads: usize) -> Grown {
     let started = Instant::now();
     let next = AtomicUsize::new(0);
-    let out = Mutex::new((BTreeMap::new(), Vec::new()));
+    let out = Mutex::new((BTreeMap::new(), Vec::new(), BTreeMap::new()));
     std::thread::scope(|scope| {
         for _ in 0..threads.clamp(1, jobs.len().max(1)) {
             scope.spawn(|| {
@@ -277,33 +281,36 @@ fn grow_jobs(set: &Set, jobs: &[(usize, usize)], top: Option<usize>, threads: us
                         task.counts.retain(|&n| n <= top);
                     }
                     let pr = &set.problems[p];
-                    let (mut fitted, mut costs) = (0, Vec::new());
+                    let (mut fitted, mut seen) = (0, best::Seen::default());
                     let by_count: ByCount =
-                        best::grow(&pr.data, &task, &mut Every, &mut fitted, &mut costs).expect("the fits");
+                        best::grow(&pr.data, &task, &mut Every, &mut fitted, &mut seen).expect("the fits");
+                    let figures = |n: usize, filters: &[Filter]| Figures {
+                        rms: rms(set, pr, filters),
+                        ear: ear(set, pr, filters),
+                        cost_saved: objective_of(&pr.data, filters, task.fight),
+                        cost: seen.costs[n - 1],
+                        saved: filters.len(),
+                    };
                     let mut eqs = Vec::new();
                     let mut twins = Vec::new();
                     for (&n, filters) in &by_count {
-                        let figures = Figures {
-                            rms: rms(set, pr, filters),
-                            ear: ear(set, pr, filters),
-                            cost_saved: objective_of(&pr.data, filters, task.fight),
-                            cost: costs[n - 1],
-                            saved: filters.len(),
-                        };
-                        eqs.push(((p, t, n), figures));
+                        eqs.push(((p, t, n), figures(n, filters)));
                         if merge_twins(filters.clone(), &task).len() != filters.len() {
                             twins.push((p, t, n));
                         }
                     }
+                    let finishes: Vec<(Key, Figures)> =
+                        seen.twin_finishes.iter().map(|(&n, plain)| ((p, t, n), figures(n, plain))).collect();
                     let mut out = out.lock().unwrap_or_else(|e| e.into_inner());
                     out.0.extend(eqs);
                     out.1.extend(twins);
+                    out.2.extend(finishes);
                 }
             });
         }
     });
-    let (eqs, with_twins) = out.into_inner().unwrap_or_else(|e| e.into_inner());
-    Grown { eqs, with_twins, seconds: started.elapsed().as_secs_f64() }
+    let (eqs, with_twins, twin_finishes) = out.into_inner().unwrap_or_else(|e| e.into_inner());
+    Grown { eqs, with_twins, twin_finishes, seconds: started.elapsed().as_secs_f64() }
 }
 
 /// Every task of every problem of the set grown to 16 filters, the slow tasks first (both shelves, one, none), so
@@ -339,6 +346,7 @@ fn harness_eqs(file: &Value) -> BTreeMap<Key, Figures> {
 
 /// One EQ finished otherwise than the harness finished it: where, the harness's figures and ours.
 struct Otherwise {
+    key: Key,
     problem: String,
     task: usize,
     count: usize,
@@ -366,6 +374,7 @@ impl Compared {
             match (theirs.get(&key), ours.get(&key)) {
                 (Some(a), Some(b)) if a == b => out.same += 1,
                 (Some(a), Some(b)) if a.cost.to_bits() == b.cost.to_bits() => out.otherwise.push(Otherwise {
+                    key,
                     problem: set.problems[p].name.clone(),
                     task,
                     count,
@@ -513,6 +522,9 @@ const ROUND2_SAME: &str = "Best fit's EQs by the app's method on round 2's 16 pr
                            those whose rounding finish keeps clear of near twins: these keep the harness's fit, and \
                            none loses the target's sound (ear error within 0.25 dB) that the harness's had";
 const ROUND2_TWINS: &str = "no EQ of round 2's problems is saved with near twins that the saving makes one";
+const ROUND2_FINISHED: &str = "the EQs of round 2's problems that the near-twin rule finished otherwise are 35 on the \
+                               bench and 41 on the hold-out, each one whose plain rounding finish (the harness's EQ, \
+                               to the last bit) left near twins that the saving makes one";
 const ROUND2_MEASURES: &str = "the study's measures made again from round 2's EQs by the app's method: no filter \
                                count's best EQ audibly worse than 1.7.17's (0.25 dB or more), M1 within 0.0005 dB of \
                                the study's";
@@ -521,25 +533,45 @@ const NEW_SAME: &str = "Best fit's EQs by the app's method on the new devices' 3
                         keeps clear of near twins: these keep the harness's fit, and none loses the target's sound \
                         (ear error within 0.25 dB) that the harness's had";
 const NEW_TWINS: &str = "no EQ of the new devices' problems is saved with near twins that the saving makes one";
+const NEW_FINISHED: &str = "the EQs of the new devices' problems that the near-twin rule finished otherwise are 262, \
+                            each one whose plain rounding finish (the harness's EQ, to the last bit) left near twins \
+                            that the saving makes one";
 const NEW_MEASURES: &str = "the study's measures made again from the new devices' EQs by the app's method: no filter \
                             count's best EQ audibly worse than 1.7.17's (0.25 dB or more), M1 within 0.0005 dB of the \
                             study's";
 
+/// One of the study's sets with the harness's file of it and how many of its EQs the near-twin rule finishes
+/// otherwise.
+struct StudySet {
+    name: &'static str,
+    set: Set,
+    file: Value,
+    finished: usize,
+}
+
 /// The checks of whole sets against the harness's files and the study's M1: each set's EQs compared, the measures
 /// over all of them.
-fn sets_as_the_harness(c: &mut Checks, names: [&str; 3], sets: &[(Set, Value)], study_m1: f64) {
+fn sets_as_the_harness(c: &mut Checks, names: [&str; 4], sets: &[StudySet], study_m1: f64) {
     let mut compared = Vec::new();
     let mut twins = Vec::new();
+    let mut finished = Vec::new();
     let mut measures = Measures::default();
     let (mut n, mut whole_files) = (0, true);
-    for (set, file) in sets {
+    for StudySet { name, set, file, finished: want } in sets {
         let theirs = harness_eqs(file);
         let grown = grow_set(set);
         let got = Compared::of(set, &grown.eqs, &theirs);
-        println!("{} problems: {} in {:.1} s", set.problems.len(), got.summary(), grown.seconds);
+        println!("{name}, {} problems: {} in {:.1} s", set.problems.len(), got.summary(), grown.seconds);
         for line in got.lines() {
-            println!("    finished otherwise: {line}");
+            println!("    finished otherwise ({name}): {line}");
         }
+        // (each EQ finished otherwise is one the near-twin rule finished, and the other way round; the harness's EQ
+        // is the finish that left the twins, to the last bit)
+        let otherwise: BTreeSet<Key> = got.otherwise.iter().map(|o| o.key).collect();
+        let by_the_rule: BTreeSet<Key> = grown.twin_finishes.keys().copied().collect();
+        let not_the_harness: Vec<Key> =
+            grown.twin_finishes.iter().filter(|(k, f)| theirs.get(k) != Some(f)).map(|(k, _)| *k).collect();
+        finished.push((*name, otherwise.len(), *want, otherwise == by_the_rule, not_the_harness));
         measures.add(set, &grown.eqs);
         twins.extend(grown.with_twins);
         n += theirs.len();
@@ -558,6 +590,11 @@ fn sets_as_the_harness(c: &mut Checks, names: [&str; 3], sets: &[(Set, Value)], 
         .collect();
     c.check(names[0], other.is_empty() && lost.is_empty() && same == n && whole_files, &(same, n, &other, &lost));
     c.check(names[1], twins.is_empty(), &twins);
+    c.check(
+        names[3],
+        finished.iter().all(|(_, got, want, same_eqs, wrong)| got == want && *same_eqs && wrong.is_empty()),
+        &finished,
+    );
     println!(
         "measures: M1 {:+.6} dB (the study's {study_m1:+.6}) over {} pairs, worst pair {:+.4} dB, M2 {} / {}, M4 {}",
         measures.m1(),
@@ -579,13 +616,23 @@ fn sets_as_the_harness(c: &mut Checks, names: [&str; 3], sets: &[(Set, Value)], 
             on 8 threads)"]
 fn round_twos_problems_as_the_studys_harness() {
     let mut c = checks();
-    let names = [ROUND2_SAME, ROUND2_TWINS, ROUND2_MEASURES];
+    let names = [ROUND2_SAME, ROUND2_TWINS, ROUND2_MEASURES, ROUND2_FINISHED];
     let Some(folder) = study_or_skip(&mut c, &names) else { return };
     let r = read(&folder.join("methods").join("python-ref.json"));
     let round2 = folder.join("round2");
     let sets = [
-        (set_of_ref(&r, "bench"), read(&round2.join(format!("{WINNER}__bench.json")))),
-        (set_of_ref(&r, "holdout"), read(&round2.join(format!("{WINNER}__holdout.json")))),
+        StudySet {
+            name: "round 2's bench",
+            set: set_of_ref(&r, "bench"),
+            file: read(&round2.join(format!("{WINNER}__bench.json"))),
+            finished: 35,
+        },
+        StudySet {
+            name: "round 2's hold-out",
+            set: set_of_ref(&r, "holdout"),
+            file: read(&round2.join(format!("{WINNER}__holdout.json"))),
+            finished: 41,
+        },
     ];
     let study_m1 = number(get(get(get(&read(&round2.join("summary.json")), "measures"), WINNER), "M1"));
     sets_as_the_harness(&mut c, names, &sets, study_m1);
@@ -596,11 +643,16 @@ fn round_twos_problems_as_the_studys_harness() {
             threads)"]
 fn the_new_devices_as_the_studys_harness() {
     let mut c = checks();
-    let names = [NEW_SAME, NEW_TWINS, NEW_MEASURES];
+    let names = [NEW_SAME, NEW_TWINS, NEW_MEASURES, NEW_FINISHED];
     let Some(folder) = study_or_skip(&mut c, &names) else { return };
     let nd = folder.join("new-devices");
     let r = read(&nd.join("python-ref.json"));
-    let sets = [(set_of_ref(&r, "holdout"), read(&nd.join("runs").join(format!("{WINNER}__holdout.json"))))];
+    let sets = [StudySet {
+        name: "the new devices",
+        set: set_of_ref(&r, "holdout"),
+        file: read(&nd.join("runs").join(format!("{WINNER}__holdout.json"))),
+        finished: 262,
+    }];
     let scores = read(&nd.join("scores.json"));
     let study_m1 = number(get(get(get(get(&scores, "candidates"), WINNER), "all"), "M1"));
     sets_as_the_harness(&mut c, names, &sets, study_m1);
