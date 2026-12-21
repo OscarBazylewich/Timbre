@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 
 use base::files;
 use check::changes::{self, Changes};
-use check::chooser::{self, Choice, choose, describe, matches};
+use check::chooser::{self, Choice, choose, describe, describe_run, matches};
 use check::workspace::{Crate, Workspace};
 use testkit::{checks, session};
 
@@ -113,6 +113,26 @@ fn how_a_change_chooses() {
         parts(&page) == set(&["build", "e2e", "layout", "page", "rules", "svelte-check"]),
         &page.parts,
     );
+    // (the program the e2e tests start, and the studio whose commands they call: a made-up workspace with both)
+    let shell = |file: &str| {
+        let mut ws = made_up();
+        ws.crates.push(krate("studio", &["good"], &[]));
+        choose(&Changes::of(Path::new(r"C:\p"), &[file]), &ws)
+    };
+    let (app, studio, good) =
+        (shell("rust/app/src/main.rs"), shell("rust/studio/tests/x.rs"), shell("rust/good/src/lib.rs"));
+    c.check(
+        "chooser: a change to the program (rust\\app) or to the studio under it (rust\\studio) chooses the e2e tests \
+         too, which start that program, but not the page's other parts; a change to a crate they use doesn't",
+        app.parts.get(chooser::E2E).map(String::as_str) == Some("rust/app/src/main.rs")
+            && studio.parts.get(chooser::E2E).map(String::as_str) == Some("rust/studio/tests/x.rs")
+            && !good.parts.contains_key(chooser::E2E)
+            && good.parts.contains_key("app")
+            && [chooser::SVELTE_CHECK, chooser::PAGE, chooser::LAYOUT]
+                .iter()
+                .all(|p| !app.parts.contains_key(*p) && !studio.parts.contains_key(*p)),
+        &(&app.parts, &studio.parts, &good.parts),
+    );
     let read = chosen(&["README.md", "rust/tools/record_x.py", "installer/AutoEQ Studio.iss"]);
     let unknown = chosen(&["elsewhere/notes.xyz"]);
     let not_a_crate = chosen(&["rust/newthing/src/lib.rs"]);
@@ -212,6 +232,8 @@ fn what_the_chooser_says() {
     let some = describe(&chosen(&["rust/bad/src/lib.rs", "docs/x.md"]), &ws, "main");
     let every = describe(&chosen(&["rust/Cargo.lock"]), &ws, "main");
     let none = describe(&chosen(&["docs/x.md"]), &ws, "main");
+    // (every part chosen, and the options leave none of them)
+    let left_none = describe_run(&chosen(&["rust/Cargo.lock"]), &ws, "main", &[]);
     let w = "clippy".len();
     c.check(
         "chooser: it says what changed, how many parts of how many it chose, each with its reason, and why other \
@@ -232,6 +254,15 @@ fn what_the_chooser_says() {
             && none.last().map(String::as_str)
                 == Some("No part for these changes (docs/x.md: the GitHub page's words and pictures)."),
         &(some, every, none),
+    );
+    c.check(
+        "chooser: when the options leave none of the parts chosen, it says \"none\" after their count, never nothing",
+        left_none.last().map(String::as_str)
+            == Some(
+                "Every part (why: rust/Cargo.lock: the exact versions every crate builds with): 13 parts; with these \
+                 options 0: none",
+            ),
+        &left_none,
     );
 }
 

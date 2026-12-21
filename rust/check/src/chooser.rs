@@ -4,7 +4,8 @@
 //! - the workspace's and the page's settings, their lock files, the test kit and the samples: everything (EVERYTHING);
 //! - a file that a crate's tests read (the crate's [package.metadata.check] covers): that crate;
 //! - a file of a crate (its code, its fixtures, its inputs): that crate and every crate that uses it (cargo metadata),
-//!   and for Rust code (.rs, Cargo.toml) fmt and clippy;
+//!   and for Rust code (.rs, Cargo.toml) fmt and clippy; a file of rust\app or rust\studio the e2e tests too
+//!   (E2E_CRATES);
 //! - a file of web\: svelte-check, and the page's tests that it touches (Vitest's --changed run: Vitest follows the
 //!   imports), its layout tests the same way, and the e2e tests;
 //! - the rules crate (when there is one) for any file of rust\, web\, installer\ or the main folder itself: its scans
@@ -32,6 +33,10 @@ pub const RULES: &str = "rules";
 
 /// The page's parts, in their order.
 pub const PAGE_PARTS: [&str; 4] = [SVELTE_CHECK, PAGE, LAYOUT, E2E];
+
+/// The crates, by folder, whose change chooses the e2e tests too: the program they start and the studio whose
+/// commands they call. (Not the crates under them: those changes have their own tests, and the e2e tests are slow.)
+pub const E2E_CRATES: &[&str] = &["rust/app", "rust/studio"];
 
 /// Changes that need every part, with why.
 pub const EVERYTHING: &[(&str, &str)] = &[
@@ -140,6 +145,9 @@ pub fn choose(changes: &Changes, ws: &Workspace) -> Choice {
                 add(FMT, format!("{path}: Rust code"));
                 add(CLIPPY, format!("{path}: Rust code"));
             }
+            if E2E_CRATES.iter().any(|r| c.rel.eq_ignore_ascii_case(r)) {
+                add(E2E, path.clone());
+            }
         } else if low.starts_with("web/") {
             for part in PAGE_PARTS {
                 add(part, path.clone());
@@ -201,7 +209,7 @@ pub fn describe_run(choice: &Choice, ws: &Workspace, since: &str, run: &[String]
                 "Every part (why: {}{more}): {parts}; with these options {}: {}",
                 shown.join("; "),
                 run.len(),
-                run.join(", ")
+                if run.is_empty() { "none".to_owned() } else { run.join(", ") }
             )
         });
     } else if !choice.parts.is_empty() {
