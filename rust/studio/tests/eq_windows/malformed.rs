@@ -75,6 +75,10 @@ fn malformed_requests_get_plain_words() {
         through.is_ok() && matches!(&unknown, Err(CmdError::Words { words }) if words == "Unknown nope"),
         &unknown,
     );
-    c.check("requests: nothing was opened with Windows", t.shell.asked().is_empty(), &t.shell.asked());
+    c.check(
+        "requests: the windows' malformed requests opened nothing with Windows",
+        t.shell.asked().is_empty(),
+        &t.shell.asked(),
+    );
     c.done();
 }
