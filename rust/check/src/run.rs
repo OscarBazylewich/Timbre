@@ -1,6 +1,7 @@
 //! A run: which parts (every part, or the chooser's), each program started in a job of its own with its time limit,
 //! at most `jobs` at once, each part's lines said as it ends, then the end of the run. The test programs are known
-//! once the build ends; in a full run a crate's slow tests run after its other tests, by their names.
+//! once the build ends; in a full run a crate's slow tests run after its other tests, by their names. A run of the bench
+//! tests (--bench) lists each test program's tests first, then runs its bench tests alone, by their names.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -56,8 +57,12 @@ pub fn temp_folder() -> PathBuf {
 }
 
 /// How many parts run at once: --jobs, else AUTOEQSTUDIO_TEST_JOBS, else half the processors (1 to 8: GitHub's
-/// machine has 4, so 2 there; each test program also runs its tests side by side).
+/// machine has 4, so 2 there; each test program also runs its tests side by side). One for the bench tests: a
+/// measurement has the PC to itself.
 pub fn jobs_for(o: &Options, cpus: usize) -> usize {
+    if o.bench {
+        return 1;
+    }
     o.jobs
         .or_else(|| std::env::var("AUTOEQSTUDIO_TEST_JOBS").ok().and_then(|v| v.trim().parse::<usize>().ok()))
         .filter(|n| *n >= 1)
@@ -86,6 +91,20 @@ pub fn shared_settings(
     out
 }
 
+/// The settings each bench test program gets, unless they are set already: one test at a time, every processor a
+/// worker of its thread pools.
+pub fn bench_settings(cpus: usize, given: &dyn Fn(&str) -> Option<String>) -> Vec<(&'static str, String)> {
+    let set = |k: &str| given(k).is_some_and(|v| !v.trim().is_empty());
+    let mut out = Vec::new();
+    if !set("RUST_TEST_THREADS") {
+        out.push(("RUST_TEST_THREADS", "1".to_owned()));
+    }
+    if !set("AUTOEQSTUDIO_MAX_WORKERS") {
+        out.push(("AUTOEQSTUDIO_MAX_WORKERS", cpus.max(1).to_string()));
+    }
+    out
+}
+
 /// What a step runs.
 #[derive(Clone, Debug)]
 enum Kind {
@@ -93,10 +112,15 @@ enum Kind {
     /// The tests of these crates built (None: every crate's).
     Build(Option<Vec<String>>),
     Clippy,
-    /// A crate's test program (the step's part is the crate); `slow`: only its slow tests, by name.
+    /// A crate's test program (the step's part is the crate); `only`: only these of its ignored tests (its slow ones,
+    /// or its bench ones), by name.
     Tests {
         exe: PathBuf,
-        slow: Option<Vec<String>>,
+        only: Option<Vec<String>>,
+    },
+    /// A crate's test program asked for its list of tests (--bench: which of them are bench tests).
+    List {
+        exe: PathBuf,
     },
     /// A crate's test program with its own main (harness = false), named `target` in its Cargo.toml.
     OwnMain {
@@ -170,9 +194,10 @@ impl Run<'_> {
             Kind::Fmt => rust::fmt_command(&self.root),
             Kind::Build(crates) => rust::build_command(&self.root, crates.as_deref()),
             Kind::Clippy => rust::clippy_command(&self.root),
-            Kind::Tests { exe, slow } => {
-                rust::test_command(exe, &self.crate_dir(&step.part), &step.part, slow.as_deref())
+            Kind::Tests { exe, only } => {
+                rust::test_command(exe, &self.crate_dir(&step.part), &step.part, only.as_deref())
             }
+            Kind::List { exe } => rust::list_command(exe, &self.crate_dir(&step.part), &step.part),
             Kind::OwnMain { exe, .. } => rust::own_main_command(exe, &self.crate_dir(&step.part), &step.part),
             Kind::Doc => rust::doc_command(&self.root, &step.part),
             Kind::Page => {
@@ -212,7 +237,7 @@ impl Run<'_> {
             Ok(started) => Some(Running { step, started, began: Instant::now(), timed_out: false }),
             Err(e) => {
                 let program = match step.kind {
-                    Kind::Tests { .. } | Kind::OwnMain { .. } => "its test program",
+                    Kind::Tests { .. } | Kind::List { .. } | Kind::OwnMain { .. } => "its test program",
                     Kind::Page => "npm (Node 26, from nodejs.org)",
                     _ => "cargo (Rust, from rustup.rs)",
                 };
@@ -246,8 +271,12 @@ impl Run<'_> {
         let r = self.results.entry(part.to_owned()).or_insert_with(|| PartResult::new(part));
         r.seconds = seconds;
         if is_crate && r.tests == 0 && r.fails.is_empty() && r.skipped.is_none() && r.nothing.is_none() {
-            let why = if r.left_out > 0 {
+            let why = if self.o.bench {
+                "it has no bench tests"
+            } else if r.left_out > 0 {
                 "every test here is slow, and --quick leaves those out"
+            } else if r.bench_left_out > 0 {
+                "every test here is a bench test, which only --bench runs"
             } else {
                 "it has no tests"
             };
@@ -297,19 +326,38 @@ impl Run<'_> {
             }
             Kind::Fmt => rust::fmt_result(code, &stdout, &stderr, &self.root),
             Kind::Clippy => rust::clippy_result(code, &rust::read_cargo(&stdout, &self.ws, &self.root), &stderr),
-            Kind::Tests { exe, slow } => {
+            Kind::Tests { exe, only } => {
                 let run = rust::read_test_run(&stdout);
                 let log = report::check_log_file(&self.file(&r.step.name, "jsonl"));
                 let slow_tests = run.slow();
-                if slow.is_none() && !self.o.quick && !slow_tests.is_empty() && ended.timed_out.is_none() {
+                if only.is_none() && !self.o.quick && !slow_tests.is_empty() && ended.timed_out.is_none() {
                     *self.pending.entry(part.clone()).or_default() += 1;
                     self.queue.push_back(Step {
                         part: part.clone(),
                         name: format!("{}.slow", r.step.name),
-                        kind: Kind::Tests { exe: exe.clone(), slow: Some(slow_tests) },
+                        kind: Kind::Tests { exe: exe.clone(), only: Some(slow_tests) },
                     });
                 }
                 rust::tests_result(&part, &run, &log, &ended, self.o.quick)
+            }
+            Kind::List { exe } => {
+                let bench = rust::listed_bench(&stdout);
+                let mut piece = PartResult::new(&part);
+                if code != Some(0) {
+                    piece.fail(&format!(
+                        "its test program couldn't list its tests (exit code {}; see {})",
+                        report::exit_code_text(code),
+                        ended.output
+                    ));
+                } else if !bench.is_empty() {
+                    *self.pending.entry(part.clone()).or_default() += 1;
+                    self.queue.push_back(Step {
+                        part: part.clone(),
+                        name: format!("{}.bench", r.step.name),
+                        kind: Kind::Tests { exe: exe.clone(), only: Some(bench) },
+                    });
+                }
+                piece
             }
             Kind::OwnMain { target, .. } => {
                 let log = report::check_log_file(&self.file(&r.step.name, "jsonl"));
@@ -364,21 +412,33 @@ impl Run<'_> {
         let failed = !result.fails.is_empty();
         self.ended_step(BUILD, result);
         for krate in self.crates.clone() {
-            let programs = said.programs.get(&krate).cloned().unwrap_or_default();
-            *self.pending.entry(krate.clone()).or_default() += programs.len();
             let manifest = files::read(&self.crate_dir(&krate).join("Cargo.toml")).unwrap_or_default();
             let own_main = rust::own_main_targets(&manifest, &krate);
-            for (target, kind, exe) in programs {
+            let programs: Vec<(String, String, PathBuf)> = said.programs.get(&krate).cloned().unwrap_or_default();
+            // (a test program with its own main has no test runner to mark a test as a bench test)
+            let programs: Vec<_> = programs
+                .into_iter()
+                .map(|(target, kind, exe)| {
+                    let mine = own_main.iter().any(|(k, t)| k == rust::table_kind(&kind) && *t == target);
+                    (target, kind, exe, mine)
+                })
+                .filter(|(.., mine)| !(self.o.bench && *mine))
+                .collect();
+            *self.pending.entry(krate.clone()).or_default() += programs.len();
+            for (target, kind, exe, mine) in programs {
                 let name = format!("{krate}.{target}.{kind}");
-                let kind = if own_main.iter().any(|(k, t)| k == rust::table_kind(&kind) && *t == target) {
+                let kind = if mine {
                     Kind::OwnMain { exe, target }
+                } else if self.o.bench {
+                    Kind::List { exe }
                 } else {
-                    Kind::Tests { exe, slow: None }
+                    Kind::Tests { exe, only: None }
                 };
                 self.queue.push_back(Step { part: krate.clone(), name, kind });
             }
-            // (a library's doc examples, run as cargo test runs them)
-            if self.ws.get(&krate).is_some_and(|c| c.lib && rust::has_doc_examples(&c.dir.join("src"))) {
+            // (a library's doc examples, run as cargo test runs them; none is a bench test)
+            if !self.o.bench && self.ws.get(&krate).is_some_and(|c| c.lib && rust::has_doc_examples(&c.dir.join("src")))
+            {
                 *self.pending.entry(krate.clone()).or_default() += 1;
                 self.queue.push_back(Step { part: krate.clone(), name: format!("{krate}.doc"), kind: Kind::Doc });
             }
@@ -485,6 +545,10 @@ pub fn run(o: &Options) -> i32 {
     if !o.only.is_empty() {
         chosen.retain(|p| o.only.contains(p));
     }
+    if o.bench {
+        // (the bench tests are the crates' tests: no layout, no clippy, nothing of the page)
+        chosen.retain(|p| p == BUILD || ws.get(p).is_some());
+    }
     // (a crate's tests need its build)
     if chosen.iter().any(|p| ws.get(p).is_some()) && !chosen.iter().any(|p| p == BUILD) {
         let at = chosen.iter().position(|p| p != FMT).unwrap_or(chosen.len());
@@ -497,7 +561,8 @@ pub fn run(o: &Options) -> i32 {
         left_out.e2e = would_run(E2E);
         chosen.retain(|p| p != LAYOUT && p != E2E);
     }
-    let plan = Plan { parts: chosen, left_out, full: o.since.is_none() && o.only.is_empty(), page_since };
+    let full = o.since.is_none() && o.only.is_empty() && !o.bench;
+    let plan = Plan { parts: chosen, left_out, full, page_since };
     if o.list {
         if o.since.is_none() || !o.only.is_empty() {
             let parts = if plan.parts.is_empty() { "none".to_owned() } else { plan.parts.join(", ") };
@@ -568,6 +633,8 @@ fn execute(o: &Options, root: PathBuf, ws: Workspace, ws_error: Option<String>, 
     }
     let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
     let jobs = jobs_for(o, cpus);
+    let given = |k: &str| std::env::var(k).ok();
+    let settings = if o.bench { bench_settings(cpus, &given) } else { shared_settings(jobs, cpus, &given) };
     let mut run = Run {
         o,
         root,
@@ -575,8 +642,8 @@ fn execute(o: &Options, root: PathBuf, ws: Workspace, ws_error: Option<String>, 
         ws,
         page,
         jobs,
-        limit: cli::time_limit(o.timeout_minutes),
-        settings: shared_settings(jobs, cpus, &|k| std::env::var(k).ok()),
+        limit: o.limit(),
+        settings,
         queue: VecDeque::new(),
         pending: plan.parts.iter().map(|p| (p.clone(), 1)).collect(),
         results: BTreeMap::new(),
@@ -586,11 +653,26 @@ fn execute(o: &Options, root: PathBuf, ws: Workspace, ws_error: Option<String>, 
         clippy_after_build: false,
         said: Vec::new(),
     };
-    let first = format!(
-        "Running the checks: {}, {jobs} at a time (each part's log: {})",
-        report::plural(plan.parts.len(), "part"),
-        run.out.display()
-    );
+    let parts = report::plural(plan.parts.len(), "part");
+    let first = if o.bench {
+        // (what each bench test program gets: the runner's settings, or the ones set already)
+        let setting =
+            |k: &str| run.settings.iter().find(|(name, _)| *name == k).map(|(_, v)| v.clone()).or_else(|| given(k));
+        let threads = setting("RUST_TEST_THREADS").and_then(|t| t.trim().parse::<usize>().ok()).unwrap_or(1);
+        let workers = setting("AUTOEQSTUDIO_MAX_WORKERS").unwrap_or_default();
+        let limit = match o.timeout_minutes {
+            Some(minutes) => format!("a time limit of {}", report::duration(minutes * 60.0)),
+            None => "no time limit".to_owned(),
+        };
+        format!(
+            "Running the bench tests: {parts}, one program and {} at a time with {workers} workers, {limit} (each \
+             part's log: {})",
+            report::plural(threads, "test"),
+            run.out.display()
+        )
+    } else {
+        format!("Running the checks: {parts}, {jobs} at a time (each part's log: {})", run.out.display())
+    };
     run.say(&first);
 
     // (each part's first step queued, the build first: the tests wait for it; a part that can't run ends at once)
@@ -661,7 +743,10 @@ fn execute(o: &Options, root: PathBuf, ws: Workspace, ws_error: Option<String>, 
         while i < running.len() {
             let r = &mut running[i];
             // (--timeout is for tests that hang: cargo's own steps, a build from cold above all, may take long)
-            let limited = matches!(r.step.kind, Kind::Tests { .. } | Kind::OwnMain { .. } | Kind::Doc | Kind::Page);
+            let limited = matches!(
+                r.step.kind,
+                Kind::Tests { .. } | Kind::List { .. } | Kind::OwnMain { .. } | Kind::Doc | Kind::Page
+            );
             let ended = match r.started.child.try_wait() {
                 Ok(Some(status)) => Some(status.code()),
                 Ok(None) if limited && r.began.elapsed() > run.limit => {
@@ -714,6 +799,7 @@ fn execute(o: &Options, root: PathBuf, ws: Workspace, ws_error: Option<String>, 
     let end = End {
         seconds: began.elapsed().as_secs_f64(),
         left_out,
+        bench_left_out: results.iter().map(|r| r.bench_left_out).sum(),
         kept_logs: (temporary && failed).then(|| run.out.display().to_string()),
         full: plan.full,
     };

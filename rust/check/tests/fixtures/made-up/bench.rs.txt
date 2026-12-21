@@ -1,0 +1,37 @@
+//! A made-up crate with measurements run on demand (#[ignore = "bench: …"]) beside a plain test and a slow one.
+
+#[cfg(test)]
+mod tests {
+    use kit::check;
+
+    #[test]
+    fn plain() {
+        check("tests::plain", "made-up: a plain test beside the bench tests", true, "");
+    }
+
+    #[test]
+    #[ignore = "slow: a long run, left out by --quick"]
+    fn slow_one() {
+        check("tests::slow_one", "made-up: a slow test beside the bench tests", true, "");
+    }
+
+    #[test]
+    #[ignore = "bench: a measurement run on demand"]
+    fn measures() {
+        let workers = std::env::var("AUTOEQSTUDIO_MAX_WORKERS").unwrap_or_default();
+        let threads = std::env::var("RUST_TEST_THREADS").unwrap_or_default();
+        let cpus = std::thread::available_parallelism().map_or(1, |n| n.get()).to_string();
+        check(
+            "tests::measures",
+            "made-up: a bench test runs alone with every processor a worker",
+            workers == cpus && threads == "1",
+            &format!("{workers} workers of {cpus} processors, {threads} test threads"),
+        );
+    }
+
+    #[test]
+    #[ignore = "bench: another measurement"]
+    fn measures_again() {
+        check("tests::measures_again", "made-up: a second bench test", true, "");
+    }
+}

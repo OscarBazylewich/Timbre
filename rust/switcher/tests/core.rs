@@ -1,9 +1,10 @@
 //! What AutoEQ Studio knows and does without a window (the Switcher), on stand-in APO folders and settings files in
 //! each test's own folder, with stand-in playback devices the tests change. Ported from tests\switcher\test_core.py
 //! (its checks of the settings, the profiles, the devices and APO's file: the rename and removal checks are the
-//! actions' own), test_device_order.py, test_put_back.py, test_profiles_matched.py's and test_compare_off.py's checks
-//! without the on/off hotkey, and test_profile_update.py's checks of on_for and of long names' files. Plus the start's
-//! own rules: switcher.txt written again at each start, the first start's Features, a write that fails.
+//! actions' own), test_device_order.py, test_put_back.py, test_profiles_matched.py (its "off for now" too),
+//! test_compare_off.py's checks without the on/off hotkey, and test_profile_update.py's checks of on_for and of long
+//! names' files. Plus the start's own rules: switcher.txt written again at each start, the first start's Features, a
+//! write that fails.
 
 mod common;
 
@@ -14,6 +15,7 @@ use std::time::Duration;
 use base::files::{self, Kind};
 use base::pyjson::{Dict, Value};
 use common::*;
+use switcher::compare::Toggled;
 use switcher::devices::{ACTIVE, NOT_PRESENT};
 use switcher::{Apo, COMPARE_FILE, Endpoint, StandIn, Switcher, Told, What, shown};
 use testkit::checks;
@@ -459,26 +461,50 @@ fn a_louder_profile_is_turned_down_to_the_quietest() {
     );
 }
 
-#[test]
-fn a_changed_profile_is_measured_again() {
-    // (test_profiles_matched.py's test_a_changed_profile_and_off_for_now, up to "off for now", which is the on/off
-    // hotkey's)
-    let mut c = checks();
-    let (_top, mut sw, quiet, _loud) = matched();
+/// test_profiles_matched.py's test_a_changed_profile_and_off_for_now up to its "off for now": the device's profiles
+/// matched, Quiet added to it (Loud stays on), then Quiet's file 3 dB quieter. The cut before and after the change.
+fn quiet_changed(sw: &mut Switcher, quiet: &str) -> (f64, f64) {
     sw.set_profiles_matched(true).unwrap();
-    sw.add_to_device(EP, &quiet, false, None, false).unwrap();
+    sw.add_to_device(EP, quiet, false, None, false).unwrap();
     let before = sw.profile_cut(EP, None);
-    let path = sw.apo().profiles().join(sw.profile(&quiet).unwrap().file);
+    let path = sw.apo().profiles().join(sw.profile(quiet).unwrap().file);
     put(&path, QUIET.replace("-6 dB", "-9 dB").replace('\n', "\r\n").as_bytes());
     // (a change in the same moment and of the same size is still another file: its time)
     let long_ago = std::time::UNIX_EPOCH + Duration::from_nanos(1);
     files::set_times(&path, long_ago, long_ago).unwrap();
     sw.apply(false);
-    let after = (sw.profile_cut(EP, None), section(&sw, "Headset (EarPods)", false)[0].clone());
+    (before, sw.profile_cut(EP, None))
+}
+
+#[test]
+fn a_changed_profile_is_measured_again() {
+    let mut c = checks();
+    let (_top, mut sw, quiet, _loud) = matched();
+    let (before, cut) = quiet_changed(&mut sw, &quiet);
+    let after = (cut, section(&sw, "Headset (EarPods)", false)[0].clone());
     c.check(
         "matched profiles: a profile whose file changed is measured again (3 dB quieter: the other 3 dB lower)",
         round1(after.0 - before) == -3.0 && after.1 == format!("Preamp: {:.1} dB", after.0),
         &(before, after),
+    );
+}
+
+#[test]
+fn off_for_now_of_matched_profiles() {
+    // (the same test's last check: EQ off for now on the device of the changed profile)
+    let mut c = checks();
+    let (_top, mut sw, quiet, _loud) = matched();
+    let (_, cut) = quiet_changed(&mut sw, &quiet);
+    let off = sw.compare_toggle(Some(EP)).unwrap();
+    let want = round1((level(LOUD) + cut).min(0.0));
+    let during = section(&sw, "Headset (EarPods)", false);
+    sw.compare_toggle(Some(EP)).unwrap();
+    c.check(
+        "matched profiles: “off for now” is as loud as the EQ plays, turned down too; no pre-amp of the profiles \
+         before it",
+        matches!(&off, Some(Toggled::Off { compare }) if compare.db == Some(want))
+            && during == ["Include: profiles\\_compare.txt"],
+        &(off, want, during),
     );
 }
 

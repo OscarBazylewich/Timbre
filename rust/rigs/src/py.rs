@@ -1,96 +1,19 @@
 //! The rules of Python (3.14, which 1.7.17 ran on) and NumPy that rigs depends on, so a name, a path or a curve gives
 //! here what it gave there:
-//! - its regular expressions' classes: \s and \w, as the inside of a regex class (the regex crate's own \s leaves
-//!   out U+001C to U+001F, and its \w takes combining marks too);
-//! - ntpath's splitting of Windows paths (basename, dirname, normpath, splitext);
+//! - its regular expressions' classes, \s and \w, and ntpath's splitting of Windows paths (basename, dirname,
+//!   normpath, splitext): base's (words and ntpath), here under rigs' names;
 //! - NumPy's interp and its sum of an array (pairwise, in 8 running sums);
 //! - format(x, ".3f"), round(x) of a float, and the text json.dumps writes for a key that isn't a text.
 
+#[cfg(test)]
+use base::ntpath::splitroot;
+pub(crate) use base::ntpath::{basename, dirname, normpath};
 use base::pyjson::Value;
+pub(crate) use base::words::{SPACE_CLASS as SPACE, WORD_CLASS as WORD};
 
-/// Python's \s inside a regex class: Unicode's white space and the separators \x1c to \x1f (str.isspace).
-pub(crate) const SPACE: &str = r"\s\x1C-\x1F";
-
-/// Python's \w inside a regex class (str.isalnum, or "_"): any letter or number. A word's edge (\b) is written as a
-/// character that isn't one of these, or the text's start or end.
-pub(crate) const WORD: &str = r"\p{L}\p{N}_";
-
-fn is_sep(c: char) -> bool {
-    c == '\\' || c == '/'
-}
-
-/// ntpath.splitroot: (drive, root, the rest): "C:" "\" "x\y"; "\\server\share" "\" "x"; "" "\" "x"; "C:" "" "x".
-fn splitroot(p: &str) -> (&str, &str, &str) {
-    let norm: Vec<char> = p.chars().map(|c| if c == '/' { '\\' } else { c }).collect();
-    let at: Vec<usize> = p.char_indices().map(|(i, _)| i).chain(std::iter::once(p.len())).collect();
-    let byte = |i: usize| at[i.min(norm.len())];
-    if norm.first() == Some(&'\\') {
-        if norm.get(1) == Some(&'\\') {
-            let head: String = norm.iter().take(8).collect::<String>().to_uppercase();
-            let start = if head == "\\\\?\\UNC\\" { 8 } else { 2 };
-            let find = |from: usize| (from..norm.len()).find(|&i| norm[i] == '\\');
-            let Some(index) = find(start) else { return (p, "", "") };
-            let Some(index2) = find(index + 1) else { return (p, "", "") };
-            return (&p[..byte(index2)], &p[byte(index2)..byte(index2 + 1)], &p[byte(index2 + 1)..]);
-        }
-        return ("", &p[..byte(1)], &p[byte(1)..]);
-    }
-    if norm.get(1) == Some(&':') {
-        if norm.get(2) == Some(&'\\') {
-            return (&p[..byte(2)], &p[byte(2)..byte(3)], &p[byte(3)..]);
-        }
-        return (&p[..byte(2)], "", &p[byte(2)..]);
-    }
-    ("", "", p)
-}
-
-/// ntpath.split: (the folder, the last name), the folder without the separators at its end (but its root's).
-fn split(p: &str) -> (String, &str) {
-    let (drive, root, rest) = splitroot(p);
-    let cut = rest.rfind(is_sep).map_or(0, |i| i + 1);
-    let head = rest[..cut].trim_end_matches(is_sep);
-    (format!("{drive}{root}{head}"), &rest[cut..])
-}
-
-/// ntpath.basename: what comes after the last "\" or "/" (and after a drive: "C:x.txt" is "x.txt").
-pub(crate) fn basename(p: &str) -> &str {
-    split(p).1
-}
-
-/// ntpath.dirname: everything before the last "\" or "/".
-pub(crate) fn dirname(p: &str) -> String {
-    split(p).0
-}
-
-/// ntpath.normpath: "/" as "\", no "." or empty parts, a ".." taking the part before it away (none above a root).
-pub(crate) fn normpath(p: &str) -> String {
-    let p = p.replace('/', "\\");
-    let (drive, root, rest) = splitroot(&p);
-    let mut parts: Vec<&str> = Vec::new();
-    for part in rest.split('\\') {
-        match part {
-            "" | "." => {}
-            ".." if parts.last().is_some_and(|last| *last != "..") => {
-                parts.pop();
-            }
-            ".." if parts.is_empty() && !root.is_empty() => {}
-            _ => parts.push(part),
-        }
-    }
-    if drive.is_empty() && root.is_empty() && parts.is_empty() {
-        return ".".to_owned();
-    }
-    format!("{drive}{root}{}", parts.join("\\"))
-}
-
-/// os.path.splitext(p)[0]: the name without its extension. Dots that start a file's name begin no extension (".txt"
-/// has none).
+/// os.path.splitext(p)[0]: the name without its extension.
 pub(crate) fn splitext_root(p: &str) -> &str {
-    let name_start = p.rfind(is_sep).map_or(0, |i| i + 1);
-    match p.rfind('.') {
-        Some(dot) if dot >= name_start && !p[name_start..dot].chars().all(|c| c == '.') => &p[..dot],
-        _ => p,
-    }
+    base::ntpath::splitext(p).0
 }
 
 /// numpy.interp(x, xp, fp): fp's value at x on the straight lines between the points (xp rising); the first value

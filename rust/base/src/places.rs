@@ -18,7 +18,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::{files, pyjson, words};
+use crate::{files, ntpath, pyjson, words};
 
 pub const NAME: &str = "AutoEQ Studio";
 pub const TEST_NAME: &str = "AutoEQ Studio (test)";
@@ -87,13 +87,14 @@ impl Env {
     }
 
     /// The home folder as os.path.expanduser("~") gives it on Windows: USERPROFILE (even empty), else HOMEDRIVE and
-    /// HOMEPATH, else "~" as it is.
+    /// HOMEPATH joined as os.path.join joins them (HOMEPATH usually starts with "\": the drive's root; one with a drive
+    /// of its own stands alone), else "~" as it is.
     pub fn home(&self) -> String {
         if let Some(p) = self.raw("USERPROFILE") {
             return p.to_owned();
         }
         match self.raw("HOMEPATH") {
-            Some(path) => nt_join_parts(self.raw("HOMEDRIVE").unwrap_or(""), path),
+            Some(path) => ntpath::join(self.raw("HOMEDRIVE").unwrap_or(""), path),
             None => "~".to_owned(),
         }
     }
@@ -194,13 +195,13 @@ impl Places {
         let program = program.to_string_lossy();
         // (the folder chosen in Settings counts only when no stand-in names your files' folder)
         let chosen = if env.get("AUTOEQSTUDIO_ROOT").is_none() && env.get("AUTOEQSTUDIO_DATA").is_none() {
-            read_chosen(Path::new(&nt_join(&data_folder(env, &program, installed, test_build), "settings.json")))
+            read_chosen(Path::new(&ntpath::join(&data_folder(env, &program, installed, test_build), "settings.json")))
         } else {
             None
         };
         let documents = if env.get("AUTOEQSTUDIO_DOCUMENTS").is_none() { system.documents() } else { None };
-        let parent = nt_dirname(&program);
-        let beside = |name: &str| Path::new(&nt_join(&parent, name)).is_dir();
+        let parent = ntpath::dirname(&program);
+        let beside = |name: &str| Path::new(&ntpath::join(&parent, name)).is_dir();
         Places::work_out(&Facts { env, program: &program, installed, test_build, chosen, documents, beside: &beside })
     }
 
@@ -211,29 +212,29 @@ impl Places {
         let (env_root, env_data) = (env.get("AUTOEQSTUDIO_ROOT"), env.get("AUTOEQSTUDIO_DATA"));
         let data = data_folder(env, f.program, f.installed, f.test_build);
         let local = if f.installed && env_root.is_none() && env_data.is_none() {
-            Some(nt_join(&env.get("LOCALAPPDATA").map(str::to_owned).unwrap_or_else(|| env.home()), name))
+            Some(ntpath::join(&env.get("LOCALAPPDATA").map(str::to_owned).unwrap_or_else(|| env.home()), name))
         } else {
             None
         };
         let documents = match env.get("AUTOEQSTUDIO_DOCUMENTS") {
             Some(d) => d.to_owned(),
-            None => f.documents.clone().unwrap_or_else(|| nt_join(&env.home(), "Documents")),
+            None => f.documents.clone().unwrap_or_else(|| ntpath::join(&env.home(), "Documents")),
         };
-        let default_files = nt_join(&documents, name);
+        let default_files = ntpath::join(&documents, name);
         let root = match (env_root, env_data) {
             (Some(r), _) => r.to_owned(),
-            (None, Some(d)) => nt_join(d, "files"),
+            (None, Some(d)) => ntpath::join(d, "files"),
             (None, None) => f.chosen.clone().unwrap_or_else(|| default_files.clone()),
         };
         let cache = match &local {
-            Some(l) => nt_join(l, "cache"),
-            None => nt_join(&nt_join(&data, "eq"), "cache"),
+            Some(l) => ntpath::join(l, "cache"),
+            None => ntpath::join(&ntpath::join(&data, "eq"), "cache"),
         };
-        let downloads = nt_join(local.as_deref().or(env_root).unwrap_or(f.program), "downloads");
+        let downloads = ntpath::join(local.as_deref().or(env_root).unwrap_or(f.program), "downloads");
         let old_app = |app: &str| old_app_place(env, f.program, f.installed, app, (f.beside)(app));
         let eq_switcher_settings = match env.get("AUTOEQSTUDIO_OLD_SETTINGS") {
             Some(s) => s.to_owned(),
-            None => nt_join(&nt_join(&old_app("EQ Switcher"), "data"), "settings.json"),
+            None => ntpath::join(&ntpath::join(&old_app("EQ Switcher"), "data"), "settings.json"),
         };
         let test_key = env.get("AUTOEQSTUDIO_DATA").or(env.get("AUTOEQSTUDIO_APO_CONFIG")).or(if f.test_build {
             Some("test build")
@@ -252,26 +253,26 @@ impl Places {
             .find_map(|k| env.get(k))
             .map(PathBuf::from)
             .unwrap_or_else(std::env::temp_dir);
-        let eq_data = nt_join(&data, "eq");
+        let eq_data = ntpath::join(&data, "eq");
         Places {
             name,
             installed: f.installed,
             test_build: f.test_build,
             program: PathBuf::from(f.program),
-            settings: PathBuf::from(nt_join(&data, "settings.json")),
-            log: PathBuf::from(nt_join(&data, "app.log")),
+            settings: PathBuf::from(ntpath::join(&data, "settings.json")),
+            log: PathBuf::from(ntpath::join(&data, "app.log")),
             default_files: PathBuf::from(&default_files),
-            targets: PathBuf::from(nt_join(&root, TARGETS_NAME)),
-            measurements: PathBuf::from(nt_join(&root, MEASUREMENTS_NAME)),
-            saved_eqs: PathBuf::from(nt_join(&root, SAVED_EQS_NAME)),
+            targets: PathBuf::from(ntpath::join(&root, TARGETS_NAME)),
+            measurements: PathBuf::from(ntpath::join(&root, MEASUREMENTS_NAME)),
+            saved_eqs: PathBuf::from(ntpath::join(&root, SAVED_EQS_NAME)),
             root: PathBuf::from(root),
-            sources: PathBuf::from(nt_join(&eq_data, "sources.json")),
+            sources: PathBuf::from(ntpath::join(&eq_data, "sources.json")),
             cache: PathBuf::from(cache),
             downloads: PathBuf::from(downloads),
-            seed: PathBuf::from(nt_join(f.program, "first-start")),
-            eq_settings: PathBuf::from(nt_join(&eq_data, "settings.json")),
+            seed: PathBuf::from(ntpath::join(f.program, "first-start")),
+            eq_settings: PathBuf::from(ntpath::join(&eq_data, "settings.json")),
             eq_data: PathBuf::from(eq_data),
-            autoeq_output: PathBuf::from(nt_join(&old_app("AutoEQ Local"), "output")),
+            autoeq_output: PathBuf::from(ntpath::join(&old_app("AutoEQ Local"), "output")),
             eq_switcher_settings: PathBuf::from(eq_switcher_settings),
             data: PathBuf::from(data),
             local: local.map(PathBuf::from),
@@ -286,7 +287,7 @@ impl Places {
     /// that name is there, or for a test copy or an installed copy; else the user's Downloads. Looked at now.
     pub fn old_app(&self, app: &str) -> PathBuf {
         let program = self.program.to_string_lossy();
-        let beside = Path::new(&nt_join(&nt_dirname(&program), app)).is_dir();
+        let beside = Path::new(&ntpath::join(&ntpath::dirname(&program), app)).is_dir();
         PathBuf::from(old_app_place(&self.env, &program, self.installed, app, beside))
     }
 
@@ -306,14 +307,14 @@ impl Places {
     pub fn apo_folders(&self, system: &dyn System) -> Option<(PathBuf, PathBuf)> {
         if let Some(config) = self.env.get("AUTOEQSTUDIO_APO_CONFIG") {
             let install =
-                self.env.get("AUTOEQSTUDIO_APO_INSTALL").map(str::to_owned).unwrap_or_else(|| nt_dirname(config));
+                self.env.get("AUTOEQSTUDIO_APO_INSTALL").map(str::to_owned).unwrap_or_else(|| ntpath::dirname(config));
             return Some((PathBuf::from(install), PathBuf::from(config)));
         }
         if self.test_build {
             return None;
         }
         let (install, config) = system.apo_keys()?;
-        let config = config.unwrap_or_else(|| nt_join(&install, "config"));
+        let config = config.unwrap_or_else(|| ntpath::join(&install, "config"));
         Some((PathBuf::from(install), PathBuf::from(config)))
     }
 
@@ -358,21 +359,21 @@ fn data_folder(env: &Env, program: &str, installed: bool, test_build: bool) -> S
         return d.to_owned();
     }
     if let Some(r) = env.get("AUTOEQSTUDIO_ROOT") {
-        return nt_join(r, "data");
+        return ntpath::join(r, "data");
     }
     if installed {
-        nt_join(&env.get("APPDATA").map(str::to_owned).unwrap_or_else(|| env.home()), name)
+        ntpath::join(&env.get("APPDATA").map(str::to_owned).unwrap_or_else(|| env.home()), name)
     } else {
-        nt_join(program, "data")
+        ntpath::join(program, "data")
     }
 }
 
 fn old_app_place(env: &Env, program: &str, installed: bool, app: &str, beside_there: bool) -> String {
-    let beside = nt_join(&nt_dirname(program), app);
+    let beside = ntpath::join(&ntpath::dirname(program), app);
     if beside_there || env.get("AUTOEQSTUDIO_ROOT").is_some() || installed {
         beside
     } else {
-        nt_join(&nt_join(&env.home(), "Downloads"), app)
+        ntpath::join(&ntpath::join(&env.home(), "Downloads"), app)
     }
 }
 
@@ -390,71 +391,4 @@ pub fn read_chosen(settings: &Path) -> Option<String> {
     let value = pyjson::loads(&text).ok()?;
     let folder = value.get(FILES_KEY)?.as_str()?;
     (!words::strip(folder).is_empty()).then(|| folder.to_owned())
-}
-
-/// Python's ntpath.splitroot: (drive, root, rest), "\\server\share" and "C:" drives.
-fn nt_split_root(p: &str) -> (&str, &str, &str) {
-    let chars: Vec<(usize, char)> = p.char_indices().collect();
-    let is_sep = |i: usize| chars.get(i).is_some_and(|&(_, c)| c == '\\' || c == '/');
-    let at = |i: usize| chars.get(i).map_or(p.len(), |&(b, _)| b);
-    if is_sep(0) {
-        if is_sep(1) {
-            let normp: String = p.replace('/', "\\");
-            let start = if normp.chars().take(8).collect::<String>().to_uppercase() == "\\\\?\\UNC\\" { 8 } else { 2 };
-            let norm: Vec<char> = normp.chars().collect();
-            let find = |from: usize| (from..norm.len()).find(|&i| norm[i] == '\\');
-            let Some(index) = find(start) else {
-                return (p, "", "");
-            };
-            let Some(index2) = find(index + 1) else {
-                return (p, "", "");
-            };
-            return (&p[..at(index2)], &p[at(index2)..at(index2 + 1)], &p[at(index2 + 1)..]);
-        }
-        return ("", &p[..at(1)], &p[at(1)..]);
-    }
-    if chars.get(1).is_some_and(|&(_, c)| c == ':') {
-        if is_sep(2) {
-            return (&p[..at(2)], &p[at(2)..at(3)], &p[at(3)..]);
-        }
-        return (&p[..at(2)], "", &p[at(2)..]);
-    }
-    ("", "", p)
-}
-
-/// Python's os.path.join(a, b) on Windows, for a plain name b (no drive, no root): a "\" between them unless a ends
-/// in one or is a bare drive ("C:" + "x" is "C:x").
-pub fn nt_join(a: &str, b: &str) -> String {
-    let (drive, root, rest) = nt_split_root(a);
-    let mut path = rest.to_owned();
-    if !path.is_empty() && !path.ends_with(['\\', '/']) {
-        path.push('\\');
-    }
-    path.push_str(b);
-    if !path.is_empty() && root.is_empty() && !drive.is_empty() && !drive.ends_with([':', '\\', '/']) {
-        return format!("{drive}\\{path}");
-    }
-    format!("{drive}{root}{path}")
-}
-
-/// HOMEDRIVE and HOMEPATH joined as os.path.join joins them (HOMEPATH usually starts with "\": the drive's root;
-/// one with a drive of its own stands alone).
-fn nt_join_parts(drive: &str, path: &str) -> String {
-    let (d, r, _) = nt_split_root(path);
-    if !d.is_empty() {
-        path.to_owned()
-    } else if !r.is_empty() {
-        format!("{drive}{path}")
-    } else {
-        nt_join(drive, path)
-    }
-}
-
-/// Python's os.path.dirname on Windows: everything before the last "\" or "/" (a path ending in one keeps all but
-/// that one).
-pub fn nt_dirname(p: &str) -> String {
-    let (drive, root, rest) = nt_split_root(p);
-    let cut = rest.rfind(['\\', '/']).map_or(0, |i| i + 1);
-    let head = rest[..cut].trim_end_matches(['\\', '/']);
-    format!("{drive}{root}{head}")
 }

@@ -54,36 +54,58 @@ fn measured<T>(work: impl FnOnce() -> T) -> (T, usize, Duration) {
     (out, PEAK.with(Cell::get) - before, took)
 }
 
-/// The time factor a value of AUTOEQSTUDIO_TIME_FACTOR gives, by testkit's rule (more time on a busy PC or on
-/// GitHub): a missing value, one that isn't a number, or one below 1 gives 1. (curves can't use testkit: testkit
-/// builds on base, which builds on curves.)
-fn factor_from(value: Option<&str>) -> f64 {
-    value.and_then(|v| v.trim().parse::<f64>().ok()).filter(|f| f.is_finite() && *f >= 1.0).unwrap_or(1.0)
+/// The time factor a value of AUTOEQSTUDIO_TIME_FACTOR gives (more time on a busy PC or on GitHub): testkit::factor_of's
+/// rule and words, copied, as curves can't use testkit (testkit builds on base, which builds on curves). 1 when it isn't
+/// set or is empty, the number for one from 1 to 1000, 1 for one between 0 and 1; anything else (inf, nan, 0, a
+/// negative number, past 1000, words) can't multiply a time limit: Err with words saying what to set instead.
+fn factor_from(value: Option<&str>) -> Result<f64, String> {
+    let Some(value) = value.map(str::trim) else { return Ok(1.0) };
+    if value.is_empty() {
+        return Ok(1.0);
+    }
+    match value.parse::<f64>() {
+        Ok(f) if f > 0.0 && f <= 1000.0 => Ok(f.max(1.0)),
+        _ => Err(format!(
+            "AUTOEQSTUDIO_TIME_FACTOR is \"{value}\", which can't multiply a time limit: set it to a number from 1 to \
+             1000 (3 with several agents at once, 4 as on GitHub), or leave it out for 1"
+        )),
+    }
 }
 
-/// A time limit: these seconds times AUTOEQSTUDIO_TIME_FACTOR.
+/// A time limit: these seconds times AUTOEQSTUDIO_TIME_FACTOR (a value that can't be one stops the test with words
+/// saying what to set, as testkit's time_factor does).
 fn seconds(s: f64) -> Duration {
-    Duration::from_secs_f64(s * factor_from(std::env::var("AUTOEQSTUDIO_TIME_FACTOR").ok().as_deref()))
+    let factor =
+        factor_from(std::env::var("AUTOEQSTUDIO_TIME_FACTOR").ok().as_deref()).unwrap_or_else(|w| panic!("{w}"));
+    Duration::from_secs_f64(s * factor)
 }
 
 #[test]
 fn the_time_limits_follow_the_time_factor() {
-    let cases = [
+    let taken = [
         (None, 1.0),
+        (Some(""), 1.0),
+        (Some(" "), 1.0),
         (Some("4"), 4.0),
         (Some(" 3 "), 3.0),
         (Some("2.5"), 2.5),
         (Some("1"), 1.0),
         (Some("0.5"), 1.0),
-        (Some("-3"), 1.0),
-        (Some("x"), 1.0),
-        (Some(""), 1.0),
-        (Some("inf"), 1.0),
-        (Some("NaN"), 1.0),
+        (Some("1000"), 1000.0),
     ];
-    let wrong: Vec<_> = cases.iter().filter(|(v, want)| factor_from(*v) != *want).collect();
+    let wrong: Vec<_> = taken.iter().filter(|(v, want)| factor_from(*v) != Ok(*want)).collect();
     assert!(wrong.is_empty(), "{wrong:?}");
-    let factor = factor_from(std::env::var("AUTOEQSTUDIO_TIME_FACTOR").ok().as_deref());
+    // (testkit::factor_of's words, character for character)
+    let words = |v: &str| {
+        format!(
+            "AUTOEQSTUDIO_TIME_FACTOR is \"{v}\", which can't multiply a time limit: set it to a number from 1 to 1000 (3 \
+             with several agents at once, 4 as on GitHub), or leave it out for 1"
+        )
+    };
+    let refused = ["inf", "-inf", "nan", "NaN", "0", "-0", "-3", "1e400", "1001", "x", " x "];
+    let wrong: Vec<_> = refused.iter().filter(|v| factor_from(Some(v)) != Err(words(v.trim()))).collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
+    let factor = factor_from(std::env::var("AUTOEQSTUDIO_TIME_FACTOR").ok().as_deref()).unwrap();
     assert_eq!(
         (seconds(5.0), seconds(3.0)),
         (Duration::from_secs_f64(5.0 * factor), Duration::from_secs_f64(3.0 * factor))

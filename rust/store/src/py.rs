@@ -1,62 +1,14 @@
 //! Python's rules that 1.7.17's own files and names follow here (eqset::py has the rules of values: str(), truth,
-//! float() of a text): Windows' path names as os.path splits them, the numbers of a hand-edited file, and the white
-//! space of Python's regular expressions.
+//! float() of a text): the numbers of a hand-edited file. Windows' path names as os.path splits them and the white
+//! space and word characters of Python's regular expressions are base's (ntpath and words), here under store's names.
 
+pub(crate) use base::ntpath::{basename, splitext};
 use base::pyjson::Value;
 use base::words;
+pub(crate) use base::words::{SPACE_CLASS, WORD_CLASS};
 use eqset::py;
 
 use crate::StoreError;
-
-/// Python's white space (str.isspace, and `\s` in its regular expressions), as the inside of a regex class. Rust's
-/// own `\s` leaves out U+001C to U+001F, which Python counts.
-pub(crate) const SPACE_CLASS: &str =
-    r"\t\n\x0B\x0C\r\x1C-\x1F \x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}";
-
-/// A character Python's `\w` takes as part of a word next to `\b` (str.isalnum, or "_"): any letter or number.
-pub(crate) const WORD_CLASS: &str = r"\p{L}\p{N}_";
-
-/// What is left of a path once ntpath.splitroot's drive and root are taken off ("C:", "\\server\share\", "\").
-fn after_root(p: &str) -> &str {
-    let chars: Vec<(usize, char)> = p.char_indices().collect();
-    let is_sep = |i: usize| chars.get(i).is_some_and(|&(_, c)| c == '\\' || c == '/');
-    let at = |i: usize| chars.get(i).map_or(p.len(), |&(b, _)| b);
-    if is_sep(0) {
-        if !is_sep(1) {
-            return &p[at(1)..];
-        }
-        let norm: Vec<char> = chars.iter().map(|&(_, c)| if c == '/' { '\\' } else { c }).collect();
-        let head: String = norm.iter().take(8).collect::<String>().to_uppercase();
-        let start = if head == "\\\\?\\UNC\\" { 8 } else { 2 };
-        let find = |from: usize| (from..norm.len()).find(|&i| norm[i] == '\\');
-        let Some(index) = find(start) else { return "" };
-        let Some(index2) = find(index + 1) else { return "" };
-        return &p[at(index2 + 1)..];
-    }
-    if chars.get(1).is_some_and(|&(_, c)| c == ':') {
-        return if is_sep(2) { &p[at(3)..] } else { &p[at(2)..] };
-    }
-    p
-}
-
-/// ntpath.basename: what comes after the last "\" or "/" (and after a drive: "C:x.txt" is "x.txt").
-pub(crate) fn basename(p: &str) -> &str {
-    let rest = after_root(p);
-    match rest.rfind(['\\', '/']) {
-        Some(i) => &rest[i + 1..],
-        None => rest,
-    }
-}
-
-/// ntpath.splitext: (the name without its extension, the extension with its "."). Dots that start a file's name
-/// begin no extension (".txt" has none).
-pub(crate) fn splitext(p: &str) -> (&str, &str) {
-    let name_start = p.rfind(['\\', '/']).map_or(0, |i| i + 1);
-    match p.rfind('.') {
-        Some(dot) if dot >= name_start && !p[name_start..dot].chars().all(|c| c == '.') => (&p[..dot], &p[dot..]),
-        _ => (p, ""),
-    }
-}
 
 /// Python's `str(v or "")[:n]`: a value's text when it is true (an empty or zero value gives ""), its first n
 /// characters.

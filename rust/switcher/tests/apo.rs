@@ -1,7 +1,8 @@
 //! Equalizer APO's side, on stand-in APO config folders in each test's own folder (never the real one): the folder
 //! found and writable, the EQ files config.txt uses offered, the lines on now found, setting up (the other lines
-//! turned off, one line added, the mark, CRLF and the first copy of config.txt kept) and taking it out again,
-//! switcher.txt as APO reads it and written only when it changes, APO's Configurator found by either of its names.
+//! turned off, one line added, the mark, CRLF and the first copy of config.txt kept; a read-only config.txt refused in
+//! Python's words) and taking it out again, switcher.txt as APO reads it and written only when it changes, APO's
+//! Configurator found by either of its names.
 //! Ported from tests\switcher\test_apo.py, test_hostile_settings.py's checks of APO's files, and
 //! test_files_survive.py's checks of config.txt through a power cut.
 
@@ -259,6 +260,27 @@ fn an_ansi_config_txt_keeps_its_encoding() {
         "apo: an ANSI config.txt rewritten by Set up keeps its bytes, accented letters too",
         raw.windows(line.len()).any(|w| w == line) && !raw.contains(&0xC3),
         &String::from_utf8_lossy(&raw),
+    );
+}
+
+#[test]
+fn set_up_on_a_read_only_config_txt() {
+    // (Windows refuses to replace a read-only file, as it refused 1.7.17's Python)
+    let mut c = checks();
+    let top = folder("read-only config.txt");
+    let mut sw = switcher(&top.join("s.json"), &fake_apo(&top), &StandIn::new(vec![headset()], Some("{5}")));
+    let config = sw.apo().config_txt();
+    let before = bytes(&config);
+    files::set_read_only(&config, true).unwrap();
+    let said = sw.add_to_apo(true).map_err(|e| e.to_string());
+    let after = bytes(&config);
+    files::set_read_only(&config, false).unwrap();
+    c.check(
+        "apo: Set up on a read-only config.txt says why in Python's words, \"[WinError 5] Access is denied: \" and \
+         config.txt's own path, and config.txt stays as it was",
+        said == Err(format!("[WinError 5] Access is denied: {}", base::words::repr(&config.to_string_lossy())))
+            && after == before,
+        &said,
     );
 }
 

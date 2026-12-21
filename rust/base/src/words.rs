@@ -7,9 +7,14 @@
 //! - natural order (ui\search_combo.py's natural_key, and the switcher's device order);
 //! - sentences and names joined (eq_page_result.sentences, trace_core.sentences, switcher\check.py's join,
 //!   eq_page_parts.and_list and first_names);
-//! - a text as Python's repr() writes it (in quotes, what doesn't print escaped: printable.rs, from Python 3.14.7).
+//! - a text as Python's repr() writes it (in quotes, what doesn't print escaped: printable.rs, from Python 3.14.7);
+//! - an OSError's words as Python's str() gave them, which 1.7.17 put inside its own ("Couldn't read the settings
+//!   file ([Errno 13] Permission denied: 'C:\\…\\settings.json')");
+//! - Python's white space and word characters as the inside of a regular expression's class.
 
 use std::cmp::Ordering;
+use std::io;
+use std::path::Path;
 
 use crate::printable::NOT_PRINTABLE;
 use crate::unicode::{CASEFOLD, DIGIT, FORMAT, LOWER_KEPT, NORMCASE, SPACE, UPPER_KEPT};
@@ -83,6 +88,64 @@ pub fn repr(s: &str) -> String {
     out.push(quote);
     out
 }
+
+/// Which kind of call failed, as Python words its OSError: open() through the C library ("[Errno 13] Permission
+/// denied: 'x'"), or one of Windows' own (os.stat, os.replace, os.makedirs, os.utime: "[WinError 5] Access is denied:
+/// 'x'").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Call {
+    Open,
+    Windows,
+}
+
+/// The C library's errno and its words for a Windows error (its _dosmaperr table, for the errors a file can give).
+fn errno(code: i32) -> (i32, &'static str) {
+    match code {
+        2 | 3 | 15 | 18 | 53 | 67 | 161 | 206 => (2, "No such file or directory"),
+        5 | 16 | 19..=36 | 65 | 82 | 83 | 108 | 132 | 158 | 167 => (13, "Permission denied"),
+        80 | 183 => (17, "File exists"),
+        112 => (28, "No space left on device"),
+        _ => (22, "Invalid argument"),
+    }
+}
+
+/// Windows' words for an error code as Python's OSError said them: "[WinError 5] Access is denied" (Python leaves out
+/// the message's last period and line end).
+pub fn win_error(code: i32) -> String {
+    let text = io::Error::from_raw_os_error(code).to_string();
+    let text = text.strip_suffix(&format!(" (os error {code})")).unwrap_or(&text);
+    format!("[WinError {code}] {}", text.trim_end_matches(|c: char| c <= ' ' || c == '.'))
+}
+
+/// An OSError's words as Python's str() said them, for an error of a call on `path`. An error that isn't Windows'
+/// (words of the app, the test guard's, base's own refusal of a read-only file) keeps its own words, as Python's
+/// OSError("…") did.
+pub fn os_words(e: &io::Error, call: Call, path: &Path) -> String {
+    let Some(code) = e.raw_os_error() else { return e.to_string() };
+    let shown = repr(&path.to_string_lossy());
+    match call {
+        Call::Open => {
+            let (n, words) = errno(code);
+            format!("[Errno {n}] {words}: {shown}")
+        }
+        Call::Windows => format!("{}: {shown}", win_error(code)),
+    }
+}
+
+/// The error with Python's words (os_words), its kind kept.
+pub fn worded(call: Call, path: &Path) -> impl FnOnce(io::Error) -> io::Error + '_ {
+    move |e| if e.raw_os_error().is_none() { e } else { io::Error::new(e.kind(), os_words(&e, call, path)) }
+}
+
+/// Python's white space (str.isspace, and \s in its regular expressions) as the inside of a regular expression's class
+/// ("[…]"): the regex crate's own \s leaves out U+001C to U+001F, which Python counts.
+pub const SPACE_CLASS: &str =
+    r"\t\n\x0B\x0C\r\x1C-\x1F \x{85}\x{A0}\x{1680}\x{2000}-\x{200A}\x{2028}\x{2029}\x{202F}\x{205F}\x{3000}";
+
+/// Python's \w as the inside of a class (str.isalnum, or "_"): any letter or number (the regex crate's own \w takes
+/// combining marks too). A word's edge (\b) is written as a character that isn't one of these, or the text's start or
+/// end.
+pub const WORD_CLASS: &str = r"\p{L}\p{N}_";
 
 /// How many characters Python counts in a text (code points).
 pub fn char_len(s: &str) -> usize {
@@ -336,4 +399,30 @@ pub fn first_names(names: &[&str], shown: usize) -> String {
     let mut listed: Vec<&str> = names[..shown].to_vec();
     listed.push(&rest);
     and_list(&listed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_oserror_s_words_as_python_said_them() {
+        let path = Path::new("C:\\x\\it's \u{378}.txt");
+        let shown = r#""C:\\x\\it's \u0378.txt""#;
+        let denied = || io::Error::from_raw_os_error(5);
+        assert_eq!(os_words(&denied(), Call::Open, path), format!("[Errno 13] Permission denied: {shown}"));
+        assert_eq!(os_words(&denied(), Call::Windows, path), format!("[WinError 5] Access is denied: {shown}"));
+        assert_eq!(
+            os_words(&io::Error::from_raw_os_error(183), Call::Open, path),
+            format!("[Errno 17] File exists: {shown}")
+        );
+        // (words of the app's own, or of the guard, stay as they are)
+        let own = io::Error::other("test guard: a write outside the test folders");
+        assert_eq!(os_words(&own, Call::Windows, path), "test guard: a write outside the test folders");
+        assert_eq!(worded(Call::Open, path)(denied()).kind(), io::ErrorKind::PermissionDenied);
+        assert_eq!(
+            win_error(10061),
+            "[WinError 10061] No connection could be made because the target machine actively refused it"
+        );
+    }
 }

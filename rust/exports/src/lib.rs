@@ -163,16 +163,7 @@ impl fmt::Display for ExportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ExportError::Words(w) | ExportError::TooLarge(w) => f.write_str(w),
-            ExportError::Io { path, error } => match error.raw_os_error() {
-                Some(code) => {
-                    let text = error.to_string();
-                    let text = text.strip_suffix(&format!(" (os error {code})")).unwrap_or(&text);
-                    // (Python leaves out the message's last period and line end)
-                    let text = text.trim_end_matches(|c: char| c <= ' ' || c == '.');
-                    write!(f, "[WinError {code}] {text}: {}", py::repr(&Value::from(path.to_string_lossy().as_ref())))
-                }
-                None => write!(f, "{error}"),
-            },
+            ExportError::Io { path, error } => f.write_str(&words::os_words(error, words::Call::Windows, path)),
         }
     }
 }
