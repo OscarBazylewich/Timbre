@@ -43,12 +43,15 @@
     }
   }
 
-  // (the current row in sight, as Qt's tree scrolls to it: also when a search or a link chose it)
+  // (the current row brought in sight each time one is made the current one, as Qt's tree scrolls to it: also when a
+  // search or a link chose it. A group opened or closed leaves the contents where they were)
+  let seen = 0;
   $effect(() => {
+    const n = view.picked;
     const id = view.current;
-    void view.shown;
-    if (!tree || !id) return;
-    tree.querySelector(`#${CSS.escape(rowId(id))}`)?.scrollIntoView?.({ block: "nearest" });
+    if (!tree || n === seen) return;
+    seen = n;
+    if (id) tree.querySelector(`#${CSS.escape(rowId(id))}`)?.scrollIntoView?.({ block: "nearest" });
   });
 </script>
 

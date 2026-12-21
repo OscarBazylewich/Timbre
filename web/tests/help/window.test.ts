@@ -147,6 +147,25 @@ test("Help: a Related link opens its entry, its groups open and its row chosen, 
   ]);
 });
 
+test("Help: the search box's ✕ clears the search: the box empty with the keys in it, all the rows back (the groups closed but the one of the entry shown), the page where it was", async () => {
+  // (1.7.17's contents after "rig" was typed at How to make an EQ, then cleared)
+  const want = PY.searches.find((s) => s.q === "rig" && s.cleared)!;
+  const w = await open("start");
+  await type(w.box, "rig");
+  const heading = w.heading();
+  w.page.scrollTop = 40;
+  await fireEvent.click(w.c.querySelector<HTMLElement>(".textbox.search button.clear")!);
+  flushSync();
+  expect({
+    box: w.box.value,
+    focus: document.activeElement === w.box,
+    rows: w.rows(),
+    open: w.open(),
+    clear: w.c.querySelector(".textbox.search button.clear"),
+    page: [w.heading(), w.page.scrollTop],
+  }).toEqual({ box: "", focus: true, rows: want.rows, open: want.open, clear: null, page: [heading, 40] });
+});
+
 test("Help: the search box, the contents and the page are named as 1.7.17 names them, and every control has its name for the Guide", async () => {
   const w = await open("sg-settings-fit");
   expect({

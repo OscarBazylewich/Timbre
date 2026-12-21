@@ -96,6 +96,48 @@ test("help: the search box and the contents start 14 px from the window's left a
   }).toEqual({ left: 14, top: 14, contents: 14, column: 270, words: 28 });
 });
 
+test("help: a group opened or closed in the contents moves neither the page nor the contents; a row chosen comes in sight and its page shows from its top", async () => {
+  const frames = async () => {
+    for (let i = 0; i < 3; i++) await nextFrame();
+  };
+  const chevron = async (w: Awaited<ReturnType<typeof open>>, row: string) => {
+    w.q(`[data-row='${row}'] .chev`).click();
+    await frames();
+  };
+  // (the page: a long entry scrolled down, then Frequent problems opened and closed)
+  const a = await open(1000, 500, "load-eq");
+  const page = a.q(".help-page");
+  page.scrollTop = 300;
+  const set = page.scrollTop;
+  await chevron(a, "questions");
+  const opened = page.scrollTop;
+  await chevron(a, "questions");
+  const closed = page.scrollTop;
+  a.host.remove();
+  // (the contents: opened at a setting far down, so they start scrolled to it; then at their top, a group opened)
+  const b = await open(1000, 420, "set-best-fit-filter-counts");
+  const tree = b.q("[role='tree']");
+  const inSight = (row: string) => {
+    const r = rect(b.q(`[data-row='${row}']`));
+    return r.top >= rect(tree).top - 0.5 && r.bottom <= rect(tree).bottom + 0.5;
+  };
+  const start = [tree.scrollTop > 0, inSight("set-best-fit-filter-counts")];
+  tree.scrollTop = 0;
+  await chevron(b, "g-curves-and-sound");
+  const group = [tree.scrollTop, b.q("[data-row='g-curves-and-sound']").getAttribute("aria-expanded")];
+  b.q(".help-page").scrollTop = 50;
+  tree.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+  await frames();
+  const last = b.rows().at(-1)?.dataset.row ?? "";
+  const chosen = [b.q("[role='treeitem'][aria-selected='true']").dataset.row === last, inSight(last), b.q(".help-page").scrollTop];
+  expect({ page: [set, opened, closed], start, group, chosen }).toEqual({
+    page: [300, 300, 300],
+    start: [true, true],
+    group: [0, "true"],
+    chosen: [true, true, 0],
+  });
+});
+
 test("help: at the window's smallest size (680 x 420) the page beside the contents is still wide enough to read (300 px or more), and the contents and the page scroll in their own column", async () => {
   const w = await open(680, 420, "load-eq");
   const page = w.q(".help-page");

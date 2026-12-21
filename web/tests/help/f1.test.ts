@@ -108,26 +108,56 @@ test("F1: in a window that blocks the others, the keys typed after F1 are droppe
     stop = f1Keys("find");
     el("sure").focus();
     press(el("sure"));
-    press(el("sure"), { key: "Escape", code: "Escape" });
+    const dropped = press(el("sure"), { key: "Escape", code: "Escape" });
     const whileAsking = [...got];
     answer("made");
     await settle();
     await settle();
-    press(el("sure"), { key: "Escape", code: "Escape" });
+    const through = press(el("sure"), { key: "Escape", code: "Escape" });
+    const answered = [...got, dropped.defaultPrevented, through.defaultPrevented];
     stop();
     got.length = 0;
     also({ help_open: "made" });
     stop = f1Keys("tracer");
     press(el("sure"));
     press(el("sure"), { key: "Escape", code: "Escape" });
-    expect({ whileAsking, after: called().filter((c) => c.name === "help_open").length, own: got }).toEqual({
+    expect({ whileAsking, answered, after: called().filter((c) => c.name === "help_open").length, own: got }).toEqual({
       whileAsking: ["F1"],
+      answered: ["F1", "Escape", true, false],
       after: 2,
       own: ["F1", "Escape"],
     });
   } finally {
     window.removeEventListener("keydown", listen);
   }
+});
+
+test("F1: in Find…, F1 opens Help from the search box, a drop-down's list and a menu, and after it each takes its other keys as before (typing, Backspace, Down, Esc)", async () => {
+  // (the page's side, in Find, a window that blocks the others: stand-ins for its search box, a drop-down's list and a
+  // menu, each with its own keys; Find's own controls are W9's)
+  host.insertAdjacentHTML("beforeend", `<input id="q"><div id="list" role="listbox" tabindex="-1"></div><div id="menu" role="menu" tabindex="-1"></div>`);
+  const took: string[] = [];
+  const keys: [string, string[]][] = [
+    ["q", ["g", "a", "t", "e", "Backspace"]],
+    ["list", ["ArrowDown", "Escape"]],
+    ["menu", ["ArrowDown"]],
+  ];
+  for (const [id] of keys) {
+    el(id).addEventListener("keydown", (e) => {
+      if (e.key !== "F1" && !e.defaultPrevented) took.push(`${id} ${e.key}`);
+    });
+  }
+  stop = f1Keys("find");
+  for (const [id, after] of keys) {
+    el(id).focus();
+    press(el(id));
+    await settle();
+    for (const k of after) press(el(id), { key: k, code: k });
+  }
+  expect({ help: asked(), took }).toEqual({
+    help: [{}, {}, {}],
+    took: keys.flatMap(([id, after]) => after.map((k) => `${id} ${k}`)),
+  });
 });
 
 test("F1: one rule for a page, however often it is put in (the window's screen and the page's start): one F1 asks for Help once", async () => {

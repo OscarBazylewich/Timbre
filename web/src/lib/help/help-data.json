@@ -1,5 +1,5 @@
 {
- "about": "Help's words and the Guide's, exported once from python-final (d8313c9) by rust/tools/export_help.py; from then on this file is their source (plan 1.5, T10). help: each Help key's tooltip line (empty: no tooltip, the key kept for the entry it opens, the screen-reader name and the Related links) and its Related ids. guide: each step's words; a part that the page fills in is {code}, a choice of words {if, then, else}.",
+ "about": "Help's words and the Guide's, exported once from python-final (d8313c9) by rust/tools/export_help.py; from then on this file is their source (plan 1.5, T10). help: each Help key's tooltip line (empty: no tooltip, the key kept for the entry it opens, the screen-reader name and the Related links) and its Related ids. guide: each step's words; a part that the page fills in is {code} (with its number's format, Python's, if any), a choice of words {if, then, else}. A step's demo shows words of these kinds, each in the code's order: says (in the card), notes (under a control), typed (over a field), labels (a drag's words while it goes), lines (written on a control, or a picture's name), curves (a demo curve's name), menus (a mock menu's or list's rows, one list each), keys (key caps); buttons: the card's own buttons. demo_words: the same for each function a step uses, by name; guide.demo_words for guide_demos.py's helpers and the Guide's start. guide.named: the tables of words and the functions that give words back, by file, for a {code} that only names them.",
  "help": {
   "slot:target": {
    "line": "",
@@ -2704,10 +2704,12 @@
      "Click Find… on the Target row"
     ],
     "demo_words": {
-     "find_target_demo": [
-      "Type a part of a name",
-      "Click the target that you want. The graph shows it"
-     ]
+     "find_target_demo": {
+      "says": [
+       "Type a part of a name",
+       "Click the target that you want. The graph shows it"
+      ]
+     }
     }
    },
    {
@@ -2725,10 +2727,12 @@
      "Click Find… on the Measurement row (or press /)"
     ],
     "demo_words": {
-     "find_meas_demo": [
-      "Type the name of the manufacturer or of the model",
-      "Click the measurement that you want. The graph shows it"
-     ]
+     "find_meas_demo": {
+      "says": [
+       "Type the name of the manufacturer or of the model",
+       "Click the measurement that you want. The graph shows it"
+      ]
+     }
     }
    },
    {
@@ -2739,13 +2743,30 @@
      "Search again"
     ],
     "demo_words": {
-     "many_results_demo": [
-      "The rig tag of a result: the rig of the measurement, and how the app found it",
-      "⇄: a rig change by its database",
-      "Show only one rig (or type, or source)",
-      "Many sources? Their list has a search box. Type a part of a name",
-      "Sources…: the folders of this PC (Add a folder…) and the online databases"
-     ]
+     "many_results_demo": {
+      "says": [
+       "The rig tag of a result: the rig of the measurement, and how the app found it",
+       "⇄: a rig change by its database",
+       "Show only one rig (or type, or source)",
+       "Many sources? Their list has a search box. Type a part of a name",
+       "Sources…: the folders of this PC (Add a folder…) and the online databases"
+      ],
+      "notes": [
+       {
+        "pieces": [
+         {
+          "if": "tr",
+          "then": [
+           "The list shows only the measurements on the same rig as your target, or changed for it. Type, Source, “Known rig” and “Available to download” make the list shorter."
+          ],
+          "else": [
+           "The list shows only the measurements on that rig. Type, Source, “Known rig” and “Available to download” make the list shorter."
+          ]
+         }
+        ]
+       }
+      ]
+     }
     }
    },
    {
@@ -2756,11 +2777,24 @@
      "Click “Other measurements of this model…”"
     ],
     "demo_words": {
-     "compare_window_demo": [
-      "All measurements of your model, sorted for your target. The window shows how it sorts them",
-      "The rig, how much they agree, the bass seal and the seatings",
-      "Search finds them. Use gives you one measurement, or the average of some measurements on one rig"
-     ]
+     "compare_window_demo": {
+      "says": [
+       "All measurements of your model, sorted for your target. The window shows how it sorts them",
+       "The rig, how much they agree, the bass seal and the seatings",
+       "Search finds them. Use gives you one measurement, or the average of some measurements on one rig"
+      ],
+      "lines": [
+       {
+        "pieces": [
+         "All measurements of “",
+         {
+          "code": "w.q.text() or model()"
+         },
+         "” in the online databases, this PC and the app, sorted for your target. (The Guide does not download them.)"
+        ]
+       }
+      ]
+     }
     }
    },
    {
@@ -2790,10 +2824,15 @@
      "Rig change: on or off, below the Target row"
     ],
     "demo_words": {
-     "rig_demo": [
-      "Rig change off: the target for its rig",
-      "On (Rig change, below the Target row): the target for the rig of your measurement"
-     ]
+     "rig_demo": {
+      "says": [
+       "Rig change off: the target for its rig",
+       "On (Rig change, below the Target row): the target for the rig of your measurement"
+      ],
+      "curves": [
+       "Target (demo)"
+      ]
+     }
     }
    },
    {
@@ -2804,15 +2843,21 @@
      "Each tab shows its steps"
     ],
     "demo_words": {
-     "way_demo": [
-      {
-       "pieces": [
-        {
-         "code": "say"
-        }
-       ]
-      }
-     ]
+     "way_demo": {
+      "says": [
+       {
+        "pieces": [
+         {
+          "code": "say",
+          "each": [
+           "Manual: Start from, then Start",
+           "Automatic: Settings to try, then Calculate"
+          ]
+         }
+        ]
+       }
+      ]
+     }
     }
    },
    {
@@ -2824,13 +2869,15 @@
      "Click Your EQ app"
     ],
     "demo_words": {
-     "app_demo": [
-      "Apps and devices by name, each with its systems",
-      "The EQ stays in its limits, and Save filters saves the file that the app imports",
-      "The ⓘ after its label: its limits and their source",
-      "Not in the list: an “Other” entry at the top, parametric or graphic",
-      "A graphic EQ: its bands"
-     ]
+     "app_demo": {
+      "says": [
+       "Apps and devices by name, each with its systems",
+       "The EQ stays in its limits, and Save filters saves the file that the app imports",
+       "The ⓘ after its label: its limits and their source",
+       "Not in the list: an “Other” entry at the top, parametric or graphic",
+       "A graphic EQ: its bands"
+      ]
+     }
     }
    },
    {
@@ -2867,10 +2914,15 @@
      "Or Revert to defaults for all your values"
     ],
     "demo_words": {
-     "your_value_demo": [
-      "Type your value. Press Enter",
-      "It shows “custom ↺”. Click it to make it default again"
-     ]
+     "your_value_demo": {
+      "says": [
+       "Type your value. Press Enter",
+       "It shows “custom ↺”. Click it to make it default again"
+      ],
+      "keys": [
+       "Enter"
+      ]
+     }
     }
    },
    {
@@ -2881,11 +2933,39 @@
      "Click Calculate"
     ],
     "demo_words": {
-     "run_demo": [
-      "Cancel stops it",
-      "The bar and the line show how much is completed while the app calculates",
-      "The graph shows your measurement with the EQ (blue)"
-     ]
+     "run_demo": {
+      "says": [
+       "Cancel stops it",
+       "The bar and the line show how much is completed while the app calculates",
+       "The graph shows your measurement with the EQ (blue)"
+      ],
+      "notes": [
+       "With the EQ: near the target"
+      ],
+      "lines": [
+       "In progress…",
+       {
+        "pieces": [
+         "Best fit (adding filters): ",
+         {
+          "code": "max(1, round(n * p))"
+         },
+         "/",
+         {
+          "code": "n"
+         },
+         " · ",
+         {
+          "code": "max(1, round(p * 4))"
+         },
+         " s"
+        ]
+       }
+      ],
+      "curves": [
+       "With the EQ (demo)"
+      ]
+     }
     }
    },
    {
@@ -2896,15 +2976,21 @@
      "Click Manual"
     ],
     "demo_words": {
-     "manual_demo": [
-      "Start from: an empty EQ, or an EQ that you have (a file, pasted lines, a profile, a copy)",
-      "Pasted filters: paste them in the Filters box under Start from, then click Start",
-      "An EQ file: Import an EQ file… opens the file window",
-      "An empty EQ: Add filter starts it with its first filter",
-      "The new filter (1 kHz, 0 dB) is in Your result",
-      "A manual EQ in Your result: you add filters, then you save it or use it on a device",
-      "Close: Your result shows the previous EQ again"
-     ]
+     "manual_demo": {
+      "says": [
+       "Start from: an empty EQ, or an EQ that you have (a file, pasted lines, a profile, a copy)",
+       "Pasted filters: paste them in the Filters box under Start from, then click Start",
+       "An EQ file: Import an EQ file… opens the file window",
+       "An empty EQ: Add filter starts it with its first filter",
+       "The new filter (1 kHz, 0 dB) is in Your result",
+       "A manual EQ in Your result: you add filters, then you save it or use it on a device",
+       "Close: Your result shows the previous EQ again"
+      ],
+      "notes": [
+       "A manual EQ in Your result: you add filters, then you save it or use it on a device. (Demo: your work does not change.)",
+       "(Demo: your work does not change.)"
+      ]
+     }
     }
    },
    {
@@ -2917,9 +3003,14 @@
      "The dB of each curve at that frequency"
     ],
     "demo_words": {
-     "graph_demo": [
-      "With the EQ, your measurement (orange) changes to the blue curve, near the dashed target"
-     ]
+     "graph_demo": {
+      "says": [
+       "With the EQ, your measurement (orange) changes to the blue curve, near the dashed target"
+      ],
+      "curves": [
+       "With the EQ (demo)"
+      ]
+     }
     }
    },
    {
@@ -2941,7 +3032,8 @@
      "pieces": [
       "After you calculate, Your result shows the error, the pre-amp for your EQ app and the filters. The line below tells if it sounds like the target (within ",
       {
-       "code": "page.S['scoring'].get('ear_db', 0.25)"
+       "code": "page.S['scoring'].get('ear_db', 0.25)",
+       "format": "g"
       },
       " dB, as the ear hears it). “Number of filters” shows the best result for each count.",
       {
@@ -2967,9 +3059,11 @@
      "The best result for each number of filters"
     ],
     "demo_words": {
-     "result_demo": [
-      "“Number of filters”: the best result for each number of filters"
-     ]
+     "result_demo": {
+      "says": [
+       "“Number of filters”: the best result for each number of filters"
+      ]
+     }
     }
    },
    {
@@ -2999,13 +3093,15 @@
      "✕ removes a filter, with Undo in the message"
     ],
     "demo_words": {
-     "edit_demo": [
-      "Enter a gain: its slider, the numbers and the graph follow",
-      "If you cannot see the graph, a copy of it shows on the page",
-      "Its ✕ hides it, with Undo in the message",
-      "A slider for each filter: its gain, filled from 0 dB",
-      "Under each slider, a knob for the frequency and a knob for the Q: drag one up or down"
-     ]
+     "edit_demo": {
+      "says": [
+       "Enter a gain: its slider, the numbers and the graph follow",
+       "If you cannot see the graph, a copy of it shows on the page",
+       "Its ✕ hides it, with Undo in the message",
+       "A slider for each filter: its gain, filled from 0 dB",
+       "Under each slider, a knob for the frequency and a knob for the Q: drag one up or down"
+      ]
+     }
     }
    },
    {
@@ -3032,13 +3128,48 @@
     },
     "says": [],
     "demo_words": {
-     "drag_actions": [
-      "Each filter of the EQ has a handle on the EQ graph",
-      "Drag a handle: left and right for its frequency, up and down for its gain",
-      "The sliders, the numbers and Listen change with it",
-      "The mouse wheel on a handle: its Q. Right-click: its type, Remove",
-      "Double-click where there is no handle: a new filter"
-     ]
+     "drag_actions": {
+      "says": [
+       "Each filter of the EQ has a handle on the EQ graph",
+       "Drag a handle: left and right for its frequency, up and down for its gain",
+       "The sliders, the numbers and Listen change with it",
+       "The mouse wheel on a handle: its Q. Right-click: its type, Remove",
+       "Double-click where there is no handle: a new filter"
+      ],
+      "labels": [
+       {
+        "pieces": [
+         {
+          "if": "f[\"freq\"] >= 1000",
+          "then": [
+           {
+            "code": "f['freq'] / 1000",
+            "format": ".2f"
+           },
+           " kHz · ",
+           {
+            "code": "f['gain']",
+            "format": "+.1f"
+           },
+           " dB"
+          ],
+          "else": [
+           {
+            "code": "f['freq']",
+            "format": "g"
+           },
+           " Hz · ",
+           {
+            "code": "f['gain']",
+            "format": "+.1f"
+           },
+           " dB"
+          ]
+         }
+        ]
+       }
+      ]
+     }
     }
    },
    {
@@ -3067,27 +3198,68 @@
      "Give it a name, save it, or use it on a device"
     ],
     "demo_words": {
-     "save_demo": [
-      "Type a name (or keep the automatic name)",
-      "The files that it saves: for your EQ app",
-      "Save filters saves them in your Saved EQs folder",
-      {
-       "pieces": [
-        "Use on device: the EQ becomes a new profile of a device",
+     "save_demo": {
+      "says": [
+       "Type a name (or keep the automatic name)",
+       "The files that it saves: for your EQ app",
+       "Save filters saves them in your Saved EQs folder",
+       {
+        "pieces": [
+         "Use on device: the EQ becomes a new profile of a device",
+         {
+          "if": "up",
+          "then": [
+           ", or it goes into a profile that you have"
+          ],
+          "else": [
+           ""
+          ]
+         }
+        ]
+       },
+       "Update a profile: the EQ goes into a profile that you have, and the profile keeps its devices",
+       "A device: the EQ becomes its new profile, and it is on"
+      ],
+      "notes": [
+       "The app saves “New EQ”. (Demo: the app did not save a file.)",
+       "It is the EQ of the device, and it is on. (Demo: the device did not change.)"
+      ],
+      "typed": [
+       "New EQ"
+      ],
+      "menus": [
+       [
         {
-         "if": "up",
-         "then": [
-          ", or it goes into a profile that you have"
-         ],
-         "else": [
-          ""
+         "pieces": [
+          {
+           "code": "row_name(fm, shown(sw.record(k)))[0]"
+          },
+          "  ·  ",
+          {
+           "if": "k == sw.playing_key",
+           "then": [
+            "active"
+           ],
+           "else": [
+            {
+             "if": "d and d.connected",
+             "then": [
+              "connected"
+             ],
+             "else": [
+              "not connected"
+             ]
+            }
+           ]
+          }
          ]
-        }
+        },
+        "Headphones  ·  active",
+        "Other devices ▸",
+        "Update a profile ▸"
        ]
-      },
-      "Update a profile: the EQ goes into a profile that you have, and the profile keeps its devices",
-      "A device: the EQ becomes its new profile, and it is on"
-     ]
+      ]
+     }
     }
    },
    {
@@ -3098,12 +3270,17 @@
      "Select a sound, play it, and change the version"
     ],
     "demo_words": {
-     "listen_demo": [
-      "Music, noise, a sweep, a tone or your audio file",
-      "Play (the demo makes no sound)",
-      "The volume: start at a low value",
-      "Change the version (keys 1-9)"
-     ]
+     "listen_demo": {
+      "says": [
+       "Music, noise, a sweep, a tone or your audio file",
+       "Play (the demo makes no sound)",
+       "The volume: start at a low value",
+       "Change the version (keys 1-9)"
+      ],
+      "lines": [
+       "Stop"
+      ]
+     }
     }
    },
    {
@@ -3125,11 +3302,16 @@
      "Same level, and a blind test"
     ],
     "demo_words": {
-     "compare_ear_demo": [
-      "Same level: the same loudness for each version",
-      "Blind test: the versions show as A, B, C… in a random sequence",
-      "Listen to each version. Then click “This one sounds best”"
-     ]
+     "compare_ear_demo": {
+      "says": [
+       "Same level: the same loudness for each version",
+       "Blind test: the versions show as A, B, C… in a random sequence",
+       "Listen to each version. Then click “This one sounds best”"
+      ],
+      "notes": [
+       "The names show, with the version that you picked. Try again mixes them again."
+      ]
+     }
     }
    },
    {
@@ -3141,12 +3323,14 @@
      "Below Measurement: a message if History has an EQ for it. Show in History… opens these EQs"
     ],
     "demo_words": {
-     "history_demo": [
-      "Your previous EQs, by date. Show opens one with its files. Its ⋯ has Copy, Keep to compare and Remove from History",
-      "Search by measurement, target or method",
-      "History keeps: saved or copied EQs, or the result of every run",
-      "Show “Previously EQ'd” below Measurement, when History has an EQ for it"
-     ]
+     "history_demo": {
+      "says": [
+       "Your previous EQs, by date. Show opens one with its files. Its ⋯ has Copy, Keep to compare and Remove from History",
+       "Search by measurement, target or method",
+       "History keeps: saved or copied EQs, or the result of every run",
+       "Show “Previously EQ'd” below Measurement, when History has an EQ for it"
+      ]
+     }
     }
    },
    {
@@ -3180,10 +3364,12 @@
      "The settings of the app"
     ],
     "demo_words": {
-     "computer_demo": [
-      "Sample rate: the rate of the device that plays the EQ",
-      "CPU cores: how many the app uses to calculate"
-     ]
+     "computer_demo": {
+      "says": [
+       "Sample rate: the rate of the device that plays the EQ",
+       "CPU cores: how many the app uses to calculate"
+      ]
+     }
     }
    },
    {
@@ -3193,6 +3379,9 @@
     "says": [
      "Help: every setting and term, and common problems",
      "Some settings show a short line when you point at them"
+    ],
+    "buttons": [
+     "Open Help"
     ],
     "demo_words": {}
    }
@@ -3334,11 +3523,13 @@
      "Click The graph shows"
     ],
     "demo_words": {
-     "shows_demo": [
-      "The 4 types of graph",
-      "The target that the app adds to the curve",
-      "The add button has the name of the type"
-     ]
+     "shows_demo": {
+      "says": [
+       "The 4 types of graph",
+       "The target that the app adds to the curve",
+       "The add button has the name of the type"
+      ]
+     }
     }
    },
    {
@@ -3373,17 +3564,211 @@
    }
   ],
   "demo_words": {
-   "adjust_demo": [
-    "Click Adjust… (after Add…, on the Target row)",
-    {
-     "pieces": [
+   "start_trace": {
+    "lines": [
+     "Sample graph"
+    ]
+   },
+   "stage_result": {
+    "lines": [
+     "An example for the Guide, from your files (the app did not calculate it). A calculated result is almost the same"
+    ]
+   },
+   "mock_combo": {
+    "menus": [
+     [
       {
-       "code": "say(page.S[\"target_adjust\"])"
+       "pieces": [
+        {
+         "if": "long",
+         "then": [
+          "Search…"
+         ],
+         "else": [
+          {
+           "code": "None"
+          }
+         ]
+        }
+       ]
       }
      ]
-    },
-    "“Clear adjustments” sets all the values to 0"
-   ]
+    ]
+   },
+   "show_on_graph": {
+    "notes": [
+     {
+      "pieces": [
+       {
+        "code": "label"
+       },
+       ": on the graph",
+       {
+        "if": "key == \"target\"",
+        "then": [
+         " (dashed)"
+        ],
+        "else": [
+         ""
+        ]
+       }
+      ]
+     }
+    ],
+    "curves": [
+     {
+      "pieces": [
+       {
+        "code": "label"
+       },
+       " (demo)"
+      ]
+     }
+    ]
+   },
+   "adjust_demo": {
+    "says": [
+     "Click Adjust… (after Add…, on the Target row)",
+     {
+      "pieces": [
+       {
+        "code": "say(page.S[\"target_adjust\"])",
+        "each": [
+         "Tilt −0.5 dB/oct: more bass and less treble (around 1 kHz)",
+         {
+          "pieces": [
+           "Bass shelf +4 dB: more bass below about ",
+           {
+            "code": "_hz(a['bass_freq'])"
+           }
+          ]
+         },
+         {
+          "pieces": [
+           "Treble −1.5 dB: less treble above about ",
+           {
+            "code": "_hz(a['treble_freq'])"
+           }
+          ]
+         }
+        ]
+       }
+      ]
+     },
+     "“Clear adjustments” sets all the values to 0"
+    ]
+   }
+  },
+  "named": {
+   "eq": {
+    "model": [
+     {
+      "pieces": [
+       {
+        "if": "len(\" \".join(w)) >= 3",
+        "then": [
+         {
+          "code": "\" \".join(w)"
+         }
+        ],
+        "else": [
+         "Truthear Gate"
+        ]
+       }
+      ]
+     }
+    ],
+    "words": [
+     {
+      "pieces": [
+       {
+        "if": "f[\"freq\"] >= 1000",
+        "then": [
+         {
+          "code": "f['freq'] / 1000",
+          "format": ".2f"
+         },
+         " kHz · ",
+         {
+          "code": "f['gain']",
+          "format": "+.1f"
+         },
+         " dB"
+        ],
+        "else": [
+         {
+          "code": "f['freq']",
+          "format": "g"
+         },
+         " Hz · ",
+         {
+          "code": "f['gain']",
+          "format": "+.1f"
+         },
+         " dB"
+        ]
+       }
+      ]
+     }
+    ]
+   },
+   "trace": {},
+   "demos": {
+    "ADJ": [
+     [
+      "tilt",
+      "-0.5",
+      "Tilt −0.5 dB/oct: more bass and less treble (around 1 kHz)"
+     ],
+     [
+      "bass_gain",
+      "4",
+      {
+       "pieces": [
+        "Bass shelf +4 dB: more bass below about ",
+        {
+         "code": "_hz(a['bass_freq'])"
+        }
+       ]
+      }
+     ],
+     [
+      "treble_gain",
+      "-1.5",
+      {
+       "pieces": [
+        "Treble −1.5 dB: less treble above about ",
+        {
+         "code": "_hz(a['treble_freq'])"
+        }
+       ]
+      }
+     ]
+    ],
+    "_hz": [
+     {
+      "pieces": [
+       {
+        "if": "v >= 1000",
+        "then": [
+         {
+          "code": "v / 1000",
+          "format": "g"
+         },
+         " kHz"
+        ],
+        "else": [
+         {
+          "code": "v",
+          "format": "g"
+         },
+         " Hz"
+        ]
+       }
+      ]
+     }
+    ]
+   }
   },
   "step_features": {
    "Adjust the target (optional)": [

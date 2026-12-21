@@ -24,20 +24,49 @@ export interface Section {
   entries: readonly Entry[];
 }
 
-/** A word of the Guide's: plain words, a part the page fills in, or a choice of words. */
-export type GuidePiece = string | { code: string; is?: GuidePiece[] } | { if: string; then: GuidePiece[]; else: GuidePiece[] };
+/** A word of the Guide's: plain words, a part the page fills in (format: how Python wrote its number, ".2f"; is: the
+ * words of the name it gives; each: the words a loop's name takes in turn), or a choice of words. */
+export type GuidePiece =
+  | string
+  | { code: string; format?: string; is?: GuidePiece[]; each?: GuideWords[] }
+  | { if: string; then: GuidePiece[]; else: GuidePiece[] };
 export type GuideWords = string | { pieces: GuidePiece[] };
 
-export interface GuideStep {
+/** What a demo shows, by kind, each in the code's order (rust\tools\export_help.py's KINDS). */
+export interface DemoWords {
+  /** in the card */
+  says?: GuideWords[];
+  /** under a control */
+  notes?: GuideWords[];
+  /** over a field, letter by letter */
+  typed?: GuideWords[];
+  /** a drag's words while it goes */
+  labels?: GuideWords[];
+  /** written on a control, or a picture's name */
+  lines?: GuideWords[];
+  /** a demo curve's name */
+  curves?: GuideWords[];
+  /** a mock menu's or list's rows, one list each */
+  menus?: GuideWords[][];
+  /** key caps */
+  keys?: GuideWords[];
+}
+
+export interface GuideStep extends Omit<DemoWords, "says"> {
   chapter: string;
   title: string;
   text: GuideWords;
   alt_text?: GuideWords;
   /** the words its demo says, in order */
   says: GuideWords[];
-  /** the words of the demo functions it plays, by name */
-  demo_words: Record<string, GuideWords[]>;
+  /** the card's own buttons */
+  buttons?: GuideWords[];
+  /** what the functions it uses show (its demo, its before and after), by name */
+  demo_words: Record<string, DemoWords>;
 }
+
+/** A table of words as Python wrote it (guide_demos' ADJ: the setting, the value typed, its words). */
+export type GuideTable = GuideWords | GuideTable[] | { [key: string]: GuideTable };
 
 export interface HelpData {
   about: string;
@@ -54,7 +83,11 @@ export interface HelpData {
   guide: {
     eq: GuideStep[];
     tracer: GuideStep[];
-    demo_words: Record<string, GuideWords[]>;
+    /** what guide_demos.py's helpers and the Guide's start show, by function */
+    demo_words: Record<string, DemoWords>;
+    /** by file (eq, trace, demos): its tables of words, and what its functions that give words back give, for a
+     * piece that only names them ({ code: "model()" }) */
+    named: Record<string, Record<string, GuideTable>>;
     step_features: Record<string, string[]>;
     tool_demo: Record<string, string>;
   };

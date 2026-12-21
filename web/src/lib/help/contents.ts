@@ -32,6 +32,9 @@ export interface View {
   shown: number;
   keep: boolean;
   found: number;
+  /** counts one up each time a row is made the current one here or by a key: the contents scroll to it then (Qt's
+   * _select and its tree's own scroll on a key), never when a group opens or closes */
+  picked: number;
 }
 
 interface Node {
@@ -80,6 +83,7 @@ export class Contents {
   found = 0;
   shown = 0;
   keep = false;
+  picked = 0;
 
   constructor() {
     this.render();
@@ -163,6 +167,7 @@ export class Contents {
   /** A row made the current one without opening its page (the page is done already). */
   private select(id: string): void {
     this.current = id;
+    this.picked++;
   }
 
   /** An entry or a group shown on the page, chosen in the contents with its groups open; the search is cleared first
@@ -225,7 +230,10 @@ export class Contents {
       if (!r) return;
       const was = this.current;
       this.current = r.id;
-      if (r.id !== was) this.choose(r.id);
+      if (r.id !== was) {
+        this.picked++;
+        this.choose(r.id);
+      }
     };
     switch (k) {
       case "ArrowDown":
@@ -267,6 +275,7 @@ export class Contents {
       shown: this.shown,
       keep: this.keep,
       found: this.found,
+      picked: this.picked,
     };
   }
 }

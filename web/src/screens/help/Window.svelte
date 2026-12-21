@@ -18,6 +18,7 @@
   /** The page shows once the entry it opens at is known, so no other page flashes first. */
   let started = $state(false);
   let page: HTMLElement | undefined = $state();
+  let box: HTMLInputElement | undefined = $state();
 
   function changed() {
     view = contents.view();
@@ -35,10 +36,20 @@
     changed();
   }
 
-  // (each page from its top, unless it is drawn again where it was: a search that keeps the entry shown)
+  // (Field's ✕ sends its input event before Svelte has emptied the box, so bind:value read the old words back and the
+  // search stayed: the box is emptied first, in the click's capture phase)
+  function clearFirst(e: MouseEvent) {
+    if (box && e.target instanceof Element && e.target.closest("button.clear")) box.value = "";
+  }
+
+  // (each page drawn from its top, unless drawn again where it was: a search that keeps the entry shown, the search
+  // cleared. A group opened or closed draws no page: the page stays where it was)
+  let drawn = 0;
   $effect(() => {
-    void view.shown;
-    if (page && !view.keep) page.scrollTop = 0;
+    const n = view.shown;
+    if (!page || n === drawn) return;
+    drawn = n;
+    if (!view.keep) page.scrollTop = 0;
   });
 
   onMount(() => {
@@ -68,8 +79,8 @@
 
 {#if started}
   <main class="help">
-    <nav class="help-nav">
-      <Field search bind:value={typed} placeholder="Search Help…" oninput={search} data-guide="help-search" />
+    <nav class="help-nav" onclickcapture={clearFirst}>
+      <Field search bind:value={typed} bind:el={box} placeholder="Search Help…" oninput={search} data-guide="help-search" />
       <ContentsTree {contents} {view} {changed} />
     </nav>
     <!-- (named for a screen reader, and scrolled by the keys: Tab reaches it) -->

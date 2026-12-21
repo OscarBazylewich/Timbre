@@ -4,8 +4,10 @@ source), and records how 1.7.17's Help window shows them, for the new Help's che
 - web\\src\\lib\\help\\help-data.json: HELP (each key's tooltip line and its See-also ids), the start page's
   intro and 5 steps, the 5 groups of terms, the 16 questions, the 13 groups of All settings with All settings' own
   line, the EQ apps of "Load the EQ in your EQ app" by key (their names and platforms; their steps are the entry's
-  words), and the Guide's 42 steps' words (each step's chapter, title, words and the words of its demo, with the
-  code between words named where a step's words change with the page), as TS-D18 asks;
+  words), and the Guide's 42 steps' words (each step's chapter, title, words, its own buttons and every word its
+  demo shows: what it says, its notes, the words it types or writes, its curves' names, its menus' rows, a drag's
+  words, its key caps; the code between words named where a step's words change with the page), as TS-D18 asks. A
+  check finds every other string of the Guide's files in the export, but those that NOT_SHOWN names;
 - web\\tests\\help\\fixtures\\python-help.json: what 1.7.17's help_window.py makes of them: its contents (groups and
   entry ids), each entry's Related links, help_key and entry_for of every key and the variants a settings box asks
   with, tag()'s tooltip and screen-reader name for every key, every page as plain text (QTextBrowser's), and what the
@@ -52,31 +54,42 @@ def write(path, text, app):
 
 
 # ---------------------------------------------------------------- the Guide's words, read from the code (ast)
-def _pieces(node, src, local=None):
+def _pieces(node, src, local=None, each=None):
     """The words an expression makes, in order: its strings, joined where they follow each other; {"code": "..."}
     for a part the page fills in; {"if": "...", "then": [...], "else": [...]} for a choice between words. A part that
     is a name given words in the step function (`local`: name to expression), or a call of such a name, also has
-    those words ("is")."""
+    those words ("is"); a part that is a loop's name (`each`: name to the words it takes in turn, _loop_words), or a
+    call of it, has those words in their order ("each")."""
     local = local or {}
+    each = each or {}
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         out = [node.value]
     elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        out = _pieces(node.left, src, local) + _pieces(node.right, src, local)
+        out = _pieces(node.left, src, local, each) + _pieces(node.right, src, local, each)
     elif isinstance(node, ast.JoinedStr):
         out = []
         for v in node.values:
-            out += [v.value] if isinstance(v, ast.Constant) else [{"code": ast.get_source_segment(src, v.value)}]
+            if isinstance(v, ast.Constant):
+                out.append(v.value)
+                continue
+            piece = {"code": ast.get_source_segment(src, v.value)}
+            if v.format_spec is not None:  # (how the number is written: ":+.1f" gives "+3.0")
+                piece["format"] = "".join(x.value if isinstance(x, ast.Constant) else
+                                          "{" + ast.get_source_segment(src, x.value) + "}" for x in v.format_spec.values)
+            out.append(piece)
     elif isinstance(node, ast.Lambda):
-        out = _pieces(node.body, src, local)
+        out = _pieces(node.body, src, local, each)
     elif isinstance(node, ast.IfExp):
-        out = [{"if": ast.get_source_segment(src, node.test), "then": _pieces(node.body, src, local),
-                "else": _pieces(node.orelse, src, local)}]
+        out = [{"if": ast.get_source_segment(src, node.test), "then": _pieces(node.body, src, local, each),
+                "else": _pieces(node.orelse, src, local, each)}]
     else:
-        name = node.id if isinstance(node, ast.Name) else (
-            node.func.id if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and not node.args else None)
+        called = node.func.id if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) else None
+        named = node.id if isinstance(node, ast.Name) else called
         piece = {"code": ast.get_source_segment(src, node)}
-        if name in local:
-            piece["is"] = _pieces(local[name], src)
+        if (named if called is None or not node.args else None) in local:
+            piece["is"] = _pieces(local[named], src)
+        if named in each:
+            piece["each"] = each[named]
         out = [piece]
     joined = []
     for p in out:
@@ -87,10 +100,32 @@ def _pieces(node, src, local=None):
     return joined
 
 
-def _words(node, src, local=None):
+def _words(node, src, local=None, each=None):
     """A step's words: a string when they never change, else their pieces."""
-    p = _pieces(node, src, local)
+    p = _pieces(node, src, local, each)
     return p[0] if len(p) == 1 and isinstance(p[0], str) else {"pieces": p}
+
+
+def _loop_words(scope, src, module):
+    """{name: [words]} of the loops in `scope` over a list written in the code or named at the module's top (as
+    guide_demos' ADJ): each of the loop's names, with the words it takes in turn (way_demo's `for key, say in …`)."""
+    tops = {n.targets[0].id: n.value for n in module.body
+            if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)}
+    out = {}
+    for n in ast.walk(scope) if scope is not None else []:
+        if not isinstance(n, ast.For):
+            continue
+        items = tops.get(n.iter.id) if isinstance(n.iter, ast.Name) else n.iter
+        if not isinstance(items, (ast.List, ast.Tuple)):
+            continue
+        names = n.target.elts if isinstance(n.target, ast.Tuple) else [n.target]
+        for i, t in enumerate(names):
+            if isinstance(t, ast.Name):
+                got = [_words(e.elts[i] if isinstance(e, ast.Tuple) else e, src) for e in items.elts
+                       if not isinstance(n.target, ast.Tuple) or isinstance(e, ast.Tuple) and len(e.elts) > i]
+                if _has_words(got):
+                    out[t.id] = got
+    return out
 
 
 def _locals_with_words(fn):
@@ -105,34 +140,163 @@ def _locals_with_words(fn):
     return out
 
 
-def _says(node, src):
-    """Every "say" of a demo inside `node`, in the code's order: {"say": ...} in a demo action, say=... in a call and
-    api.say(...)."""
-    found = []
+def _has_words(w):
+    """Whether words hold a letter of their own (not only a part the page fills in)."""
+    if isinstance(w, str):
+        return bool(re.search(r"[^\W\d_]", w))
+    if isinstance(w, list):
+        return any(_has_words(x) for x in w)
+    if isinstance(w, dict):
+        return any(_has_words(x) for k, x in w.items() if k in ("pieces", "then", "else", "is", "each"))
+    return False
+
+
+def _listy(n):
+    """Whether an expression makes a list (a menu's rows), not words."""
+    if isinstance(n, (ast.List, ast.Tuple, ast.ListComp)):
+        return True
+    if isinstance(n, ast.BoolOp):
+        return any(_listy(v) for v in n.values)
+    if isinstance(n, ast.IfExp):
+        return _listy(n.body) or _listy(n.orelse)
+    if isinstance(n, ast.BinOp):
+        return _listy(n.left) or _listy(n.right)
+    return False
+
+
+def _rows(node, src, scope, seen=()):
+    """The words of a mock menu's or list's rows, in the code's order: a name is followed to what the function gives
+    it (`rows = …`, `names.append(…)`); a row only there in some cases is given as well."""
+    if node is None or isinstance(node, ast.Constant) and node.value is None:
+        return []
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return [w for e in node.elts for w in _rows(e, src, scope, seen)]
+    if isinstance(node, ast.BoolOp):
+        return [w for v in node.values for w in _rows(v, src, scope, seen)]
+    if isinstance(node, ast.IfExp) and _listy(node):
+        return _rows(node.body, src, scope, seen) + _rows(node.orelse, src, scope, seen)
+    if isinstance(node, ast.BinOp) and _listy(node):
+        return _rows(node.left, src, scope, seen) + _rows(node.right, src, scope, seen)
+    if isinstance(node, ast.Name):
+        if scope is None or node.id in seen:
+            return []
+        out = []
+        for n in ast.walk(scope):
+            if isinstance(n, ast.Assign) and any(isinstance(t, ast.Name) and t.id == node.id for t in n.targets):
+                out += _rows(n.value, src, scope, seen + (node.id,))
+            elif isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "append" \
+                    and isinstance(n.func.value, ast.Name) and n.func.value.id == node.id and n.args:
+                out += _rows(n.args[0], src, scope, seen + (node.id,))
+        return out
+    w = _words(node, src)
+    return [w] if _has_words(w) else []
+
+
+def _returns(node, src, scope):
+    """The words a function gives back: a lambda's, or those of the function of that name in `scope`."""
+    if isinstance(node, ast.Lambda):
+        return [_words(node.body, src)]
+    if isinstance(node, ast.Name) and scope is not None:
+        fn = next((n for n in ast.walk(scope) if isinstance(n, ast.FunctionDef) and n.name == node.id), None)
+        if fn is not None:
+            return [_words(r.value, src) for r in ast.walk(fn) if isinstance(r, ast.Return) and r.value is not None]
+    return [_words(node, src)]
+
+
+# (what a demo shows, by kind: the words it says in the card; its notes under a control; the words it types over a
+# field; a drag's words while it goes; the words it writes on a control or gives a picture as its name; the names of
+# the curves it draws; the rows of its mock menus and lists; its key caps)
+KINDS = ("says", "notes", "typed", "labels", "lines", "curves", "menus", "keys")
+
+
+def _shows(node, src, scope=None, module=None):
+    """Every word a demo shows inside `node`, by kind (KINDS), each kind in the code's order: says: {"say": ...} in a
+    demo action, say=... and api.say(...); notes: api.note(words) and a "note" action's text; typed: api.type(field,
+    words), type_search(api, list, words) and a "type" action's text; labels: a "drag" action's label (what its
+    function gives back); lines: setText(words), api.stage_text(control, words) and load_image(picture, name);
+    curves: api.curve(..., name=words); menus: mock_menu(api, control, rows) and api.mock(control, rows,
+    search=words), each menu's rows as one list; keys: api.key(name) and a "key" action. The kinds other than says
+    keep only words with letters of their own (a number typed, a value put back, are none). With the `module`, a
+    loop's name in `scope` has the words it takes in turn (_loop_words)."""
+    found = {k: [] for k in KINDS}
+    each = _loop_words(scope, src, module) if module is not None else {}
+
+    def words(x):
+        return _words(x, src, None, each)
+
+    def add(kind, at, words):
+        if kind == "says" or _has_words(words):
+            found[kind].append((at.lineno, at.col_offset, words))
     for n in ast.walk(node):
         if isinstance(n, ast.Dict):
-            for k, v in zip(n.keys, n.values):
-                if isinstance(k, ast.Constant) and k.value == "say":
-                    found.append((n.lineno, n.col_offset, _words(v, src)))
+            keys = {k.value: v for k, v in zip(n.keys, n.values) if isinstance(k, ast.Constant)}
+            if "say" in keys:
+                add("says", n, words(keys["say"]))
+            if "text" in keys and "note" in keys:
+                add("notes", keys["text"], words(keys["text"]))
+            if "text" in keys and "type" in keys:
+                add("typed", keys["text"], words(keys["text"]))
+            if "label" in keys and "drag" in keys:
+                for w in _returns(keys["label"], src, scope):
+                    add("labels", keys["label"], w)
+            if "key" in keys:
+                add("keys", keys["key"], words(keys["key"]))
         elif isinstance(n, ast.Call):
             for kw in n.keywords:
                 if kw.arg == "say":
-                    found.append((kw.value.lineno, kw.value.col_offset, _words(kw.value, src)))
+                    add("says", kw.value, words(kw.value))
             f = n.func
-            if isinstance(f, ast.Attribute) and f.attr == "say" and n.args:
-                found.append((n.lineno, n.col_offset, _words(n.args[0], src)))
-    return [w for _l, _c, w in sorted(found, key=lambda x: (x[0], x[1]))]
+            method = f.attr if isinstance(f, ast.Attribute) else None
+            name = method or (f.id if isinstance(f, ast.Name) else None)
+            args = n.args
+            if method == "say" and args:
+                add("says", n, words(args[0]))
+            elif method == "note" and args:
+                add("notes", n, words(args[0]))
+            elif method == "type" and len(args) > 1:
+                add("typed", n, words(args[1]))
+            elif name == "type_search" and len(args) > 2:
+                add("typed", n, words(args[2]))
+            elif name == "setText" and args:
+                add("lines", n, words(args[0]))
+            elif name in ("stage_text", "load_image") and len(args) > 1:
+                add("lines", n, words(args[1]))
+            elif method == "curve":
+                for kw in n.keywords:
+                    if kw.arg == "name":
+                        add("curves", n, words(kw.value))
+            elif name == "mock_menu" and len(args) > 2:
+                add("menus", n, _rows(args[2], src, scope))
+            elif method == "mock" and len(args) > 1:
+                search = [words(kw.value) for kw in n.keywords if kw.arg == "search"]
+                add("menus", n, _rows(args[1], src, scope) + [w for w in search if _has_words(w)])
+            elif method == "key" and args:
+                add("keys", n, words(args[0]))
+    return {k: [w for _l, _c, w in sorted(v, key=lambda x: (x[0], x[1]))] for k, v in found.items() if v}
+
+
+def _used(node, inner):
+    """The step function's own functions that `node` uses, and those that they use in turn, by name."""
+    todo = [n.id for n in ast.walk(node) if isinstance(n, ast.Name) and n.id in inner]
+    seen = []
+    while todo:
+        name = todo.pop(0)
+        if name not in seen:
+            seen.append(name)
+            todo += [n.id for n in ast.walk(inner[name]) if isinstance(n, ast.Name) and n.id in inner]
+    return sorted(seen)
 
 
 def guide_steps(path, function):
-    """The steps of the Guide made by `function` in the file at `path`: [{chapter, title, text, alt_text?, says,
-    demo_words}] in the steps' order. A step's demo names its own functions (find_target_demo…): their words are
-    given as demo_words, by name."""
+    """The steps of the Guide made by `function` in the file at `path`: [{chapter, title, text, alt_text?, says, the
+    other kinds its demo shows (KINDS), buttons?, demo_words}] in the steps' order. A step names its own functions
+    (find_target_demo, its before and after…), which may use more of them: the words each shows are given as
+    demo_words, by name."""
     with open(path, encoding="utf-8") as fh:
         src = fh.read()
     tree = ast.parse(src)
     fn = next(n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef) and n.name == function)
-    inner = {n.name: n for n in ast.walk(fn) if isinstance(n, ast.FunctionDef) and n is not fn}
+    inner = {n.name: n for n in fn.body if isinstance(n, ast.FunctionDef)}
     steps_list = next(n.value for n in ast.walk(fn) if isinstance(n, ast.Assign)
                       and any(isinstance(t, ast.Name) and t.id == "steps" for t in n.targets))
     local = _locals_with_words(fn)
@@ -145,25 +309,132 @@ def guide_steps(path, function):
                 step[key] = v.value
             elif key in ("text", "alt_text"):
                 step[key] = _words(v, src, local)
-        step["says"] = _says(d, src)
-        used = sorted({n.id for n in ast.walk(d) if isinstance(n, ast.Name) and n.id in inner})
-        demo = {name: _says(inner[name], src) for name in used}
+        shows = _shows(d, src, fn)
+        step["says"] = shows.pop("says", [])
+        step.update(shows)
+        buttons = next((v for k, v in zip(d.keys, d.values) if k.value == "buttons"), None)
+        if buttons is not None:  # (the card's own buttons: (words, what it does))
+            step["buttons"] = [_words(t.elts[0], src) for t in ast.walk(buttons) if isinstance(t, ast.Tuple) and t.elts]
+        demo = {name: _shows(inner[name], src, inner[name], tree) for name in _used(d, inner)}
         step["demo_words"] = {k: v for k, v in demo.items() if v}
         out.append(step)
     return out
 
 
-def module_says(path):
-    """{function: [words]} of the module-level functions of a file that say something (guide_demos.py's helpers)."""
+def module_shows(paths, skip):
+    """{function: {kind: [words]}} of the module-level functions of the files that show words (guide_demos.py's
+    helpers, the Guide's start and end), but the step functions (`skip`)."""
+    out = {}
+    for path in paths:
+        with open(path, encoding="utf-8") as fh:
+            src = fh.read()
+        tree = ast.parse(src)
+        for n in tree.body:
+            if isinstance(n, ast.FunctionDef) and n.name not in skip:
+                shown = _shows(n, src, n, tree)
+                if shown:
+                    out[n.name] = shown
+    return out
+
+
+def _table(node, src):
+    """A table of words as it is written: its lists, its keys, its words (a lambda's words are those it gives)."""
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return [_table(e, src) for e in node.elts]
+    if isinstance(node, ast.Dict):
+        return {ast.get_source_segment(src, k).strip("\"'"): _table(v, src) for k, v in zip(node.keys, node.values)}
+    if isinstance(node, ast.Lambda):
+        return _words(node.body, src)
+    return _words(node, src)
+
+
+def named_words(path, skip):
+    """{name: words} of a file's tables of words (a module-level name, as guide_demos' ADJ) and of its functions that
+    give words back (guide_eq's model, a drag's label, guide_demos' _hz), for the parts of the words above that only
+    name them ({"code": "model()"}). `skip`: tables exported on their own."""
     with open(path, encoding="utf-8") as fh:
         src = fh.read()
     tree = ast.parse(src)
     out = {}
     for n in tree.body:
-        if isinstance(n, ast.FunctionDef):
-            said = _says(n, src)
-            if said:
-                out[n.name] = said
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name) \
+                and n.targets[0].id not in skip and _has_words(_table(n.value, src)):
+            out[n.targets[0].id] = _table(n.value, src)
+    def own_returns(fn):
+        """The returns of the function itself, not of the functions inside it."""
+        todo, out = list(fn.body), []
+        while todo:
+            n = todo.pop(0)
+            if isinstance(n, ast.Return) and n.value is not None:
+                out.append(n.value)
+            elif not isinstance(n, (ast.FunctionDef, ast.Lambda)):
+                todo += list(ast.iter_child_nodes(n))
+        return out
+    for fn in ast.walk(tree):
+        if isinstance(fn, ast.FunctionDef):
+            gives = [_words(r, src) for r in own_returns(fn)
+                     if not isinstance(r, (ast.List, ast.Tuple, ast.Dict)) and _has_words(_words(r, src))]
+            if gives:
+                if fn.name in out:
+                    raise SystemExit(f"{path}: two functions named {fn.name} give words: name them apart here")
+                out[fn.name] = gives
+    return out
+
+
+# (the strings of the Guide's three files that are not words it shows, each with why: the check below finds every
+# other string with a letter in help-data.json's guide)
+NOT_SHOWN = {
+    r"\s*\([^)]*\)": "a pattern: model() takes the brackets out of the measurement's name",
+    "/api/curves": "the service's address",
+    "/api/preview": "the service's address",
+    "PK": "a filter's type",
+    "LSQ": "a filter's type",
+    "HSQ": "a filter's type",
+    "top bar": "a step's key: the step is about the app window's top bar",
+    "Use": "Find's Use button, found by its words",
+    "Target": "the graph's Target curve, found by its name",
+    "Filter 1 gain (dB)": "a control of the filters editor, found by its name",
+    "Filter ": "a control of the filters editor, found by its name",
+    " gain slider": "a control of the filters editor, found by its name",
+    "Remove filter 1": "a control of the filters editor, found by its name",
+    "Sources…": "a button, found by its words",
+    "Find…": "a button, found by its words",
+    "Other measurements of this model…": "a button, found by its words",
+    "Save filters": "a button, found by its words",
+    "The selected EQ": "a button, found by its words",
+    "From an EQ file…": "a button, found by its words",
+    "Paste filters…": "a button, found by its words",
+    "from scratch": "where a manual EQ began, given to the page's start_manual (Your result shows it in its own words)",
+}
+
+
+def word_texts(v):
+    """The words of the export (not the code between them, nor a choice's test)."""
+    if isinstance(v, str):
+        return [v]
+    if isinstance(v, list):
+        return [w for x in v for w in word_texts(x)]
+    if isinstance(v, dict):
+        return [w for k, x in v.items() if k not in ("code", "if") for w in word_texts(x)]
+    return []
+
+
+def missing_words(paths, guide):
+    """The strings with a letter in the Guide's files that the export has nowhere and NOT_SHOWN doesn't name:
+    [file:line: string]. Docstrings and names in code (lower case, no space) are none."""
+    texts = "\n".join(word_texts(guide))
+    out = []
+    for path in paths:
+        with open(path, encoding="utf-8") as fh:
+            src = fh.read()
+        tree = ast.parse(src)
+        docs = {id(n.body[0].value) for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.Module))
+                and n.body and isinstance(n.body[0], ast.Expr) and isinstance(n.body[0].value, ast.Constant)}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs \
+                    and re.search(r"[A-Za-z]", n.value) and not re.fullmatch(r"[a-z0-9_.#:\-]+", n.value) \
+                    and n.value not in NOT_SHOWN and n.value.strip() not in texts:
+                out.append(f"{os.path.basename(path)}:{n.lineno}: {n.value!r}")
     return out
 
 
@@ -321,12 +592,20 @@ def data_of(app):
     settings = [{"title": g["title"], "items": [dict(e) for e in g["items"]]} for g in WIKI["settings"]]
     from ui import guide_eq, guide_trace
     from_copy(app, guide_eq, guide_trace)
+    files = {k: os.path.join(ui, f"guide_{k}.py") for k in ("eq", "trace", "demos")}
     return {
         "about": "Help's words and the Guide's, exported once from python-final (d8313c9) by "
                  "rust/tools/export_help.py; from then on this file is their source (plan 1.5, T10). help: each "
                  "Help key's tooltip line (empty: no tooltip, the key kept for the entry it opens, the "
                  "screen-reader name and the Related links) and its Related ids. guide: each step's words; a part that the page fills in is "
-                 "{code}, a choice of words {if, then, else}.",
+                 "{code} (with its number's format, Python's, if any), a choice of words {if, then, else}. A step's "
+                 "demo shows words of these kinds, each in the code's order: says (in the card), notes (under a "
+                 "control), typed (over a field), labels (a drag's words while it goes), lines (written on a control, "
+                 "or a picture's name), curves (a demo curve's name), menus (a mock menu's or list's rows, one list "
+                 "each), keys (key caps); buttons: the card's own buttons. demo_words: the same for each function a "
+                 "step uses, by name; guide.demo_words for guide_demos.py's helpers and the Guide's start. "
+                 "guide.named: the tables of words and the functions that give words back, by file, for a {code} "
+                 "that only names them.",
         "help": help_,
         "intro": WIKI["intro"],
         "steps": list(WIKI["steps"]),
@@ -336,13 +615,14 @@ def data_of(app):
         "settings_intro": None,  # (set from the page below)
         "load_eq": [{"platform": p, "apps": [[k, n] for k, n, _s in apps]} for p, apps in help_text_apps.LOAD_EQ],
         "guide": {
-            "eq": guide_steps(os.path.join(ui, "guide_eq.py"), "eq_steps"),
-            "tracer": guide_steps(os.path.join(ui, "guide_trace.py"), "trace_steps"),
-            "demo_words": module_says(os.path.join(ui, "guide_demos.py")),
+            "eq": guide_steps(files["eq"], "eq_steps"),
+            "tracer": guide_steps(files["trace"], "trace_steps"),
+            "demo_words": module_shows(files.values(), ("eq_steps", "trace_steps")),
+            "named": {k: named_words(p, ("STEP_FEATURES", "TOOL_DEMO")) for k, p in files.items()},
             "step_features": {k: list(v) for k, v in guide_eq.STEP_FEATURES.items()},
             "tool_demo": dict(guide_trace.TOOL_DEMO),
         },
-    }
+    }, list(files.values())
 
 
 def main():
@@ -358,7 +638,7 @@ def main():
         from ui import theme
         from_copy(app, hw, theme)
         theme.apply(qapp, dark=False, contrast=False)
-        data = data_of(app)
+        data, guide_files = data_of(app)
         fixture = record_window(hw, checks)
         intro = fixture["pages"]["settings"][1]
         checks.check("All settings' own line is its page's second line", intro.startswith("Each setting in full."),
@@ -368,6 +648,9 @@ def main():
         checks.check("the Guide's 42 steps (Make an EQ's 28, the tracer's 14), each with its chapter, title and words",
                      n_steps == (28, 14) and all(s.get("chapter") and s.get("title") and s.get("text")
                                                  for s in data["guide"]["eq"] + data["guide"]["tracer"]), n_steps)
+        missing = missing_words(guide_files, data["guide"])
+        checks.check("every word of the Guide's three files is in the export, but the strings that only find a control "
+                     "or are code (NOT_SHOWN)", not missing, missing)
         lines = sum(1 for h in data["help"].values() if h["line"])
         checks.check("HELP: 120 keys, 30 with a tooltip line", (len(data["help"]), lines) == (120, 30),
                      (len(data["help"]), lines))

@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import readmeMd from "../../../README.md?raw";
 import readmeTxt from "../../../README.txt?raw";
 import eqAppsText from "../../../rust/eqset/data/eq_apps.json?raw";
-import { BY_ID, DATA, HELP, SECTIONS, entryFor, entryOfElement, helpKey, helpOf, type Body } from "../../src/lib/help/data";
+import { BY_ID, DATA, HELP, SECTIONS, entryFor, entryOfElement, helpKey, helpOf, type Body, type DemoWords, type GuideTable } from "../../src/lib/help/data";
 import { PY } from "./fixture";
 
 const flat = (body: Body) => body.flatMap((b) => (typeof b === "string" ? [b] : b));
@@ -201,6 +201,50 @@ test("help: Use on device has its own Help entry, which links to Update a profil
 function guideWords(v: unknown): string {
   return strings(v).join(" ");
 }
+
+/** The words a Guide step's demo shows of one kind, its own and those of the functions it uses (or of one of
+ * guide_demos.py's functions, by name), as one text: the code between the words left out. */
+function shownText(where: string, kind: keyof DemoWords): string {
+  const plain = (v: unknown): string[] =>
+    typeof v === "string"
+      ? [v]
+      : Array.isArray(v)
+        ? v.flatMap(plain)
+        : v && typeof v === "object"
+          ? Object.entries(v).flatMap(([k, x]) => (k === "code" || k === "if" ? [] : plain(x)))
+          : [];
+  const step = [...DATA.guide.eq, ...DATA.guide.tracer].find((s) => s.title === where);
+  const parts: DemoWords[] = step ? [step, ...Object.values(step.demo_words)] : [DATA.guide.demo_words[where] ?? {}];
+  return parts.flatMap((p) => plain(p[kind])).join("\n");
+}
+
+test("help: the Guide's words are all here, as TS-D18 asks: besides what each demo says, its notes, the words it types, the lines it writes, its curves' names, its menus' rows, a drag's words, and a step's own buttons", () => {
+  const want: [string, keyof DemoWords, string][] = [
+    ["Many results?", "notes", "The list shows only the measurements on the same rig as your target, or changed for it."],
+    ["Many results?", "notes", "The list shows only the measurements on that rig. Type, Source, “Known rig” and “Available to download” make the list shorter."],
+    ["Calculate", "notes", "With the EQ: near the target"],
+    ["Calculate", "lines", "In progress…"],
+    ["Calculate", "lines", "Best fit (adding filters): "],
+    ["Calculate", "curves", "With the EQ (demo)"],
+    ["Save it, or use it on a device", "notes", "The app saves “New EQ”. (Demo: the app did not save a file.)"],
+    ["Save it, or use it on a device", "notes", "It is the EQ of the device, and it is on. (Demo: the device did not change.)"],
+    ["Save it, or use it on a device", "typed", "New EQ"],
+    ["Save it, or use it on a device", "menus", "Other devices ▸"],
+    ["Or make it manually", "notes", "(Demo: your work does not change.)"],
+    ["Compare by ear", "notes", "The names show, with the version that you picked. Try again mixes them again."],
+    ["Automatic or manual", "says", "Manual: Start from, then Start"],
+    ["Edit on the EQ graph", "labels", " kHz · "],
+    ["show_on_graph", "notes", ": on the graph"],
+    ["adjust_demo", "says", "Tilt −0.5 dB/oct: more bass and less treble (around 1 kHz)"],
+    ["start_trace", "lines", "Sample graph"],
+  ];
+  const help = DATA.guide.eq.find((s) => s.title === "Help, and the end of the Guide");
+  expect({
+    missing: want.filter(([where, kind, words]) => !shownText(where, kind).includes(words)),
+    buttons: help?.buttons,
+    adjust: (DATA.guide.named?.demos?.ADJ as GuideTable[][] | undefined)?.map((row) => row[1]),
+  }).toEqual({ missing: [], buttons: ["Open Help"], adjust: ["-0.5", "4", "-1.5"] });
+});
 
 test("help: Update a profile has no short help, and the Guide does not say that all its devices use the new EQ", () => {
   const guide = guideWords(DATA.guide);
