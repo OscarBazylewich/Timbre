@@ -544,6 +544,13 @@ impl Rules {
 
     /// `load`, its tries this far apart (a test's stand-in for 50 ms).
     pub fn load_waiting(&self, path: &Path, wait: Duration) -> io::Result<Value> {
+        self.load_pausing(path, &mut |_| std::thread::sleep(wait))
+    }
+
+    /// `load`, with `pause` run between two tries in place of the wait, given the number of the try that just failed
+    /// (0 first): a test counts the tries, or changes the file between them. A broken file is read 3 times (2 pauses),
+    /// as another request may be replacing it.
+    pub fn load_pausing(&self, path: &Path, pause: &mut dyn FnMut(usize)) -> io::Result<Value> {
         let empty = || Value::Dict(Dict::new());
         let mut user = Some(empty());
         if path.exists() {
@@ -572,7 +579,7 @@ impl Rules {
                         }
                     }
                 }
-                std::thread::sleep(wait);
+                pause(attempt);
             }
             if !matches!(user, Some(Value::Dict(_))) {
                 let _ = files::set_aside(path);

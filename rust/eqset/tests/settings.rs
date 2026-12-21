@@ -195,6 +195,45 @@ fn broken_file_kept_aside() {
 }
 
 #[test]
+fn a_broken_file_is_read_three_times_before_it_is_set_aside() {
+    let mut c = checks();
+    // (another request may be replacing the file at that moment: 1.7.17 read it 3 times, 50 ms apart, before it
+    // took it for broken)
+    let dir = folder("broken three times");
+    let sp = dir.join("test settings.json");
+    let broken = r#"{"mode": "autoeq","#;
+    write(&sp, broken);
+    let mut pauses = Vec::new();
+    let got = rules().load_pausing(&sp, &mut |attempt| pauses.push(attempt)).unwrap();
+    let kept_aside = dir.join("test settings.json.bad").is_file() && !sp.exists();
+    // (mended after the second read: the third takes it)
+    write(&sp, broken);
+    let mended = rules()
+        .load_pausing(&sp, &mut |attempt| {
+            if attempt == 1 {
+                write(&sp, r#"{"scoring": {"ear_db": 0.5}}"#);
+            }
+        })
+        .unwrap();
+    let taken = get(&mended, "scoring.ear_db") == &Value::Float(0.5) && sp.is_file();
+    // (the real waits: two of 50 ms at least)
+    write(&sp, broken);
+    let started = std::time::Instant::now();
+    let waited = rules().load(&sp).map(|_| started.elapsed());
+    let aside = files::take_set_aside_files_under(&dir);
+    c.check(
+        "settings: a broken settings.json is read 3 times, 50 ms apart, before it is kept as .bad",
+        pauses == [0, 1]
+            && kept_aside
+            && get(&got, "mode").as_str() == Some("best_fit")
+            && taken
+            && waited.as_ref().is_ok_and(|w| *w >= 2 * settings::LOAD_WAIT)
+            && aside.len() == 2,
+        &(pauses, kept_aside, taken, waited, aside.len()),
+    );
+}
+
+#[test]
 fn send_to_apo_settings_dropped() {
     let mut c = checks();
     let old = settings::with_auto(&v(

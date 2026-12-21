@@ -7,6 +7,12 @@
 //! crash or a power cut leaves the old file or the new one. Windows refuses the rename while another program reads
 //! the file, so it is tried again for about a second (40 tries, 25 ms apart).
 //!
+//! A read-only file is never removed or replaced, as Windows refused 1.7.17's Python (os.remove, os.replace onto
+//! it), with Python 3.14's words: "[WinError 5] Access is denied: '<file>'" ("'<from>' -> '<to>'" for a rename onto
+//! it). A save onto one gives up after its tries, as 1.7.17's did; its words name the file itself, not its temporary
+//! file as 1.7.17's did (a difference the owner hears about at X3). Renaming a read-only file itself is allowed, also
+//! to its own name in other capitals.
+//!
 //! Encodings read: UTF-8 (with or without the byte-order mark Notepad adds), UTF-16 (Notepad's "Unicode", with its
 //! mark, or without: many zero bytes), else Windows-1252 (rust\curves's decode, the same rules).
 
@@ -315,30 +321,62 @@ fn refused(e: &io::Error) -> bool {
     e.kind() == io::ErrorKind::PermissionDenied || matches!(e.raw_os_error(), Some(5 | 32 | 33))
 }
 
-/// The temporary file renamed onto `path`: `tries` tries while Windows refuses, then once more.
+/// Whether a file (not a folder) carries the read-only mark.
+fn read_only(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| !m.is_dir() && m.permissions().readonly())
+}
+
+/// Windows' refusal of a read-only file in Python 3.14's words, as 1.7.17 showed them (measured on this PC,
+/// 2026-12-20): os.remove's "[WinError 5] Access is denied: '<file>'", os.replace's "… '<from>' -> '<to>'".
+fn read_only_refusal(paths: &[&Path]) -> io::Error {
+    let shown: Vec<String> = paths.iter().map(|p| words::repr(&p.to_string_lossy())).collect();
+    io::Error::new(io::ErrorKind::PermissionDenied, format!("[WinError 5] Access is denied: {}", shown.join(" -> ")))
+}
+
+/// One rename onto `dst` (os.replace). Windows refuses a read-only `dst` with error 5, but lets a file be renamed onto
+/// itself (its own name in other capitals, or a hard link of it), read-only or not, for Rust as for Python (measured
+/// with Rust 1.100.1 and Python 3.14.7, 2026-12-20): so the refusal is known only after the try, and is then said in
+/// Python's words naming `shown`.
+fn rename_onto(src: &Path, dst: &Path, shown: &[&Path]) -> io::Result<()> {
+    fs::rename(src, dst)
+        .map_err(|e| if e.raw_os_error() == Some(5) && read_only(dst) { read_only_refusal(shown) } else { e })
+}
+
+/// One file removed (os.remove): a read-only one refused, as Windows refused Python (Rust's own remove_file takes the
+/// mark off and removes it: measured with Rust 1.100.1, 2026-12-20).
+fn remove_one(path: &Path) -> io::Result<()> {
+    if read_only(path) {
+        return Err(read_only_refusal(&[path]));
+    }
+    fs::remove_file(path)
+}
+
+/// The temporary file renamed onto `path`: `tries` tries while Windows refuses, then once more. A read-only `path`'s
+/// refusal names `path` alone (see the note at the top).
 fn rename_with_retries(tmp: &Path, path: &Path, tries: usize) -> io::Result<()> {
     for _ in 0..tries {
-        match fs::rename(tmp, path) {
+        match rename_onto(tmp, path, &[path]) {
             Ok(()) => return Ok(()),
             Err(e) if refused(&e) => std::thread::sleep(RETRY_WAIT),
             Err(e) => return Err(e),
         }
     }
-    fs::rename(tmp, path)
+    rename_onto(tmp, path, &[path])
 }
 
-/// A temporary file of a save that failed, taken away (a read-only one made writable first).
-fn remove_leftover(tmp: &Path) {
-    if let Ok(meta) = fs::metadata(tmp) {
+/// A file this module made, taken back when what it was made for failed: the temporary file of a save, or a move's
+/// copy. A read-only one is made writable first (a copy keeps its source's mark): it was never yours.
+fn take_back(made: &Path) {
+    if let Ok(meta) = fs::metadata(made) {
         let mut perms = meta.permissions();
         if perms.readonly() {
             #[allow(clippy::permissions_set_readonly_false)]
             // (Windows: this only clears the read-only mark)
             perms.set_readonly(false);
-            let _ = fs::set_permissions(tmp, perms);
+            let _ = fs::set_permissions(made, perms);
         }
     }
-    let _ = fs::remove_file(tmp);
+    let _ = fs::remove_file(made);
 }
 
 /// Bytes written in one step: a temporary file beside `path`, on the disk, then renamed over it. After a crash or
@@ -358,7 +396,7 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
         rename_with_retries(&tmp, path, RETRIES)
     })();
     if done.is_err() {
-        remove_leftover(&tmp);
+        take_back(&tmp);
     }
     done
 }
@@ -411,21 +449,22 @@ pub fn copy_atomic(src: &Path, dst: &Path, tries: usize) -> io::Result<()> {
         rename_with_retries(&tmp, dst, tries)
     })();
     if done.is_err() {
-        remove_leftover(&tmp);
+        take_back(&tmp);
     }
     done
 }
 
-/// A file moved: a rename on the same drive (one step), else a whole copy, then the source removed. A source held
-/// by another program can't be removed: the copy is taken back and the move fails as a whole, so the file is never
-/// there twice.
+/// A file moved: a rename on the same drive (one step), else a whole copy, then the source removed. A source that
+/// can't be removed (held by another program, or read-only) leaves the move failed as a whole: the copy is taken back,
+/// so the file is never there twice. (1.7.17 left a read-only file's copy there: it tried to remove the copy, read-only
+/// as its source, and Windows refused.)
 pub fn move_file(src: &Path, dst: &Path) -> io::Result<()> {
     guard::check(src, "move")?;
     guard::check(dst, "move")?;
     let renamed = if fault::ACTIVE.load(Ordering::SeqCst) > 0 && fault::across_drives(src) {
         Err(io::Error::from_raw_os_error(17)) // (ERROR_NOT_SAME_DEVICE)
     } else {
-        fs::rename(src, dst)
+        rename_onto(src, dst, &[src, dst])
     };
     let Err(e) = renamed else { return Ok(()) };
     if !src.is_file() {
@@ -433,20 +472,21 @@ pub fn move_file(src: &Path, dst: &Path) -> io::Result<()> {
     }
     let had = dst.exists();
     copy_atomic(src, dst, RETRIES)?;
-    if let Err(e) = fs::remove_file(src) {
+    if let Err(e) = remove_one(src) {
         if !had {
-            let _ = fs::remove_file(dst);
+            take_back(dst);
         }
         return Err(e);
     }
     Ok(())
 }
 
-/// One rename onto `dst`, replacing it (os.replace: no retries).
+/// One rename onto `dst`, replacing it (os.replace: no retries); a read-only `dst` is refused, unless it is `src`
+/// itself (its name in other capitals, or a hard link of it).
 pub fn replace(src: &Path, dst: &Path) -> io::Result<()> {
     guard::check(src, "rename")?;
     guard::check(dst, "rename")?;
-    fs::rename(src, dst)
+    rename_onto(src, dst, &[src, dst])
 }
 
 /// A folder made with the folders above it; nothing when it is there already (os.makedirs(..., exist_ok=True)).
@@ -458,9 +498,10 @@ pub fn make_folder(path: &Path) -> io::Result<()> {
     fs::create_dir_all(path)
 }
 
+/// A file removed (os.remove); a read-only one is refused.
 pub fn remove_file(path: &Path) -> io::Result<()> {
     guard::check(path, "remove")?;
-    fs::remove_file(path)
+    remove_one(path)
 }
 
 /// A folder removed with everything in it, read-only files and folders too (git marks its object files read-only,

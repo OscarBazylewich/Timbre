@@ -334,6 +334,64 @@ fn time_factor_and_workers() {
     );
 }
 
+const TIMED: &str = "AEQ_INNER_TIMED";
+
+#[test]
+#[ignore = "run by a_time_factor_that_gives_no_limit_is_refused"]
+fn inner_a_timed_check() {
+    if std::env::var_os(TIMED).is_some() {
+        println!("limit: {:?}", testkit::seconds(1.0));
+    }
+}
+
+#[test]
+fn a_time_factor_that_gives_no_limit_is_refused() {
+    let mut c = testkit::checks();
+    // ("inf" made every timed check stop with Rust's own words about a duration, naming no variable)
+    let refused: Vec<(&str, Result<f64, String>)> =
+        ["inf", "-inf", "nan", "NaN", "0", "-0", "-3", "1e400", "1001", "x"].map(|v| (v, testkit::factor_of(v))).into();
+    let taken: Vec<(&str, Result<f64, String>)> =
+        ["", " ", "1", " 3 ", "2.5", "4", "0.5", "1000"].map(|v| (v, testkit::factor_of(v))).into();
+    let factors: Vec<f64> = taken.iter().filter_map(|(_, r)| r.as_ref().ok().copied()).collect();
+    let words = |v: &str| {
+        format!(
+            "AUTOEQSTUDIO_TIME_FACTOR is \"{v}\", which can't multiply a time limit: set it to a number from 1 to 1000 (3 \
+             with several agents at once, 4 as on GitHub), or leave it out for 1"
+        )
+    };
+    // (a test binary run with such a value: its first timed check stops it with those words)
+    let tmp = session().folder("time factor");
+    let run = |value: &str| {
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args(["inner_a_timed_check", "--exact", "--ignored", "--test-threads=1", "--nocapture"])
+            .env(TIMED, "1")
+            .env(testkit::TIME_FACTOR_VAR, value)
+            .env("TEMP", &tmp)
+            .env("TMP", &tmp)
+            .env_remove("AUTOEQSTUDIO_CHECK_LOG")
+            .env_remove(base::guard::TEST_ROOTS_VAR)
+            .creation_flags(0x0800_0000) // (CREATE_NO_WINDOW)
+            .output()
+            .unwrap();
+        (
+            out.status.success(),
+            format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)),
+        )
+    };
+    let (inf, three) = (run("inf"), run("3"));
+    c.check(
+        "timing: AUTOEQSTUDIO_TIME_FACTOR \"inf\", \"nan\", 0 or a negative number (or past 1000, or words) stops the test \
+         with words saying what to set instead; an empty one counts as 1, one below 1 as 1",
+        refused.iter().all(|(v, r)| r.as_ref().err() == Some(&words(v.trim())))
+            && factors == [1.0, 1.0, 1.0, 3.0, 2.5, 4.0, 1.0, 1000.0]
+            && !inf.0
+            && inf.1.contains(&words("inf"))
+            && three.0
+            && three.1.contains("limit: 3s"),
+        &(refused, taken, short(&inf.1), short(&three.1)),
+    );
+}
+
 #[test]
 fn a_fixed_clock_and_a_stand_in_reader() {
     let mut c = testkit::checks();

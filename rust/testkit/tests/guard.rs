@@ -7,7 +7,8 @@
 //! attempt is made so that, even if the guard didn't stop it, nothing would reach your PC but a probe file in TEMP or
 //! in this session. The inner tests run in a process of their own (this test binary started again, its TEMP in this
 //! session), so what they set up never reaches this run. (The internet's block is net's, the registry's and Windows'
-//! opening's are winsys's: each comes with its module.)
+//! opening's are winsys's: each comes with its module, and records what it refuses through guard::refuse, whose own
+//! test is here.)
 
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -393,6 +394,50 @@ fn a_swallowed_refusal_still_fails_its_test() {
             && text.contains("a write outside the test folders")
             && !probe.exists(),
         &said,
+    );
+}
+
+/// What net says when it refuses a connection while the guard is on (net words its own; this is a stand-in).
+const A_CONNECTION: &str = "a connection to a host outside this PC (example.invalid:443)";
+
+#[test]
+#[ignore = "run by a_refused_attempt_of_another_kind_fails_its_test"]
+fn inner_an_attempt_of_another_kind_refused() {
+    if std::env::var_os(PROBE).is_some() {
+        let _ = session();
+        // (the error swallowed, as the app's code may swallow it)
+        let _ = guard::refuse(A_CONNECTION);
+    }
+}
+
+#[test]
+fn a_refused_attempt_of_another_kind_fails_its_test() {
+    let mut outer = checks();
+    // (the part that refuses it, net or winsys, gives the error back; the code that asked may swallow it)
+    let (said, error) = {
+        let mut inner = checks();
+        let error = guard::refuse(A_CONNECTION);
+        inner.check("inner: the test itself goes on", true, &"");
+        (inner.finish(), error)
+    };
+    let text = said.as_ref().err().cloned().unwrap_or_default();
+    let folder = session().folder("another kind");
+    let (passed, out) = run_inner("inner_an_attempt_of_another_kind_refused", true, &folder, &[(PROBE, &folder)]);
+    outer.check(
+        "guard: an attempt of another kind that the guard refuses (net's connection to a host outside this PC, \
+         winsys's channel or registry write) is recorded as a refused write is: its test fails at its end even when \
+         the error was swallowed, and there and then when no checks are open",
+        text.contains("The test guard blocked what a test must never do")
+            && text.contains(&format!("{}: {A_CONNECTION}", this_test()))
+            && error.kind() == std::io::ErrorKind::PermissionDenied
+            && error.to_string() == format!("test guard: {A_CONNECTION}")
+            && guard::take_blocked(&this_test()).is_empty()
+            && !passed
+            && out.contains(&format!(
+                "test guard: {A_CONNECTION} (no test's checks are open to say it at their end, so it stops here)"
+            ))
+            && out.contains("1 failed"),
+        &(said, error, short(&out)),
     );
 }
 

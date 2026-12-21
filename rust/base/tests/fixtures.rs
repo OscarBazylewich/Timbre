@@ -1,9 +1,13 @@
 //! base against what the Python app does today (tests/fixtures/base.json, recorded by
 //! rust/tools/record_base_fixtures.py from a copy of the app): every folder of each kind of copy under each stand-in
 //! variable, file names, one-step writes, set-aside files, JSON written and read, Python's text rules, natural order,
-//! sentences and the log.
+//! sentences, the log, what repr() escapes, and what Windows lets the app do with a read-only file.
 
+use std::collections::BTreeMap;
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::{Duration, Instant};
 
 use base::clock::{FixedClock, Moment};
 use base::files::{self, Encoding, Errors, Kind, Newline, TextOptions};
@@ -11,7 +15,7 @@ use base::log::{Log, stamped};
 use base::places::{Env, Facts, Places, read_chosen, test_channel_crc};
 use base::pyjson::{self, Style, Value};
 use base::words::{self, NaturalKey};
-use testkit::{StandIns, checks, session};
+use testkit::{StandIns, checks, other_drive, session};
 
 fn fx() -> &'static Value {
     testkit::fixture(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("base.json"))
@@ -709,5 +713,269 @@ fn the_log_as_python_writes_it() {
         "log: a log over 1,000,000 bytes at start becomes app.log.old; lines end in CRLF, as the Python app wrote them",
         wrong.is_empty(),
         &wrong,
+    );
+}
+
+// ---------------------------------------------------------------- what repr() escapes
+
+#[test]
+fn python_s_printable_characters_code_point_by_code_point() {
+    let mut c = checks();
+    let runs: Vec<(u32, u32)> = list(part("printable").get("not_printable").expect("ranges"))
+        .iter()
+        .map(|r| (list(r)[0].as_i64().unwrap_or(0) as u32, list(r)[1].as_i64().unwrap_or(0) as u32))
+        .collect();
+    let mut wrong = Vec::new();
+    let mut at = 0;
+    for cp in 0..=0x10FFFFu32 {
+        while at < runs.len() && runs[at].1 < cp {
+            at += 1;
+        }
+        let python_prints = !(at < runs.len() && runs[at].0 <= cp);
+        if let Some(ch) = char::from_u32(cp)
+            && words::is_printable(ch) != python_prints
+        {
+            wrong.push(format!("U+{cp:04X}"));
+        }
+    }
+    c.check(
+        "words: repr() writes a character as it is exactly when Python 3.14 does (str.isprintable), code point by code \
+         point",
+        wrong.is_empty() && runs.len() > 700,
+        &wrong,
+    );
+}
+
+// ---------------------------------------------------------------- read-only files
+
+/// A file of a step's own folder, read-only or not.
+fn file_in(folder: &Path, name: &str, text: &str, read_only: bool) -> PathBuf {
+    let p = folder.join(name);
+    files::write_atomic(&p, text.as_bytes()).expect("a file");
+    if read_only {
+        files::set_read_only(&p, true).expect("its mark");
+    }
+    p
+}
+
+/// What a step left in its folder: {name: (text, read-only)}.
+fn left_in(folder: &Path) -> BTreeMap<String, (String, bool)> {
+    std::fs::read_dir(folder)
+        .expect("the folder")
+        .flatten()
+        .map(|e| {
+            let p = e.path();
+            let ro = std::fs::metadata(&p).is_ok_and(|m| m.permissions().readonly());
+            (e.file_name().to_string_lossy().into_owned(), (files::read(&p).unwrap_or_default(), ro))
+        })
+        .collect()
+}
+
+fn recorded_files(step: &Value) -> BTreeMap<String, (String, bool)> {
+    step.get("files")
+        .and_then(Value::as_dict)
+        .expect("files")
+        .iter()
+        .map(|(n, f)| {
+            let ro = f.get("read_only") == Some(&Value::Bool(true));
+            (n.clone(), (text(f.get("text").expect("text")).to_owned(), ro))
+        })
+        .collect()
+}
+
+/// A saver's temporary name "<file>.<process>-<thread>.tmp" written "<file>.{tmp}.tmp", as recorded.
+fn tmp_names(words: &str) -> String {
+    let mut out = String::new();
+    let mut rest = words;
+    while let Some(at) = rest.find(".tmp") {
+        let head = &rest[..at];
+        let numbers = head.trim_end_matches(|c: char| c.is_ascii_digit() || c == '-');
+        match numbers.strip_suffix('.') {
+            Some(file) if numbers.len() < head.len() => out.push_str(&format!("{file}.{{tmp}}.tmp")),
+            _ => out.push_str(&rest[..at + 4]),
+        }
+        rest = &rest[at + 4..];
+    }
+    out + rest
+}
+
+/// An error's words with the folder (as a repr shows it inside a file's name) written {folder}, as recorded.
+fn worded(e: &std::io::Error, folder: &Path) -> String {
+    let shown = words::repr(&folder.to_string_lossy());
+    tmp_names(&e.to_string().replace(&shown[1..shown.len() - 1], "{folder}"))
+}
+
+/// A save's recorded words as the new app says them: naming the file itself, where 1.7.17 named its temporary file
+/// ("… '<file>.{tmp}.tmp' -> '<file>'"), a difference from 1.7.17 the owner hears about at X3 (migration README).
+fn naming_the_file_itself(words: &str) -> String {
+    match (words.split_once(": "), words.split_once(".{tmp}.tmp' -> ")) {
+        (Some((said, _)), Some((_, file))) => format!("{said}: {file}"),
+        _ => words.to_owned(),
+    }
+}
+
+/// A second name (a hard link) for a file, made by Windows' own mklink, inside the test's session folder only: the
+/// rules crate keeps Rust's own call to base's writer.
+fn hard_link(file: &Path, link: &Path) {
+    let root = &session().root;
+    assert!(files::inside(file, root) && files::inside(link, root), "a hard link only inside the session's folder");
+    let made = Command::new("cmd")
+        .args(["/d", "/c", "mklink", "/H"])
+        .arg(link)
+        .arg(file)
+        .creation_flags(0x0800_0000) // (CREATE_NO_WINDOW)
+        .output()
+        .is_ok_and(|o| o.status.success());
+    assert!(made, "a hard link {}", link.display());
+}
+
+/// A rename of a read-only file onto itself (`to` "Bass.txt", "same.txt" or "link.txt"), by `rename`.
+fn same_file(folder: &Path, to: &str, rename: fn(&Path, &Path) -> std::io::Result<()>) -> std::io::Result<()> {
+    let (from, to) = match to {
+        "Bass.txt" => (file_in(folder, "bass.txt", "old", true), folder.join(to)),
+        "same.txt" => (file_in(folder, to, "old", true), folder.join(to)),
+        _ => {
+            let ro = file_in(folder, "a.txt", "old", true);
+            hard_link(&ro, &folder.join(to));
+            (ro, folder.join(to))
+        }
+    };
+    rename(&from, &to)
+}
+
+/// One recorded step, run by base in its own folder: what it gave, and how long it took.
+fn read_only_step(name: &str, folder: &Path) -> (std::io::Result<()>, Duration) {
+    let started = Instant::now();
+    let p = |n: &str| folder.join(n);
+    // (base has one rename, os.replace's: the switcher's os.rename is it when only capitals change)
+    let done = match name {
+        "os.replace of a read-only file to its name in other capitals"
+        | "os.rename of a read-only file to its name in other capitals" => {
+            same_file(folder, "Bass.txt", files::replace)
+        }
+        "os.replace of a read-only file onto itself" => same_file(folder, "same.txt", files::replace),
+        "os.replace of a read-only file onto its own hard link" => same_file(folder, "link.txt", files::replace),
+        "move_file of a read-only file to its name in other capitals" => {
+            same_file(folder, "Bass.txt", files::move_file)
+        }
+        "move_file of a read-only file onto itself" => same_file(folder, "same.txt", files::move_file),
+        "move_file of a read-only file onto its own hard link" => same_file(folder, "link.txt", files::move_file),
+        "os.remove of a read-only file" => files::remove_file(&file_in(folder, "RO L.txt", "old", true)),
+        "os.remove of a read-only file whose name has a ' and characters that don't print" => {
+            files::remove_file(&file_in(folder, "it's \u{a0}\u{200b}\u{3000} RO.txt", "old", true))
+        }
+        "os.replace onto a read-only file" => {
+            files::replace(&file_in(folder, "new.txt", "new", false), &file_in(folder, "RO.txt", "old", true))
+        }
+        "write_atomic onto a read-only file" => files::write_atomic(&file_in(folder, "RO.txt", "old", true), b"new"),
+        "copy_atomic onto a read-only file, no retries" => {
+            files::copy_atomic(&file_in(folder, "new.txt", "new", false), &file_in(folder, "RO.txt", "old", true), 0)
+        }
+        "move_file onto a read-only file" => {
+            files::move_file(&file_in(folder, "new.txt", "new", false), &file_in(folder, "RO.txt", "old", true))
+        }
+        "os.replace of a read-only file" => files::replace(&file_in(folder, "RO.txt", "old", true), &p("moved.txt")),
+        "os.replace of a read-only file onto another file" => {
+            files::replace(&file_in(folder, "RO.txt", "ro", true), &file_in(folder, "w.txt", "w", false))
+        }
+        "copy_atomic of a read-only file" => {
+            files::copy_atomic(&file_in(folder, "RO.txt", "ro", true), &p("copy.txt"), files::RETRIES)
+        }
+        "set_aside of a read-only file" => {
+            let done = files::set_aside(&file_in(folder, "RO.json", "{ cut", true)).map(drop);
+            files::take_set_aside_files_under(folder);
+            done
+        }
+        "move_file of a read-only file to another drive" => {
+            let ro = file_in(folder, "RO L.txt", "old", true);
+            other_drive(folder, || files::move_file(&ro, &p("moved L.txt")))
+        }
+        other => panic!("a step {other}"),
+    };
+    (done, started.elapsed())
+}
+
+#[test]
+fn read_only_files_as_windows_refused_python() {
+    let mut c = checks();
+    // (Rust's own remove takes a file's read-only mark off and removes it, where Windows refused 1.7.17's Python. Each
+    // step in a folder of its own, all at once: two of them give up only after their tries, about a second)
+    let steps = list(part("read_only").get("steps").expect("steps"));
+    let s = session();
+    let folders: Vec<PathBuf> = (0..steps.len()).map(|i| s.folder(&format!("read-only {i}"))).collect();
+    let ran: Vec<(std::io::Result<()>, Duration)> = std::thread::scope(|threads| {
+        let running: Vec<_> = steps
+            .iter()
+            .zip(&folders)
+            .map(|(step, folder)| threads.spawn(move || read_only_step(text(step.get("name").expect("name")), folder)))
+            .collect();
+        running.into_iter().map(|r| r.join().expect("a step")).collect()
+    });
+    // (the steps of each check: (how many, what went wrong))
+    let (mut others, mut saves, mut itself) = ((0, Vec::new()), (0, Vec::new()), (0, Vec::new()));
+    let mut across = None;
+    for ((step, folder), (done, took)) in steps.iter().zip(&folders).zip(&ran) {
+        let name = text(step.get("name").expect("name"));
+        let ours = done.as_ref().err().map(|e| (e.kind(), worded(e, folder)));
+        let left = left_in(folder);
+        if name == "move_file of a read-only file to another drive" {
+            across = Some((step, ours, left));
+            continue;
+        }
+        let recorded = step.get("error").and_then(Value::as_dict);
+        let recorded_words = recorded.and_then(|r| r.get("words")).and_then(Value::as_str).unwrap_or_default();
+        let same_error = match (&ours, recorded) {
+            (None, None) => true,
+            (Some((kind, words)), Some(r)) => {
+                *kind == std::io::ErrorKind::PermissionDenied
+                    && r.get("winerror").and_then(Value::as_i64) == Some(5)
+                    && naming_the_file_itself(recorded_words) == *words
+            }
+            _ => false,
+        };
+        // (a save onto a read-only file gives up after its 40 tries, 25 ms apart, as 1.7.17's did)
+        let tries_ok = !name.starts_with("write_atomic") || *took >= Duration::from_millis(1000);
+        let (count, wrong) = if ["other capitals", "onto itself", "own hard link"].iter().any(|k| name.contains(k)) {
+            &mut itself
+        } else if recorded_words.contains(".{tmp}.tmp") {
+            &mut saves
+        } else {
+            &mut others
+        };
+        *count += 1;
+        if !same_error || left != recorded_files(step) || !tries_ok {
+            wrong.push(format!("{name}: {ours:?} {left:?} in {took:?}"));
+        }
+    }
+    c.check(
+        "files: a read-only file is never removed or replaced (os.remove and os.replace onto it refused with Python's \
+         words); the file itself is renamed, copied with its mark and set aside, as recorded",
+        others.1.is_empty() && others.0 == 7,
+        &others.1,
+    );
+    c.check(
+        "files: a save, a copy and a move onto a read-only file are refused (a save after its tries) and leave it as it \
+         was, as recorded; Python's words name the file itself, not its temporary file (a difference from 1.7.17 the \
+         owner hears about)",
+        saves.1.is_empty() && saves.0 == 3,
+        &saves.1,
+    );
+    c.check(
+        "files: a read-only file renamed or moved to its own name in other capitals, onto itself or onto its own hard \
+         link is renamed, as Windows let Python do it (os.replace, os.rename, move_file), as recorded",
+        itself.1.is_empty() && itself.0 == 7,
+        &itself.1,
+    );
+    let removed_words = steps[0].get("error").and_then(|e| e.get("words")).and_then(Value::as_str);
+    c.check(
+        "files: a move to another drive of a read-only file fails as a whole with its refusal, and leaves no copy \
+         (1.7.17 left the copy, read-only as its source, which Windows then refused to remove)",
+        across.as_ref().is_some_and(|(step, ours, left)| {
+            ours.as_ref().is_some_and(|(_, words)| Some(words.as_str()) == removed_words)
+                && left.len() == 1
+                && left.get("RO L.txt") == Some(&("old".to_owned(), true))
+                && recorded_files(step).len() == 2
+        }),
+        &across.map(|(_, ours, left)| (ours, left)),
     );
 }

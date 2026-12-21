@@ -16,15 +16,21 @@ settings, Equalizer APO or registry) and calls the app's own functions:
   final sigma, and os.path.normcase, which asks Windows for its lower case);
 - search_combo.natural_key, the switcher's device order, the joining of sentences and names;
 - start's log (the time stamp of each line, the change to app.log.old);
-- the tests' stand-in Equalizer APO files (tests\\helpers\\apo.py), for the Rust test kit's.
+- the tests' stand-in Equalizer APO files (tests\\helpers\\apo.py), for the Rust test kit's;
+- the characters repr() escapes (str.isprintable), and what Windows lets Python do with a read-only file
+  (os.remove, os.replace and textfile's savers onto one refused, with their words; the file itself renamed, also
+  to its own name in other capitals, onto itself and onto its own hard link, and copied).
 The copy goes to the Recycle Bin at the end.
 """
+import functools
 import io
 import json
 import math
 import os
 import random
+import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -77,6 +83,8 @@ def record(app):
         "words": record_words(),
         "log": record_log(paths, os.path.join(work, "log")),
         "apo_stand_in": record_apo_stand_in(app),
+        "printable": record_printable(),
+        "read_only": record_read_only(textfile, os.path.join(work, "read-only")),
     }
 
 
@@ -693,6 +701,100 @@ def record_log(paths, folder):
     finally:
         start.time.strftime = real_strftime
     return {"stamped": stamped, "files": files}
+
+
+# ---------------------------------------------------------------- what repr() escapes
+def record_printable():
+    """The characters str.isprintable() says aren't printable: repr() writes them as escapes."""
+    return {"version": unicodedata.unidata_version, "not_printable": ranges(lambda c: not c.isprintable())}
+
+
+# ---------------------------------------------------------------- read-only files
+def record_read_only(textfile, folder):
+    """What Windows lets 1.7.17 do with a read-only file: os.remove and os.replace onto it refused, textfile's savers
+    onto it giving up after their tries, the file itself renamed (to its own name in other capitals, onto itself and
+    onto its own hard link too) and copied with its mark. Each step on files of its own, then every file in the folder
+    (its text and mark); an error's words with the folder as {folder} and a saver's temporary name as
+    <file>.{tmp}.tmp."""
+    os.makedirs(folder)
+    shown = repr(folder)[1:-1]  # (the folder as it shows inside a repr of one of its files)
+    steps = []
+
+    def made(name, text="old", read_only=False):
+        p = os.path.join(folder, name)
+        with open(p, "w", encoding="utf-8", newline="") as fh:
+            fh.write(text)
+        if read_only:
+            os.chmod(p, stat.S_IREAD)
+        return p
+
+    def step(name, fn):
+        try:
+            fn()
+            error = None
+        except OSError as e:
+            words = re.sub(r"\.\d+-\d+\.tmp", ".{tmp}.tmp", str(e).replace(shown, "{folder}"))
+            error = {"type": type(e).__name__, "winerror": e.winerror, "words": words}
+        found = {}
+        for n in sorted(os.listdir(folder)):
+            p = os.path.join(folder, n)
+            with open(p, encoding="utf-8") as fh:
+                found[n] = {"text": fh.read(), "read_only": not os.access(p, os.W_OK)}
+            os.chmod(p, stat.S_IWRITE | stat.S_IREAD)  # (the next step starts from an empty folder)
+            os.remove(p)
+        steps.append({"name": name, "error": error, "files": found})
+
+    ro = made("RO L.txt", read_only=True)
+    step("os.remove of a read-only file", lambda: os.remove(ro))
+    odd = made("it's \u00a0\u200b\u3000 RO.txt", read_only=True)
+    step("os.remove of a read-only file whose name has a ' and characters that don't print", lambda: os.remove(odd))
+    src, dst = made("new.txt", "new"), made("RO.txt", read_only=True)
+    step("os.replace onto a read-only file", lambda: os.replace(src, dst))
+    dst = made("RO.txt", read_only=True)
+    step("write_atomic onto a read-only file", lambda: textfile.write_atomic(dst, "new"))
+    src, dst = made("new.txt", "new"), made("RO.txt", read_only=True)
+    step("copy_atomic onto a read-only file, no retries", lambda: textfile.copy_atomic(src, dst, retries=0))
+    src, dst = made("new.txt", "new"), made("RO.txt", read_only=True)
+    step("move_file onto a read-only file", lambda: textfile.move_file(src, dst))
+    ro = made("RO.txt", read_only=True)
+    step("os.replace of a read-only file", lambda: os.replace(ro, os.path.join(folder, "moved.txt")))
+    ro, other = made("RO.txt", "ro", read_only=True), made("w.txt", "w")
+    step("os.replace of a read-only file onto another file", lambda: os.replace(ro, other))
+    ro = made("RO.txt", "ro", read_only=True)
+    step("copy_atomic of a read-only file", lambda: textfile.copy_atomic(ro, os.path.join(folder, "copy.txt")))
+    ro = made("RO.json", "{ cut", read_only=True)
+    step("set_aside of a read-only file", lambda: textfile.set_aside(ro))
+    textfile.take_set_aside()
+    # (a move to another drive: the rename refused as one across drives, so the file is copied, then its source
+    # removed. Windows refuses to remove the read-only source, and then the copy, read-only as its source: 1.7.17
+    # left the file twice)
+    ro = made("RO L.txt", read_only=True)
+    moved = os.path.join(folder, "moved L.txt")
+    real_replace = os.replace
+
+    def across_drives(a, b, *args, **kw):
+        if (a, b) == (ro, moved):
+            raise OSError(18, "The system cannot move the file to a different disk drive", a, None, b)
+        return real_replace(a, b, *args, **kw)
+    os.replace = across_drives
+    try:
+        step("move_file of a read-only file to another drive", lambda: textfile.move_file(ro, moved))
+    finally:
+        os.replace = real_replace
+    # (a rename whose target is the file itself, under its name in other capitals, its own name or a hard link of it:
+    # Windows lets it through, read-only or not; the switcher renames so when only capitals change, with os.rename)
+    for how, rename in (("os.replace", os.replace), ("os.rename", os.rename), ("move_file", textfile.move_file)):
+        ro = made("bass.txt", read_only=True)
+        step(f"{how} of a read-only file to its name in other capitals",
+             functools.partial(rename, ro, os.path.join(folder, "Bass.txt")))
+        if how == "os.rename":
+            continue
+        ro = made("same.txt", read_only=True)
+        step(f"{how} of a read-only file onto itself", functools.partial(rename, ro, ro))
+        ro, link = made("a.txt", read_only=True), os.path.join(folder, "link.txt")
+        os.link(ro, link)
+        step(f"{how} of a read-only file onto its own hard link", functools.partial(rename, ro, link))
+    return {"steps": steps}
 
 
 if __name__ == "__main__":

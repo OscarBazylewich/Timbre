@@ -21,7 +21,10 @@ settings, Equalizer APO or registry) and calls the app's own functions, each fil
 - eq.bring_over: AutoEQ Local's folder brought over into a copy's folders (what is copied, in which order, what is
   kept), its sources.json merged, and the second time (nothing);
 - Python's own rules the name patterns rely on: the classes \\s and \\w of its regular expressions over every
-  character, and the characters past ASCII each letter matches under re.IGNORECASE.
+  character, and the characters past ASCII each letter matches under re.IGNORECASE;
+- texts with characters that don't print, inside lists and objects (str() escapes them as repr() does): the
+  filters' words for such a type, History's and the EQs to compare's sequences with history.json and listen.json;
+- a read-only file: Delete refused after its second of tries (the words), Move allowed.
 Every input reaches Python as the Rust test reads it (through JSON text: 20 and 20.0, NaN and large integers kept);
 results are kept as JSON text, errors as their type and the words the app says. A text or file over 4,000 characters
 is kept as its sha1 and size. The copy goes to the Recycle Bin at the end.
@@ -31,6 +34,7 @@ import json
 import os
 import random
 import re
+import stat
 import string
 import sys
 
@@ -712,6 +716,83 @@ def record_python():
                         for x in string.ascii_lowercase}}
 
 
+# ---------------------------------------------------------------- texts with characters that don't print
+# (str() of a list or an object escapes them as repr() does: a filter type's words, History's measurement files and
+# words, an EQ's name, key and note, when a hand edit made them lists or objects)
+ODD = ["\x85", "\xa0", "\xad", "\u200b", "\u2028", "\u3000", "\ufeff", "\ue000", "\u0378", "\U000e0001", "\U0010ffff",
+       "it's", 'say "x"', "it's \"x\"", "\\", "\x7f\t"]
+
+
+def odd_sequences():
+    add = lambda entry, at: {"op": "add", "entry": text(entry), "at": at}
+    put = lambda device, eqs, at: {"op": "put", "device": device, "eqs": text(eqs), "at": at}
+    entry = {**ENTRY, "key": "odd", "meas_files": [[t] for t in ODD] + [{t: t} for t in ODD[:6]] + ODD,
+             "device": ODD[:4], "label": {t: 1 for t in ODD[4:9]}, "target": ODD[9:]}
+    eqs = [{"name": [t], "key": [t], "note": {t: t}, "filters": ONE} for t in ODD[:12]]
+    history_steps = [add(entry, 1), add({**entry, "key": "odd 2", "mode": [ODD]}, 2), {"op": "entries", "at": 3}]
+    listening_steps = [put("IEM \u3000odd\u00a0", eqs, 1), put("IEM", eqs[:3] + [{"name": ODD, "filters": ONE}], 2),
+                       {"op": "get", "device": "IEM", "at": 2 + 86401}]
+    return [("odd characters", history_steps)], [("odd characters", listening_steps)]
+
+
+def record_odd_characters(exports, history, listening, textfile, work):
+    """The filters' words for a type that is a list or an object of such texts, and History's and the EQs to
+    compare's sequences with such texts, history.json and listen.json after each step (as record_history and
+    record_listening keep theirs)."""
+    filters = [[dict(GOOD, type=[t])] for t in ODD] + [[dict(GOOD, type={t: t})] for t in ODD[:4]] + [
+        [dict(GOOD, type=ODD)]]
+    history_seqs, listening_seqs = odd_sequences()
+    out = {"filters": [[text(c), outcome(exports.clean_filters, same(c))] for c in filters]}
+    for part, seqs, run, attr in (("history", history_seqs, run_history_step, history),
+                                  ("listening", listening_seqs, run_listening_step, listening)):
+        done_seqs = []
+        for name, steps in seqs:
+            folder = os.path.join(work, "odd " + part, name)
+            os.makedirs(folder)
+            attr.PATH = os.path.join(folder, part.replace("listening", "listen") + ".json")
+            done = []
+            textfile.take_set_aside()
+            for step in steps:
+                got = run(attr, step, []) if part == "history" else run(attr, step)
+                done.append({**step, "result": got, "file": file_blob(attr.PATH), "files": sorted(os.listdir(folder)),
+                             "said": textfile.take_set_aside()})
+            done_seqs.append({"name": name, "steps": done})
+        out[part] = done_seqs
+    return out
+
+
+# ---------------------------------------------------------------- read-only files (Delete, Move)
+def record_read_only(inputs, work):
+    """Delete of a read-only file (inputs.remove_file): Windows refuses it, _in_use_retry tries for a second, then the
+    error's words; Move of a read-only file: allowed, its mark kept. After each step the files that changed and the
+    read-only ones; the words with the folder pair's folder as {top}."""
+    top = os.path.join(work, "read only")
+    os.makedirs(top)
+    inputs.TARGET_DIR, inputs.MEAS_DIR = os.path.join(top, "Targets"), os.path.join(top, "Measurements")
+    shown = repr(top)[1:-1]  # (the folder as it shows inside a repr of one of its files)
+    steps = [{"op": "add", "kind": "measurement", "files": [["RO L.txt", CURVE]]},
+             {"op": "mark", "kind": "measurement", "name": "RO L.txt"},
+             {"op": "remove", "kind": "measurement", "name": "RO L.txt"},
+             {"op": "move", "kind": "measurement", "name": "RO L.txt"}]
+    done, before = [], snapshot(top)
+    for step in steps:
+        if step["op"] == "mark":
+            os.chmod(os.path.join(inputs.folder(step["kind"]), step["name"]), stat.S_IREAD)
+            got = {"ok": {"text": "null"}}
+        else:
+            got = run_inputs_step(inputs, step, top)
+        if "words" in got:
+            got["words"] = got["words"].replace(shown, "{top}")
+        after = snapshot(top)
+        marked = sorted(p for p, raw in after.items() if raw is not None and not os.access(os.path.join(top, p), os.W_OK))
+        done.append({**step, "result": got, "changes": changes(before, after), "read_only": marked})
+        before = after
+    for d, _, names in os.walk(top):  # (the marks taken off: the copy goes to the Recycle Bin whole)
+        for n in names:
+            os.chmod(os.path.join(d, n), stat.S_IWRITE | stat.S_IREAD)
+    return {"steps": done}
+
+
 def main():
     if sys.argv[1:]:
         raise SystemExit(__doc__)
@@ -731,6 +812,8 @@ def main():
             "sources": record_sources(rigs, work),
             "bring_over": record_bring_over(bring_over, work),
             "python": record_python(),
+            "odd_characters": record_odd_characters(exports, history, listening, textfile, work),
+            "read_only": record_read_only(inputs, work),
         })
 
 

@@ -5,7 +5,8 @@
 //! - order: max and min of two keep the first of equals, so `max(20.0, 20)` is the float 20.0; sorted(set(...));
 //! - round() halving to the even number, round(x, 6), int(floor(x + 0.5));
 //! - float() of a text (digits of any script, spaces of any kind around it, "1_000", "inf", "nan");
-//! - str(), and format(x, "g"), which the app's words use for every number they show.
+//! - str() and repr() (a text's characters that don't print written as Python escapes them), and format(x, "g"),
+//!   which the app's words use for every number they show.
 
 use std::cmp::Ordering;
 
@@ -375,37 +376,15 @@ pub fn float_str(x: f64) -> String {
     }
 }
 
-/// Python's repr of a text, with its quotes (control characters escaped; other characters as they are).
-fn repr_str(s: &str) -> String {
-    let quote = if s.contains('\'') && !s.contains('"') { '"' } else { '\'' };
-    let mut out = String::from(quote);
-    for c in s.chars() {
-        match c {
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if c == quote => {
-                out.push('\\');
-                out.push(c);
-            }
-            c if (c as u32) < 0x20 || c as u32 == 0x7F => out.push_str(&format!("\\x{:02x}", c as u32)),
-            c => out.push(c),
-        }
-    }
-    out.push(quote);
-    out
-}
-
-/// Python's repr of a value.
+/// Python's repr of a value (a text in its quotes, what doesn't print escaped: base::words::repr).
 pub fn repr(v: &Value) -> String {
     match v {
-        Value::Str(s) => repr_str(s),
+        Value::Str(s) => words::repr(s),
         other => str_of(other),
     }
 }
 
-/// Python's str() of a value.
+/// Python's str() of a value: a text as it is, a list or an object with its items' reprs.
 pub fn str_of(v: &Value) -> String {
     match v {
         Value::Null => "None".to_owned(),
@@ -416,7 +395,7 @@ pub fn str_of(v: &Value) -> String {
         Value::Str(s) => s.clone(),
         Value::List(items) => format!("[{}]", items.iter().map(repr).collect::<Vec<_>>().join(", ")),
         Value::Dict(d) => {
-            let items: Vec<String> = d.iter().map(|(k, x)| format!("{}: {}", repr_str(k), repr(x))).collect();
+            let items: Vec<String> = d.iter().map(|(k, x)| format!("{}: {}", words::repr(k), repr(x))).collect();
             format!("{{{}}}", items.join(", "))
         }
     }

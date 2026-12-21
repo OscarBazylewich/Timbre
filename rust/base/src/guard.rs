@@ -8,7 +8,8 @@
 //! starts "test guard:", and a record of it is kept, so the test that tried still fails at its end even when the code
 //! it ran swallowed the error. In a test binary the test kit also decides, through the `Stops` it installs, when a
 //! refusal can't wait for a test's end (no test's checks are open to say it): the write then stops its thread too (a
-//! panic), so its test fails there and then.
+//! panic), so its test fails there and then. Other parts refuse their own attempts the same way through `refuse`
+//! (net's connections to hosts outside this PC; winsys's channel and registry writes).
 //!
 //! Folders are compared spelled the long way (Windows' TEMP is often written short, C:\Users\LONGNA~1\...) and in any
 //! case, as Windows compares them; a file that doesn't exist yet counts by the folder it would go in.
@@ -28,9 +29,9 @@ static BLOCKED: Mutex<Vec<Blocked>> = Mutex::new(Vec::new());
 static REFUSALS: AtomicU64 = AtomicU64::new(0);
 static STOPS: Mutex<Option<Stops>> = Mutex::new(None);
 
-/// A write the guard refused: the test that tried (its thread's name: cargo's test runner names each test's thread
-/// after the test; a thread the test started has another name, or NO_TEST), what was refused, and its number
-/// (refusals are numbered from 1 in the order they happen: see `refusals`).
+/// A write (or another attempt) the guard refused: the test that tried (its thread's name: cargo's test runner names
+/// each test's thread after the test; a thread the test started has another name, or NO_TEST), what was refused, and
+/// its number (refusals are numbered from 1 in the order they happen: see `refusals`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Blocked {
     pub test: String,
@@ -191,13 +192,22 @@ pub(crate) fn check(path: &Path, what: &str) -> io::Result<()> {
     if allowed(&long_form(path)) {
         return Ok(());
     }
-    let why = format!("a write outside the test folders ({what}: {})", path.display());
-    let blocked = record(&why);
+    Err(refuse(&format!("a write outside the test folders ({what}: {})", path.display())))
+}
+
+/// An attempt the guard refuses, recorded as a refused write is: kept with the test that tried, so that test fails
+/// at its end even when the code it ran swallowed the error; and when the test kit says no test's checks are open
+/// to say it, the thread that tried stops there and then. For what the guard keeps from tests besides files, each
+/// refused by the one part that does it: net's connection to a host outside this PC, winsys's single-instance
+/// channel or registry write. `why` says what was tried, in plain words ("a connection to a host outside this PC
+/// (example.com)"). Returns the error to give back ("test guard: <why>"). Called only while the guard is on (is_on).
+pub fn refuse(why: &str) -> io::Error {
+    let blocked = record(why);
     let stops = *STOPS.lock().unwrap_or_else(|e| e.into_inner());
     if stops.is_some_and(|stops| stops(&blocked)) {
         panic!("test guard: {why} (no test's checks are open to say it at their end, so it stops here)");
     }
-    Err(io::Error::new(io::ErrorKind::PermissionDenied, format!("test guard: {why}")))
+    io::Error::new(io::ErrorKind::PermissionDenied, format!("test guard: {why}"))
 }
 
 /// How many refusals there have been so far (the number of the last one).
