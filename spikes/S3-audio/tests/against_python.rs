@@ -22,6 +22,11 @@ use common::*;
 use s3_audio::files::{self, Frames, OpusEngine, OpusRate, OpusWay, Sound};
 use serde_json::Value;
 
+/// At most 256 MB for these checks: a damaged file that asks for more fails its check here instead of taking this
+/// PC's memory.
+#[global_allocator]
+static MEMORY: capped::Capped = capped::Capped;
+
 /// 1.7.17's subtypes whose samples a reader can give exactly.
 const LOSSLESS: [&str; 9] = ["PCM_16", "PCM_24", "PCM_32", "FLOAT", "DOUBLE", "PCM_U8", "PCM_S8", "ULAW", "ALAW"];
 const ADPCM: [&str; 2] = ["IMA_ADPCM", "MS_ADPCM"];
@@ -221,7 +226,7 @@ fn resampled_files_are_within_0_1_db_in_level_and_alike_in_spectrum() {
         checked += 1;
     }
     println!("worst: level {level:.4} dB, block {blocks:.4} dB, band {low:.4} dB, top {:.3} to {:.3} dB", top.0, top.1);
-    assert_eq!(checked, 55);
+    assert_eq!(checked, 57);
 }
 
 #[test]
@@ -266,15 +271,9 @@ fn files_1_7_17_couldnt_read_and_the_kinds_this_reading_leaves_out() {
     let whole = info("cut-flac-22050-1.flac")["frames"].as_u64().unwrap() as usize;
     assert!(sound.frames.len() > whole / 4 && sound.frames.len() < whole, "{} of {whole} frames", sound.frames.len());
     // kinds 1.7.17 read that this reading leaves out (DECISION.md): GSM 6.10 in a WAV; Ogg Vorbis of more than 2
-    // channels, which symphonia 0.6.1 decodes wrongly; and Sun's AU, Sony's W64 and RF64, which 1.7.17's file dialog
-    // didn't list (its "All files" only)
-    for name in [
-        "wav-gsm610-8000-1.wav",
-        "ogg-vorbis-48000-6.ogg",
-        "au-pcm16-8000-1.au",
-        "w64-pcm16-8000-1.w64",
-        "rf64-pcm16-8000-1.rf64",
-    ] {
+    // channels, which symphonia 0.6.1 decodes wrongly; and Sun's AU and Sony's W64, whose names (.au, .w64) 1.7.17's
+    // file dialog listed under "All files" only
+    for name in ["wav-gsm610-8000-1.wav", "ogg-vorbis-48000-6.ogg", "au-pcm16-8000-1.au", "w64-pcm16-8000-1.w64"] {
         assert!(python(name, 48000).get("error").is_none(), "1.7.17 read {name}");
         assert!(reading(name, 48000).is_err(), "{name} is left out here");
     }
@@ -387,6 +386,35 @@ fn wav_lengths_libsndfile_mends_are_read_as_1_7_17_reads_them() {
 }
 
 #[test]
+fn rf64_and_bw64_files_named_wav_are_read_as_wav_files() {
+    // (RF64 is EBU's WAV for files past 4 GB: libsndfile writes its RIFF and data lengths as 0xFFFFFFFF and the real
+    // ones in a ds64 chunk. Named .wav, its usual name, it is in the file dialog's "Audio" list, and 1.7.17 played it;
+    // symphonia has no reader for it. BW64 is the ITU's, with another first tag; 1.7.17 refused it ("Format not
+    // recognised"), measured in a scratch run. The test file holds the CAF file's samples, as 1.7.17 read them too)
+    let rf64 = std::fs::read(file("rf64-pcm16-8000-1.rf64")).unwrap();
+    assert_eq!((&rf64[..4], &rf64[12..16], &rf64[96..104]), (&b"RF64"[..], &b"ds64"[..], &b"data\xff\xff\xff\xff"[..]));
+    let caf = files::decode(&file("caf-pcm16-8000-1.caf")).unwrap();
+    assert_eq!(caf.frames.len(), 2000);
+    // (with a LIST chunk after the sound, which ds64's RIFF length counts: read as sound it would be 11 frames more)
+    let list = b"LIST\x0e\0\0\0INFOINAM\x02\0\0\0x\0";
+    let mut tail = [rf64.as_slice(), list].concat();
+    let riff = u64::from_le_bytes(tail[20..28].try_into().unwrap()) + list.len() as u64;
+    tail[20..28].copy_from_slice(&riff.to_le_bytes());
+    let bw64 = |b: &[u8]| [b"BW64".as_slice(), &b[4..]].concat();
+    for (what, bytes) in [
+        ("RF64", rf64.clone()),
+        ("RF64 with a chunk after the sound", tail.clone()),
+        ("BW64", bw64(&rf64)),
+        ("BW64 with a chunk after the sound", bw64(&tail)),
+    ] {
+        let sound = files::decode_bytes(bytes, Some("wav"), files::OPUS_WAY).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert!(sound.rate == 8000 && sound.frames == caf.frames, "{what}: {} frames", sound.frames.len());
+    }
+    // the file by its path too (a refused file is read whole only when it starts as a WAV, RF64 or BW64 file)
+    assert!(files::decode(&file("rf64-pcm16-8000-1.rf64")).unwrap().frames == caf.frames, "by its path");
+}
+
+#[test]
 fn an_empty_file_gives_no_sound() {
     for rate in card_rates() {
         let (frames, _) = reading("empty-44100-2.wav", rate).as_ref().unwrap();
@@ -446,4 +474,15 @@ fn damaged_files_never_stop_the_reading() {
         }
     }
     assert!(tries > 1000, "{tries}");
+    // a CAF file with the top byte of its frames a packet (file byte 40) damaged, 0xFF stating 4,278,190,081 frames:
+    // symphonia's decoder asked for 8.6 GB in one go, and the failed allocation ended the program. 1.7.17 played it
+    // (libsndfile reads PCM by its samples' size; measured in a scratch run); here it is refused, as a reading error
+    let caf = std::fs::read(file("caf-pcm16-8000-1.caf")).unwrap();
+    assert_eq!(&caf[36..44], &[0, 0, 0, 2, 0, 0, 0, 1], "2 bytes and 1 frame a packet, in this file");
+    for top in [0xFF, 0x80, 0x7F, 0x5A] {
+        let mut damaged = caf.clone();
+        damaged[40] = top;
+        let got = std::panic::catch_unwind(|| files::decode_bytes(damaged, Some("caf"), files::OPUS_WAY));
+        assert!(matches!(got, Ok(Err(_))), "byte 40 = {top:#04x}: {:?}", got.map(|r| r.map(|s| s.frames.len())));
+    }
 }

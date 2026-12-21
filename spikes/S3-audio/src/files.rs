@@ -7,7 +7,8 @@
 //!   symphonia 0.6), and its ID3v2 reader reads past the tag before an MP3's sound, a cover picture of megabytes too
 //!   (without that reader the probe looks for the sound in the first 1 MB only).
 //! - A WAV file whose lengths symphonia refuses and libsndfile reads (one past its parent's or the file's end, a LIST
-//!   chunk of odd length, a file libsndfile never closed) is read again with them mended: `mended_wav`.
+//!   chunk of odd length, a file libsndfile never closed) is read again with them mended: `mended_wav`. So is an RF64
+//!   or BW64 file (a WAV file whose sizes past 4 GB are in its ds64 chunk), which symphonia has no reader for.
 //! - Opus (.opus, or Opus in a .ogg): symphonia's Ogg reader hands over the packets and the Opus header; libopus, the
 //!   decoder libsndfile uses, decodes them at 48 kHz with the header's output gain. The header's pre-skip is dropped
 //!   from the start and the last page's padding from the end (symphonia marks it). opus-decoder, the pure-Rust
@@ -17,6 +18,10 @@
 //!
 //! A damaged packet is left out; a file cut short gives what could be read before the cut (1.7.17 refused a cut FLAC
 //! file and some cut Vorbis files, and played a cut MP3, WAV or Opus file up to the cut).
+//!
+//! A sound too big for the memory left is a reading failure ("not enough memory"), as Python's MemoryError was in
+//! 1.7.17: an allocation that fails ends the program, so the sound and the result at the card's rate are only ever
+//! made bigger with try_reserve and try_reserve_exact, whose failure can be told.
 
 use std::fs::File;
 use std::io::{Cursor, Read};
@@ -25,8 +30,8 @@ use std::path::Path;
 use opus_decoder::OpusDecoder;
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Resampler, WindowFunction};
-use symphonia::core::codecs::audio::AudioDecoderOptions;
-use symphonia::core::codecs::audio::well_known::{CODEC_ID_OPUS, CODEC_ID_VORBIS};
+use symphonia::core::codecs::audio::well_known::*;
+use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters, AudioDecoderOptions};
 use symphonia::core::errors::Error;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
@@ -61,6 +66,20 @@ pub const MAX_RATE: u32 = 768_000;
 /// program); sound files are made at 8,000 Hz and up, a few old ones at 4,000 to 6,000 Hz (from memory).
 pub const MIN_RATE: u32 = 1000;
 
+/// The most frames a file's packet may hold. symphonia's decoders make room for the largest packet the header states,
+/// in one allocation, before reading any sound: one damaged byte of a CAF file stated 4,278,190,081 frames, and its
+/// decoder asked for 8.6 GB, which ended the program. About twice the largest real packet: 131,063 frames, a WAV file
+/// of ADPCM in blocks of 64 KB, the most its header can state (FLAC's largest block is 65,535 frames, MP3's 1,152).
+pub const MAX_PACKET: u64 = 1 << 18;
+
+/// The reading's words for a sound that doesn't fit in the memory left (Listen shows "Couldn't read …"; these go to
+/// the log).
+pub const NOT_ENOUGH_MEMORY: &str = "not enough memory";
+
+/// The most frames a byte of a compressed file holds, for the room made before decoding (`room`): MP3's densest
+/// frames hold 24 a byte (8 kbit/s at 24 kHz); Opus at 12 kbit/s 32, music in Vorbis or FLAC far fewer.
+const COMPRESSED_FRAMES_A_BYTE: u64 = 32;
+
 /// The file's sound at `rate`, as Listen plays it.
 pub fn read(path: &Path, rate: u32) -> Result<Frames, String> {
     let sound = decode(path)?;
@@ -74,10 +93,12 @@ pub fn decode(path: &Path) -> Result<Sound, String> {
 
 /// A file's bytes, already read, decoded (`extension`: the file name's, a hint for the kind).
 pub fn decode_bytes(bytes: Vec<u8>, extension: Option<&str>, opus: OpusWay) -> Result<Sound, String> {
-    match open(Box::new(Cursor::new(&bytes[..])), extension) {
-        Ok(reader) => decode_reader(reader, opus),
-        Err(refused) => decode_mended(&bytes, extension, opus).unwrap_or(Err(refused)),
-    }
+    let size = bytes.len() as u64;
+    let refused = match open(Box::new(Cursor::new(&bytes[..])), extension) {
+        Ok(reader) => return decode_reader(reader, size, opus),
+        Err(refused) => refused,
+    };
+    decode_mended(bytes, extension, opus).unwrap_or(Err(refused))
 }
 
 /// symphonia's reader of the file's kind.
@@ -94,9 +115,11 @@ fn open<'a>(source: Box<dyn MediaSource + 'a>, extension: Option<&str>) -> Resul
 
 /// A WAV file that symphonia refused, read again with its lengths mended (`mended_wav`); None when it isn't a WAV file
 /// or is refused again (the first refusal's words stand).
-fn decode_mended(bytes: &[u8], extension: Option<&str>, opus: OpusWay) -> Option<Result<Sound, String>> {
-    let reader = open(Box::new(Cursor::new(mended_wav(bytes)?)), extension).ok()?;
-    Some(decode_reader(reader, opus))
+fn decode_mended(bytes: Vec<u8>, extension: Option<&str>, opus: OpusWay) -> Option<Result<Sound, String>> {
+    let bytes = mended_wav(bytes)?;
+    let size = bytes.len() as u64;
+    let reader = open(Box::new(Cursor::new(bytes)), extension).ok()?;
+    Some(decode_reader(reader, size, opus))
 }
 
 /// The bytes of a file that starts as a WAV file (any other file the probe refused isn't read whole).
@@ -106,69 +129,92 @@ fn wave_bytes(path: &Path) -> Option<Vec<u8>> {
     if is_wave(&head) { std::fs::read(path).ok() } else { None }
 }
 
+/// A WAV file's start: RIFF, or RF64 and BW64 (EBU's and the ITU's WAV for files past 4 GB).
 fn is_wave(bytes: &[u8]) -> bool {
-    bytes.len() >= 12 && bytes[..4] == *b"RIFF" && bytes[8..12] == *b"WAVE"
+    bytes.len() >= 12
+        && [*b"RIFF", *b"RF64", *b"BW64"].contains(&[bytes[0], bytes[1], bytes[2], bytes[3]])
+        && bytes[8..12] == *b"WAVE"
 }
 
-/// A WAV file's bytes with the lengths libsndfile reads past and symphonia refuses mended; None when they aren't a WAV
-/// file. libsndfile's rules, as symphonia then reads them:
+/// A WAV file's bytes, mended in place where libsndfile reads past what symphonia refuses; None when they aren't a
+/// WAV file. libsndfile's rules, as symphonia then reads them:
 /// - a data length past the RIFF length or the file's end: read to the file's end. The RIFF length becomes "unknown"
 ///   (0xFFFFFFFF, as a streaming writer leaves it), so nothing is bound by it;
 /// - a LIST chunk of odd length (its last entry's pad byte not counted): skipped by its length, as RIFF says. It is
 ///   renamed JUNK, a chunk symphonia skips (it reads a LIST of odd length a byte too far);
 /// - a RIFF length of 8 over a data length of 0, the lengths libsndfile writes first, so a file it never closed: read
 ///   to the file's end, the data length "unknown" too. (Other lengths of 0 give no sound, in libsndfile too.)
-fn mended_wav(bytes: &[u8]) -> Option<Vec<u8>> {
-    if !is_wave(bytes) {
+/// - an RF64 file (BW64 too, which 1.7.17's libsndfile refused: "Format not recognised"): its 32-bit lengths say
+///   0xFFFFFFFF and its ds64 chunk holds them in 64 bits. It becomes a RIFF file, its ds64 chunk JUNK, and its data
+///   length the one in ds64 when 32 bits hold it (else "unknown": read to the file's end), so a chunk after the sound
+///   isn't read as sound.
+fn mended_wav(mut bytes: Vec<u8>) -> Option<Vec<u8>> {
+    if !is_wave(&bytes) {
         return None;
     }
     let never_closed = bytes[4..8] == 8u32.to_le_bytes();
-    let mut out = bytes.to_vec();
-    out[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    let rf64 = bytes[..4] != *b"RIFF";
+    bytes[..4].copy_from_slice(b"RIFF");
+    bytes[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
+    // (ds64's data length, when it fits the data chunk's 32 bits)
+    let mut data_length = None;
     let mut at = 12usize;
-    while let Some(head) = at.checked_add(8).and_then(|end| out.get(at..end)) {
+    while let Some(head) = at.checked_add(8).and_then(|end| bytes.get(at..end)) {
         let tag = [head[0], head[1], head[2], head[3]];
         let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
         match &tag {
+            // (ds64: the RIFF length, then the data length, each 8 bytes, then the frames and a table)
+            b"ds64" if rf64 => {
+                data_length = bytes
+                    .get(at + 16..at + 24)
+                    .and_then(|b| u32::try_from(u64::from_le_bytes(b.try_into().ok()?)).ok())
+                    .filter(|&n| n != u32::MAX);
+                bytes[at..at + 4].copy_from_slice(b"JUNK");
+            }
             b"data" => {
-                if never_closed && len == 0 {
-                    out[at + 4..at + 8].copy_from_slice(&u32::MAX.to_le_bytes());
+                let mended = match data_length {
+                    Some(n) if len == u32::MAX => Some(n),
+                    _ if never_closed && len == 0 => Some(u32::MAX),
+                    _ => None,
+                };
+                if let Some(n) = mended {
+                    bytes[at + 4..at + 8].copy_from_slice(&n.to_le_bytes());
                 }
                 break;
             }
-            b"LIST" => out[at..at + 4].copy_from_slice(b"JUNK"),
+            b"LIST" => bytes[at..at + 4].copy_from_slice(b"JUNK"),
             _ => {}
         }
         // (a chunk of odd length is followed by a pad byte)
         at = at.saturating_add(8 + len as usize + (len & 1) as usize);
     }
-    Some(out)
+    Some(bytes)
 }
 
-fn decode_reader(mut reader: Box<dyn FormatReader + '_>, opus: OpusWay) -> Result<Sound, String> {
+fn decode_reader(mut reader: Box<dyn FormatReader + '_>, size: u64, opus: OpusWay) -> Result<Sound, String> {
     let track = reader.default_track(TrackType::Audio).ok_or("no sound in the file")?;
     let id = track.id;
     let length = track.num_frames;
     let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or("no sound in the file")?.clone();
     if params.codec == CODEC_ID_OPUS {
         let head = params.extra_data.as_deref().ok_or("an Opus stream without its header")?;
-        return decode_opus(reader.as_mut(), id, head, opus);
+        return decode_opus(reader.as_mut(), id, head, room(length, size, &params), opus);
     }
     // (symphonia 0.6.1 undoes Vorbis's channel coupling in the wrong order, against the Vorbis I specification's
     // 4.3.5: a file of more than 2 channels comes out with wrong front channels; mono and stereo are right)
     if params.codec == CODEC_ID_VORBIS && params.channels.as_ref().is_some_and(|c| c.count() > 2) {
         return Err("an Ogg Vorbis file of more than 2 channels".to_owned());
     }
+    if let Some(n) = params.max_frames_per_packet.filter(|&n| n > MAX_PACKET) {
+        return Err(format!("packets of {n} frames"));
+    }
     let mut decoder = symphonia::default::get_codecs()
         .make_audio_decoder(&params, &AudioDecoderOptions::default())
         .map_err(|e| e.to_string())?;
     let mut rate = params.sample_rate;
     let mut frames = Frames::new();
-    // (room for the length the file states, at most 2^26 frames (0.5 GB): a damaged header's length is given back
-    // below, and one past what memory holds isn't reserved)
-    if let Some(n) = length.and_then(|n| usize::try_from(n).ok()) {
-        let _ = frames.try_reserve_exact(n.min(1 << 26));
-    }
+    // (when the room can't be had, the sound still grows as it is read: the length may be a damaged one that fits)
+    let _ = frames.try_reserve_exact(room(length, size, &params));
     let mut planes: Vec<Vec<f32>> = Vec::new();
     while let Some(packet) = next_packet(reader.as_mut(), frames.is_empty())? {
         if packet.track_id != id {
@@ -181,8 +227,14 @@ fn decode_reader(mut reader: Box<dyn FormatReader + '_>, opus: OpusWay) -> Resul
                 buffer.copy_to_vecs_planar::<f32>(&mut planes);
                 match planes.as_slice() {
                     [] => {}
-                    [mono] => frames.extend(mono.iter().map(|&v| [clean(v); 2])),
-                    [left, right, ..] => frames.extend(left.iter().zip(right).map(|(&l, &r)| [clean(l), clean(r)])),
+                    [mono] => {
+                        grow(&mut frames, mono.len())?;
+                        frames.extend(mono.iter().map(|&v| [clean(v); 2]));
+                    }
+                    [left, right, ..] => {
+                        grow(&mut frames, left.len())?;
+                        frames.extend(left.iter().zip(right).map(|(&l, &r)| [clean(l), clean(r)]));
+                    }
                 }
             }
             Err(Error::DecodeError(_)) | Err(Error::IoError(_)) => continue,
@@ -201,6 +253,43 @@ fn decode_reader(mut reader: Box<dyn FormatReader + '_>, opus: OpusWay) -> Resul
 /// ±1,000,000 (rubato's FFT stops the program on an infinity or NaN: a damaged float WAV did).
 fn clean(v: f32) -> f32 {
     if v.is_finite() { v.clamp(-1e6, 1e6) } else { 0.0 }
+}
+
+/// The frames to make room for before decoding: the length the file states, when the file's `size` can hold that
+/// many, else none (the sound then grows as it is read). A damaged length is mostly far past what the file holds: a
+/// WAV data length of 0x7FFFFFFF states 536 million frames, 4 GB of room, in a file of any size. PCM's frames take
+/// their samples' size in the file, ADPCM's 4 bits a sample; a compressed file holds at most
+/// `COMPRESSED_FRAMES_A_BYTE` frames a byte.
+fn room(stated: Option<u64>, size: u64, params: &AudioCodecParameters) -> usize {
+    let Some(n) = stated else { return 0 };
+    let fits = match coded_bits(params.codec) {
+        Some(bits) => {
+            let channels = params.channels.as_ref().map_or(1, |c| c.count()) as u64;
+            n.checked_mul(channels * bits).is_some_and(|b| b / 8 <= size)
+        }
+        None => n / COMPRESSED_FRAMES_A_BYTE <= size,
+    };
+    if fits { usize::try_from(n).unwrap_or(0) } else { 0 }
+}
+
+/// The bits a sample takes in the file, for the codecs whose stated length comes from the size of their data (PCM
+/// and ADPCM); None for a compressed codec.
+fn coded_bits(codec: AudioCodecId) -> Option<u64> {
+    Some(match codec {
+        CODEC_ID_PCM_S8 | CODEC_ID_PCM_U8 | CODEC_ID_PCM_ALAW | CODEC_ID_PCM_MULAW => 8,
+        CODEC_ID_PCM_S16LE | CODEC_ID_PCM_S16BE | CODEC_ID_PCM_U16LE | CODEC_ID_PCM_U16BE => 16,
+        CODEC_ID_PCM_S24LE | CODEC_ID_PCM_S24BE | CODEC_ID_PCM_U24LE | CODEC_ID_PCM_U24BE => 24,
+        CODEC_ID_PCM_S32LE | CODEC_ID_PCM_S32BE | CODEC_ID_PCM_U32LE | CODEC_ID_PCM_U32BE => 32,
+        CODEC_ID_PCM_F32LE | CODEC_ID_PCM_F32BE => 32,
+        CODEC_ID_PCM_F64LE | CODEC_ID_PCM_F64BE => 64,
+        CODEC_ID_ADPCM_MS | CODEC_ID_ADPCM_IMA_WAV | CODEC_ID_ADPCM_IMA_QT => 4,
+        _ => return None,
+    })
+}
+
+/// Room for `more` frames after the ones read, or the reading's failure when the memory left can't hold them.
+fn grow(frames: &mut Frames, more: usize) -> Result<(), String> {
+    frames.try_reserve(more).map_err(|_| NOT_ENOUGH_MEMORY.to_owned())
 }
 
 /// The next packet; None at the end, also at a cut or damaged end once some sound was read (`nothing_yet`: an error
@@ -230,7 +319,7 @@ pub enum OpusRate {
 /// The Opus decoder.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpusEngine {
-    /// libopus 1.5 through the opus crate 0.4.0 and opusic-sys (a C build, with cmake): libsndfile's decoder
+    /// libopus 1.6.1 through the opus crate 0.4.0 and opusic-sys (a C build, with cmake): libsndfile's decoder
     Libopus,
     /// opus-decoder 0.1.1, pure Rust: measured, not chosen (DECISION.md)
     Rust,
@@ -250,9 +339,10 @@ pub const OPUS_WAY: OpusWay = OpusWay { rate: OpusRate::Native, engine: OpusEngi
 pub fn decode_with(path: &Path, opus: OpusWay) -> Result<Sound, String> {
     let extension = path.extension().and_then(|e| e.to_str());
     let file = File::open(path).map_err(|e| e.to_string())?;
+    let size = file.metadata().map_err(|e| e.to_string())?.len();
     match open(Box::new(file), extension) {
-        Ok(reader) => decode_reader(reader, opus),
-        Err(refused) => wave_bytes(path).and_then(|b| decode_mended(&b, extension, opus)).unwrap_or(Err(refused)),
+        Ok(reader) => decode_reader(reader, size, opus),
+        Err(refused) => wave_bytes(path).and_then(|b| decode_mended(b, extension, opus)).unwrap_or(Err(refused)),
     }
 }
 
@@ -425,7 +515,14 @@ impl FrontPair for RustOpus {
     }
 }
 
-fn decode_opus(reader: &mut dyn FormatReader, id: u32, head: &[u8], opus: OpusWay) -> Result<Sound, String> {
+/// An Opus stream's sound (`room`: the frames at 48 kHz to make room for first, as `room` gives them).
+fn decode_opus(
+    reader: &mut dyn FormatReader,
+    id: u32,
+    head: &[u8],
+    room: usize,
+    opus: OpusWay,
+) -> Result<Sound, String> {
     let head = OpusHead::read(head)?;
     let rate = match (opus.rate, head.input_rate) {
         (OpusRate::AsWritten, 8000 | 12000 | 16000 | 24000) => head.input_rate,
@@ -438,6 +535,7 @@ fn decode_opus(reader: &mut dyn FormatReader, id: u32, head: &[u8], opus: OpusWa
     // (the pre-skip and symphonia's trims count at 48 kHz)
     let at_rate = |n48: u64| (n48 * u64::from(rate) / u64::from(OPUS_RATE)) as usize;
     let mut frames = Frames::new();
+    let _ = frames.try_reserve_exact(at_rate(room as u64));
     let mut skip = at_rate(head.pre_skip);
     while let Some(packet) = next_packet(reader, frames.is_empty())? {
         if packet.track_id != id {
@@ -451,8 +549,10 @@ fn decode_opus(reader: &mut dyn FormatReader, id: u32, head: &[u8], opus: OpusWa
         skip = skip.saturating_sub(start);
         let first = (start + skip).min(end);
         skip -= first - start;
+        grow(&mut frames, end - first)?;
         frames.extend((first..end).map(|i| decoder.front(i)));
     }
+    frames.shrink_to_fit();
     Ok(Sound { rate, frames })
 }
 
@@ -543,8 +643,11 @@ fn self_delimited(data: &[u8]) -> Option<(Vec<u8>, usize)> {
 /// The sound at `rate`: as it is at its own rate, else resampled. The length is 1.7.17's: the file's frames times
 /// the ratio, rounded up.
 pub fn to_rate(sound: &Sound, rate: u32) -> Result<Frames, String> {
+    let mut frames = Frames::new();
     if sound.rate == rate || sound.frames.is_empty() {
-        return Ok(sound.frames.clone());
+        frames.try_reserve_exact(sound.frames.len()).map_err(|_| NOT_ENOUGH_MEMORY.to_owned())?;
+        frames.extend_from_slice(&sound.frames);
+        return Ok(frames);
     }
     if !(MIN_RATE..=MAX_RATE).contains(&sound.rate) || !(MIN_RATE..=MAX_RATE).contains(&rate) {
         return Err(format!("a rate of {} Hz to {rate} Hz", sound.rate));
@@ -559,10 +662,12 @@ pub fn to_rate(sound: &Sound, rate: u32) -> Result<Frames, String> {
     let mut resampler = Fft::<f32>::new_custom(from, to, chunk, 1, 2, WindowFunction::BlackmanHarris2, FixedSync::Both)
         .map_err(|e| e.to_string())?;
     let input = InterleavedSlice::new(sound.frames.as_flattened(), 2, n).map_err(|e| e.to_string())?;
-    // (written straight into the frames kept: one copy of the result in memory, not two)
-    let room = resampler.process_all_needed_output_len(n);
-    let mut frames: Frames = vec![[0.0; 2]; room];
-    let mut output = InterleavedSlice::new_mut(frames.as_flattened_mut(), 2, room).map_err(|e| e.to_string())?;
+    // (written straight into the frames kept: one copy of the result in memory, not two; room for 1.7.17's length
+    // too, so neither resize below moves it)
+    let needed = resampler.process_all_needed_output_len(n);
+    frames.try_reserve_exact(needed.max(want)).map_err(|_| NOT_ENOUGH_MEMORY.to_owned())?;
+    frames.resize(needed, [0.0; 2]);
+    let mut output = InterleavedSlice::new_mut(frames.as_flattened_mut(), 2, needed).map_err(|e| e.to_string())?;
     let (_, made) = resampler.process_all_into_buffer(&input, &mut output, n, None).map_err(|e| e.to_string())?;
     frames.truncate(made);
     frames.resize(want, [0.0; 2]);
