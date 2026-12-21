@@ -5,8 +5,24 @@
 //   cargo build, then npm test (in spikes\S6-modal)
 
 import { after, before, describe, it } from "node:test";
+import type { Page } from "playwright";
 import { Checks, Run, TIME_FACTOR, type WinState, type Wins } from "./harness.ts";
-import { closeByX, endChecks, escape, f1On, inFront, isInFront, keysOf, keysReady, openBy, placedOver, same } from "./steps.ts";
+import {
+  closeByApp,
+  closeByX,
+  endChecks,
+  escape,
+  f1,
+  f1On,
+  inFront,
+  isInFront,
+  keysOf,
+  keysReady,
+  openBy,
+  placedOver,
+  poll,
+  same,
+} from "./steps.ts";
 
 /** Each window as Windows first showed it in front, for the taskbar check at the end; Help also once owned. */
 const seen: Record<string, WinState> = {};
@@ -17,6 +33,25 @@ function record(w: Wins): void {
 }
 
 const sameSize = (a: number[], b: number[]) => Math.abs(a[0] - b[0]) <= 0.5 && Math.abs(a[1] - b[1]) <= 0.5;
+
+/** How many times the test build made a window, and how many requests for it it answered (its log). */
+async function counts(run: Run, label: string): Promise<{ made: number; asked: number }> {
+  const log = await run.log();
+  const of = (event: string) => log.filter((e) => e.event === event && e.window === label).length;
+  return { made: of("made"), asked: of("asked") };
+}
+
+/** Two requests for a window from `page` at the same moment, as a page that asks twice does: their answers. */
+function twice(page: Page, command: string, args: Record<string, unknown>): Promise<string[]> {
+  return page.evaluate(
+    ([c, a]) => {
+      const inv = (window as unknown as { __TAURI__: { core: { invoke: (c: string, a: unknown) => Promise<unknown> } } }).__TAURI__.core.invoke;
+      const one = () => inv(c as string, a).then(String, (e) => `refused: ${e}`);
+      return Promise.all([one(), one()]);
+    },
+    [command, args] as const,
+  );
+}
 
 describe("the windows that block the others, on a test build shown on a desktop of its own", { timeout: 120_000 * TIME_FACTOR }, () => {
   let run: Run;
@@ -165,6 +200,205 @@ describe("the windows that block the others, on a test build shown on a desktop 
     c.done();
   });
 
+  it("two requests for a window at once open one window: Find twice, a double-click on Find, Help twice, a double-click on Help (EW-F02, GH-H02)", async (t) => {
+    const c = new Checks(t.fullName);
+    const main = await run.window("main");
+    await inFront(run, "main");
+    let before = await counts(run, "find");
+    const answers = await twice(main, "win_open", { label: "find", from: "main", args: { kind: "measurement" } });
+    let find = await run.window("find");
+    let w = await inFront(run, "find");
+    let now = await counts(run, "find");
+    c.check(
+      "two requests for Find at once: one makes it, the other finds it being made (no refusal)",
+      same([...answers].sort(), ["being made", "made"]) && now.asked - before.asked === 2,
+      answers,
+    );
+    c.check(
+      "two requests for Find at once open one Find, and the main window waits until it closes",
+      now.made - before.made === 1 && (await run.pagesOf("find")) === 1 && same(w.stack, ["find"]) && !w.windows.main.enabled && isInFront(w, "find"),
+      { made: now.made - before.made, stack: w.stack, main: w.windows.main.enabled, active: w.active, keyboard: w.keyboard },
+    );
+    w = await escape(run, find, "find", "main");
+    c.check("Find closed: the main window takes input again, in front", isInFront(w, "main") && w.stack.length === 0, w);
+
+    before = await counts(run, "find");
+    await main.getByRole("button", { name: "Find", exact: true }).dblclick();
+    find = await run.window("find");
+    now = await poll(() => counts(run, "find"), (x) => x.asked - before.asked >= 2);
+    w = await inFront(run, "find");
+    c.check(
+      "a double-click on Find (both clicks reach the page: the driver's reach a window that waits) opens one Find, and the main window waits",
+      now.asked - before.asked === 2 && now.made - before.made === 1 && (await run.pagesOf("find")) === 1 && same(w.stack, ["find"]) && !w.windows.main.enabled && isInFront(w, "find"),
+      { asked: now.asked - before.asked, made: now.made - before.made, stack: w.stack, main: w.windows.main.enabled },
+    );
+    await escape(run, find, "find", "main");
+
+    // (Help is made at its first request: dropped first, so each part here makes it)
+    await run.call("drop_help");
+    await run.until((x) => !x.windows.help);
+    before = await counts(run, "help");
+    await main.getByRole("button", { name: "Help", exact: true }).dblclick();
+    await run.window("help");
+    now = await poll(() => counts(run, "help"), (x) => x.asked - before.asked >= 2);
+    w = await inFront(run, "help");
+    c.check(
+      "a double-click on the Help button makes one Help, a window of its own, shown once",
+      now.asked - before.asked === 2 && now.made - before.made === 1 && (await run.pagesOf("help")) === 1 && w.windows.help.shows === 1 && w.windows.help.owner === "" && w.stack.length === 0,
+      { asked: now.asked - before.asked, made: now.made - before.made, pages: await run.pagesOf("help"), help: w.windows.help },
+    );
+    await closeByX(run, "help");
+    await run.call("drop_help");
+    await run.until((x) => !x.windows.help);
+    await inFront(run, "main");
+    find = await openBy(run, main, "Find", "find");
+    await inFront(run, "find");
+    before = await counts(run, "help");
+    const helpAnswers = await twice(find, "help_open", { entry: null, from: "find" });
+    await run.window("help");
+    w = await inFront(run, "help");
+    now = await counts(run, "help");
+    c.check(
+      "two requests for Help at once over Find make one Help, over Find, blocking the others, shown once",
+      same([...helpAnswers].sort(), ["being made", "made"]) && now.made - before.made === 1 && (await run.pagesOf("help")) === 1 && same(w.stack, ["find", "help"]) && w.windows.help.owner === "find" && w.windows.help.shows === 1 && !w.windows.find.enabled,
+      { answers: helpAnswers, made: now.made - before.made, stack: w.stack, help: w.windows.help },
+    );
+    await closeByX(run, "help");
+    await inFront(run, "find");
+
+    // (a request in the moment of Find's close, from the main page, whose code still runs while the window waits:
+    // before the close runs it finds Find open, during it waits for Find to go)
+    const outcomes: unknown[] = [];
+    let consistent = true;
+    for (const delay of [0, 1, 2, 4]) {
+      const pair = await main.evaluate((ms) => {
+        const inv = (window as unknown as { __TAURI__: { core: { invoke: (c: string, a: unknown) => Promise<unknown> } } }).__TAURI__.core.invoke;
+        const closed = inv("win_close", { label: "find" }).then(() => "closed", (e) => `refused: ${e}`);
+        const asked = new Promise<string>((r) => {
+          setTimeout(() => r(inv("win_open", { label: "find", from: "main", args: { kind: "measurement" } }).then(String, (e) => `refused: ${e}`)), ms);
+        });
+        return Promise.all([closed, asked]);
+      }, delay).catch((e) => ["page gone", String(e)]);
+      w = await run.until((x) => (!x.windows.find && isInFront(x, "main")) || (!!x.windows.find?.shown && isInFront(x, "find")));
+      const pages = await run.pagesOf("find");
+      const ok = pair[1] === "made"
+        ? same(w.stack, ["find"]) && !w.windows.main.enabled && isInFront(w, "find") && pages === 1
+        : pair[1] === "in front" && w.stack.length === 0 && isInFront(w, "main") && w.windows.main.enabled && pages === 0;
+      consistent &&= ok;
+      outcomes.push({ delay, answers: pair, stack: w.stack });
+      if (!w.windows.find) {
+        await run.invoke(main, "win_open", { label: "find", from: "main", args: { kind: "measurement" } });
+        await inFront(run, "find");
+      }
+      find = await run.window("find");
+    }
+    c.check(
+      "a request for Find in the moment of its close leaves one state: Find closed and the main window in front, or a new Find over a waiting main window",
+      consistent,
+      outcomes,
+    );
+    await escape(run, find, "find", "main");
+    c.done();
+  });
+
+  it("a window asked for while Find is open waits behind Find, and Find keeps the activation and the keyboard (rule 3)", async (t) => {
+    const c = new Checks(t.fullName);
+    const main = await run.window("main");
+    await openBy(run, main, "Adjust", "adjust");
+    await inFront(run, "adjust");
+    const find = await openBy(run, main, "Find", "find");
+    await inFront(run, "find");
+    // (a late request from a page: the main page waits, but a page's code can still ask)
+    await run.invoke(main, "win_open", { label: "tracer", from: "main" });
+    await run.window("tracer");
+    let w = await run.until((x) => !!x.windows.tracer?.shown && isInFront(x, "find"));
+    const tr = w.windows.tracer;
+    c.check(
+      "the tracer, made while Find is open, shows under Find and waits; Find keeps the activation and the keyboard",
+      tr.shown && !tr.enabled && tr.z > w.windows.find.z && isInFront(w, "find") && same(w.stack, ["find"]),
+      { tracer: { enabled: tr.enabled, z: tr.z, activations: tr.activations }, find: w.windows.find.z, active: w.active, keyboard: w.keyboard },
+    );
+    const adjust = await run.window("adjust");
+    await run.invoke(main, "win_open", { label: "adjust", from: "main" });
+    w = await run.until((x) => isInFront(x, "find"));
+    const [findKeys, adjustKeys] = [(await keysOf(find)).length, (await keysOf(adjust)).length];
+    const went = await keysReady(run, find);
+    c.check(
+      "Adjust the target asked for again while Find is open comes up under Find and still waits: Find keeps the activation, and a key goes to Find",
+      isInFront(w, "find") && !w.windows.adjust.enabled && w.windows.adjust.z > w.windows.find.z && went === "find" && (await keysOf(adjust)).length === adjustKeys && (await keysOf(find)).length > findKeys,
+      { active: w.active, keyboard: w.keyboard, adjust: w.windows.adjust.enabled, went },
+    );
+    await run.call("set_state", { label: "main", state: "minimized" });
+    w = await run.until((x) => x.windows.main.minimized && !x.windows.find.shown);
+    const hidden = w.windows.main.minimized && !w.windows.find.shown;
+    await run.invoke(main, "win_open", { label: "find", from: "main" });
+    w = await run.until((x) => isInFront(x, "find") && !x.windows.main.minimized);
+    c.check(
+      "Find asked for again while the main window is minimized (Windows hides Find with it): the main window comes back and Find is in front",
+      hidden && !w.windows.main.minimized && w.windows.main.shown && isInFront(w, "find") && same(w.stack, ["find"]),
+      { hidden, main: w.windows.main, active: w.active, keyboard: w.keyboard },
+    );
+    w = await escape(run, find, "find", "main");
+    c.check(
+      "Find closed: the main window, the tracer and Adjust the target take input again",
+      w.windows.main.enabled && w.windows.tracer.enabled && w.windows.adjust.enabled && isInFront(w, "main"),
+      w,
+    );
+    await closeByX(run, "tracer");
+    await closeByX(run, "adjust");
+    c.done();
+  });
+
+  it("a blocking window asked for over Help still blocks when the window under Help closes; Help then goes over it (rule 3)", async (t) => {
+    const c = new Checks(t.fullName);
+    const main = await run.window("main");
+    const find = await openBy(run, main, "Find", "find");
+    await inFront(run, "find");
+    await f1(run, find, "#sure");
+    await inFront(run, "help");
+    // (a late request from Find's page, which waits under Help)
+    await run.invoke(find, "win_open", { label: "sources", from: "find" });
+    const src = await run.window("sources");
+    let w = await inFront(run, "sources");
+    c.check(
+      "Sources asked for from Find while Help is over Find goes over Help, owned by Help, and alone takes input",
+      same(w.stack, ["find", "help", "sources"]) && w.windows.sources.owner === "help" && isInFront(w, "sources") && !w.windows.help.enabled && !w.windows.find.enabled,
+      { stack: w.stack, owner: w.windows.sources.owner, active: w.active },
+    );
+    w = await closeByApp(run, "find");
+    w = await run.until((x) => same(x.stack, ["sources"]) && isInFront(x, "sources"));
+    c.check(
+      "Find closes under Help: Help blocks nothing any more, but Sources still does: Sources alone takes input, Help and the main window wait",
+      same(w.stack, ["sources"]) && isInFront(w, "sources") && !w.windows.help.enabled && w.windows.help.owner === "" && !w.windows.main.enabled && w.windows.sources.owner === "main",
+      { stack: w.stack, help: w.windows.help, main: w.windows.main.enabled, sources: w.windows.sources.owner },
+    );
+    // (the pointer on the word Folders, which has no Help entry in 1.7.17 either, then on the list of folders)
+    const label = await src.locator("label[for=folders]").boundingBox();
+    if (label) await src.mouse.move(label.x + label.width / 2, label.y + label.height / 2);
+    const onLabel = await f1(run, src, null);
+    await closeByX(run, "help");
+    await inFront(run, "sources");
+    const list = await src.locator("#folders").boundingBox();
+    if (list) await src.mouse.move(list.x + list.width / 2, list.y + 8);
+    const onList = await f1(run, src, null);
+    w = await inFront(run, "help");
+    c.check(
+      "F1 in Sources with the pointer on the list of folders opens set-library-folders (the owner's look, step 5); on the word Folders above it, Help's start page, as 1.7.17 tags only the list",
+      onList.entry === "set-library-folders" && onLabel.entry === "",
+      { onLabel: onLabel.entry, onList: onList.entry },
+    );
+    c.check(
+      "F1 in Sources then puts Help over Sources, and Sources is first handed to the main window, so no window owns its own owner",
+      same(w.stack, ["sources", "help"]) && w.windows.help.owner === "sources" && w.windows.sources.owner === "main" && isInFront(w, "help"),
+      { stack: w.stack, help: w.windows.help.owner, sources: w.windows.sources.owner },
+    );
+    await closeByX(run, "help");
+    await inFront(run, "sources");
+    w = await escape(run, src, "sources", "main");
+    c.check("Sources closed: every window takes input again, the main window in front", w.stack.length === 0 && isInFront(w, "main") && w.windows.main.enabled, w);
+    c.done();
+  });
+
   it("taskbar buttons: the main window, the tracer and Help have one each, Help also over a blocking window; the owned windows have none", (t) => {
     const c = new Checks(t.fullName);
     const buttons = Object.fromEntries(Object.entries(seen).map(([label, x]) => [label, x.taskbar_button]));
@@ -174,6 +408,32 @@ describe("the windows that block the others, on a test build shown on a desktop 
       buttons,
     );
     c.check("Help over a blocking window, owned by it, keeps its taskbar button (WS_EX_APPWINDOW)", !!helpOwned && helpOwned.owner !== "" && helpOwned.appwindow && helpOwned.taskbar_button, helpOwned);
+    const boxes = Object.fromEntries(Object.entries(seen).map(([label, x]) => [label, [x.minimize_box, x.maximize_box]]));
+    const yes = [true, true];
+    const no = [false, false];
+    c.check(
+      "title bar buttons: the main window (Windows' styles kept for Snap; its page draws them), the tracer and Help have minimize and maximize; Find, Sources, the wait, Other measurements, History, All results and Adjust the target have only the ✕, as 1.7.17's dialogs",
+      same(boxes, { ...boxes, main: yes, tracer: yes, help: yes, find: no, sources: no, wait: no, others: no, history: no, results: no, adjust: no }) && Object.keys(boxes).length === 10,
+      boxes,
+    );
+    const titles = Object.fromEntries(Object.entries(seen).map(([label, x]) => [label, x.title]));
+    c.check(
+      "each window's title is today's words (EW-F01, EW-S01 less its \"…\", EW-O01, EW-R01, EW-H01, TR-1101, GH-H02, TR-101, EQ-ADJ-01, SH-WN-01)",
+      same(titles, {
+        ...titles,
+        main: "AutoEQ Studio",
+        find: "Find a measurement",
+        sources: "Sources: where Find looks",
+        others: "Other measurements of this model",
+        results: "All 2 results of #1",
+        history: "History",
+        wait: "Image from the website",
+        help: "Help - AutoEQ Studio",
+        tracer: "Trace a graph image - AutoEQ Studio",
+        adjust: "Adjust the target",
+      }) && Object.keys(titles).length === 10,
+      titles,
+    );
     c.done();
   });
 

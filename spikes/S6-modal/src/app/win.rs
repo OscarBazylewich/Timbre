@@ -17,11 +17,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, GA_ROOT, GUITHREADINFO, GW_HWNDNEXT, GW_OWNER, GWL_EXSTYLE, GWLP_HWNDPARENT, GetAncestor,
-    GetClassNameW, GetClientRect, GetGUIThreadInfo, GetWindow, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MINMAXINFO, PostMessageW, SWP_HIDEWINDOW,
-    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetWindowLongPtrW, SetWindowPos, WINDOWPOS,
-    WM_CHAR, WM_GETMINMAXINFO, WM_KEYDOWN, WM_KEYUP, WM_WINDOWPOSCHANGED, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    EnumChildWindows, GA_ROOT, GUITHREADINFO, GW_HWNDNEXT, GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GWL_STYLE,
+    GWLP_HWNDPARENT, GetAncestor, GetClassNameW, GetClientRect, GetGUIThreadInfo, GetWindow, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MINMAXINFO, PostMessageW,
+    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW,
+    SetWindowLongPtrW, SetWindowPos, WA_INACTIVE, WINDOWPOS, WM_ACTIVATE, WM_CHAR, WM_GETMINMAXINFO, WM_KEYDOWN,
+    WM_KEYUP, WM_WINDOWPOSCHANGED, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
 };
 use windows::core::BOOL;
 
@@ -65,6 +66,31 @@ pub fn taskbar_styles(h: HWND) -> (bool, bool) {
 pub fn has_taskbar_button(h: HWND) -> bool {
     let (app, tool) = taskbar_styles(h);
     app || (!tool && owner(h).is_none())
+}
+
+/// Whether its title bar has Windows' minimize and maximize buttons (WS_MINIMIZEBOX, WS_MAXIMIZEBOX; without them
+/// Windows also greys Minimize and Maximize in the window menu).
+pub fn title_bar_buttons(h: HWND) -> (bool, bool) {
+    let style = unsafe { GetWindowLongPtrW(h, GWL_STYLE) } as u32;
+    (style & WS_MINIMIZEBOX.0 != 0, style & WS_MAXIMIZEBOX.0 != 0)
+}
+
+/// How many of `windows` are above `h` in Windows' order of top-level windows (0: the highest of them).
+pub fn z_rank(h: HWND, windows: &[isize]) -> usize {
+    let (mut at, mut above) = (h, 0);
+    while let Ok(prev) = unsafe { GetWindow(at, GW_HWNDPREV) } {
+        if prev.is_invalid() {
+            break;
+        }
+        above += usize::from(windows.contains(&raw(prev)));
+        at = prev;
+    }
+    above
+}
+
+/// Puts a window right under `above` in Windows' order, without activating it or moving it.
+pub fn place_below(h: HWND, above: HWND) {
+    let _ = unsafe { SetWindowPos(h, Some(above), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
 }
 
 fn rect_of(r: RECT) -> Rect {
@@ -233,11 +259,13 @@ pub fn type_text(keyboard: HWND, text: &str) -> bool {
 }
 
 /// Each window's shows and hides as Windows carried them out (WM_WINDOWPOSCHANGED with SWP_SHOWWINDOW or
-/// SWP_HIDEWINDOW): a hide and a show again flash a window on the screen.
+/// SWP_HIDEWINDOW): a hide and a show again flash a window on the screen. Also how often it became the active window
+/// (WM_ACTIVATE), a moment's activation included.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Shows {
     pub shows: u32,
     pub hides: u32,
+    pub activations: u32,
     pub first_show_ms: Option<f64>,
 }
 
@@ -254,25 +282,26 @@ pub fn shows_of(h: HWND) -> Shows {
 }
 
 unsafe extern "system" fn count_proc(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _id: usize, _data: usize) -> LRESULT {
+    let (mut show, mut hide, mut active) = (false, false, false);
     if msg == WM_WINDOWPOSCHANGED && l.0 != 0 {
         let flags = unsafe { (*(l.0 as *const WINDOWPOS)).flags };
-        let (show, hide) = (flags.contains(SWP_SHOWWINDOW), flags.contains(SWP_HIDEWINDOW));
-        if show || hide {
-            let mut all = SHOWS.lock().unwrap_or_else(|e| e.into_inner());
-            let at = ms();
-            match all.iter_mut().find(|(k, _)| *k == raw(h)) {
-                Some((_, s)) => {
-                    s.shows += u32::from(show);
-                    s.hides += u32::from(hide);
-                    if show && s.first_show_ms.is_none() {
-                        s.first_show_ms = Some(at);
-                    }
-                }
-                None => all.push((
-                    raw(h),
-                    Shows { shows: u32::from(show), hides: u32::from(hide), first_show_ms: show.then_some(at) },
-                )),
-            }
+        (show, hide) = (flags.contains(SWP_SHOWWINDOW), flags.contains(SWP_HIDEWINDOW));
+    } else if msg == WM_ACTIVATE {
+        active = (w.0 & 0xFFFF) as u32 != WA_INACTIVE;
+    }
+    if show || hide || active {
+        let mut all = SHOWS.lock().unwrap_or_else(|e| e.into_inner());
+        let at = ms();
+        let i = all.iter().position(|(k, _)| *k == raw(h)).unwrap_or_else(|| {
+            all.push((raw(h), Shows::default()));
+            all.len() - 1
+        });
+        let s = &mut all[i].1;
+        s.shows += u32::from(show);
+        s.hides += u32::from(hide);
+        s.activations += u32::from(active);
+        if show && s.first_show_ms.is_none() {
+            s.first_show_ms = Some(at);
         }
     }
     unsafe { DefSubclassProc(h, msg, w, l) }

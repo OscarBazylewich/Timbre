@@ -20,6 +20,16 @@ pub enum Kind {
     Owned,
 }
 
+impl Kind {
+    /// Whether its title bar has Windows' minimize and maximize buttons. 1.7.17's windows that block the others and
+    /// Adjust the target are QDialogs, which have only the ✕: a minimized Find would have no taskbar button while
+    /// every other window waits for it. The main window keeps Windows' styles for Snap and the taskbar (its page draws
+    /// the buttons).
+    pub fn title_buttons(self) -> bool {
+        matches!(self, Kind::Main | Kind::Own | Kind::Help)
+    }
+}
+
 pub struct Spec {
     pub label: &'static str,
     pub kind: Kind,
@@ -142,8 +152,10 @@ pub enum HelpMove {
     Own,
 }
 
-/// The windows that block the others, the lowest first. Only the top one takes input; while the stack isn't empty,
-/// every other window of the app waits. Help is in it while it goes over one of them, and is then always the top.
+/// The windows that block the others, the lowest first, each owned by the window under it (the lowest by the window
+/// it was asked from). Only the top one takes input; while the stack isn't empty, every other window of the app waits.
+/// Help is in it while it goes over one of them. A blocking window asked for while Help is the top goes over Help (as
+/// 1.7.17's latest modal window goes over the others); Help asked for again then moves over it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stack(Vec<String>);
 
@@ -170,13 +182,15 @@ impl Stack {
         owner
     }
 
-    /// Help is asked for: over the top window when one blocks the others, else a window of its own.
+    /// Help is asked for: over the top window when one blocks the others, else a window of its own. Help further down
+    /// (a blocking window went over it) moves over the top one, so it is never in the stack twice.
     pub fn help(&mut self) -> HelpMove {
         match self.top() {
             None => HelpMove::Own,
             Some("help") => HelpMove::Stays,
             Some(top) => {
                 let over = top.to_owned();
+                self.0.retain(|l| l != "help");
                 self.0.push("help".into());
                 HelpMove::Over(over)
             }
@@ -184,7 +198,8 @@ impl Stack {
     }
 
     /// A window closes (or goes by itself, as the wait when its picture comes): what Help does then, if it was right
-    /// over that window. With no blocking window left under it, Help blocks nothing.
+    /// over that window. With no blocking window left under it, Help blocks nothing and leaves the stack; a blocking
+    /// window over Help stays, and blocks the others as before.
     pub fn close(&mut self, label: &str) -> Option<HelpMove> {
         let i = self.0.iter().position(|l| l == label)?;
         self.0.remove(i);
@@ -196,10 +211,17 @@ impl Stack {
             return None;
         }
         if h == 0 {
-            self.0.clear();
+            self.0.remove(0);
             return Some(HelpMove::Own);
         }
         Some(HelpMove::Over(self.0[h - 1].clone()))
+    }
+
+    /// The window under a blocking window, which owns it: None when the window isn't in the stack, Some(None) for the
+    /// lowest one (owned by the window it was asked from).
+    pub fn under(&self, label: &str) -> Option<Option<&str>> {
+        let i = self.0.iter().position(|l| l == label)?;
+        Some(i.checked_sub(1).map(|b| self.0[b].as_str()))
     }
 }
 
@@ -263,10 +285,33 @@ mod tests {
         assert_eq!(title("find", Some("target"), (0, 0)), "Find a target");
         assert_eq!(title("find", Some("measurement"), (0, 0)), "Find a measurement");
         assert_eq!(title("results", None, (324, 2)), "All 324 results of #2");
-        assert_eq!(title("sources", None, (0, 0)), "Sources: where Find looks");
+        // (1.7.17's words: EW-S01 less its "…" (plan 6.2), EW-O01, EW-H01, TR-1101, GH-H02, TR-101, EQ-ADJ-01,
+        // SH-WN-01)
+        let titles: Vec<String> = SPECS.iter().map(|s| title(s.label, None, (2, 1))).collect();
+        assert_eq!(
+            titles,
+            [
+                "AutoEQ Studio",
+                "Find a measurement",
+                "Sources: where Find looks",
+                "Other measurements of this model",
+                "All 2 results of #1",
+                "History",
+                "Image from the website",
+                "Help - AutoEQ Studio",
+                "Trace a graph image - AutoEQ Studio",
+                "Adjust the target",
+            ]
+        );
         for s in &SPECS {
             assert!(!title(s.label, None, (2, 1)).contains('…'), "{}", s.label);
         }
+    }
+
+    #[test]
+    fn only_the_main_window_the_tracer_and_help_have_minimize_and_maximize() {
+        let with: Vec<&str> = SPECS.iter().filter(|s| s.kind.title_buttons()).map(|s| s.label).collect();
+        assert_eq!(with, ["main", "help", "tracer"], "the windows that block the others and Adjust have only the ✕");
     }
 
     #[test]
@@ -327,5 +372,23 @@ mod tests {
         let mut s = stack(&["find", "sources"]);
         assert_eq!(s.close("sources"), None);
         assert_eq!(s.labels(), ["find"]);
+    }
+
+    #[test]
+    fn a_blocking_window_asked_for_over_help_keeps_blocking_when_the_window_under_help_goes() {
+        // Help over Find; a request from Find (which waits) puts Sources over Help, owned by Help
+        let mut s = stack(&["find", "help"]);
+        assert_eq!(s.open("sources", "find"), "help");
+        assert_eq!(s.close("find"), Some(HelpMove::Own), "nothing under Help: a window of its own");
+        assert_eq!(s.labels(), ["sources"], "Sources still blocks the others, Help too");
+        assert!(s.takes_input("sources") && !s.takes_input("help") && !s.takes_input("main"));
+        // Help asked for again (F1 in Sources) moves over the top, never in the stack twice
+        let mut s = stack(&["find", "help", "sources"]);
+        assert_eq!(s.help(), HelpMove::Over("sources".into()));
+        assert_eq!(s.labels(), ["find", "sources", "help"]);
+        assert_eq!(s.under("sources"), Some(Some("find")), "Sources is then owned by Find, not by Help");
+        assert_eq!(s.under("help"), Some(Some("sources")));
+        assert_eq!(s.under("find"), Some(None), "the lowest: owned by the window it was asked from");
+        assert_eq!(s.under("tracer"), None);
     }
 }

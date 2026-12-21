@@ -254,6 +254,41 @@ describe("Help over the windows that block the others, on a test build shown on 
     c.done();
   });
 
+  it("the pointer over a setting of another window that takes input counts, as 1.7.17's (GH-F01); behind Find it doesn't (GH-F03)", async (t) => {
+    const c = new Checks(t.fullName);
+    await settle(run);
+    const main = await run.window("main");
+    const tracer = await openBy(run, main, "Trace a graph image", "tracer");
+    await inFront(run, "tracer");
+    // (the pointer leaves the main window's settings and rests on the tracer's Target of the graph: with a real
+    // pointer each page sees that; the driver moves each page's pointer itself)
+    await main.mouse.move(2, 2);
+    const box = await tracer.locator("#graph-target").boundingBox();
+    if (box) await tracer.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    let w = await run.until((x) => same(x.hover, [["tracer", "tr-target-line"]]));
+    const told = same(w.hover, [["tracer", "tr-target-line"]]);
+    await run.call("activate", { label: "main" });
+    await inFront(run, "main");
+    const r = await f1(run, main, "#filters", "tr-target-line");
+    w = await inFront(run, "help");
+    c.check(
+      "F1: in the main window with the pointer over the tracer's Target of the graph, Help opens at that setting's entry, not at the main window's control with the focus (1.7.17 looks under the pointer in any window of the app)",
+      told && r.to === "main" && r.asked === "set-best-fit-filter-counts" && r.entry === "tr-target-line" && w.stack.length === 0,
+      { told, to: r.to, asked: r.asked, entry: r.entry, stack: w.stack },
+    );
+    await closeByX(run, "help");
+    await inFront(run, "main");
+    const find = await openFind(run);
+    const behind = await f1(run, find, "#sure");
+    c.check(
+      "F1: with Find open, the pointer over the tracer (which waits behind Find) counts no more: Help at Find's control with the focus",
+      behind.to === "find" && behind.entry === "set-pk-f-sure",
+      { to: behind.to, entry: behind.entry },
+    );
+    await settle(run);
+    c.done();
+  });
+
   it("F1 in the tracer, a window of its own, opens Help as a window of its own (GH-F02)", async (t) => {
     const c = new Checks(t.fullName);
     await settle(run);

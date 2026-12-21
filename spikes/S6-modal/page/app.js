@@ -1,7 +1,8 @@
 // Spike S6's page: one page for the ten windows; the window's label picks what it shows, as the app's index.html
 // will. Each window has S2's F1 rule; it asks Rust for Help with the entry of the setting under the pointer, else of
-// the control with the focus (GH-F01). Only this window's own parts count: a window that Windows blocks behind a
-// blocking one gets no pointer and no keys, so its page never answers an F1 then (GH-F03).
+// the control with the focus (GH-F01). Each page also tells Rust which setting the pointer is over, so F1 in another
+// window can use it, as 1.7.17 looks under the pointer anywhere in the app; Rust leaves out a window that waits
+// behind a blocking one (GH-F03).
 // The page says ready (html[data-ready]) once its view is made and Rust has shown its window.
 
 const { invoke } = window.__TAURI__.core;
@@ -24,13 +25,26 @@ window.addEventListener(
   true,
 );
 
-// The setting under the pointer: the closest part with a Help entry, while the pointer is over this window.
+// The setting under the pointer: the closest part with a Help entry, while the pointer is over this window. Rust is
+// told each change (only changes: a move within one setting says nothing).
 let under = null;
+let told = null;
+const tell = () => {
+  const entry = under?.dataset.help ?? null;
+  if (entry !== told) {
+    told = entry;
+    invoke("help_hover", { entry });
+  }
+};
 document.addEventListener("pointermove", (e) => {
   under = e.target instanceof Element ? e.target.closest("[data-help]") : null;
+  tell();
 });
 document.addEventListener("pointerout", (e) => {
-  if (!e.relatedTarget) under = null;
+  if (!e.relatedTarget) {
+    under = null;
+    tell();
+  }
 });
 
 // F1 (S2's rule): no Ctrl, Alt, Shift or Win, not a held key's repeat, not taken by a control (a hotkey box).
@@ -52,18 +66,31 @@ window.addEventListener("keydown", (e) => {
 // The owner's look (DECISION.md): what to try, on the main window.
 const STEPS = [
   "Click Find. Find a measurement opens in the middle of this window. Click this window, or drag it by its top bar: nothing happens here; Windows flashes Find (it may play its sound, as with any Windows dialog).",
-  "The taskbar shows one button for the test build: Find has none of its own.",
+  "The taskbar shows one button for the test build: Find has none of its own, and its title bar has only the ✕.",
   "In Find, click Known rig, then press F1. Help opens over Find at set-pk-f-sure, with a taskbar button of its own. Click Find: Windows flashes Help.",
   "Type in Help's search box: the letters go there. Close Help with its ✕. Press Space: Known rig changes (Find has the keys again).",
-  "Click Sources: it opens over Find. With the pointer over Folders, press F1: Help opens over Sources at set-library-folders. Close Help, then press Esc: Sources closes; press Space: Known rig changes.",
+  "Click Sources: it opens over Find. With the pointer on the list of folders (not on the word Folders above it), press F1: Help opens over Sources at set-library-folders. Close Help, then press Esc: Sources closes; press Space: Known rig changes.",
   "Click Trace on the Truthear Gate row: the wait opens over Find. Click \"Stand-in: the picture comes in 10 s\", then Paste the image, and press F1: Help opens over the wait. 10 seconds later the wait and Find close by themselves; Help stays open, and this window takes clicks again.",
-  "Click Trace a graph image: the tracer opens with a taskbar button of its own. Click Target of the graph, press F1: Help comes in front at tr-target-line; the tracer and this window still take clicks.",
+  "Click Trace a graph image: the tracer opens with a taskbar button of its own. With the pointer on Target of the graph (don't open its list), press F1: Help comes in front at tr-target-line; the tracer and this window still take clicks.",
   "Click Adjust: Adjust the target opens in front of this window, with no taskbar button; this window still takes clicks.",
   "Each window opened within the screen, above the taskbar. Close the windows, then this one with its ✕ at the top right.",
 ];
 
 async function view() {
   document.querySelector(`[data-view="${label}"]`).hidden = false;
+  // (Help listens before it reads its args: an F1 between the two would be lost otherwise; Rust keeps the newest
+  // entry in the args, and an event that came wins over them)
+  let entryCame = false;
+  const showEntry = (entry) => {
+    el("entry").textContent = entry ? `Entry: ${entry}` : "How to make an EQ";
+    document.documentElement.dataset.entry = entry ?? "";
+  };
+  if (label === "help") {
+    await listen("help-entry", (e) => {
+      entryCame = true;
+      showEntry(e.payload);
+    });
+  }
   const args = await invoke("win_args");
   if (label === "main") {
     el("find").addEventListener("click", () => open("find", { kind: "measurement" }));
@@ -92,13 +119,8 @@ async function view() {
     el("cancel").addEventListener("click", close);
     // (the owner's look: the picture "comes" 10 s later, so Help can be opened over the wait meanwhile)
     el("got").addEventListener("click", () => setTimeout(() => invoke("wait_got_picture"), 10_000));
-  } else if (label === "help") {
-    const show = (entry) => {
-      el("entry").textContent = entry ? `Entry: ${entry}` : "How to make an EQ";
-      document.documentElement.dataset.entry = entry ?? "";
-    };
-    show(args.entry ?? null);
-    await listen("help-entry", (e) => show(e.payload));
+  } else if (label === "help" && !entryCame) {
+    showEntry(args.entry ?? null);
   }
 }
 

@@ -16,7 +16,8 @@ import { type Browser, type BrowserContext, type Page, chromium } from "playwrig
 
 const SPIKE = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const PROFILE = process.env.S6_PROFILE === "release" ? "release" : "debug";
-export const APP_EXE = join(SPIKE, "target", PROFILE, "s6-app.exe");
+/** The test build: S6_APP runs the tests on another one (an earlier commit's, to see a check fail without its fix). */
+export const APP_EXE = process.env.S6_APP || join(SPIKE, "target", PROFILE, "s6-app.exe");
 const LAUNCH_EXE = join(SPIKE, "target", PROFILE, "s6-launch.exe");
 
 /** AUTOEQSTUDIO_TIME_FACTOR (testkit's rule): a finite number of at least 1 makes every wait that many times longer. */
@@ -151,6 +152,13 @@ export interface WinState {
   taskbar_button: boolean;
   appwindow: boolean;
   toolwindow: boolean;
+  /** Whether its title bar has Windows' minimize and maximize buttons (WS_MINIMIZEBOX, WS_MAXIMIZEBOX). */
+  minimize_box: boolean;
+  maximize_box: boolean;
+  /** How many of the app's windows are above it in Windows' order (0: the highest). */
+  z: number;
+  /** How often it became the active window (WM_ACTIVATE). */
+  activations: number;
   /** Its inside, and the smallest inside the person can drag its frame to (WM_GETMINMAXINFO), in logical pixels. */
   inner: [number, number];
   smallest_inner: [number, number];
@@ -176,6 +184,8 @@ export interface Wins {
   windows: Record<string, WinState>;
   /** The windows that block the others, the lowest first. */
   stack: string[];
+  /** The setting under the pointer in each window's page, as the page told it: [label, Help entry], the latest last. */
+  hover: [string, string][];
   /** The active window's label, and the label of the window whose web view has the keyboard ("" for none). */
   active: string;
   keyboard: string;
@@ -283,6 +293,18 @@ export class Run {
   /** What Windows says of every window (the test build's wins), asked through the main window's page. */
   async wins(): Promise<Wins> {
     return this.invoke(await this.window("main"), "wins");
+  }
+
+  /** The test build's log (what it made, closed, asked, activated), each event with its time. */
+  async log(): Promise<(Record<string, unknown> & { event: string })[]> {
+    return this.invoke(await this.window("main"), "log");
+  }
+
+  /** How many pages of a window there are (a second window of the same label would be a second page). */
+  async pagesOf(label: string): Promise<number> {
+    let n = 0;
+    for (const page of this.context.pages()) if ((await pageState(page))?.window === label) n++;
+    return n;
   }
 
   /** A test command of the test build, through the main window's page. */

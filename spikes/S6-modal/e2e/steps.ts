@@ -59,18 +59,35 @@ export function press(run: Run, vk: number, repeats = 0): Promise<string> {
   return run.call<string>("post_key", { vk, repeats });
 }
 
-/** F1 pressed in `page`'s window with the focus on `selector` (none: as it is): the window it went to, and Help's page
- * once it shows the entry asked for. */
-export async function f1(run: Run, page: Page, selector: string | null): Promise<{ to: string; help: Page; entry: string }> {
+/** F1 pressed in `page`'s window with the focus on `selector` (none: as it is): the window it went to, the entry the
+ * page asked for, and Help's page once it shows `expect` (by default the entry the page asked for: the setting under
+ * the pointer in another window can come first). */
+export async function f1(
+  run: Run,
+  page: Page,
+  selector: string | null,
+  expect?: string | null,
+): Promise<{ to: string; help: Page; entry: string; asked: string }> {
   if (selector) await page.locator(selector).focus();
   await keysReady(run, page);
-  const asked = (await helpsOf(page)).length;
+  const n = (await helpsOf(page)).length;
   const to = await press(run, VK.F1);
-  await page.waitForFunction((n) => (window as unknown as { __helps: unknown[] }).__helps.length > n, asked);
-  const want = (await helpsOf(page))[asked] ?? "";
+  await page.waitForFunction((k) => (window as unknown as { __helps: unknown[] }).__helps.length > k, n);
+  const asked = (await helpsOf(page))[n] ?? "";
+  const want = expect === undefined ? asked : (expect ?? "");
   const help = await run.window("help");
   await help.waitForFunction((e) => document.documentElement.dataset.entry === e, want);
-  return { to, help, entry: want };
+  return { to, help, entry: want, asked };
+}
+
+/** Asks `get` every 10 ms until `ok` holds (for up to `ms`), and gives the last answer. */
+export async function poll<T>(get: () => Promise<T>, ok: (x: T) => boolean, ms = 5_000 * TIME_FACTOR): Promise<T> {
+  const deadline = performance.now() + ms;
+  for (;;) {
+    const x = await get();
+    if (ok(x) || performance.now() > deadline) return x;
+    await new Promise((r) => setTimeout(r, 10));
+  }
 }
 
 /** Words typed into Help's search box as Windows delivers them (the box focused first): what the box then holds. */
@@ -155,7 +172,8 @@ export async function escape(run: Run, page: Page, label: string, then: string):
 }
 
 /** Closes every window but the main one (the top blocking window first, then Help, the tracer and Adjust the target),
- * then makes the main window the one in use: each test starts from there. */
+ * then makes the main window the one in use, with the main page's pointer on no setting (the driver's pointer of
+ * each page stays where a test left it; a real pointer is in one window only): each test starts from there. */
 export async function settle(run: Run): Promise<Wins> {
   for (let i = 0; i < 12; i++) {
     const w = await run.wins();
@@ -165,8 +183,9 @@ export async function settle(run: Run): Promise<Wins> {
     if (other === "help" && w.windows.help.minimized) await run.call("set_state", { label: "help", state: "restored" });
     await closeByApp(run, other);
   }
+  await (await run.window("main")).mouse.move(2, 2);
   await run.call("activate", { label: "main" });
-  return inFront(run, "main");
+  return run.until((w) => isInFront(w, "main") && !w.hover?.length);
 }
 
 export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
