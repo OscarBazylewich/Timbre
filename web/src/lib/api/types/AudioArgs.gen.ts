@@ -23,6 +23,7 @@ volume?: number,
  */
 same_level?: boolean, 
 /**
- * The tone's frequency in Hz.
+ * The tone's frequency in Hz; one the sound card can't play is moved to the nearest it plays (`tone_hz` and
+ * `tone_top` of the answer).
  */
 tone_hz?: number, };

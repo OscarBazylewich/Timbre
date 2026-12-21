@@ -24,6 +24,10 @@ said: string | null,
  */
 undo: SourcesChange | null, folders: Array<FolderRow>, 
 /**
+ * Where Add a folder…'s dialog starts: the last folder of the list, %VAR% and ~ made whole, else your home.
+ */
+folder_start: string, 
+/**
  * The empty list's words ("No folders added, so Downloads, Documents, Desktop and Music are searched").
  */
 folders_empty: string, 

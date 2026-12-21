@@ -6,11 +6,12 @@
 //! While it waits (one wait at a time, 10 minutes at most):
 //! - the clipboard (winsys's PictureWait): a new copy by any program, read 150 ms after it; a picture smaller than
 //!   300 x 200 or text doesn't count; a copied picture file of this PC counts too;
-//! - the Downloads folder (a website's Screenshot button saves there): one look each second on the wait's own thread,
-//!   read only (`Look`: a file counts once two looks in a row give the same time and size, a JPEG once it has its end
-//!   mark or after 5 looks, a file another program holds isn't a try, small or unreadable files are old after 5
-//!   tries, links aren't followed, errors say nothing). A test copy looks at no folder unless AUTOEQSTUDIO_DOWNLOADS
-//!   names one;
+//! - the Downloads folder (a website's Screenshot button saves there): one look each second, read only (`Look`: a file
+//!   counts once two looks in a row give the same time and size, a JPEG once it has its end mark or after 5 looks, a
+//!   file another program holds isn't a try, small or unreadable files are old after 5 tries, links aren't followed,
+//!   errors say nothing). Nothing waits for a look: one that doesn't return (a network drive that is away) leaves the
+//!   clipboard, Paste the image, Cancel and the time limit as they are. A test copy looks at no folder unless
+//!   AUTOEQSTUDIO_DOWNLOADS names one;
 //! - Paste the image (wait_paste): the clipboard's picture now, old or new, any size.
 //!
 //! The first picture ends the wait (everything stops first, so a late copy does nothing): it is kept for the tracer
@@ -19,8 +20,9 @@
 
 use std::collections::HashMap;
 use std::io::Read;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant, UNIX_EPOCH};
@@ -43,6 +45,10 @@ use crate::eq_windows::send;
 pub const READ_TRIES: u32 = 5;
 /// The characters of an entry's name or site in the wait's words: then "…" (the whole in a tooltip).
 pub const NAME_MAX: usize = 80;
+/// The most looks at the Downloads folder under way in the app, those of waits already over too: a folder that never
+/// answers keeps its looks for good. A wait past them looks at the folder only once one of them returns. (1.7.17 let
+/// them take every thread of the app's pool, one for each of the PC's CPU threads.)
+pub const LOOKS_AT_ONCE: usize = 4;
 /// Paste the image with no picture on the clipboard (the tracer's words).
 pub const NO_IMAGE: &str = "No image on clipboard. Copy a graph image first.";
 /// The asking window's line after the time limit (60 s there).
@@ -90,6 +96,14 @@ pub trait Captured: Send + Sync {
 
 pub struct CapturedNotice(pub Arc<dyn Captured>);
 
+/// One look at the Downloads folder (`Look::look`), and what makes the wait's looks: the folder itself unless a test
+/// puts a slow one with `Studio::put`.
+pub trait Looks: Send + Sync {
+    fn look(&self, look: &mut Look, folder: &Path) -> Option<(Picture, bool)>;
+}
+
+pub struct WaitLooks(pub Arc<dyn Looks>);
+
 struct Nothing;
 
 impl TracerWork for Nothing {
@@ -103,6 +117,14 @@ impl TracerWork for Nothing {
 
 impl Captured for Nothing {
     fn captured(&self, _title: &str, _message: &str) {}
+}
+
+struct TheFolder;
+
+impl Looks for TheFolder {
+    fn look(&self, look: &mut Look, folder: &Path) -> Option<(Picture, bool)> {
+        look.look(folder)
+    }
 }
 
 // ---------------------------------------------------------------- an entry's words
@@ -362,6 +384,15 @@ impl Look {
         Look { old: folder_pictures(folder), ..Look::default() }
     }
 
+    /// A look of the wait: the old files listed until a look succeeds in that, then `new_picture`.
+    pub fn look(&mut self, folder: &Path) -> Option<(Picture, bool)> {
+        if self.old.is_none() {
+            self.old = folder_pictures(folder);
+            return None;
+        }
+        self.new_picture(folder)
+    }
+
     /// One look at the folder: the first new picture that counts, and whether it is a JPEG (by its name).
     pub fn new_picture(&mut self, folder: &Path) -> Option<(Picture, bool)> {
         self.after(folder, folder_pictures(folder))
@@ -418,30 +449,27 @@ impl Look {
 
 // ---------------------------------------------------------------- the wait
 
-/// The wait running: its number, what it is for, who asked, and its watches (the clipboard's, and the folder's thread
-/// with its time limit).
+/// The wait running: its number, what it is for, who asked, the clipboard's watch, and its timer (the turns to look at
+/// the folder and the time limit). Let go, everything stops: no watch of the clipboard, no turn, no time limit. A look
+/// under way isn't waited for: its answer comes to a timer that is gone.
 struct Running {
     number: u64,
     entry: WaitEntry,
     from: String,
-    clip: Option<PictureWait>,
-    stop_looks: Option<mpsc::Sender<()>>,
-    looks: Option<std::thread::JoinHandle<()>>,
+    timer: mpsc::Sender<Tell>,
+    _clip: Option<PictureWait>,
 }
 
-impl Running {
-    /// Everything stopped: no watch of the clipboard, no look, no time limit (from any of their threads too).
-    fn stop(mut self) {
-        if let Some(clip) = self.clip.take() {
-            clip.stop();
-        }
-        drop(self.stop_looks.take());
-        if let Some(t) = self.looks.take()
-            && t.thread().id() != std::thread::current().id()
-        {
-            let _ = t.join();
-        }
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.timer.send(Tell::Stop);
     }
+}
+
+/// What a wait's timer is told: the wait is over, or a look came back with its lists and the new picture, if any.
+enum Tell {
+    Stop,
+    Looked(Box<Look>, Option<(Picture, bool)>),
 }
 
 /// A picture the wait got, for the tracer: the entry, the window that asked, the picture and whether it is a JPEG.
@@ -464,6 +492,8 @@ pub struct Waits {
     /// The newest wait whose first look listed the folder's old files.
     listed: Mutex<u64>,
     listed_now: Condvar,
+    /// The looks under way (LOOKS_AT_ONCE).
+    looks: Arc<AtomicUsize>,
 }
 
 fn waits(s: &Studio) -> Arc<Waits> {
@@ -502,7 +532,7 @@ impl Ends {
         let Some(running) = running else { return };
         let entry = running.entry.clone();
         let from = running.from.clone();
-        running.stop();
+        drop(running);
         let name = entry.name.clone();
         *lock(&waits.got) = Some(WaitPicture { entry, from: from.clone(), picture, jpeg });
         send(&*self.emit, "wait", &WaitNews::Picture { from, name: name.clone() });
@@ -515,7 +545,8 @@ impl Ends {
     /// Wait `number` has listed the folder's old files.
     fn listed(&self, number: u64) {
         if let Some(waits) = self.waits.upgrade() {
-            *lock(&waits.listed) = number;
+            let mut listed = lock(&waits.listed);
+            *listed = number.max(*listed);
             waits.listed_now.notify_all();
         }
     }
@@ -532,7 +563,7 @@ impl Ends {
         };
         if let Some(running) = running {
             let from = running.from.clone();
-            running.stop();
+            drop(running);
             send(&*self.emit, "wait", &WaitNews::Timeout { from, words: TIMED_OUT.to_owned() });
         }
     }
@@ -549,34 +580,95 @@ fn clipboard_open(found: Found) -> Option<Picture> {
     }
 }
 
-/// The folder's looks and the time limit, on a thread of the wait's own: the first look at once (it lists the old
-/// files, again at each look until one succeeds), then one each `look`.
-fn looks(ends: Ends, number: u64, folder: Option<PathBuf>, times: WaitTimes, stop: mpsc::Receiver<()>) {
+/// A look's place among LOOKS_AT_ONCE, free again when the look ends.
+struct Place(Arc<AtomicUsize>);
+
+impl Place {
+    fn take(looks: &Arc<AtomicUsize>) -> Option<Place> {
+        let more = |n| (n < LOOKS_AT_ONCE).then_some(n + 1);
+        looks.try_update(Ordering::SeqCst, Ordering::SeqCst, more).ok().map(|_| Place(looks.clone()))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// The wait's looks at the folder: where, by whom, and the places they share with other waits' looks.
+struct Folder {
+    path: PathBuf,
+    looks: Arc<dyn Looks>,
+    places: Arc<AtomicUsize>,
+}
+
+impl Folder {
+    /// One look on a thread of its own, its answer told to the timer. Gives the lists back when none can start now.
+    fn look(&self, look: Look, tell: &mpsc::Sender<Tell>) -> Option<Look> {
+        let Some(place) = Place::take(&self.places) else { return Some(look) };
+        let (at, folder, tell) = (self.looks.clone(), self.path.clone(), tell.clone());
+        // (given once the thread runs: one that can't be started would take the lists with it)
+        let (give, given) = mpsc::channel::<Look>();
+        let started = std::thread::Builder::new().name("picture wait's look".to_owned()).spawn(move || {
+            let _place = place;
+            let Ok(mut look) = given.recv() else { return };
+            // (a fault in a look is a look with no picture, as in 1.7.17: the next one still comes)
+            let got = catch_unwind(AssertUnwindSafe(|| at.look(&mut look, &folder))).unwrap_or_default();
+            let _ = tell.send(Tell::Looked(Box::new(look), got));
+        });
+        match started {
+            Ok(_) => give.send(look).err().map(|e| e.0),
+            Err(_) => Some(look),
+        }
+    }
+}
+
+/// The wait's timer, on a thread of its own: the first look at once (it lists the old files, again at each look until
+/// one succeeds), then one each `look` after the last one's answer, never two at once; and the time limit, which waits
+/// for no look.
+fn timer(
+    ends: Ends,
+    number: u64,
+    folder: Option<Folder>,
+    times: WaitTimes,
+    tell: mpsc::Sender<Tell>,
+    told: mpsc::Receiver<Tell>,
+) {
     let end = Instant::now() + times.limit;
     let mut next = Instant::now();
-    let mut look = Look::default();
+    // (none: a look is under way with them)
+    let mut lists = Some(Look::default());
     loop {
-        let wait = next.min(end).saturating_duration_since(Instant::now());
-        match stop.recv_timeout(wait) {
-            Ok(()) | Err(RecvTimeoutError::Disconnected) => return,
-            Err(RecvTimeoutError::Timeout) => {}
-        }
-        if Instant::now() >= end {
-            ends.time_up(number);
-            return;
-        }
-        if let Some(folder) = &folder {
-            if look.old.is_none() {
-                look.old = folder_pictures(folder);
-                if look.old.is_some() {
-                    ends.listed(number);
-                }
-            } else if let Some((p, jpeg)) = look.new_picture(folder) {
+        let until = if folder.is_some() && lists.is_some() { next.min(end) } else { end };
+        match told.recv_timeout(until.saturating_duration_since(Instant::now())) {
+            Ok(Tell::Stop) | Err(RecvTimeoutError::Disconnected) => return,
+            Ok(Tell::Looked(_, Some((p, jpeg)))) => {
                 ends.take(number, p, jpeg);
                 return;
             }
+            Ok(Tell::Looked(look, None)) => {
+                if look.old.is_some() {
+                    ends.listed(number);
+                }
+                lists = Some(*look);
+                next = Instant::now() + times.look;
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                let now = Instant::now();
+                if now >= end {
+                    ends.time_up(number);
+                    return;
+                }
+                if now >= next
+                    && let Some(folder) = &folder
+                    && let Some(look) = lists.take()
+                {
+                    lists = folder.look(look, &tell);
+                    next = now + times.look;
+                }
+            }
         }
-        next = Instant::now() + times.look;
     }
 }
 
@@ -678,12 +770,20 @@ fn start(s: &Studio, w: &Arc<Waits>, entry: WaitEntry, from: String, folder: Opt
     })
     .ok();
     let times = *s.part(|_| WaitTimes::default());
-    let (stop_looks, stopped) = mpsc::channel();
-    let looks = std::thread::Builder::new()
+    let folder = folder.map(|path| Folder {
+        path,
+        looks: s.part(|_| WaitLooks(Arc::new(TheFolder))).0.clone(),
+        places: w.looks.clone(),
+    });
+    let (tell, told) = mpsc::channel();
+    let to_timer = tell.clone();
+    let started = std::thread::Builder::new()
         .name("picture wait".to_owned())
-        .spawn(move || looks(ends, number, folder, times, stopped))
-        .ok();
-    *running = Some(Running { number, entry, from, clip, stop_looks: Some(stop_looks), looks });
+        .spawn(move || timer(ends, number, folder, times, to_timer, told));
+    if let Err(e) = started {
+        base::log::say(&format!("The wait for a picture has no look at Downloads and no time limit: {e}"));
+    }
+    *running = Some(Running { number, entry, from, timer: tell, _clip: clip });
 }
 
 /// Paste the image (Enter, Ctrl+V): the picture on the clipboard now, old or new, any size, ends the wait; with none,
@@ -705,12 +805,12 @@ pub fn wait_paste(s: &Studio) -> Result<(), CmdError> {
     }
 }
 
-/// Cancel, Esc or the title bar's ✕: everything stopped, a late picture does nothing.
+/// Cancel, Esc or the title bar's ✕: everything stopped, a late picture does nothing. It waits for no look at the
+/// Downloads folder, only for a read of the clipboard under way (its picture, or a copied picture file).
 pub fn wait_cancel(s: &Studio) {
     let running = lock(&waits(s).running).take();
-    if let Some(r) = running {
-        r.stop();
-    }
+    // (once the lock is let go: the clipboard's watch may be about to ask for it)
+    drop(running);
 }
 
 /// Whether a wait runs (its window is open).

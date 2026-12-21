@@ -11,7 +11,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
-use audio::device::{Output, StandIn};
+use audio::device::{FALLBACK_RATE, Output, StandIn};
+use audio::engine::tone;
 use audio::files::Choices;
 use audio::{Engine, Frames, Kind as SoundKind, Source, Version, VersionLevel};
 use base::pyjson::Value;
@@ -160,7 +161,8 @@ pub struct AudioArgs {
     #[serde(default)]
     #[ts(optional, type = "boolean")]
     pub same_level: Option<Value>,
-    /// The tone's frequency in Hz.
+    /// The tone's frequency in Hz; one the sound card can't play is moved to the nearest it plays (`tone_hz` and
+    /// `tone_top` of the answer).
     #[serde(default)]
     #[ts(optional, type = "number")]
     pub tone_hz: Option<Value>,
@@ -187,10 +189,24 @@ fn wanted(a: AudioArgs) -> Result<Wanted, CmdError> {
     })
 }
 
-/// The levels of each version, as their buttons' tooltips say them ("Level -3.2 dB").
+/// The levels of each version, as their buttons' tooltips say them ("Level -3.2 dB"), and the tone within what the
+/// sound card plays, for the tone row.
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct Levels {
     pub levels: Vec<VersionLevel>,
+    /// The tone's frequency as it plays, in Hz (1000 until one is set).
+    pub tone_hz: f64,
+    /// The highest tone the card plays, in Hz: half its rate less 1, at most 20000. From and To are used up to it (the
+    /// slider moves between them). As for a card of 48 kHz until the first Play or file, which asks the card its rate;
+    /// the same from then on.
+    pub tone_top: f64,
+}
+
+/// A tone within what a card of this rate plays (listen.py's tone_range with From and To at their widest), and the
+/// highest it plays.
+fn tone_within(hz: f64, rate: f64) -> (f64, f64) {
+    let (lowest, top) = tone::range(20.0, 20000.0, rate);
+    (hz.clamp(lowest, top), top)
 }
 
 impl Playing {
@@ -204,6 +220,16 @@ impl Playing {
             self.change(waiting);
         }
         self.engine.as_mut().unwrap_or_else(|| unreachable!("made just above"))
+    }
+
+    /// The answer to the card: the levels (none before the first Play or file) and the tone.
+    fn answer(&self) -> Levels {
+        let (hz, rate, levels) = match &self.engine {
+            Some(e) => (e.tone_hz(), e.rate(), e.levels()),
+            None => (self.waiting.tone_hz.unwrap_or(1000.0), f64::from(FALLBACK_RATE), Vec::new()),
+        };
+        let (tone_hz, tone_top) = tone_within(hz, rate);
+        Levels { levels, tone_hz, tone_top }
     }
 
     /// The sound chosen: as last played or set, or your audio file while it waits for one to be read.
@@ -256,7 +282,7 @@ impl Playing {
             e.set_volume_db(db);
         }
         if let Some(hz) = w.tone_hz {
-            e.set_tone_hz(hz);
+            e.set_tone_hz(tone_within(hz, e.rate()).0);
         }
         if let Some(source) = source {
             let same = e.kind() == Some(source.kind())
@@ -278,7 +304,7 @@ impl Playing {
 pub fn audio_play(s: &Studio, a: AudioArgs) -> Result<Levels, CmdError> {
     let mut w = wanted(a)?;
     let snd = sound(s);
-    let (started, poll, levels) = {
+    let (started, poll, answer) = {
         let mut st = lock(&snd.state);
         if w.source.is_none() {
             w.source = st.chosen_sound();
@@ -298,7 +324,7 @@ pub fn audio_play(s: &Studio, a: AudioArgs) -> Result<Levels, CmdError> {
             output.play(e).map_err(words)?;
         }
         let poll = !std::mem::replace(&mut st.polling, true);
-        (started, poll, st.engine().levels())
+        (started, poll, st.answer())
     };
     if started {
         send(&*s.emit, "audio-state", &AudioState { playing: true, error: None });
@@ -307,11 +333,11 @@ pub fn audio_play(s: &Studio, a: AudioArgs) -> Result<Levels, CmdError> {
         lock(&snd.state).polling = false;
         base::log::say("Listen's poll couldn't start");
     }
-    Ok(Levels { levels })
+    Ok(answer)
 }
 
 /// The card's changes while it plays or not (the engine's setters): the levels of each version (none before the first
-/// Play or file). Your audio file chosen with none read yet isn't refused: the page asks for a file (audio_open_file),
+/// Play or file) and the tone. Your audio file chosen with none read yet isn't refused: the page asks for a file (audio_open_file),
 /// which is then the sound.
 pub fn audio_set(s: &Studio, a: AudioArgs) -> Result<Levels, CmdError> {
     let mut w = wanted(a)?;
@@ -323,10 +349,10 @@ pub fn audio_set(s: &Studio, a: AudioArgs) -> Result<Levels, CmdError> {
         }
         let waiting = std::mem::take(&mut st.waiting);
         st.waiting = waiting.and(w);
-        return Ok(Levels { levels: Vec::new() });
+        return Ok(st.answer());
     }
     st.change(w);
-    Ok(Levels { levels: st.engine().levels() })
+    Ok(st.answer())
 }
 
 /// Stop (Engine.stop): the fade over one block, its wait (at most 0.25 s) and 30 ms more, then the stream closed.

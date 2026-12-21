@@ -6,6 +6,12 @@
 //! app and the tests of malformed requests reach every command of the two units through one function. A command's
 //! arguments are read as 1.7.17's service read a body: a part of the wrong kind is treated as missing and said in plain
 //! words, never a fault.
+//!
+//! Only lib_status and db_status read nothing but memory: the app runs the others off the window's thread. These can
+//! take more than a moment, so each runs where it may wait (plan 2.1's spawn_blocking): find_rows, db_directory and
+//! sources_view; cmp_query, cmp_search and cmp_average; audio_play, audio_set, audio_stop and audio_open_file (audio_set
+//! waits for a Play that opens the card or makes the music); wait_start, wait_paste and wait_cancel (which waits for a
+//! copied picture that is being read).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Once};

@@ -5,14 +5,14 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, SystemTime};
 
 use base::files;
 use serde_json::{Value as J, json};
 use studio::wait::{
-    self, Captured, CapturedNotice, Listed, Look, READ_TRIES, TracerHolds, TracerWork, WaitEntry, WaitTimes,
-    WaitWindow, folder_pictures, pictures_in,
+    self, Captured, CapturedNotice, LOOKS_AT_ONCE, Listed, Look, Looks, READ_TRIES, TracerHolds, TracerWork, WaitEntry,
+    WaitLooks, WaitTimes, WaitWindow, folder_pictures, pictures_in,
 };
 use winsys::clipboard::Data;
 use winsys::programs::Asked;
@@ -706,6 +706,215 @@ fn the_time_limit() {
             && !wait::waiting(&t.studio)
             && t.clipboard.listeners() == 0,
         &news,
+    );
+    c.done();
+}
+
+/// A Downloads folder that doesn't answer: each look at it stays until the test lets the looks go (a network drive that
+/// is away), or only a look that has a picture in hand (a file in the cloud, still on its way).
+struct Slow {
+    with_a_picture: bool,
+    looks: Mutex<Held>,
+    moved: Condvar,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Held {
+    let_go: bool,
+    came: usize,
+    left: usize,
+}
+
+impl Slow {
+    fn put(t: &Test, with_a_picture: bool) -> Arc<Slow> {
+        let slow = Arc::new(Slow { with_a_picture, looks: Mutex::default(), moved: Condvar::new() });
+        t.studio.put(Arc::new(WaitLooks(slow.clone())));
+        slow
+    }
+
+    /// Waits until `now` holds: whether it does, at most 5 s.
+    fn until(&self, now: impl Fn(&Held) -> bool) -> bool {
+        let held = self.looks.lock().unwrap();
+        !self.moved.wait_timeout_while(held, testkit::seconds(5.0), |h| !now(h)).unwrap().1.timed_out()
+    }
+
+    fn change(&self, f: impl FnOnce(&mut Held)) {
+        f(&mut self.looks.lock().unwrap());
+        self.moved.notify_all();
+    }
+
+    /// (a look is let go by itself after 5 s: a wait that waits for its look then fails its check, and never hangs)
+    fn hold(&self) {
+        self.change(|h| h.came += 1);
+        self.until(|h| h.let_go);
+        self.change(|h| h.left += 1);
+    }
+
+    fn let_go(&self) {
+        self.change(|h| h.let_go = true);
+    }
+
+    fn now(&self) -> Held {
+        *self.looks.lock().unwrap()
+    }
+}
+
+impl Looks for Slow {
+    fn look(&self, look: &mut Look, folder: &Path) -> Option<(tracer::picture::Picture, bool)> {
+        if !self.with_a_picture {
+            self.hold();
+        }
+        let got = look.look(folder);
+        if self.with_a_picture && got.is_some() {
+            self.hold();
+        }
+        got
+    }
+}
+
+#[test]
+fn a_folder_that_does_not_answer() {
+    let mut c = testkit::checks();
+    // (each: the look is held, the wait is ended another way, and the look is still held when it has ended)
+    let ended_while_held = |name: &str, limit: f64, end: &dyn Fn(&Test)| -> (bool, Option<J>, bool, usize, Held) {
+        let (t, _, id) = waiting(name, limit);
+        let slow = Slow::put(&t, false);
+        start(&t, &id);
+        let came = slow.until(|h| h.came == 1);
+        end(&t);
+        let news = t.events.of("wait").last().cloned();
+        let now = (came, news, wait::waiting(&t.studio), t.clipboard.listeners(), slow.now());
+        slow.let_go();
+        now
+    };
+    let over = |r: &(bool, Option<J>, bool, usize, Held), got: Option<&str>| {
+        r.0 && r.1.as_ref().and_then(|n| n["got"].as_str()) == got && !r.2 && r.4.came == 1 && r.4.left == 0
+    };
+    let cancelled = ended_while_held("slow cancel", 60.0, &|t| drop(ask(t, "wait_cancel", json!({}))));
+    c.check(
+        "wait: Cancel answers at once while a look at the Downloads folder doesn't return",
+        over(&cancelled, None) && cancelled.3 == 0,
+        &cancelled,
+    );
+    let pasted = ended_while_held("slow paste", 60.0, &|t| {
+        t.clipboard.copy_picture(png("icon.png"), 0);
+        ask(t, "wait_paste", json!({})).unwrap();
+    });
+    c.check(
+        "wait: Paste the image answers at once while a look at the Downloads folder doesn't return",
+        over(&pasted, Some("picture")),
+        &pasted,
+    );
+    let copied = ended_while_held("slow copy", 60.0, &|t| {
+        t.clipboard.copy_picture(png("graph.png"), 0);
+        ended(t, 10.0);
+    });
+    c.check(
+        "wait: a new picture on the clipboard ends the wait at once while a look at the Downloads folder doesn't return",
+        over(&copied, Some("picture")),
+        &copied,
+    );
+    let late = ended_while_held("slow time limit", 0.2, &|t| drop(ended(t, 10.0)));
+    c.check(
+        "wait: the time limit ends the wait on time while a look at the Downloads folder doesn't return",
+        over(&late, Some("timeout")),
+        &late,
+    );
+    c.done();
+}
+
+#[test]
+fn a_look_s_late_answer() {
+    let mut c = testkit::checks();
+    let (t, downloads, id) = waiting("late look", 60.0);
+    let slow = Slow::put(&t, true);
+    start(&t, &id);
+    let listed = wait::listed_old_files(&t.studio, testkit::seconds(10.0));
+    write(&downloads, "second.png", &picture("second.png"));
+    let came = slow.until(|h| h.came == 1);
+    wait::wait_cancel(&t.studio);
+    let held = slow.now();
+    // (the next wait runs when the late picture comes, and ends with its own)
+    start(&t, &id);
+    slow.let_go();
+    let left = slow.until(|h| h.left == 1);
+    t.clipboard.copy_picture(png("graph.png"), 0);
+    ended(&t, 10.0);
+    let width = wait::take_picture(&t.studio).map(|g| g.picture.header.width);
+    c.check(
+        "wait: the picture of a look that returns after the wait ended is dropped: no window hears of it, and the next \
+         wait gets its own picture",
+        listed && came && held.left == 0 && left && t.events.of("wait").len() == 1 && width == Some(400),
+        &(listed, came, held, left, t.events.of("wait"), width),
+    );
+    c.done();
+}
+
+#[test]
+fn waits_on_a_folder_that_never_answers() {
+    let mut c = testkit::checks();
+    let (t, downloads, id) = waiting("never answers", 60.0);
+    let slow = Slow::put(&t, false);
+    for n in 1..=LOOKS_AT_ONCE {
+        start(&t, &id);
+        slow.until(|h| h.came == n);
+        wait::wait_cancel(&t.studio);
+    }
+    // (a wait of 0.2 s, about 10 turns to look)
+    let times = |limit| Arc::new(WaitTimes { look: Duration::from_millis(20), limit: testkit::seconds(limit) });
+    t.studio.put(times(0.2));
+    start(&t, &id);
+    let news = ended(&t, 10.0);
+    let gathered = slow.now();
+    c.check(
+        "wait: looks that never return don't gather up over many waits (4 at most), and a wait past them still ends on \
+         time",
+        LOOKS_AT_ONCE == 4
+            && gathered.came == LOOKS_AT_ONCE
+            && gathered.left == 0
+            && news.as_ref().is_some_and(|n| n["got"] == "timeout"),
+        &(gathered, news),
+    );
+    t.studio.put(times(60.0));
+    start(&t, &id);
+    slow.let_go();
+    let listed = wait::listed_old_files(&t.studio, testkit::seconds(10.0));
+    write(&downloads, "graph.png", &picture("graph.png"));
+    let news = t.events.wait_for("wait", testkit::seconds(10.0), |n| n["got"] == "picture");
+    c.check(
+        "wait: once the folder answers again, the wait looks at it again and takes a new picture there",
+        listed && news.is_some(),
+        &(listed, slow.now(), news),
+    );
+    c.done();
+}
+
+/// A first look that fails in a fault, then the folder itself.
+#[derive(Default)]
+struct Faulty(std::sync::Once);
+
+impl Looks for Faulty {
+    fn look(&self, look: &mut Look, folder: &Path) -> Option<(tracer::picture::Picture, bool)> {
+        let mut first = false;
+        self.0.call_once(|| first = true);
+        assert!(!first, "a fault of the test's first look");
+        look.look(folder)
+    }
+}
+
+#[test]
+fn a_look_that_fails() {
+    let mut c = testkit::checks();
+    let (t, downloads, id) = waiting("look fault", 60.0);
+    t.studio.put(Arc::new(WaitLooks(Arc::new(Faulty::default()))));
+    start(&t, &id);
+    let listed = wait::listed_old_files(&t.studio, testkit::seconds(10.0));
+    write(&downloads, "graph.png", &picture("graph.png"));
+    let news = ended(&t, 10.0);
+    c.check(
+        "wait: a fault in one look doesn't stop the looks after it",
+        listed && news.as_ref().is_some_and(|n| n["got"] == "picture"),
+        &(listed, news),
     );
     c.done();
 }

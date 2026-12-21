@@ -113,6 +113,46 @@ fn play_and_stop() {
 }
 
 #[test]
+fn the_tone_within_what_the_card_plays() {
+    let mut c = testkit::checks();
+    let mut seen = Vec::new();
+    for (rate, top) in [(Ok(16000), 7999.0), (Ok(32000), 15999.0), (Ok(48000), 20000.0), (Err(String::new()), 20000.0)]
+    {
+        let (t, _) = with_sound("tone's top", StandIn { rate, ..StandIn::default() });
+        let marker = |hz: f64| t.events.wait_for("audio-marker", testkit::seconds(5.0), |p| p["hz"] == hz).is_some();
+        // (Listen as it opens: the card isn't asked its rate yet)
+        let early = ask(&t, "audio_set", json!({ "source": "tone", "tone_hz": 25000 })).unwrap_or_default();
+        let played = ask(&t, "audio_play", json!({})).unwrap_or_default();
+        let marked = marker(top);
+        let lower = ask(&t, "audio_set", json!({ "tone_hz": 632.5 })).unwrap_or_default();
+        let follows = marker(632.5);
+        let lowest = ask(&t, "audio_set", json!({ "tone_hz": 3 })).unwrap_or_default();
+        let again = ask(&t, "audio_play", json!({ "tone_hz": 19999.5 })).unwrap_or_default();
+        ask(&t, "audio_stop", json!({})).unwrap();
+        let highest = t.events.of("audio-marker").iter().filter_map(|p| p["hz"].as_f64()).fold(0.0, f64::max);
+        let tone = |a: &serde_json::Value| (a["tone_hz"].as_f64(), a["tone_top"].as_f64());
+        let ok = tone(&early) == (Some(20000.0), Some(20000.0))
+            && early["levels"] == json!([])
+            && tone(&played) == (Some(top), Some(top))
+            && marked
+            && tone(&lower) == (Some(632.5), Some(top))
+            && follows
+            && tone(&lowest) == (Some(20.0), Some(top))
+            && tone(&again) == (Some(top.min(19999.5)), Some(top))
+            && highest <= top;
+        seen.push((ok, top, tone(&early), tone(&played), marked, tone(&lower), follows, tone(&lowest), tone(&again)));
+    }
+    c.check(
+        "listen: the tone never goes above the card's top (half its rate less 1 Hz, at most 20 kHz: cards of 16, 32 and \
+         48 kHz, and one that can't be asked): the answer gives the tone as it plays and the top, and the graph's marker \
+         is at the tone that plays",
+        seen.iter().all(|s| s.0),
+        &seen,
+    );
+    c.done();
+}
+
+#[test]
 fn play_starts_the_sound_from_its_start() {
     let mut c = testkit::checks();
     let (t, _) = with_sound("from the start", StandIn::default());

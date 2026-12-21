@@ -187,8 +187,21 @@ fn an_average_of_the_measurements_found() {
         rows.into_iter().filter(|m| m["included"] == true).map(|m| m["name"].clone()).collect()
     };
     let (n, was) = (files(), in_use(&json!({ "inputs": ask(&t, "eq_state", json!({})).unwrap()["inputs"] })));
-    let used = ask(&t, "cmp_average", body.clone()).unwrap_or_default();
     let file = "Truthear Gate (average of 3, 711).txt";
+    // (This PC's list as a search left it before the average: whether it has the file, and its changes of the app's
+    // files, which the page hears of)
+    t.studio.library.refresh_app();
+    let listed = || t.studio.library.items().iter().any(|g| g.files.iter().any(|f| f.ends_with(file)));
+    let changes = || t.studio.library.status().app_changes;
+    let heard = |n: u64| t.events.of("library").iter().any(|p| p["app_changes"] == n);
+    let (not_yet, at_first) = (listed(), changes());
+    let used = ask(&t, "cmp_average", body.clone()).unwrap_or_default();
+    let (listed_then, changes_then) = (listed(), changes());
+    c.check(
+        "compare: This PC's list has a saved average at once, with no search, and the page hears of the change",
+        !not_yet && listed_then && changes_then > at_first && heard(changes_then),
+        &(not_yet, listed_then, at_first, changes_then, t.events.of("library").last()),
+    );
     let text = std::fs::read_to_string(t.folder.join("Measurements").join(file)).unwrap_or_default();
     c.check(
         "compare: Use the average saves the ticked measurements of the search as \"<model> (average of N, <rig>)\", \
@@ -215,9 +228,10 @@ fn an_average_of_the_measurements_found() {
         ask(&t, "files_remove", json!({ "kind": "measurement", "names": used["created"], "settings": before }))
             .unwrap_or_default();
     c.check(
-        "compare: Undo of an average removes its file and puts the measurement before it in use again",
-        files() == n && !was.is_empty() && in_use(&undone) == was,
-        &(was, in_use(&undone)),
+        "compare: Undo of an average removes its file, also from This PC's list, and puts the measurement before it in \
+         use again",
+        files() == n && !listed() && !was.is_empty() && in_use(&undone) == was,
+        &(was, in_use(&undone), listed()),
     );
     c.done();
 }

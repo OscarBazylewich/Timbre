@@ -292,6 +292,8 @@ pub struct SourcesView {
     /// The change that undoes this one (a removal's Undo in the window's line).
     pub undo: Option<SourcesChange>,
     pub folders: Vec<FolderRow>,
+    /// Where Add a folder…'s dialog starts: the last folder of the list, %VAR% and ~ made whole, else your home.
+    pub folder_start: String,
     /// The empty list's words ("No folders added, so Downloads, Documents, Desktop and Music are searched").
     pub folders_empty: String,
     /// The gray line of This PC's search ("Searching… 12 curve files", "212 curve files in Downloads, …").
@@ -345,6 +347,12 @@ fn set_folder_list(cfg: &mut Value, list: Vec<String>) {
     py::set_path(cfg, "library.folders", Value::List(list.into_iter().map(Value::from).collect()));
 }
 
+/// A folder as saved with its ~ and %VAR% made whole.
+fn whole(s: &Studio, path: &str) -> String {
+    let vars = |n: &str| s.places.var(n).map(str::to_owned);
+    expandvars(&expanduser(path, &vars), &vars)
+}
+
 /// One database of the table, before it is drawn (sources_window.py's rows).
 struct Row {
     name: String,
@@ -355,6 +363,19 @@ struct Row {
     extra: bool,
     browse: bool,
     site: Site,
+}
+
+/// A database you added, for its row: named and grouped as the table has it, its rig from squig.link's saved list, as
+/// Lists::added_site makes it. Not made by that one, which also puts the database in use (among the app's databases,
+/// until it closes): only a load of the lists does that, so one switched off or not saved yet never is.
+fn added_by_you(listed: &[DirectoryItem], name: &str, group: &str, url: &str) -> Site {
+    let of_list = listed.iter().rfind(|d| url_key(&d.url) == url_key(url));
+    let rig = match of_list.map(|d| d.kind.as_str()) {
+        Some("5128") => (Some("5128".to_owned()), true),
+        Some("IEMs") => (Some("711".to_owned()), false),
+        _ => (None, false),
+    };
+    Site { group: group.to_owned(), rig: Some(rig), extra: true, ..Site::new(name, "", url) }
 }
 
 /// Every database of the table: the app's and squig.link's (on unless you switched it off, or off unless you switched
@@ -379,6 +400,7 @@ fn rows(s: &Studio, cfg: &Value, status: &ListsStatus) -> Vec<Row> {
         })
         .collect();
     let mine: Vec<String> = db_list(cfg, "extra").iter().map(|u| url_key(u)).collect();
+    let listed = if mine.is_empty() { Vec::new() } else { s.lists.saved_directory() };
     let off: Vec<String> = db_list(cfg, "extra_off").iter().map(|u| url_key(u)).collect();
     // (one row for each address: one that squig.link's list names since it was added is a row above, and settings that
     // hold an address twice load it twice)
@@ -388,15 +410,16 @@ fn rows(s: &Studio, cfg: &Value, status: &ListsStatus) -> Vec<Row> {
             continue;
         }
         have.push(url_key(&st.url));
+        let group = if st.group.is_empty() { "added" } else { st.group.as_str() };
         rows.push(Row {
             name: st.name.clone(),
             url: st.url.clone(),
-            group: if st.group.is_empty() { "added".to_owned() } else { st.group.clone() },
+            group: group.to_owned(),
             on: !off.contains(&url_key(&st.url)),
             builtin: false,
             extra: true,
             browse: false,
-            site: s.lists.added_site(&st.url),
+            site: added_by_you(&listed, &st.name, group, &st.url),
         });
     }
     let rest: Vec<String> =
@@ -407,18 +430,18 @@ fn rows(s: &Studio, cfg: &Value, status: &ListsStatus) -> Vec<Row> {
             continue;
         }
         have.push(url_key(&u));
-        let n = named.iter().find(|(k, _)| *k == u).map(|(_, n)| n.clone());
+        let (name, group) = named.iter().find(|(k, _)| *k == u).map_or_else(
+            || (u.rsplit("://").next().unwrap_or(&u).trim_end_matches('/').to_owned(), "added".to_owned()),
+            |(_, n)| (n.name.clone(), n.group.clone()),
+        );
         rows.push(Row {
-            name: n.as_ref().map_or_else(
-                || u.rsplit("://").next().unwrap_or(&u).trim_end_matches('/').to_owned(),
-                |n| n.name.clone(),
-            ),
-            group: n.map_or_else(|| "added".to_owned(), |n| n.group),
             on: !off.contains(&url_key(&u)),
             builtin: false,
             extra: true,
             browse: false,
-            site: s.lists.added_site(&u),
+            site: added_by_you(&listed, &name, &group, &u),
+            name,
+            group,
             url: u,
         });
     }
@@ -513,9 +536,7 @@ fn change(s: &Studio, cfg: &mut Value, c: SourcesChange, status: &ListsStatus) -
             }
             let mut have = folder_list(cfg);
             let got = base::ntpath::normpath(&folder);
-            let vars = |n: &str| s.places.var(n).map(str::to_owned);
-            let same =
-                |p: &str| base::words::normcase(&base::ntpath::normpath(&expandvars(&expanduser(p, &vars), &vars)));
+            let same = |p: &str| base::words::normcase(&base::ntpath::normpath(&whole(s, p)));
             if have.iter().any(|p| same(p) == same(&got)) {
                 return (Some("Folder already added".to_owned()), None, None);
             }
@@ -614,12 +635,9 @@ pub fn sources_view(s: &Studio, a: SourcesArgs) -> Result<SourcesView, CmdError>
     let items = s.library.items();
     let folders: Vec<FolderRow> = folder_list(&cfg)
         .into_iter()
-        .map(|path| {
-            let vars = |n: &str| s.places.var(n).map(str::to_owned);
-            let whole = expandvars(&expanduser(base::words::strip(&path), &vars), &vars);
-            FolderRow { curves: curves_under(&whole, &items), path }
-        })
+        .map(|path| FolderRow { curves: curves_under(&whole(s, base::words::strip(&path)), &items), path })
         .collect();
+    let folder_start = whole(s, folders.last().map_or("~", |f| &f.path));
     let usual: Vec<String> = s.library.default_folders().iter().map(|f| last_name(f).to_owned()).collect();
     let usual = if usual.is_empty() {
         ["Downloads", "Documents", "Desktop", "Music"].map(str::to_owned).to_vec()
@@ -713,6 +731,7 @@ pub fn sources_view(s: &Studio, a: SourcesArgs) -> Result<SourcesView, CmdError>
         said,
         undo,
         folders,
+        folder_start,
         folders_empty: format!("No folders added, so {names} are searched"),
         search_line: search_line(&s.library.status()),
         groups,

@@ -195,6 +195,40 @@ fn databases_you_added() {
 }
 
 #[test]
+fn sources_puts_no_database_in_use() {
+    let mut c = testkit::checks();
+    let (t, _) = studio("sources reads only");
+    load_lists(&t);
+    let on = "https://other.example.org/";
+    let mut s = settings(&t);
+    s["databases"]["extra"] = json!([MINE, on]);
+    s["databases"]["extra_off"] = json!([MINE]);
+    // (as eq_state gives them: only the ones a load of the lists put in use)
+    let sites = || -> Vec<J> {
+        let state = ask(&t, "eq_state", json!({})).unwrap_or_default();
+        let sites = state["database_sites"].as_array().cloned().unwrap_or_default();
+        sites.into_iter().filter(|x| x["url"] == MINE || x["url"] == on).map(|x| x["url"].clone()).collect()
+    };
+    let v = view(&t, &s, json!({}));
+    change(&t, &v, json!({ "do": "turn", "urls": [MINE, on], "on": false }));
+    let seen = sites();
+    let cfg = base::pyjson::loads(&s.to_string()).unwrap();
+    t.studio.lists.refresh_now(&t.studio.lists.sites_for(&cfg), false);
+    let after = view(&t, &s, json!({}));
+    let loaded = sites();
+    c.check(
+        "sources: opening it, or a tick, puts no database that you added in use: one switched off isn't among the app's \
+         databases afterwards, one that is on only once the lists have loaded it",
+        seen.is_empty()
+            && loaded == [json!(on)]
+            && [&v, &after].iter().all(|v| row(v, MINE)["on"] == false && row(v, on)["on"] == true)
+            && t.studio.lists.find_site(MINE).is_none(),
+        &(seen, loaded, row(&after, MINE), row(&after, on)),
+    );
+    c.done();
+}
+
+#[test]
 fn an_address_twice_is_one_row() {
     let mut c = testkit::checks();
     let (t, _) = studio("sources twice");
@@ -289,6 +323,11 @@ fn an_added_database_of_squig_link_s_list() {
         r["name"] == "New one" && r["on"] == false && r["extra"] == true && group["key"] == "iem",
         &(&r, &group["key"]),
     );
+    c.check(
+        "sources: its type and rig are those of squig.link's list too",
+        r["type"] == "IEM" && r["rig"] == "711",
+        &(&r, &group["key"]),
+    );
     let of_group: Vec<&J> = group["rows"].as_array().into_iter().flatten().map(|r| &r["url"]).collect();
     let on = change(&t, &v, json!({ "do": "turn", "urls": of_group, "on": true }));
     c.check(
@@ -326,6 +365,30 @@ fn folders_to_search() {
             && again["refused"] == "Folder already added"
             && folders(&again) == folders(&two),
         &(folders(&two), &again["refused"]),
+    );
+    // (the session's own home: USERPROFILE and "~" are its stand-in folder)
+    let home = testkit::session().home.to_string_lossy().into_owned();
+    let mut saved = s.clone();
+    saved["library"]["folders"] = json!(["%UserProfile%\\Curves", "~\\Music"]);
+    let saved = view(&t, &saved, json!({}));
+    let already = ["curves", "MUSIC\\", "Other"]
+        .map(|f| change(&t, &saved, json!({ "do": "add_folder", "folder": format!("{home}\\{f}") })));
+    c.check(
+        "sources: a folder listed already as %VAR% or ~ is refused in the same words, and the list keeps its paths as \
+         saved",
+        already[..2].iter().all(|v| v["refused"] == "Folder already added" && folders(v) == folders(&saved))
+            && already[2]["refused"].is_null()
+            && folders(&already[2]) == json!(["%UserProfile%\\Curves", "~\\Music", format!("{home}\\Other")])
+            && saved["folders"][0]["path"] == "%UserProfile%\\Curves",
+        &already.iter().map(|v| (folders(v), v["refused"].clone())).collect::<Vec<_>>(),
+    );
+    let percent = change(&t, &saved, json!({ "do": "remove_folder", "folder": "~\\Music" }));
+    let starts = [&empty, &two, &saved, &percent].map(|v| v["folder_start"].clone());
+    c.check(
+        "sources: Windows' folder dialog starts at the last folder of the list, %VAR% and ~ made whole, or at your home \
+         with none",
+        starts == [json!(home), json!("D:\\Curves"), json!(format!("{home}\\Music")), json!(format!("{home}\\Curves"))],
+        &starts,
     );
     let cancelled = ["", " "].map(|w| change(&t, &two, json!({ "do": "add_folder", "folder": w })));
     c.check(
