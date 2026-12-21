@@ -10,10 +10,11 @@ use studio::tracer::{
     self, TraceAddArgs, TraceAnswer, TraceArgs, TraceCurveArgs, TraceEditArgs, TraceLineArgs, TraceLoadArgs,
     TracePictureArgs, TraceRemoveArgs, TraceSaveTxtArgs, TraceSetArgs, TraceStateArgs, TraceToolArgs,
 };
-use tauri::Manager;
 use tauri::ipc::Response;
+use tauri::{Manager, WebviewWindow, WindowEvent};
 
 use super::{guarded, internal};
+use crate::windows::shell;
 
 /// `body` on the app's Studio (W1 makes it and gives it to Tauri: `manage(Arc<Studio>)`), off the window's thread.
 async fn on_studio<T: Send + 'static>(
@@ -40,8 +41,29 @@ pub async fn trace_picture(app: tauri::AppHandle, args: TracePictureArgs) -> Res
     on_studio(app, "trace_picture", move |s| tracer::trace_picture(s, args).map(|p| Response::new(p.0))).await
 }
 
+/// Tells the tracer's session when this window goes: a picture pasted on Make an EQ after that is the user's own
+/// (TR-108), and that paste comes before the window opens again.
+fn tell_its_close(window: &WebviewWindow) {
+    let app = window.app_handle().clone();
+    window.on_window_event(move |event| {
+        if matches!(event, WindowEvent::Destroyed) {
+            shell(&app).note(serde_json::json!({"event": "tracer told of its close"}));
+            if let Some(studio) = app.try_state::<Arc<Studio>>() {
+                tracer::window_closed(&studio);
+            }
+        }
+    });
+}
+
 #[tauri::command]
-pub async fn trace_state(app: tauri::AppHandle, args: TraceStateArgs) -> Result<TraceAnswer, CmdError> {
+pub async fn trace_state(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    args: TraceStateArgs,
+) -> Result<TraceAnswer, CmdError> {
+    if window.label() == "tracer" && studio::eq::args::on(args.opened.as_ref()) {
+        tell_its_close(&window);
+    }
     on_studio(app, "trace_state", move |s| tracer::trace_state(s, args)).await
 }
 

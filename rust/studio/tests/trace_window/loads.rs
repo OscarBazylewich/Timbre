@@ -174,14 +174,115 @@ fn a_close_during_a_load() {
     k.stand.loads.close();
     k.open("Large.bmp", &large(900));
     k.stand.loads.arrived(1);
+    k.close_window();
     let again = k.open_window();
     k.stand.loads.open();
     let s = k.settle();
+    // (a better picture of a website's graph, closed during its load, which ends before the window opens again: the
+    // close counts as one after the picture came, so the entry is there and the next picture doesn't take it)
+    let came = || {
+        let name = k.settle()["name"].clone();
+        (name, k.stand.calls.lock().unwrap().last().unwrap().size, k.s.kept_entry() == Entry::None)
+    };
+    k.traced(Reads::Poor("trace_curve", "The reason of this check"));
+    k.stand.loads.close();
+    k.paste(&large(900));
+    k.stand.loads.arrived(1);
+    k.close_window();
+    k.stand.loads.open();
+    let better = came();
+    k.open_window();
+    k.paste(&sized(sample(), 800, 500));
+    let next = k.settle();
     c.check(
         "tracer: the close of the window while a large picture loads is safe: the picture is there when the window \
          opens again",
-        busy(&again) == ("load", LOADING) && s["name"] == "Large" && busy(&s) == ("", ""),
-        &(&s["name"], &s["status"]),
+        busy(&again) == ("load", LOADING)
+            && s["name"] == "Large"
+            && busy(&s) == ("", "")
+            && better == (json!(NAME), (1200, 900), true)
+            && next["name"] == "Image"
+            && k.s.entry_name().is_none(),
+        &(&s["name"], &s["status"], &better, &next["name"]),
+    );
+    // (a small picture is loaded within its own command)
+    k.traced(Reads::Poor("trace_curve", "The reason of this check"));
+    k.stand.opens.close();
+    std::thread::scope(|scope| {
+        let paste = scope.spawn(|| k.paste(&sized(sample(), 1100, 700)));
+        k.stand.opens.arrived(1);
+        k.close_window();
+        k.stand.opens.open();
+        paste.join().unwrap();
+    });
+    let small = came();
+    c.check(
+        "tracer: a close of the window while a small picture opens counts as a close after it came too",
+        small == (json!(NAME), (1100, 700), true),
+        &small,
+    );
+    c.done();
+}
+
+#[test]
+fn a_picture_that_cannot_be_read_during_a_load() {
+    let mut c = testkit::checks();
+    let k = kit("a broken picture during a load");
+    let mut cut = bmp(&large(1000));
+    cut.truncate(100);
+    let cut = k.file("Cut.bmp", &cut);
+    let mut got = Vec::new();
+    for (from, fault) in [("file", None), ("drop", None), ("file", Some(("open", "a stand-in fault")))] {
+        k.remove();
+        k.stand.loads.close();
+        k.open("Good.bmp", &large(900));
+        k.stand.loads.arrived(1);
+        *k.stand.fault.lock().unwrap() = fault;
+        let broken = k.go("trace_load", json!({ "from": from, "path": cut }));
+        *k.stand.fault.lock().unwrap() = None;
+        k.stand.loads.open();
+        assert!(k.s.settled(LIMIT));
+        let end = k.go("trace_state", json!({}));
+        got.push((
+            boxes(&broken).join("|"),
+            busy(&broken["state"]) == ("load", LOADING),
+            boxes(&end).len(),
+            end["state"]["name"].clone(),
+            size(&end["state"]),
+        ));
+    }
+    let cant = "Can't read this image file. Supported formats: PNG, JPG, WebP, BMP, GIF, TIFF.";
+    let good = |words: &str| (words.to_owned(), true, 0, json!("Good"), (1200, 900));
+    c.check(
+        "tracer: a file that can't be read, opened or dropped while a large picture loads, shows only its message: the \
+         load goes on, and its picture is in the tracer",
+        got == [good(cant), good(cant), good("Couldn't open image (a stand-in fault)")],
+        &got,
+    );
+    // (the load before ends while the newer picture is read)
+    k.remove();
+    let had = k.traced(Reads::Good { target: false });
+    k.stand.loads.close();
+    k.open("Large.bmp", &large(900));
+    k.stand.loads.arrived(1);
+    k.stand.opens.close();
+    let early = std::thread::scope(|scope| {
+        let paste = scope.spawn(|| k.paste(&pixels(&graph().0)));
+        k.stand.opens.arrived(1);
+        let rev = k.state()["rev"].as_u64().unwrap();
+        k.stand.loads.open();
+        // (nothing may come: the one wait here that ends by its time)
+        let early = k.s.wait(rev, std::time::Duration::from_millis(200));
+        k.stand.opens.open();
+        paste.join().unwrap();
+        early
+    });
+    let s = k.settle();
+    c.check(
+        "tracer: a load that ends while a newer picture is read waits for it: the website's picture again keeps its \
+         result",
+        !early && s["name"] == NAME && s["picture"] == had["picture"] && s["status"] == HAS_PICTURE,
+        &(early, &s["name"], &s["status"]),
     );
     c.done();
 }
@@ -234,7 +335,7 @@ fn the_same_picture_from_a_website_again() {
     let k = kit("the same picture again");
     let big = large(900);
     k.stand.reads.close();
-    k.s.load(Source::Pixels(big.clone()), "", false, Entry::New(entry()), Unread::Say, false);
+    k.s.load(Source::Pixels(big.clone()), "", false, Entry::New(entry()), Unread::Say);
     k.stand.reads.arrived(1);
     let during = k.paste(&big);
     let mut s = k.state();

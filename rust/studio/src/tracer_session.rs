@@ -6,13 +6,15 @@
 //! - A load of more than `SYNC_PIXELS` pixels, a label read and an automatic read each run on a thread of their own
 //!   with a token; a newer picture or Remove image changes the token, and the late answer is dropped (TR-303, 1212).
 //!   `wait` holds a page's question until one of them ends.
-//! - A close of the window is seen at the next opening (`opened`): the page has no last word. It counts as a close
-//!   after the picture came (TR-108, 309).
+//! - The app tells each close of the window at once (`closed`): a picture that comes after it is the user's own, also
+//!   one pasted on Make an EQ before the window opens again. A close while a picture loads counts as a close after it
+//!   came (TR-108, 309).
 //! - R26a's wait for a picture from a website uses `load_website` and `held`; Make an EQ's paste and drop use
 //!   `load` with the entry kept (`Entry::Kept`).
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -216,8 +218,8 @@ pub(crate) struct Inner {
     pub traces: u64,
     load: u64,
     pub loading: bool,
-    /// The load that runs was asked for in the tracer's own window (a close meanwhile is a close of its window).
-    load_here: bool,
+    /// The pictures being read while another one loads: its answer waits until they are known to be pictures.
+    opening: usize,
     graph: u64,
     pub reading_graph: bool,
     pub reading_labels: bool,
@@ -229,11 +231,8 @@ pub(crate) struct Inner {
     auto_note: String,
     auto_line: bool,
     mark: Option<Mark>,
+    /// The closes of the window (Session's `closes`) when the picture was asked for: more now, and it was closed since.
     closes: u64,
-    load_closes: u64,
-    was_closed: bool,
-    /// A page of the tracer's window has had this picture: the next page to open comes after a close.
-    seen: bool,
     renamed: bool,
     edited: Edited,
     sample: bool,
@@ -266,7 +265,7 @@ impl Inner {
             traces: 1,
             load: 0,
             loading: false,
-            load_here: false,
+            opening: 0,
             graph: 0,
             reading_graph: false,
             reading_labels: false,
@@ -279,9 +278,6 @@ impl Inner {
             auto_line: false,
             mark: None,
             closes: 0,
-            load_closes: 0,
-            was_closed: false,
-            seen: false,
             renamed: false,
             edited: Edited::default(),
             sample: false,
@@ -346,6 +342,13 @@ impl Inner {
         self.boxes.push(text);
     }
 
+    fn cant_read(&mut self, how: Unread) {
+        match how {
+            Unread::Say => self.say_in_box(CANT_READ.to_owned()),
+            Unread::Clipboard => self.say(NO_CLIPBOARD),
+        }
+    }
+
     pub fn take_boxes(&mut self) -> Vec<String> {
         std::mem::take(&mut self.boxes)
     }
@@ -399,15 +402,6 @@ impl Inner {
             && !self.t.curves.iter().any(|c| c.has_data())
             && !(self.entry.is_some() && self.read_ok.is_none())
             && self.users_work()
-    }
-
-    /// The entry a picture pasted or dropped keeps (kept_entry): its automatic read wasn't OK, nothing was added from
-    /// the picture, and the window wasn't closed since.
-    fn kept_entry(&self) -> Entry {
-        match &self.entry {
-            Some(e) if !self.added && self.read_ok == Some(false) && !self.was_closed => Entry::Kept(e.clone()),
-            _ => Entry::None,
-        }
     }
 
     // ------------------------------------------------------------ after a change
@@ -505,6 +499,10 @@ fn clean_entry(e: Dict) -> Dict {
         .collect()
 }
 
+fn cant_open(why: &str) -> String {
+    format!("Couldn't open image ({why})")
+}
+
 /// A step run so that a fault of the code becomes its words; the fault itself goes to the log.
 fn caught<T>(what: &str, step: impl FnOnce() -> T) -> Result<T, String> {
     catch_unwind(AssertUnwindSafe(step)).map_err(|fault| {
@@ -517,6 +515,8 @@ fn caught<T>(what: &str, step: impl FnOnce() -> T) -> Result<T, String> {
 /// The tracer's one session, kept in the Studio (`Session::of`) while the app runs.
 pub struct Session {
     inner: Mutex<Inner>,
+    /// How often the window was closed. (Beside `inner`: the window's thread counts a close and never waits for a step.)
+    closes: AtomicU64,
     moved: Condvar,
     steps: Steps,
     log: PathBuf,
@@ -526,7 +526,7 @@ impl Session {
     /// `log`: the app's log, which the message about a graph with no axes names; `home`: where Open image… starts.
     pub fn new(steps: Steps, log: PathBuf, home: String) -> Session {
         let inner = Inner { home, ..Inner::new() };
-        Session { inner: Mutex::new(inner), moved: Condvar::new(), steps, log }
+        Session { inner: Mutex::new(inner), closes: AtomicU64::new(0), moved: Condvar::new(), steps, log }
     }
 
     /// The Studio's session, made at the first ask with Windows' text reader (a test puts its own first).
@@ -544,8 +544,13 @@ impl Session {
 
     /// A change of the session: `f` makes it, then a page that waits hears of it.
     pub(crate) fn change<T>(&self, f: impl FnOnce(&mut Inner) -> T) -> T {
+        self.change_after(|_| false, f)
+    }
+
+    /// The same, once `waits` no longer holds.
+    fn change_after<T>(&self, waits: impl Fn(&Inner) -> bool, f: impl FnOnce(&mut Inner) -> T) -> T {
         let out = {
-            let mut s = self.lock();
+            let mut s = self.moved.wait_while(self.lock(), |s| waits(s)).unwrap_or_else(|e| e.into_inner());
             s.rev += 1;
             f(&mut s)
         };
@@ -606,7 +611,7 @@ impl Session {
     /// A website's picture with the entry it was asked for (db_entry's, with "as" from Find…): its automatic read
     /// starts once it is loaded. The caller then opens the tracer's window.
     pub fn load_website(self: &Arc<Self>, rgb: Rgb, jpeg: bool, entry: Dict) {
-        self.load(Source::Pixels(rgb), "", jpeg, Entry::New(entry), Unread::Say, false);
+        self.load(Source::Pixels(rgb), "", jpeg, Entry::New(entry), Unread::Say);
     }
 
     /// Ctrl+V with no picture on the clipboard.
@@ -619,15 +624,25 @@ impl Session {
         self.lock().entry.as_ref().map(Inner::entry_name)
     }
 
-    /// The entry that a picture pasted or dropped now keeps.
+    /// The entry that a picture pasted or dropped now keeps (kept_entry): the automatic read of the picture before wasn't
+    /// OK, nothing was added from it, and the window wasn't closed since.
     pub fn kept_entry(&self) -> Entry {
-        self.lock().kept_entry()
+        let s = self.lock();
+        match &s.entry {
+            Some(e) if !s.added && s.read_ok == Some(false) && s.closes == self.closes() => Entry::Kept(e.clone()),
+            _ => Entry::None,
+        }
+    }
+
+    fn closes(&self) -> u64 {
+        self.closes.load(Ordering::SeqCst)
     }
 
     // ------------------------------------------------------------ a load
 
     /// A picture file by its path, as Open image… and a drop give it.
-    pub fn load_file(self: &Arc<Self>, path: &str, entry: Entry, here: bool) {
+    pub fn load_file(self: &Arc<Self>, path: &str, entry: Entry) {
+        let closes = self.closes();
         let read = || -> std::io::Result<Vec<u8>> {
             use std::io::Read;
             let mut bytes = Vec::new();
@@ -638,16 +653,20 @@ impl Session {
         match read() {
             Ok(bytes) if bytes.len() as u64 <= MOST_BYTES => {
                 let (name, jpeg) = picture::name_and_jpeg(path);
-                self.load(Source::Bytes(bytes), &name, jpeg, entry, Unread::Say, here);
+                self.load_asked(Source::Bytes(bytes), &name, jpeg, entry, Unread::Say, closes);
             }
             _ => self.change(|s| s.say_in_box(CANT_READ.to_owned())),
         }
     }
 
     /// A picture into the tracer (load_image). One of `SYNC_PIXELS` pixels or fewer is there when this returns; a
-    /// larger one loads on a thread, and the picture before stays in sight until it comes. `here`: asked for in the
-    /// tracer's own window.
-    pub fn load(self: &Arc<Self>, source: Source, name: &str, jpeg: bool, entry: Entry, unread: Unread, here: bool) {
+    /// larger one loads on a thread, and the picture before stays in sight until it comes.
+    pub fn load(self: &Arc<Self>, source: Source, name: &str, jpeg: bool, entry: Entry, unread: Unread) {
+        self.load_asked(source, name, jpeg, entry, unread, self.closes());
+    }
+
+    /// `closes`: the window's closes when the picture was asked for.
+    fn load_asked(self: &Arc<Self>, source: Source, name: &str, jpeg: bool, entry: Entry, unread: Unread, closes: u64) {
         let pixels = match &source {
             Source::Bytes(b) => picture::header(b).map_or(0, |h| u64::from(h.width) * u64::from(h.height)),
             Source::Pixels(p) => (p.width * p.height) as u64,
@@ -660,34 +679,41 @@ impl Session {
             Entry::None => name.to_owned(),
             Entry::Kept(e) | Entry::New(e) => Inner::entry_name(e),
         };
-        if pixels > SYNC_PIXELS as u64 {
-            let (token, base) = self.change(|s| {
-                let begun = s.begin_load(here);
-                s.loading = true;
-                s.status = LOADING.to_owned();
-                begun
-            });
+        let large = pixels > SYNC_PIXELS as u64;
+        let during = {
+            let mut s = self.lock();
+            s.opening += usize::from(s.loading);
+            s.loading
+        };
+        if large && !during {
+            let (token, base) = self.change(|s| s.begin_wait());
             return self.thread("tracer load", move |me| match me.opened_picture(source) {
                 Ok(Ok(rgb)) => {
                     let ready = me.ready(rgb, &base, &shown, jpeg);
-                    me.loaded(token, ready, entry);
+                    me.loaded(token, ready, entry, closes);
                 }
-                Ok(Err(_)) => me.unread(Some(token), unread),
-                Err(fault) => me.loaded(token, Err(fault), entry),
+                Ok(Err(_)) => me.unread(token, unread),
+                Err(fault) => me.loaded(token, Err(fault), entry, closes),
             });
         }
-        match self.opened_picture(source) {
-            Ok(Ok(rgb)) => {
-                let (token, base) = self.change(|s| s.begin_load(here));
-                let ready = self.ready(rgb, &base, &shown, jpeg);
-                self.loaded(token, ready, entry);
+        // (read before it takes the place of a picture that loads: a file that turns out to be none stops nothing)
+        let opened = self.opened_picture(source);
+        let begun = self.change(|s| {
+            s.opening -= usize::from(during);
+            match &opened {
+                Ok(Ok(_)) if large => return Some(s.begin_wait()),
+                Ok(Ok(_)) => return Some(s.begin_load()),
+                Ok(Err(_)) => s.cant_read(unread),
+                Err(fault) => s.say_in_box(cant_open(fault)),
             }
-            Ok(Err(_)) => self.unread(None, unread),
-            Err(fault) => {
-                let (token, _) = self.change(|s| s.begin_load(here));
-                self.loaded(token, Err(fault), entry);
-            }
-        }
+            None
+        });
+        let (Ok(Ok(rgb)), Some((token, base))) = (opened, begun) else { return };
+        let finish = move |me: &Arc<Self>| {
+            let ready = me.ready(rgb, &base, &shown, jpeg);
+            me.loaded(token, ready, entry, closes);
+        };
+        if large { self.thread("tracer load", finish) } else { finish(self) }
     }
 
     fn opened_picture(&self, source: Source) -> Result<Result<Rgb, Refusal>, String> {
@@ -704,46 +730,42 @@ impl Session {
         Ok(Ready { mark, tracer })
     }
 
-    /// A picture that can't be read: said, and nothing else changes. `token`: a load on a thread ends with it.
-    fn unread(self: &Arc<Self>, token: Option<u64>, how: Unread) {
-        self.change(|s| {
-            if let Some(token) = token {
-                if token != s.load {
-                    return;
-                }
-                s.loading = false;
-                s.status_after_load();
-            }
-            match how {
-                Unread::Say => s.say_in_box(CANT_READ.to_owned()),
-                Unread::Clipboard => s.say(NO_CLIPBOARD),
-            }
-            if token.is_some() {
-                self.take_late(s);
-            }
-        });
-    }
-
-    /// A load's answer into the window, unless a newer picture or Remove image came after it; then an automatic read
-    /// that ended meanwhile, if its picture stays (TR-310).
-    fn loaded(self: &Arc<Self>, token: u64, ready: Result<Ready, String>, entry: Entry) {
+    /// A load on a thread ends with a picture that can't be read: said, and nothing else changes.
+    fn unread(self: &Arc<Self>, token: u64, how: Unread) {
         self.change(|s| {
             if token != s.load {
                 return;
             }
             s.loading = false;
-            match ready {
-                Err(e) => {
-                    s.status.clear();
-                    s.say_in_box(format!("Couldn't open image ({e})"));
-                }
-                Ok(ready) => self.take_picture(s, ready, entry),
-            }
+            s.status_after_load();
+            s.cant_read(how);
             self.take_late(s);
         });
     }
 
-    fn take_picture(self: &Arc<Self>, s: &mut Inner, ready: Ready, entry: Entry) {
+    /// A load's answer into the window, unless a newer picture or Remove image came after it; then an automatic read
+    /// that ended meanwhile, if its picture stays (TR-310).
+    fn loaded(self: &Arc<Self>, token: u64, ready: Result<Ready, String>, entry: Entry, closes: u64) {
+        self.change_after(
+            |s| s.opening > 0 && token == s.load,
+            |s| {
+                if token != s.load {
+                    return;
+                }
+                s.loading = false;
+                match ready {
+                    Err(e) => {
+                        s.status.clear();
+                        s.say_in_box(cant_open(&e));
+                    }
+                    Ok(ready) => self.take_picture(s, ready, entry, closes),
+                }
+                self.take_late(s);
+            },
+        );
+    }
+
+    fn take_picture(self: &Arc<Self>, s: &mut Inner, ready: Ready, entry: Entry, closes: u64) {
         let again = !matches!(entry, Entry::New(_))
             && s.entry.is_some()
             && s.t.has_image()
@@ -761,8 +783,7 @@ impl Session {
         s.added = false;
         s.read_ok = None;
         (s.auto_note, s.auto_line) = (String::new(), false);
-        s.was_closed = s.closes != s.load_closes;
-        s.seen = false;
+        s.closes = closes;
         s.renamed = false;
         s.edited = Edited::default();
         // (an automatic read of the picture before is dropped)
@@ -790,7 +811,7 @@ impl Session {
 
     /// The Guide's sample graph, as a picture of the user's with no wait (GH-S06).
     pub fn load_sample(self: &Arc<Self>) {
-        self.load(Source::Bytes(SAMPLE.to_vec()), SAMPLE_NAME, false, Entry::None, Unread::Say, true);
+        self.load(Source::Bytes(SAMPLE.to_vec()), SAMPLE_NAME, false, Entry::None, Unread::Say);
         self.change(|s| s.sample = s.t.has_image());
     }
 
@@ -901,30 +922,24 @@ impl Session {
 
     // ------------------------------------------------------------ the window
 
-    /// A page of the tracer's window opened. A picture that a page had before was closed with it: the next picture is
-    /// the user's own (TR-108); a load asked for in that window counts the close when it ends (TR-309).
+    /// The tracer's window closed (closeEvent): the picture stays, with its entry for an add.
+    pub fn closed(&self) {
+        self.closes.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// A page of the tracer's window opened: a read that waited behind a question the window closed with goes in.
     pub fn opened(self: &Arc<Self>) {
-        self.change(|s| {
-            if s.seen {
-                s.was_closed = true;
-            }
-            if s.loading && s.load_here {
-                s.closes += 1;
-            }
-            // (a question that the window closed with: the read that waited behind it)
-            self.take_late(s);
-        });
+        self.change(|s| self.take_late(s));
     }
 
     /// The picture's pixels for the page, 4 bytes each (red, green, blue, 255), rows from the top; None when another
     /// picture took its place meanwhile (the page's next state has its number).
     pub fn picture(&self, number: u64) -> Option<Vec<u8>> {
         let px = {
-            let mut s = self.lock();
+            let s = self.lock();
             if number == 0 || number != s.picture {
                 return None;
             }
-            s.seen = true;
             s.t.px.clone()?
         };
         let mut out = vec![255u8; px.width * px.height * 4];
@@ -1044,14 +1059,20 @@ impl Session {
 
 impl Inner {
     /// A load starts: the newest one wins. Its token, and a tracer with this one's values for the slow part.
-    fn begin_load(&mut self, here: bool) -> (u64, Tracer) {
+    fn begin_load(&mut self) -> (u64, Tracer) {
         self.load += 1;
-        self.load_closes = self.closes;
-        self.load_here = here;
         if !self.loading {
             self.status_kept = if self.status == self.said { String::new() } else { self.status.clone() };
         }
         (self.load, Tracer { v: self.t.v.clone(), ta: self.t.ta.clone(), ..Tracer::new() })
+    }
+
+    /// The same for a load on a thread: the status line says so until it ends.
+    fn begin_wait(&mut self) -> (u64, Tracer) {
+        let begun = self.begin_load();
+        self.loading = true;
+        self.status = LOADING.to_owned();
+        begun
     }
 
     fn remove(&mut self) {
@@ -1063,7 +1084,7 @@ impl Inner {
         self.select_shows();
         self.mark = None;
         self.sample = false;
-        (self.was_closed, self.renamed, self.seen) = (false, false, false);
+        self.renamed = false;
         self.edited = Edited::default();
         self.graph += 1;
         (self.reading_graph, self.reading_labels) = (false, false);

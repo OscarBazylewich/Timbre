@@ -262,6 +262,7 @@ fn the_same_picture_again() {
         &(&s["name"], status(&s)),
     );
     k.open_window();
+    k.close_window();
     k.open_window();
     k.paste(&same);
     let s = k.settle();
@@ -366,6 +367,7 @@ fn the_entry_after_a_close_an_add_or_remove_image() {
     k.open_window();
     k.website(entry());
     k.stand.reads.arrived(1);
+    k.close_window();
     k.stand.reads.open();
     k.settle();
     c.check(
@@ -374,12 +376,13 @@ fn the_entry_after_a_close_an_add_or_remove_image() {
         &k.s.held(),
     );
     k.open_window();
-    k.open_window();
+    k.close_window();
     c.check(
         "website flow: Use, the read OK, the tracer closed with ✕, Use on a different entry: the wait window opens",
         k.s.held().is_none(),
         &k.s.held(),
     );
+    k.open_window();
     k.go("trace_add", json!({}));
     let file = format!("{NAME}.txt");
     let recorded = |k: &Kit, f: &str| k.t.studio.rigs.sources().get(f).cloned();
@@ -405,6 +408,7 @@ fn the_entry_after_a_close_an_add_or_remove_image() {
     k.website(entry());
     k.settle();
     k.open_window();
+    k.close_window();
     k.open_window();
     k.paste(&sized(sample(), 800, 500));
     let s = k.settle();
@@ -423,6 +427,38 @@ fn the_entry_after_a_close_an_add_or_remove_image() {
         "website flow: after an add, a pasted picture gets no entry, and its new curves stop a new Use",
         s["name"] == "Image" && after_add.is_none() && k.s.held() == Some(Held::Curve),
         &(&s["name"], after_add, k.s.held()),
+    );
+    c.done();
+}
+
+#[test]
+fn a_picture_of_yours_on_make_an_eq_after_a_close() {
+    let mut c = testkit::checks();
+    let k = kit("a picture of yours after a close");
+    let mine = sized(sample(), 800, 500);
+    let mut got = Vec::new();
+    for from in ["files", "drop"] {
+        k.traced(Reads::Poor("trace_curve", REASON));
+        k.open_window();
+        let reads = k.stand.calls.lock().unwrap().len();
+        k.close_window();
+        // (Make an EQ loads the picture first, then opens the tracer)
+        if from == "files" {
+            k.t.clipboard.copy_picture(winsys::clipboard::Data::Bmp(bmp(&mine)), 0);
+            k.go("trace_load", json!({ "from": from, "away": true }));
+        } else {
+            let path = k.file("My own graph.bmp", &bmp(&mine));
+            k.go("trace_load", json!({ "from": from, "path": path, "away": true }));
+        }
+        k.open_window();
+        let s = k.settle();
+        got.push((s["name"].clone(), k.s.entry_name(), k.stand.calls.lock().unwrap().len() - reads));
+    }
+    c.check(
+        "website flow: after the close of the tracer, a picture of yours pasted or dropped on the Make an EQ page gets no \
+         entry and no automatic read (also after a poor read)",
+        got == [(json!("Image"), None, 0), (json!("My own graph"), None, 0)],
+        &got,
     );
     c.done();
 }

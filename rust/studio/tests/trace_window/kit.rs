@@ -93,7 +93,8 @@ pub struct Call {
 }
 
 pub struct Stand {
-    /// A load's axes, the automatic read, the label read.
+    /// A picture's bytes to pixels, a load's axes, the automatic read, the label read.
+    pub opens: Gate,
     pub loads: Gate,
     pub reads: Gate,
     pub labels: Gate,
@@ -110,6 +111,7 @@ pub struct Stand {
 impl Stand {
     fn new() -> Stand {
         Stand {
+            opens: Gate::default(),
             loads: Gate::default(),
             reads: Gate::default(),
             labels: Gate::default(),
@@ -282,6 +284,7 @@ pub fn kit(name: &str) -> Kit {
     let (a, b, c) = (stand.clone(), stand.clone(), stand.clone());
     let steps = Steps {
         open: Box::new(move |bytes| {
+            a.opens.pass();
             a.step("open");
             (app.open)(bytes)
         }),
@@ -398,6 +401,11 @@ impl Kit {
         let state = self.go("trace_state", json!({ "opened": true }))["state"].take();
         self.go("trace_picture", json!({ "picture": state["picture"] }));
         state
+    }
+
+    /// The window closes, as the app tells it.
+    pub fn close_window(&self) {
+        studio::tracer::window_closed(&self.t.studio);
     }
 
     /// A picture file of the test's.

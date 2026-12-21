@@ -395,9 +395,9 @@ pub fn trace_load(studio: &Studio, a: TraceLoadArgs) -> Result<TraceAnswer, CmdE
     let away = args::on(a.away.as_ref());
     follow_targets(studio, &session);
     match text(&a.from, "from")? {
-        "file" => session.load_file(text(&a.path, "path")?, Entry::None, !away),
-        "drop" => session.load_file(text(&a.path, "path")?, session.kept_entry(), !away),
-        from @ ("clipboard" | "files") => paste(studio, &session, from == "files", !away),
+        "file" => session.load_file(text(&a.path, "path")?, Entry::None),
+        "drop" => session.load_file(text(&a.path, "path")?, session.kept_entry()),
+        from @ ("clipboard" | "files") => paste(studio, &session, from == "files"),
         _ => return Err(missing("from")),
     }
     Ok(answer(&session, &a.have, Says { away, ..Says::default() }))
@@ -405,14 +405,14 @@ pub fn trace_load(studio: &Studio, a: TraceLoadArgs) -> Result<TraceAnswer, CmdE
 
 /// Ctrl+V: the clipboard's picture data (`files`: or a picture file copied in File Explorer), with the entry it
 /// keeps; none, and the status line says so.
-fn paste(studio: &Studio, session: &Arc<Session>, files: bool, here: bool) {
+fn paste(studio: &Studio, session: &Arc<Session>, files: bool) {
     use winsys::clipboard::{Found, clipboard_picture};
     let entry = session.kept_entry();
     match clipboard_picture(&*studio.clipboard, files, Some) {
-        Some((Found::File { path, .. }, _)) => session.load_file(&path, entry, here),
+        Some((Found::File { path, .. }, _)) => session.load_file(&path, entry),
         Some((Found::Data(data), _)) => {
             let bytes = data.bytes().to_vec();
-            session.load(Source::Bytes(bytes), tracer::core_axes::NO_NAME, false, entry, Unread::Clipboard, here);
+            session.load(Source::Bytes(bytes), tracer::core_axes::NO_NAME, false, entry, Unread::Clipboard);
         }
         None => session.nothing_pasted(),
     }
@@ -435,6 +435,11 @@ pub fn trace_state(studio: &Studio, a: TraceStateArgs) -> Result<TraceAnswer, Cm
         None => follow_targets(studio, &session),
     }
     Ok(answer(&session, &a.have, Says::default()))
+}
+
+/// The tracer's window closed: the app tells it (its page can't, it goes with the window).
+pub fn window_closed(studio: &Studio) {
+    Session::of(studio).closed();
 }
 
 /// Remove image: a picture that loads is dropped, then the question when the picture has traced curves.
