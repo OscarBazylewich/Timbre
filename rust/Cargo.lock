@@ -4677,6 +4677,7 @@ dependencies = [
  "regex",
  "rustfft",
  "testkit",
+ "winsys",
 ]
 
 [[package]]

@@ -18,13 +18,16 @@ pub mod digits;
 pub mod labels;
 pub mod ndimage;
 pub mod plot;
+pub mod read;
 pub mod strip;
+pub mod target;
 
 use std::sync::{Arc, LazyLock};
 
 pub use digits::{Digits, Drawer, DrawnNumbers};
 pub use labels::{Axes, Cand, Check, DbAt, DbFit, HzLabel, HzVotes, Want, axes, read_db, read_hz};
 pub use plot::{Fit, Found, Grid, Peak, Steps, Why, find_plot};
+pub use read::{AutoRead, Read, Way, auto_read, read_with};
 pub use strip::{Reading, Strip, StripWord, Strips, Treatment, read_strip};
 
 /// The frequency ticks of a CrinGraph graph (its graphtool.js: 2, 3, 4, 5, 6, 8, 10, 15 in each decade, and 20 kHz).
