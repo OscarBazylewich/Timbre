@@ -4,10 +4,11 @@
 // tests\layout\tracer.
 
 import { emit } from "@tauri-apps/api/event";
-import { fireEvent, waitFor } from "@testing-library/svelte";
+import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import { called, conventionProblems, dialogs } from "../kit";
-import { STATES, sent } from "./stand";
+import Window from "../../src/screens/tracer/Window.svelte";
+import { STATES, Stand, sent } from "./stand";
 import { button, key, open, stage, stageSize } from "./page";
 
 beforeEach(stageSize);
@@ -127,6 +128,29 @@ test("tracer: several message boxes show one after the other, each with its titl
   await key("a");
   await waitFor(() => expect(document.querySelector("dialog .win-body")?.textContent).toBe("The disk is full."));
   expect(seen).toEqual([["Trace", "One."], ["Trace", "Two."]]);
+});
+
+test("tracer: when its first state doesn't come, the window says why in its own place, with no box over it", async () => {
+  new Stand().install().on("trace_state", () => {
+    throw { kind: "words", words: "The disk is full." };
+  });
+  render(Window);
+  await waitFor(() => expect(document.querySelector("[role='alert']")?.textContent).toBe("The disk is full."));
+  expect(document.querySelector("dialog")).toBe(null);
+});
+
+test("tracer: a control that has the focus before the window's first state comes keeps it", async () => {
+  let go = () => {};
+  const stand = new Stand(STATES.opened).install();
+  stand.hold = new Promise((r) => (go = r));
+  render(Window);
+  const box = document.body.appendChild(document.createElement("input"));
+  box.focus();
+  go();
+  await waitFor(() => stage());
+  await new Promise((r) => setTimeout(r));
+  expect(document.activeElement).toBe(box);
+  box.remove();
 });
 
 test("website flow: a held Ctrl+V (one press and 5 repeats) pastes one time", async () => {

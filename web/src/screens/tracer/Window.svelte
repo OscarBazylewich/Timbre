@@ -56,6 +56,8 @@
       {#if tracer.hasPicture}<Stage {tracer} />{:else}<DropZone {tracer} />{/if}
       <Side {tracer} />
     </div>
+  {:else if tracer.failed}
+    <p class="failed" role="alert">{tracer.failed}</p>
   {/if}
 </main>
 
@@ -88,5 +90,9 @@
     grid-template: minmax(0, 1fr) / minmax(0, 1fr) 340px;
     gap: 22px;
     min-height: 0;
+  }
+  .failed {
+    margin: auto;
+    text-align: center;
   }
 </style>

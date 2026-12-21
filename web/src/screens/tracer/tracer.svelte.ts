@@ -96,6 +96,8 @@ export class Tracer {
   pixels = $state.raw<Pixels | null>(null);
   /** Message boxes to show, one after the other. */
   boxes = $state.raw<TraceBox[]>([]);
+  /** Why the window has nothing to show: its first state didn't come. */
+  failed = $state("");
   question = $state.raw<Question | null>(null);
 
   readonly view = new View();
@@ -128,7 +130,8 @@ export class Tracer {
   /** The page opens. */
   async start(): Promise<void> {
     await this.go("trace_state", { opened: true });
-    if (this.#over) return;
+    // (a control that has the focus before the state comes keeps it)
+    if (this.#over || !this.state || focused()) return;
     if (this.hasPicture) await this.#focusPicture();
     else await this.#focusOpen(null);
   }
@@ -172,7 +175,10 @@ export class Tracer {
         a = await this.#call(job.name, job.args);
         await this.#take(a, job);
       } catch (e) {
-        this.#say([{ title: "Trace", words: studioError(e, job.name).words }]);
+        const { words } = studioError(e, job.name);
+        // (no box over an empty window: once closed, nothing would say why it is empty)
+        if (this.state) this.#say([{ title: "Trace", words }]);
+        else this.failed = words;
       }
       job.done(a);
     }
