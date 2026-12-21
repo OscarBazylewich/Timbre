@@ -85,7 +85,10 @@ is pinned in `rust-toolchain.toml`.
   `record_auto_fixtures.py` (it needs Windows' text reader and tracer's example `drawn_numbers`, built first with
   `cargo build -p tracer --release --example drawn_numbers`), `record_autoset_fixtures.py`,
   `record_compare_fixtures.py`, `record_band_fixtures.py` (2 to 4 minutes; it needs `record_auto_fixtures.py`'s
-  pictures, the local ones included). `export_help.py` writes Help's and the Guide's words into
+  pictures, the local ones included), `record_read_fixtures.py` (about 6 minutes; it needs the pictures of
+  `record_auto_fixtures.py` and `record_band_fixtures.py`, the local ones included), `record_read_bench.py` (about
+  5 minutes on 8 processes; it draws the 1,500 look-alikes of the tracer's bench, 370 MB, kept on this PC only).
+  `export_help.py` writes Help's and the Guide's words into
   `..\web\src\lib\help\help-data.json`, once, and records 1.7.17's Help window for the page's tests.
   `make_char_tables.py` and `make_loudness_tables.py` write two generated tables of `curves\src`;
   `make_printable_table.py` writes `base\src\printable.rs` (which characters Python prints as they are) from the

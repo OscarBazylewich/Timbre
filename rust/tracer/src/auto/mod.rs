@@ -1,8 +1,14 @@
 //! The automatic read of a picture of a graph from a CrinGraph website (ui\trace_auto.py), with no help from the
-//! user. Part 1 (here): the grid of the graph in the picture (`plot`), the labels read with the text reader and
-//! matched to the grid (`labels`, with the parts given to the reader in `strip`), the numbers drawn for labels too
-//! small for the reader (`digits`), and the six checks of the axes with their words (`labels::axes`). The curves and
-//! the rest of the read come after (R23, R24). `ndimage` holds the parts of SciPy and NumPy it uses.
+//! user:
+//! - the grid of the graph in the picture (`plot`), the labels read with the text reader and matched to the grid
+//!   (`labels`, with the parts given to the reader in `strip`), the numbers drawn for labels too small for the reader
+//!   (`digits`), and the six checks of the axes with their words (`labels::axes`);
+//! - the measurement's curve, its left and right channels followed as a band (`band` and its parts), with its checks
+//!   (`band_checks`);
+//! - the gray target line, beside the measurement or alone (`target`);
+//! - the whole read, its further tries with looser limits, and the words the window shows after it (`read`).
+//!
+//! `ndimage` and `band_np` hold the parts of SciPy and NumPy these use.
 //!
 //! The limits each come from trace_auto.py, where its comment says how it was measured. `Rules` holds those a check
 //! turns off to show what its rule does (the Python tests replace them); the app reads with `Rules::default()`.
