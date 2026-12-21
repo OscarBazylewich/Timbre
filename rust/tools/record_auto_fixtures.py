@@ -422,7 +422,7 @@ def routines(rnd):
 def grid_functions(ta, rnd):
     ticks = [100 + 300 * float(v) for v in ta.LOGT]
     fits = []
-    for i in range(50):
+    for _ in range(50):
         b = rnd.uniform(100, 600)
         a = rnd.uniform(-20, 300)
         xs = [a + b * float(v) + rnd.choice([0, 0, 0.3, 1.0, 2.0]) * rnd.uniform(-1, 1) for v in ta.LOGT]
@@ -440,7 +440,7 @@ def grid_functions(ta, rnd):
         fits.append({"xs": fulls(xs), "min_span": full(span), "ends": [list(e) for e in ends], "least": least,
                      "extra": extra, "fit": fit_of(fit), "few": few})
     rows = []
-    for i in range(40):
+    for _ in range(40):
         gap = rnd.uniform(20, 60)
         n = rnd.randint(2, 10)
         py = [(50 + gap * j + rnd.uniform(-0.8, 0.8), rnd.uniform(3, 20)) for j in range(n)]
@@ -450,7 +450,7 @@ def grid_functions(ta, rnd):
             py.append((py[0][0] + rnd.uniform(0.5, 2.5), py[0][1] * rnd.uniform(0.7, 1.0)))
         rows.append({"py": [fulls(q) for q in py], "rows": [fulls(q) for q in ta.uniform_rows(py)]})
     heavy, narrow = [], []
-    for i in range(20):
+    for _ in range(20):
         b = rnd.uniform(200, 500)
         px = [(100 + b * float(v) + rnd.uniform(-2.5, 2.5), rnd.uniform(2, 100)) for v in ta.LOGT]
         fit = ta.tick_fit([q[0] for q in px], 300)
@@ -476,7 +476,7 @@ def label_functions(ta, rnd):
              "db": [[s, full(ta.db_loose(s)) if ta.db_loose(s) is not None else None]
                     for s in texts + ["65", "SS", "oos", "-1O", "\u22125", "4O dB", "8B", "Q"]]}
     votes = []
-    for i in range(40):
+    for _ in range(40):
         a, b = rnd.uniform(0, 200), rnd.uniform(150, 600)
         seen = {}
         for j, f in enumerate(ta.TICKS):
@@ -495,7 +495,7 @@ def label_functions(ta, rnd):
                       "words": [int(q["w"]["text"]) for q in g["words"]],
                       "other": [int(q["w"]["text"]) for q in g["other"]]})
     fits = []
-    for i in range(60):
+    for _ in range(60):
         gap = rnd.choice([30.0, 40.0, 45.5])
         step = rnd.choice([-5, -10, -2.5])
         top = rnd.choice([80, 90, 100, 60])
