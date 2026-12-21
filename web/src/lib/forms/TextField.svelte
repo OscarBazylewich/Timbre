@@ -1,0 +1,172 @@
+<!-- A settings box that is typed in (forms.py's Field: a number, a list of whole numbers, a list of numbers). Its text
+     is the value in use, never written over what you are typing; Rust checks what you type (a wrong value: the box red,
+     its reason as its tooltip and said while you type, not used), moves a value past a limit to the limit as you leave
+     the box ("Adjusted to …", said), and steps a number box at ↑ ↓, the wheel (only while the box has the focus) and
+     its two small arrows. -->
+<script lang="ts">
+  import { untrack } from "svelte";
+  import Field from "../ui/Field.svelte";
+  import NumberBox from "../ui/NumberBox.svelte";
+  import { studioError } from "../api/errors";
+  import { guideName } from "../api/conventions";
+  import { turns } from "./turns";
+  import type { BoxKind, BoxRules, Tag } from "./types";
+
+  interface Props {
+    path: string;
+    kind: BoxKind;
+    /** its screen-reader name */
+    name: string;
+    /** what it shows for the value in use */
+    text: string;
+    tag?: Tag;
+    width?: number;
+    placeholder?: string;
+    /** its Help line and its limits */
+    tooltip?: string;
+    steps?: boolean;
+    arrows?: boolean;
+    rules: BoxRules;
+    onchange: (path: string, value: unknown) => void;
+    say: (words: string) => void;
+    el?: HTMLInputElement;
+  }
+  let {
+    path,
+    kind,
+    name,
+    text,
+    tag,
+    width,
+    placeholder = "",
+    tooltip = "",
+    steps = false,
+    arrows = false,
+    rules,
+    onchange,
+    say,
+    el = $bindable(),
+  }: Props = $props();
+
+  let bad = $state("");
+  const stepping = $derived(steps || arrows);
+  // (the box got the focus from its tag and wasn't typed in since: it shows each new value, the automatic one that
+  // comes after a "custom ↺" too)
+  let fromTag = false;
+  const inTurn = turns((e) => say(studioError(e, "").words));
+
+  function editing(): boolean {
+    return el !== undefined && document.activeElement === el;
+  }
+
+  function mark(words: string): void {
+    bad = words;
+    if (words && editing()) say(words);
+  }
+
+  /** `t` in the box; not while you type in it, unless `force`. */
+  function show(t: string, force = false): void {
+    if (!el) return;
+    if (!editing()) fromTag = false;
+    else if (!fromTag && !force) return;
+    el.value = t;
+    // (a list longer than its box shows its start)
+    if (!editing()) el.setSelectionRange(0, 0);
+    mark("");
+  }
+
+  /** The focus from the tag beside the box, which is going: the box shows each new value until you type in it. */
+  export function focusFromTag(): void {
+    fromTag = true;
+    el?.focus();
+  }
+
+  $effect(() => {
+    const t = text;
+    untrack(() => show(t));
+  });
+
+  // (your value made automatic: the box shows the value in use, also with the caret in it. A click on "custom ↺"
+  // leaves the focus in the box, which kept your value under "default", and your next key made it yours again)
+  let tagBefore: Tag = untrack(() => tag);
+  $effect(() => {
+    const now = tag;
+    untrack(() => {
+      if (tagBefore === "yours" && now !== "yours") {
+        if (editing()) fromTag = true;
+        show(text, true);
+      }
+      tagBefore = now;
+    });
+  });
+
+  function typed(): void {
+    fromTag = false;
+    const t = el?.value ?? "";
+    void inTurn(async () => {
+      const a = await rules.typed(path, kind, t);
+      if (a.do === "bad") return mark(a.words);
+      mark("");
+      onchange(path, a.value);
+    });
+  }
+
+  function leave(): void {
+    const t = el?.value ?? "";
+    void inTurn(async () => {
+      const a = await rules.left(path, kind, t);
+      if (a.value !== null && a.value !== undefined) onchange(path, a.value);
+      if (a.show !== null) show(a.show);
+      // (a value that came while you typed, or yours as Rust writes it: shown now that the caret is elsewhere. A wrong
+      // text stays, red, so you see what was refused)
+      else if (!bad && el && el.value !== text) show(text);
+      if (a.say) say(a.say);
+    });
+  }
+
+  function step(n: 1 | -1): void {
+    const t = el?.value ?? "";
+    void inTurn(async () => {
+      const a = await rules.step(path, t, n);
+      if (a.do === "nothing" || !el) return;
+      if (a.do === "show_in_use") return show(a.text, true);
+      el.value = a.text;
+      mark("");
+      onchange(path, a.value);
+    });
+  }
+
+  function keydown(e: KeyboardEvent): void {
+    // (Enter is the box's own while you type in it: it ends the edit, as Qt's editingFinished)
+    if (e.key === "Enter") return leave();
+    if (!stepping || e.altKey || e.ctrlKey || e.metaKey || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
+    e.preventDefault();
+    step(e.key === "ArrowUp" ? 1 : -1);
+  }
+
+  function wheel(e: WheelEvent): void {
+    if (!stepping || !editing()) return; // (the page scrolls by: no value changes under the pointer)
+    e.preventDefault();
+    if (e.deltaY) step(e.deltaY < 0 ? 1 : -1);
+  }
+
+  const boxProps = $derived({
+    name,
+    placeholder,
+    bad,
+    tooltip,
+    width,
+    "data-guide": guideName("box", path),
+    "data-help": path,
+    oninput: typed,
+    onkeydown: keydown,
+    onblur: leave,
+    onwheel: wheel,
+  });
+</script>
+
+{#if kind === "num"}
+  <NumberBox bind:el {...boxProps} {arrows} onstep={(n) => step(n)} />
+{:else}
+  <Field bind:el {...boxProps} />
+{/if}

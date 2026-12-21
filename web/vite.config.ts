@@ -50,6 +50,8 @@ export default defineConfig({
           environment: "jsdom",
           include: ["tests/**/*.test.ts"],
           exclude: ["tests/layout/**", "tests/e2e/**"],
+          // (the kit in every file, also one that doesn't call useKit: a command with no stand-in fails its test)
+          setupFiles: ["tests/kit/setup.ts"],
           // (the theme's sheets read as text by its tests: Vitest leaves CSS out by default)
           css: { include: [/src[\\/]theme[\\/].+\.css/] },
         },

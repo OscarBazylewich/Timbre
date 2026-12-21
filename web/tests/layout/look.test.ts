@@ -1,8 +1,9 @@
 // The controls' look in Edge (theme\controls.css, base.css, focus.css): shapes and the kinds of button, the symbols'
 // colours, tick boxes and round buttons, the text roles, boxes, links, chosen text and tooltips, table headings, rows
-// chosen and pointed at, the top bar's tabs, the progress line and sliders, pop-ups' corners, the empty list's line,
-// the first focus ring. The demos decide each value (demo G's controls, demo J's pop-ups: T11); inventory 3's theme
-// lines say what each part must do (SH-TH-06 to 13, SH-IC-02, SH-WP-07). Ported from tests\ui\test_theme.py.
+// chosen and pointed at, the top bar's tabs, the progress line and sliders, pop-ups' corners, the empty list's line.
+// The demos decide each value (demo G's controls, demo J's pop-ups: T11); inventory 3's theme lines say what each part
+// must do (SH-TH-06 to 13, SH-IC-02, SH-WP-07). Ported from tests\ui\test_theme.py. The focus ring is tested in
+// tests\layout\kit\focus-ring.test.ts (G4b's rules took the place of the first ring checked here).
 // Renamed because the demos' look changed what it checks (a checked button in the accent's tint and words, not
 // filled with the accent; now "theme: the kinds of button…", dark, then light again):
 //   "review: checked buttons are drawn as checked (the tracer's tools, Listen's versions)"
@@ -345,24 +346,6 @@ test(
     }
     const want = { thumb: true, round: true, notAccent: true, before: true, after: true };
     expect(seen).toEqual({ light: want, dark: want });
-  },
-);
-
-test(
-  "focus: the focus ring shows only when the keys moved the focus (Tab), 2 px in the words' colour, 3 px out from " +
-    "the control; not after a click (a first ring: the focus frame's rules come with G4b, GH-R01 to 10)",
-  async () => {
-    const h = host();
-    const sources = render(Button, { target: h, props: { children: words("Sources") } }).getByRole("button", { name: "Sources" });
-    const find = render(Button, { target: h, props: { children: words("Find") } }).getByRole("button", { name: "Find" });
-    await userEvent.click(sources);
-    const clicked = [document.activeElement === sources, getComputedStyle(sources).outlineStyle];
-    await userEvent.tab();
-    const s = getComputedStyle(find);
-    expect({
-      clicked,
-      tabbed: [document.activeElement === find, s.outlineStyle, s.outlineWidth, s.outlineOffset, shown(s.outlineColor) === token("--ink")],
-    }).toEqual({ clicked: [true, "none"], tabbed: [true, "solid", "2px", "3px", true] });
   },
 );
 

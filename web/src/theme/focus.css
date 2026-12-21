@@ -1,7 +1,50 @@
-/* The focus ring, while the keyboard is used (:focus-visible): 2 px in the text's colour, 3 px out from the control.
-   A first version; G4b makes it follow the focus frame's rules (GH-R01 to 10) as S2 measured WebView2's. A text box
-   shows its own focus (controls.css). */
+/* The focus ring (GH-R01 to 10), as spike S2 measured it in WebView2 (spikes\S2-webview2\DECISION.md) and as 1.7.17's
+   focus frame draws it: round the control with the keyboard focus, only while the keys are in use in its window
+   (lib\api\focus-ring.ts marks the page, or a dialog open over it, with data-keys) and no Guide shows. A 2 px line in
+   the words' colour from 1 to 3 px out and a 1 px line in the opposite colour from 0 to 1 px out, along the control's
+   corners (a pill stays a pill): drawn outside the control, so nothing moves and no pixel of the control changes.
+   Which controls (GH-R04): buttons (a fold's title and the app's own drop-downs among them), tick boxes, round
+   buttons, sliders. Never a text box (its own line round it: controls.css), a list, a table, the graph, a menu (its
+   rows' own fill), or a control that draws its own ring (data-own-focus). */
 
+:root {
+  /* how far out the ring reaches: the room a part that cuts what it holds keeps round its controls */
+  --ring-reach: 3px;
+}
+
+/* (no element keeps the engine's own ring: it draws one on anything that matches :focus-visible, a menu among them) */
 :focus { outline: none; }
-:focus-visible { outline: 2px solid var(--focus-outer); outline-offset: 3px; }
-.textbox:focus-visible, .textbox :focus-visible, .menu:focus-visible, [role="listbox"]:focus-visible { outline: none; }
+
+/* A dialog's mark counts only while no dialog is open inside it: a dialog opened from a dialog can lie in the first
+   one's content (G4a's Dialog is drawn where the screen puts it), and it shows no ring until a key is pressed in it,
+   as 1.7.17's window of its own. */
+html[data-keys]:where(:not([data-guide-shows]))
+  :where(button, summary, select, [role="combobox"]:not(input), [role="button"]:not(input), input[type="checkbox"],
+    input[type="radio"], input[type="range"]):where(:not(:modal *, .menu *, [data-own-focus], .flush-tab)):focus-visible,
+html:where(:not([data-guide-shows])) dialog[data-keys]:where(:not(:has(:modal)))
+  :where(button, summary, select, [role="combobox"]:not(input), [role="button"]:not(input), input[type="checkbox"],
+    input[type="radio"], input[type="range"]):where(:not(.menu *, [data-own-focus], .flush-tab)):focus-visible {
+  outline: 2px solid var(--focus-outer);
+  outline-offset: 1px;
+  box-shadow: 0 0 0 1px var(--focus-inner);
+}
+
+/* A tab with no padding at its sides (flush, GH-R07): the ring 8 px out at its left and right, so its lines keep clear
+   of the words, and 3 px above and below; next to a near tab, 2 px short of the row's gap (--tab-gap, set by the row),
+   never under 3 px (focus_frame.py's side_margin). */
+.flush-tab { position: relative; }
+html[data-keys]:where(:not([data-guide-shows])) .flush-tab:where(:not(:modal *)):focus-visible::after,
+html:where(:not([data-guide-shows])) dialog[data-keys]:where(:not(:has(:modal))) .flush-tab:focus-visible::after {
+  content: "";
+  position: absolute;
+  inset: -3px calc(-1 * clamp(3px, var(--tab-gap, 10px) - 2px, 8px));
+  border: 2px solid var(--focus-outer);
+  border-radius: 7px;
+  box-shadow: inset 0 0 0 1px var(--focus-inner);
+  pointer-events: none;
+}
+
+/* A part that cuts what it holds (a scrolling part, overflow hidden) keeps the ring's reach as room round its controls
+   and as its scroll padding: a control whole in it has its whole ring, and a move of the focus by key scrolls a
+   control in with its ring (S2). */
+.ring-room { padding: var(--ring-reach); scroll-padding: var(--ring-reach); }
