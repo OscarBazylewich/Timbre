@@ -1,0 +1,24 @@
+[package]
+name = "find"
+version = "0.1.0"
+edition = "2024"
+description = "AutoEQ Studio's Find…: one search over the app's files, This PC and the online lists, its tabs, filters and counts, and only the rows shown"
+publish = false
+
+[dependencies]
+base = { workspace = true }
+databases = { workspace = true }
+indexmap = { workspace = true }
+# (library: This PC's rows; a path until the main session lists the crate in the workspace)
+library = { path = "../library" }
+rigs = { workspace = true }
+serde = { workspace = true }
+store = { workspace = true }
+ts-rs = { workspace = true }
+
+[dev-dependencies]
+net = { workspace = true }
+testkit = { workspace = true }
+
+[lints]
+workspace = true

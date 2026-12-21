@@ -395,6 +395,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "find"
+version = "0.1.0"
+dependencies = [
+ "base",
+ "databases",
+ "indexmap",
+ "library",
+ "net",
+ "rigs",
+ "serde",
+ "store",
+ "testkit",
+ "ts-rs",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -643,6 +659,21 @@ name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+
+[[package]]
+name = "library"
+version = "0.1.0"
+dependencies = [
+ "base",
+ "eqtext",
+ "indexmap",
+ "regex",
+ "serde",
+ "sha1",
+ "store",
+ "testkit",
+ "ts-rs",
+]
 
 [[package]]
 name = "linux-raw-sys"
