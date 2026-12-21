@@ -1,7 +1,8 @@
 //! A run's tasks on threads (engines.run_tasks for Best fit): each thread takes the next task in the list's order, as
 //! the Python app's pool of worker processes did. The first task that fails ends the run with its error at once: the
 //! others stop at their next least-squares step (Python ended its worker processes; threads can't be ended, so each
-//! fit reads the stop itself), and no task not started yet begins.
+//! fit reads the stop itself), and no task not started yet begins. After Cancel, too, a task not started yet does no
+//! work: grow reads the flag before anything else.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::Mutex;

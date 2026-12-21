@@ -407,11 +407,15 @@ struct Grid {
 
 impl Grid {
     fn new(data: &FitData, task: &Task) -> Grid {
-        let lo = task.freq_low.max(data.fb[0]);
-        let hi = task.freq_high.min(PLACE_TOP).min(*data.fb.last().unwrap_or(&PLACE_TOP));
-        let (lo, hi) = if lo < hi { (lo, hi) } else { (data.fb[0], *data.fb.last().unwrap_or(&20000.0)) };
         let mut filters = Vec::new();
         let mut shapes = Vec::new();
+        // (no frequency in the scored range: no grid, as 1.7.17's method finds no place there)
+        let (Some(&first), Some(&last)) = (data.fb.first(), data.fb.last()) else {
+            return Grid { filters, shapes, norms: Vec::new() };
+        };
+        let lo = task.freq_low.max(first);
+        let hi = task.freq_high.min(PLACE_TOP).min(last);
+        let (lo, hi) = if lo < hi { (lo, hi) } else { (first, last) };
         for i in 0..GRID_SIZE {
             let fc = (lo.log10() + (hi.log10() - lo.log10()) * i as f64 / (GRID_SIZE - 1) as f64).min(hi.log10());
             for k in 0..GRID_QS {

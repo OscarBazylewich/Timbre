@@ -1,8 +1,9 @@
 //! Best fit's maths (tests\eq\test_engines.py's and test_layouts.py's checks of the fit, ported; each keeps its
 //! Python name): a filter's own response against known values and the textbook curve, split filters merged within
 //! the gain limit, a shelf's Q, the fits counted, a failed fit stopping the others, a fall-off at 20 kHz followed, a
-//! device's limits kept. Then the fit's own checks: every count a result, a start with no room passed over, a stop
-//! read at every step, a task's end told also when it fails or stops, the fast method.
+//! device's limits kept. Then the fit's own checks: every count a result, a start with no room passed over, no
+//! frequency in the scored range, a stop read at every step, a task's end told also when it fails or stops, the fast
+//! method.
 //!
 //! The curves are the app's sample target and device as Calculate loads them (fit.json's curves, recorded from
 //! python-final). Fits run on testkit::max_workers() threads.
@@ -508,17 +509,53 @@ fn every_count_a_result() {
 
 #[test]
 fn no_room_is_passed_over() {
-    // (BE-FIT-08: a start whose fit can't run, here Q from equal to Q up to (bounds with no room), is passed over as
-    // the app passes over a start with numerical trouble: no filters, and no error)
+    // (BE-FIT-08: a start whose fit can't run, here bounds with no room, is passed over as the app passes over a start
+    // with numerical trouble: no filters, and no error. The app's method and 1.7.17's)
     let mut c = checks();
     let data = sample_data([20.0, 10000.0]);
-    let mut task = sample_task(3, 0.01);
-    task.q_max = task.q_min;
-    let got = grow(&data, &task, Method::Scipy, &mut Every);
+    let task = sample_task(3, 0.01);
+    let no_q_room = Task { q_max: task.q_min, ..task.clone() };
+    let with_shelf = Task { shelves: Shelves { low: true, ..task.shelves }, ..no_q_room.clone() };
+    let no_gain_room = Task { gain_min: 3.0, gain_max: 3.0, ..task };
+    let mut wrong = Vec::new();
+    for method in [Method::Best, Method::Scipy] {
+        for (what, task) in [("Q", &no_q_room), ("Q, a low shelf", &with_shelf), ("gain", &no_gain_room)] {
+            let got = grow(&data, task, method, &mut Every);
+            if got != Ok(fit::ByCount::new()) {
+                wrong.push((method, what, got));
+            }
+        }
+    }
     c.check(
-        "a task whose fits have no room (Q from equal to Q up to) makes no filters and no error",
-        got == Ok(fit::ByCount::new()),
-        &got,
+        "a task whose fits have no room (Q from equal to Q up to, with or without a low shelf; Gain from equal to Gain \
+         up to) makes no filters and no error, by the app's method and 1.7.17's",
+        wrong.is_empty(),
+        &wrong,
+    );
+}
+
+#[test]
+fn no_frequency_in_the_scored_range_is_no_filter() {
+    // (fit::grow called on its own: a run refuses such a range first, check_run. The app's method panicked setting
+    // up its grid of new filters on no frequencies, and with a shelf both methods did, working out the shelf's dB)
+    let mut c = checks();
+    let data = sample_data([30000.0, 40000.0]);
+    let task = sample_task(3, 0.01);
+    let with_shelf = Task { shelves: Shelves { low: true, ..task.shelves }, ..task.clone() };
+    let mut wrong = Vec::new();
+    for method in [Method::Best, Method::Scipy] {
+        for task in [&task, &with_shelf] {
+            let got = std::panic::catch_unwind(|| grow(&data, task, method, &mut Every));
+            if !matches!(&got, Ok(Ok(by_count)) if by_count.is_empty()) {
+                wrong.push((method, task.shelves.low, got.map_err(|_| "a panic")));
+            }
+        }
+    }
+    c.check(
+        "a task with no frequency in the scored range (30-40 kHz) makes no filters and no error, with or without a \
+         low shelf, by the app's method and 1.7.17's",
+        data.nb() == 0 && wrong.is_empty(),
+        &wrong,
     );
 }
 

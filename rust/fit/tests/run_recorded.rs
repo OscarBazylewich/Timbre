@@ -217,8 +217,12 @@ fn short(v: Option<&Value>) -> String {
 
 /// A run made again on one thread, as recorded: its answer and its progress lines.
 fn again(rec: &Recorded) -> (Result<fit::Run, RunError>, Vec<Progress>) {
+    again_by(rec, Method::Scipy)
+}
+
+fn again_by(rec: &Recorded, method: Method) -> (Result<fit::Run, RunError>, Vec<Progress>) {
     let said = Mutex::new(Vec::new());
-    let got = run(rec.settings, rec.curves(), Method::Scipy, 1, &AtomicBool::new(false), &|p: &Progress| {
+    let got = run(rec.settings, rec.curves(), method, 1, &AtomicBool::new(false), &|p: &Progress| {
         said.lock().unwrap_or_else(|e| e.into_inner()).push(p.clone());
     });
     (got, said.into_inner().unwrap_or_else(|e| e.into_inner()))
@@ -612,13 +616,14 @@ fn crafted_runs_as_python() {
         .map(Grown::summary)
         .collect();
     // (no fit at all: the one result exactly as Python's)
-    for rec in recs.iter().filter(|r| r.rows.len() == 1) {
-        let (got, _) = again(rec);
+    let one_result = |rec: &Recorded, method: Method| {
+        let (got, _) = again_by(rec, method);
         let ours: Vec<Dict> = got.map(|run| run.results.iter().map(as_recorded).collect()).unwrap_or_default();
-        if ours.len() != 1 || !differences(&ours[0], &rec.rows[0]).is_empty() {
-            wrong.push(format!("{}: {:?}", rec.name, ours.first().map(|d| differences(d, &rec.rows[0]))));
-        }
-    }
+        let same = ours.len() == 1 && differences(&ours[0], &rec.rows[0]).is_empty();
+        (!same).then(|| format!("{}: {:?}", rec.name, ours.first().map(|d| differences(d, &rec.rows[0]))))
+    };
+    let no_fit: Vec<&Recorded> = recs.iter().filter(|r| r.rows.len() == 1).collect();
+    wrong.extend(no_fit.iter().filter_map(|rec| one_result(rec, Method::Scipy)));
     let counts: Vec<usize> = recs.iter().map(|r| r.rows.len()).collect();
     c.check(
         "crafted runs made again as Python's: a task that stops once more filters stop helping (after 8 filters, the \
@@ -626,6 +631,14 @@ fn crafted_runs_as_python() {
          filters; the counts made, the pick, the progress's first and last words, each EQ within 0.001 dB of Python's",
         wrong.is_empty() && counts == [8, 1],
         &(counts, &wrong),
+    );
+    // (BE-FIT-07 by the app's method: no start fits there either, and an EQ with no filters is the same whatever
+    // made it)
+    let best_wrong: Vec<String> = no_fit.iter().filter_map(|rec| one_result(rec, Method::Best)).collect();
+    c.check(
+        "the app's method: a run where no filter can be placed has one result, Python's EQ with no filters",
+        no_fit.len() == 1 && best_wrong.is_empty(),
+        &best_wrong,
     );
 }
 

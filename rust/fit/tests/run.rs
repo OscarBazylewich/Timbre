@@ -469,6 +469,14 @@ fn long_run() -> Value {
     ))
 }
 
+/// The sample pair's automatic settings as the Python app recorded them (fit.json): 36 tasks, a low shelf in each.
+fn sample_auto() -> &'static Value {
+    let name = format!("auto | {} | {}", testkit::SAMPLE_DEVICE, testkit::SAMPLE_TARGET);
+    let runs = fx().get("runs").and_then(Value::as_list).expect("fit.json's runs");
+    let rec = runs.iter().find(|r| r.get("name").and_then(Value::as_str) == Some(name.as_str()));
+    rec.and_then(|r| r.get("settings")).expect("the sample pair's automatic run in fit.json")
+}
+
 #[test]
 fn cancel_ends_a_run_within_100_ms() {
     // (BE-RUN-05: Rust's threads can't be ended as Python ended its worker processes, so every fit reads the flag at
@@ -476,32 +484,34 @@ fn cancel_ends_a_run_within_100_ms() {
     // fitted a count, the run ends at once, saying Canceled. The app's method and 1.7.17's)
     let mut c = checks();
     let (f, meas, target) = sample();
-    let cancelled = |method: Method| {
+    let cancelled = |cfg: &Value, method: Method, threads: usize| {
         let stop = AtomicBool::new(false);
         let asked: Mutex<Option<Instant>> = Mutex::new(None);
-        let got = run(
-            &long_run(),
-            RunCurves { f: &f, meas: &meas, target: &target },
-            method,
-            testkit::max_workers(),
-            &stop,
-            &|p| {
-                if p.done >= 1 {
-                    stop.store(true, Ordering::SeqCst);
-                    asked.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Instant::now);
-                }
-            },
-        );
+        let got = run(cfg, RunCurves { f: &f, meas: &meas, target: &target }, method, threads, &stop, &|p| {
+            if p.done >= 1 {
+                stop.store(true, Ordering::SeqCst);
+                asked.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_with(Instant::now);
+            }
+        });
         let took = asked.into_inner().unwrap_or_else(|e| e.into_inner()).map(|at| at.elapsed());
         (got.err(), took)
     };
-    let (best, scipy) = (cancelled(Method::Best), cancelled(Method::Scipy));
     let ok = |(got, took): &(Option<RunError>, Option<std::time::Duration>)| {
         *got == Some(RunError::Canceled) && took.is_some_and(|t| t < testkit::seconds(0.1))
     };
+    let workers = testkit::max_workers();
+    let (best, scipy) = (cancelled(&long_run(), Method::Best, workers), cancelled(&long_run(), Method::Scipy, workers));
     c.check(
         "a run asked to stop (Cancel) ends within 100 ms, with no results, and its line says Canceled",
         ok(&best) && ok(&scipy) && RunError::Canceled.to_string() == "Canceled",
+        &(best, scipy),
+    );
+    // (the tasks not started yet when Cancel comes begin no work: 'CPU cores' at 1, or the default on a 2-core PC,
+    // runs the sample pair's 36 automatic tasks one after another)
+    let (best, scipy) = (cancelled(sample_auto(), Method::Best, 1), cancelled(sample_auto(), Method::Scipy, 1));
+    c.check(
+        "a run of many tasks on one thread asked to stop (Cancel) ends within 100 ms: the tasks still to come don't start",
+        ok(&best) && ok(&scipy),
         &(best, scipy),
     );
 }

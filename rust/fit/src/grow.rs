@@ -92,7 +92,8 @@ impl std::error::Error for FitError {}
 /// What the run around a task asks of it as it grows (each call from the task's own thread). Every answer has a
 /// default: a task left alone makes every count.
 pub trait Watch {
-    /// Whether every fit should stop now (Cancel, or another task failed): read before every least-squares step.
+    /// Whether every fit should stop now (Cancel, or another task failed): read before the task begins and before
+    /// every least-squares step.
     fn stopped(&self) -> bool {
         false
     }
@@ -131,6 +132,11 @@ fn grow_counted(
     watch: &mut dyn Watch,
     fitted: &mut usize,
 ) -> Result<ByCount, FitError> {
+    // (a task that Cancel finds not started yet: the app's method would set up its grid and its starts, about 8 ms a
+    // task, before its first fit reads the flag; with many tasks on one thread that passed 100 ms)
+    if watch.stopped() {
+        return Err(FitError::Stopped);
+    }
     if method == Method::Best {
         return crate::best::grow(data, task, watch, fitted, &mut Vec::new());
     }
