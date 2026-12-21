@@ -66,8 +66,8 @@ def download_cases():
     """[case]: each {name, group, folder, site, items, conf, marks, before, answers, otherwise, offline, steps}; a step
     is {"entry": the entry's place in the lists (or an id the lists don't have), "set": changes before it ("answers"
     replaces the answers, "otherwise" what every other address answers, "offline")}. The groups ("files", "failures",
-    "refusals", and an edge each: "page beside refusals", "old mark and copies", "whole at 32 points") are the Rust
-    checks' subjects."""
+    "refusals", and an edge each: "page beside refusals", "old mark and copies", "whole at 32 points", "old mark, a
+    copy and a failure") are the Rust checks' subjects."""
     out = []
     group = ["files"]
 
@@ -191,6 +191,11 @@ def download_cases():
         {"entry": 1, "set": {"answers": {data("Aria 2023", "L"): {"text": p32}, data("Aria 2023", "R"): {"text": p31}},
                              "otherwise": MISSING}},
     ], before={"Fake site\\Truthear Gate (Fake) L.txt": p32, "Fake site\\Truthear Gate (Fake) R.txt": p31})
+    # (last, so the cases before it keep their numbered folders)
+    group[0] = "old mark, a copy and a failure"
+    case("a mark 8 days old stays when one channel comes from a whole copy on this PC and the site answers HTTP 404 "
+         "for the other", [{"entry": 0}], marks={"sites": {"https://fake.squig.link": FIXED_TIME - 8 * 86400}},
+         before={"Fake site\\Truthear Gate (Fake) L.txt": CURVE}, otherwise=MISSING)
     return out
 
 
