@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>S6 spike</title>
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <section data-view="main" hidden>
+    <header class="bar">
+      <span class="brand">AutoEQ Studio (S6 test build)</span>
+      <button id="help-btn" type="button">Help</button>
+      <button id="quit" type="button" aria-label="Close">✕</button>
+    </header>
+    <div class="body">
+      <p class="row">
+        <span class="name">Measurement</span>
+        <button id="find" type="button">Find</button>
+        <button id="others" type="button">Other measurements of this model</button>
+      </p>
+      <p class="row">
+        <span class="name">Target</span>
+        <button id="adjust" type="button">Adjust</button>
+      </p>
+      <p class="row">
+        <button id="history" type="button">History</button>
+        <button id="results" type="button">All 2 results</button>
+        <button id="tracer" type="button">Trace a graph image</button>
+      </p>
+      <p class="row">
+        <label for="filters">Number of filters</label>
+        <input id="filters" type="text" value="4-10" data-help="set-best-fit-filter-counts">
+      </p>
+      <ol id="steps" class="dim" hidden></ol>
+    </div>
+  </section>
+
+  <section data-view="find" hidden>
+    <p class="row"><input id="find-q" type="search" placeholder="Search names and databases…" aria-label="Search"></p>
+    <p class="row">
+      <label data-help="set-pk-f-sure"><input id="sure" type="checkbox"> Known rig</label>
+      <button id="sources" type="button" data-help="pk-src">Sources</button>
+    </p>
+    <ul class="rows">
+      <li><span>Truthear Gate</span> <span class="dim">Hangout.Audio 5128</span>
+        <button id="trace-row" type="button" aria-label="Trace Truthear Gate">Trace</button></li>
+    </ul>
+  </section>
+
+  <section data-view="sources" hidden>
+    <p class="row"><label for="folders">Folders</label></p>
+    <select id="folders" size="4" data-help="set-library-folders">
+      <option>Documents\Measurements</option>
+    </select>
+  </section>
+
+  <section data-view="others" hidden>
+    <p class="row">
+      <label for="model">Model</label>
+      <input id="model" type="search" placeholder="e.g., Truthear Gate" data-help="cmp-q">
+    </p>
+  </section>
+
+  <section data-view="results" hidden>
+    <p class="dim">Click a result to show it in Your result</p>
+  </section>
+
+  <section data-view="history" hidden>
+    <p class="row"><input id="hist-q" type="search" placeholder="Search measurements, targets and methods…" aria-label="Search"></p>
+    <p class="row"><label data-help="hist-this"><input id="this-only" type="checkbox"> This measurement only</label></p>
+  </section>
+
+  <section data-view="wait" hidden>
+    <h2>Waiting for a graph screenshot of “Truthear Gate”…</h2>
+    <p class="row">
+      <button id="paste" type="button" data-help="pw-paste">Paste the image</button>
+      <button id="cancel" type="button">Cancel</button>
+    </p>
+    <p class="row"><button id="got" type="button">Stand-in: the picture comes in 10 s</button></p>
+  </section>
+
+  <section data-view="help" hidden>
+    <p class="row"><input id="help-q" type="search" placeholder="Search Help…" aria-label="Search Help"></p>
+    <p id="entry"></p>
+  </section>
+
+  <section data-view="tracer" hidden>
+    <p class="row">
+      <label for="graph-target">Target of the graph</label>
+      <select id="graph-target" data-help="tr-target-line"><option>Harman IE 2019</option></select>
+    </p>
+  </section>
+
+  <section data-view="adjust" hidden>
+    <p class="row"><label for="tilt">Tilt</label> <input id="tilt" type="text" value="0"></p>
+  </section>
+</body>
+</html>
