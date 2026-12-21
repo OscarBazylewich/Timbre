@@ -137,6 +137,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         settings::files_folder_change,
         settings::files_open_folder,
         settings::features_set,
+        settings::app_restart,
         apo::apo_setup_info,
         apo::apo_add,
         apo::apo_remove,

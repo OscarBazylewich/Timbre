@@ -49,3 +49,8 @@ pub async fn files_open_folder(args: Stub) -> Result<Stub, CmdError> {
 pub async fn features_set(args: Stub) -> Result<Stub, CmdError> {
     stub("features_set", args)
 }
+
+#[tauri::command]
+pub async fn app_restart(args: Stub) -> Result<Stub, CmdError> {
+    stub("app_restart", args)
+}
