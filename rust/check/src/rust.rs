@@ -50,18 +50,42 @@ pub fn clippy_command(root: &Path) -> Command {
 
 /// A test program run by Rust's own test runner, saying each test's start, end and time as JSON lines (its unstable
 /// output form, allowed by RUSTC_BOOTSTRAP for this run only: the Rust is pinned, so the form can't change under
-/// it). `slow`: only these tests, marked #[ignore = "slow: …"].
-pub fn test_command(exe: &Path, crate_dir: &Path, name: &str, slow: Option<&[String]>) -> Command {
+/// it). `only`: only these tests, ignored ones (marked #[ignore = "slow: …"] or "bench: …").
+pub fn test_command(exe: &Path, crate_dir: &Path, name: &str, only: Option<&[String]>) -> Command {
     let mut c = Command::new(exe);
     c.args(["-Z", "unstable-options", "--format", "json", "--report-time"])
         .current_dir(crate_dir)
         .env("RUSTC_BOOTSTRAP", "1")
         .env("CARGO_MANIFEST_DIR", crate_dir)
         .env("CARGO_PKG_NAME", name);
-    if let Some(tests) = slow {
+    if let Some(tests) = only {
         c.args(["--ignored", "--exact"]).args(tests);
     }
     c
+}
+
+/// A test program's list of its tests, each with its #[ignore] reason, as JSON lines (Rust's test runner, as
+/// test_command runs it): no test runs.
+pub fn list_command(exe: &Path, crate_dir: &Path, name: &str) -> Command {
+    let mut c = Command::new(exe);
+    c.args(["-Z", "unstable-options", "--format", "json", "--list"])
+        .current_dir(crate_dir)
+        .env("RUSTC_BOOTSTRAP", "1")
+        .env("CARGO_MANIFEST_DIR", crate_dir)
+        .env("CARGO_PKG_NAME", name);
+    c
+}
+
+/// The bench tests of a test program's list (list_command's lines), by name.
+pub fn listed_bench(stdout: &str) -> Vec<String> {
+    stdout
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .filter(|m| m.get("event").and_then(Value::as_str) == Some("discovered"))
+        .filter(|m| m.get("ignore").and_then(Value::as_bool) == Some(true))
+        .filter(|m| m.get("ignore_message").and_then(Value::as_str).is_some_and(is_bench))
+        .filter_map(|m| m.get("name").and_then(Value::as_str).map(str::to_owned))
+        .collect()
 }
 
 /// A test program with its own main (harness = false) run as cargo test runs it: with no options, since it has no
@@ -380,15 +404,25 @@ impl TestRun {
         self.started.iter().map(String::as_str).filter(|t| !ended.contains(t)).collect()
     }
 
-    /// The tests ignored as slow (#[ignore = "slow…"]); the others are started by other tests.
+    /// The tests ignored as slow (#[ignore = "slow…"]); the others are started by other tests, or are bench tests.
     pub fn slow(&self) -> Vec<String> {
         self.ignored.iter().filter(|(_, why)| is_slow(why)).map(|(t, _)| t.clone()).collect()
+    }
+
+    /// The tests ignored as bench tests (#[ignore = "bench…"]), which only --bench runs.
+    pub fn bench(&self) -> Vec<String> {
+        self.ignored.iter().filter(|(_, why)| is_bench(why)).map(|(t, _)| t.clone()).collect()
     }
 }
 
 /// Whether an #[ignore] reason marks a slow test (it starts with "slow").
 pub fn is_slow(reason: &str) -> bool {
     reason.trim_start().to_lowercase().starts_with("slow")
+}
+
+/// Whether an #[ignore] reason marks a bench test, a measurement run on demand (it starts with "bench").
+pub fn is_bench(reason: &str) -> bool {
+    reason.trim_start().to_lowercase().starts_with("bench")
 }
 
 pub fn read_test_run(stdout: &str) -> TestRun {
@@ -476,6 +510,8 @@ pub fn tests_result(krate: &str, run: &TestRun, log: &CheckLog, ended: &Ended, q
     if quick {
         r.left_out = run.slow().len();
     }
+    // (none in a run of the bench tests themselves: there they aren't ignored)
+    r.bench_left_out = run.bench().len();
     let unfinished = run.unfinished();
     let still =
         if unfinished.is_empty() { String::new() } else { format!("still running: {}; ", unfinished.join(", ")) };

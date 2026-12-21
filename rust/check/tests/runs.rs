@@ -13,7 +13,8 @@ use base::files;
 use check::procs::{self, Job};
 use testkit::{checks, seconds, session};
 
-const CRATES: [&str; 10] = ["kit", "good", "bad", "waits", "leaves", "messy", "lints", "docs", "slow", "mains"];
+const CRATES: [&str; 11] =
+    ["kit", "good", "bad", "waits", "leaves", "messy", "lints", "docs", "slow", "mains", "bench"];
 
 /// mains' test programs with their own main: (name, fixture), each tests\<name>.rs.
 const OWN_MAINS: [(&str, &str); 2] = [("passes", "mains-passes.rs.txt"), ("fails", "mains-fails.rs.txt")];
@@ -38,7 +39,7 @@ fn made_up() -> &'static Path {
         for name in CRATES {
             let dir = rust.join(name);
             files::make_folder(&dir.join("src")).unwrap();
-            let kit = if ["good", "bad", "waits", "leaves", "mains"].contains(&name) {
+            let kit = if ["good", "bad", "waits", "leaves", "mains", "bench"].contains(&name) {
                 "\n[dev-dependencies]\nkit = { path = \"../kit\" }\n"
             } else {
                 ""
@@ -112,9 +113,24 @@ fn runner(project: &Path, args: &[&str], temp: &Path, more: &[(&str, &Path)]) ->
 
 /// runner(), started in the folder `current` (where a relative --out is read from).
 fn runner_in(current: Option<&Path>, project: &Path, args: &[&str], temp: &Path, more: &[(&str, &Path)]) -> Said {
+    runner_with(current, project, args, temp, more, &[])
+}
+
+/// runner(), without these variables of this process (`unset`).
+fn runner_with(
+    current: Option<&Path>,
+    project: &Path,
+    args: &[&str],
+    temp: &Path,
+    more: &[(&str, &Path)],
+    unset: &[&str],
+) -> Said {
     let mut command = Command::new(env!("CARGO_BIN_EXE_check"));
     if let Some(folder) = current {
         command.current_dir(folder);
+    }
+    for name in unset {
+        command.env_remove(name);
     }
     command
         .args(args)
@@ -396,6 +412,60 @@ fn quick_leaves_out_the_slow_tests() {
 }
 
 #[test]
+fn bench_tests_left_out_and_counted() {
+    let mut c = checks();
+    let said = runner(made_up(), &["--only", "bench", "--ci"], &session().folder("tmp s"), &[]);
+    c.check(
+        "runner: a run without --bench (--ci's too) leaves the bench tests out (#[ignore = \"bench: …\"]: measurements \
+         run on demand) and says how many in a note before the last line, which still says \"All checks passed.\"",
+        said.code == Some(0)
+            && said.starts("ok   bench: 2 checks in 2 tests (")
+            && !said.text.contains("made-up: a bench test")
+            && !said.text.contains("made-up: a second bench test")
+            && said.lines[said.lines.len() - 2..]
+                == [
+                    "note: 2 bench tests left out: measurements, run on demand with --bench".to_owned(),
+                    "All checks passed.".to_owned(),
+                ],
+        &said.text,
+    );
+}
+
+#[test]
+fn bench_runs_only_the_bench_tests() {
+    let mut c = checks();
+    // (this test program has the settings its own runner gave it: here the bench run gives its own)
+    let said = runner_with(
+        None,
+        made_up(),
+        &["--bench", "--only", "bench,good", "--all"],
+        &session().folder("tmp t"),
+        &[],
+        &["RUST_TEST_THREADS", "AUTOEQSTUDIO_MAX_WORKERS"],
+    );
+    let cpus = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let first = format!(
+        "Running the bench tests: 3 parts, one program and 1 test at a time with {cpus} workers, no time limit (each \
+         part's log: "
+    );
+    c.check(
+        "runner: --bench runs only the bench tests, one test program and one test at a time with every processor a \
+         worker and no time limit; a crate without bench tests has nothing to run",
+        said.code == Some(0)
+            && said.lines.first().is_some_and(|l| l.starts_with(&first))
+            && said.has("ok   made-up: a bench test runs alone with every processor a worker")
+            && said.has("ok   made-up: a second bench test")
+            && !said.text.contains("made-up: a plain test beside the bench tests")
+            && !said.text.contains("made-up: a slow test beside the bench tests")
+            && said.starts("ok   bench: 2 checks in 2 tests (")
+            && said.has("ok   good: nothing to run (it has no bench tests)")
+            && !said.text.contains("bench tests left out")
+            && said.last() == "All checks passed.",
+        &said.text,
+    );
+}
+
+#[test]
 fn timeout_ends_everything() {
     let mut c = checks();
     let out = session().folder("logs e");
@@ -622,8 +692,8 @@ fn wrong_command_lines_exit_with_2() {
         listed.code == Some(0)
             && listed.lines
                 == [
-                    "Parts to run: fmt, build, bad, docs, good, kit, leaves, lints, mains, messy, slow, waits, clippy, \
-                     svelte-check, page, layout, e2e",
+                    "Parts to run: fmt, build, bad, bench, docs, good, kit, leaves, lints, mains, messy, slow, waits, \
+                     clippy, svelte-check, page, layout, e2e",
                 ],
         &listed.text,
     );

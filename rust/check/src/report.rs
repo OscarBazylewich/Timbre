@@ -28,6 +28,8 @@ pub struct PartResult {
     pub check_lines: Vec<String>,
     /// The slow tests that --quick left out.
     pub left_out: usize,
+    /// The bench tests left out (every run but --bench's).
+    pub bench_left_out: usize,
     /// Each test's time in seconds: ("<part> <test>", seconds).
     pub times: Vec<(String, f64)>,
 }
@@ -63,6 +65,7 @@ impl PartResult {
         self.checks += other.checks;
         self.tests += other.tests;
         self.left_out += other.left_out;
+        self.bench_left_out += other.bench_left_out;
         for line in other.fails {
             if !self.fails.contains(&line) {
                 self.fails.push(line);
@@ -296,11 +299,18 @@ impl LeftOut {
     }
 }
 
+/// The note before the last line of a run that left bench tests out.
+pub fn bench_note(n: usize) -> String {
+    format!("note: {} left out: measurements, run on demand with --bench", plural(n, "bench test"))
+}
+
 /// The end of a run.
 #[derive(Clone, Debug, Default)]
 pub struct End {
     pub seconds: f64,
     pub left_out: LeftOut,
+    /// The bench tests left out (they are no checks a run misses: the last line doesn't count them).
+    pub bench_left_out: usize,
     /// The temporary logs folder, kept because something failed.
     pub kept_logs: Option<String>,
     /// A full run (no --since, no --only): the slowest parts and tests are said.
@@ -311,9 +321,9 @@ pub struct End {
 pub const SLOWEST: usize = 5;
 
 /// The lines after the parts' own lines, and the exit code: the skipped checks, the notes, where the kept logs are,
-/// after a full run the slowest parts and tests, the totals, what --quick left out, and the last line ("All checks
-/// passed.", "All the checks that ran passed.", "Nothing ran: no test was left to run." or "<n> check(s)
-/// failed.": 1.7.17's words, which the owner reads).
+/// after a full run the slowest parts and tests, the totals, the bench tests and what --quick left out, and the last
+/// line ("All checks passed.", "All the checks that ran passed.", "Nothing ran: no test was left to run." or "<n>
+/// check(s) failed.": 1.7.17's words, which the owner reads).
 pub fn end_lines(results: &[PartResult], end: &End) -> (Vec<String>, i32) {
     let mut out = Vec::new();
     for r in results {
@@ -342,6 +352,9 @@ pub fn end_lines(results: &[PartResult], end: &End) -> (Vec<String>, i32) {
         plural(results.len(), "part"),
         duration(end.seconds)
     ));
+    if end.bench_left_out > 0 {
+        out.push(bench_note(end.bench_left_out));
+    }
     if end.left_out.any() {
         out.push(end.left_out.note());
     }

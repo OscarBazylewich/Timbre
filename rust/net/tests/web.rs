@@ -1,14 +1,16 @@
 //! The web client against a server on this PC (tests\eq\test_downloads_hostile.py's and test_databases.py's checks of
 //! databases._get, ported): only web addresses, also after a site's own redirect; a slow site ends within its time; a
 //! file past the size limit is refused with the limit; the User-Agent; HTTP errors told apart; a redirect loop ends;
-//! offline, nothing connects. Nothing reaches the internet: the tests' guard lets the client reach this PC only.
+//! offline, nothing connects. Nothing reaches the internet: the tests' guard lets the client reach this PC only, and a
+//! connection it refuses fails the test that tried.
 
+mod child;
 mod server;
 
-use std::os::windows::process::CommandExt;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use child::helper;
 use net::{Limits, Net, StandIn, Web};
 use server::{Reply, Server};
 use testkit::checks;
@@ -235,10 +237,38 @@ fn offline_nothing_connects() {
     );
     let lan = said(online().get("http://192.168.1.1/", &Limits::default()));
     let direct = said(Web::new().get_checked("http://192.168.1.1/"));
+    // (each refusal is this test's to say at its end: taken here, where they are expected)
+    let refused: Vec<String> = base::guard::take_blocked(&this_test()).into_iter().map(|b| b.what).collect();
     c.check(
         "web: while the tests' guard is on, a host that isn't this PC is refused before anything is opened",
-        lan == "test guard: a connection outside this PC (192.168.1.1)" && direct == lan,
-        &(lan, direct),
+        lan == "test guard: a connection to a host outside this PC (192.168.1.1)"
+            && direct == lan
+            && refused == ["a connection to a host outside this PC (192.168.1.1)"; 2],
+        &(lan, direct, refused),
+    );
+}
+
+fn this_test() -> String {
+    std::thread::current().name().unwrap_or_default().to_owned()
+}
+
+#[test]
+fn a_refused_connection_fails_its_test() {
+    let mut outer = checks();
+    // (the inner test: its own checks, a fetch whose refusal the code it runs swallows, as the app's code may)
+    let said = {
+        let mut inner = checks();
+        let _ = online().get("http://192.0.2.1/x", &Limits::default());
+        inner.check("inner: the test itself goes on", true, &"");
+        inner.finish()
+    };
+    let text = said.as_ref().err().cloned().unwrap_or_default();
+    outer.check(
+        "web: a connection the tests' guard refuses is recorded as a refused write is: the test that tried fails at its \
+         end, naming it, even when the code it ran swallowed the error",
+        text.contains("The test guard blocked what a test must never do")
+            && text.contains(&format!("{}: a connection to a host outside this PC (192.0.2.1)", this_test())),
+        &said,
     );
 }
 
@@ -276,7 +306,8 @@ fn no_proxy_while_the_tests_guard_is_on() {
 }
 
 const SITE_VAR: &str = "AEQ_PROXY_TEST_SITE";
-const PROXY_VAR: &str = "AEQ_PROXY_TEST_PROXY";
+// (not a name ending in "_PROXY": urllib, and net, take such a variable for a proxy of its own)
+const PROXY_VAR: &str = "AEQ_PROXY_TEST_STAND_IN";
 const NO_GUARD_CHILD: &str = "through_the_proxy_with_no_guard_child";
 
 #[test]
@@ -292,11 +323,21 @@ fn through_the_proxy_with_no_guard_child() {
     };
     let through = Net::with_windows_proxy("2.0.0", windows(None));
     let past = Net::with_windows_proxy("2.0.0", windows(Some("<local>;127.0.0.*")));
+    // (an https address through a proxy whose address starts https://)
+    let tls_proxy = Net::with_windows_proxy(
+        "2.0.0",
+        net::WindowsProxy {
+            proxy_enable: true,
+            proxy_server: Some(format!("https=https://{proxy}")),
+            proxy_override: None,
+        },
+    );
     println!();
     for (net, url) in [
         (&through, format!("http://{site}/x")),
         (&through, format!("https://{site}/y")),
         (&past, format!("http://{site}/z")),
+        (&tls_proxy, format!("https://{site}/w")),
     ] {
         net.set_offline(false);
         println!("got {}", said(net.get(&url, &Limits::default())));
@@ -308,21 +349,14 @@ fn each_request_goes_through_its_proxy_when_no_guard_is_on() {
     let mut c = checks();
     // (no test may go through a proxy while the guard is on: this one starts a process with no guard, which fetches
     // from this PC's site through a stand-in proxy on this PC, which refuses. An http address and an https one go
-    // through it, with CONNECT and the login; one in ProxyOverride goes straight to the site)
+    // through it, with CONNECT and the login; one in ProxyOverride goes straight to the site; an https one through the
+    // proxy named "https://…" goes with a plain CONNECT too)
     let site = Server::start(|_| Reply::ok("the page"));
     let proxy = Server::start(|_| Reply::status(407));
-    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-    child.args([NO_GUARD_CHILD, "--exact", "--ignored", "--nocapture", "--test-threads=1"]);
-    for name in ["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "FTP_PROXY", "SOCKS_PROXY", "REQUEST_METHOD"] {
-        child.env_remove(name);
-    }
-    let out = child
+    let out = helper(NO_GUARD_CHILD)
         .env(SITE_VAR, format!("127.0.0.1:{}", site.port))
         .env(PROXY_VAR, format!("u:p%40ss@127.0.0.1:{}", proxy.port))
         .env_remove(base::guard::TEST_ROOTS_VAR)
-        .env_remove("AUTOEQSTUDIO_CHECK_LOG")
-        .env_remove("AUTOEQSTUDIO_KEEP_TEST_FOLDER")
-        .creation_flags(0x0800_0000) // (CREATE_NO_WINDOW)
         .output()
         .unwrap();
     let got: Vec<String> =
@@ -331,20 +365,29 @@ fn each_request_goes_through_its_proxy_when_no_guard_is_on() {
     // (u:p@ss, as Basic sends it)
     let login = "proxy-authorization: basic dtpwqhnz\r\n";
     let asked = proxy.requests();
+    let refused = "got <urlopen error Tunnel connection failed: 407 Proxy Authentication Required>";
+    let connect = |r: &server::Request| r.head.starts_with(&target) && r.head.to_lowercase().contains(login);
     c.check(
         "web: with no guard, each request goes through the proxy urllib took for it (CONNECT and the login; a refusal in \
          urllib's words), and one the proxy's list of exceptions names goes straight to the site",
         out.status.success()
-            && got
+            && got.len() == 4
+            && got[..3]
                 == [
                     "got HTTP Error 407: Proxy Authentication Required".to_owned(),
-                    "got <urlopen error Tunnel connection failed: 407 Proxy Authentication Required>".to_owned(),
+                    refused.to_owned(),
                     format!("got fetched http://127.0.0.1:{}/z", site.port),
                 ]
-            && asked.len() == 2
-            && asked.iter().all(|r| r.head.starts_with(&target) && r.head.to_lowercase().contains(login))
+            && asked.len() == 3
+            && asked[..2].iter().all(connect)
             && site.requests().iter().map(|r| r.path.as_str()).collect::<Vec<_>>() == ["/z"],
-        &(out.status, got, asked, site.requests(), String::from_utf8_lossy(&out.stderr)),
+        &(out.status, &got, &asked, site.requests(), String::from_utf8_lossy(&out.stderr)),
+    );
+    c.check(
+        "web: with no guard, an https address through a proxy whose address starts https:// asks it with a plain \
+         CONNECT, as urllib did, TLS going to the site only",
+        got.get(3).map(String::as_str) == Some(refused) && asked.get(2).is_some_and(connect),
+        &(got.get(3), asked.get(2)),
     );
 }
 

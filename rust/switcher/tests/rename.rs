@@ -1,10 +1,12 @@
 //! A profile renamed (its file in APO's profiles folder and the file it was made from named after it) and a profile
 //! deleted, on a stand-in APO folder and settings in each test's own folder. Ported from tests\switcher\test_core.py
 //! (its checks of a profile removed or renamed) and test_hostile_settings.py (a source that is no EQ file, a user's
-//! file that a settings file names).
+//! file that a settings file names). Then both without APO's config folder: nothing of APO's is touched, nor anything
+//! in the folder the app was started from.
 
 mod common;
 
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -455,5 +457,68 @@ fn a_rename_and_a_delete_without_apo_s_folder_touch_none_of_apo_s_files() {
             && file.is_file()
             && started_in.exists() == was_there,
         &(after_rename, saved),
+    );
+}
+
+/// The settings file the helper below starts from (its one profile, "Mine", made with APO's stand-in folder).
+const SETTINGS_VAR: &str = "AEQ_RENAME_SETTINGS";
+const NO_APO_CHILD: &str = "a_rename_without_apo_s_folder_child";
+
+#[test]
+#[ignore = "a helper that a_rename_without_apo_s_folder_leaves_the_folder_the_app_started_from starts in a process of \
+            its own, in the folder it gives it"]
+fn a_rename_without_apo_s_folder_child() {
+    let Some(path) = std::env::var_os(SETTINGS_VAR) else { return };
+    let c = checks();
+    let devices = StandIn::new(vec![headset()], Some("{5}"));
+    let mut sw = Switcher::new(Path::new(&path), Apo::new(None, None), Box::new(devices)).unwrap();
+    let pid = sw.profiles().keys().next().cloned().unwrap_or_default();
+    let renamed = sw.rename_profile(&pid, "Evening").map_err(|e| e.to_string());
+    // (on a line of its own: the test runner's "test … " line is still open)
+    println!();
+    println!("renamed {renamed:?} {:?} {:?}", sw.profile_name(&pid), file_of(&sw, &pid));
+    c.done();
+}
+
+#[test]
+fn a_rename_without_apo_s_folder_leaves_the_folder_the_app_started_from() {
+    // (1.7.17 joined the profiles folder to no folder at all without APO: an "AutoEQ Studio\profiles" in the folder the
+    // app was started from got the profile's file copied under its new name, and the file of its old name deleted. The
+    // helper runs in a process of its own, started in such a folder, and may write in this test's folder only)
+    let mut c = checks();
+    let top = folder("rename started from");
+    let path = top.join("data").join("settings.json");
+    {
+        let mut sw = switcher(&path, &fake_apo(&top), &StandIn::new(vec![headset()], Some("{5}")));
+        sw.import_profile(&put(&top.join("mine").join("Mine.txt"), b"Preamp: -2 dB\r\n"), None).unwrap();
+    }
+    let started_from = top.join("started from");
+    let theirs = started_from.join("AutoEQ Studio").join("profiles");
+    put(&theirs.join("Mine.txt"), b"Preamp: -1 dB\r\n");
+    let tmp = top.join("tmp");
+    files::make_folder(&tmp).unwrap();
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([NO_APO_CHILD, "--exact", "--ignored", "--nocapture", "--test-threads=1"])
+        .current_dir(&started_from)
+        .env(SETTINGS_VAR, &path)
+        .env(base::guard::TEST_ROOTS_VAR, &top)
+        .env("TEMP", &tmp)
+        .env("TMP", &tmp)
+        .env_remove("AUTOEQSTUDIO_CHECK_LOG")
+        .env_remove("AUTOEQSTUDIO_KEEP_TEST_FOLDER")
+        .creation_flags(0x0800_0000) // (CREATE_NO_WINDOW)
+        .output()
+        .unwrap();
+    let said: Vec<String> =
+        String::from_utf8_lossy(&out.stdout).lines().filter(|l| l.starts_with("renamed ")).map(str::to_owned).collect();
+    c.check(
+        "rename: without Equalizer APO's config folder (APO not installed), a rename writes and deletes nothing in the \
+         folder the app was started from, though an \"AutoEQ Studio\\profiles\" folder there holds the profile's file \
+         name",
+        out.status.success()
+            && said == ["renamed Ok(true) Some(\"Evening\") \"Mine.txt\""]
+            && names(&theirs) == ["Mine.txt"]
+            && bytes(&theirs.join("Mine.txt")) == b"Preamp: -1 dB\r\n",
+        &(said, names(&theirs), testkit::short(&String::from_utf8_lossy(&out.stdout))),
     );
 }

@@ -14,7 +14,8 @@
 //! - Each request goes through the proxy 1.7.17's urllib took for its address: the environment's proxy variables,
 //!   else Windows' proxy setting, with their lists of addresses reached without it (`proxy`).
 //! - While the tests' write guard is on (a test, or a test copy of the app), the web client connects to this PC only
-//!   and through no proxy; tests use `StandIn`, which serves recorded answers, or a server on 127.0.0.1.
+//!   and through no proxy (a connection it refuses fails the test that tried, at its end, as a refused write does);
+//!   tests use `StandIn`, which serves recorded answers, or a server on 127.0.0.1.
 //!
 //! `url` takes addresses apart and joins them as Python's urllib.parse did, so the addresses made from a site's own
 //! words are 1.7.17's.

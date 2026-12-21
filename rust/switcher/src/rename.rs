@@ -18,14 +18,9 @@ use base::words;
 use crate::profiles::{file_name, read_eq};
 use crate::state::{Switcher, Told, What, text_of};
 
-/// os.path.splitext's extension on Windows ("" when none): from the last "." of the file's name, unless every
-/// character before it in the name is a "." too (".txt" alone has none).
+/// os.path.splitext's extension on Windows ("" when none).
 fn extension(path: &str) -> &str {
-    let name_start = path.rfind(['\\', '/']).map_or(0, |sep| sep + 1);
-    match path.rfind('.') {
-        Some(dot) if dot >= name_start && path[name_start..dot].chars().any(|c| c != '.') => &path[dot..],
-        _ => "",
-    }
+    base::ntpath::splitext(path).1
 }
 
 impl Switcher {
@@ -38,8 +33,9 @@ impl Switcher {
 
     /// A profile's new name (80 characters at most, made unique), and its file in APO's profiles folder named after
     /// it (a file of that name already there: " 2", " 3"… after it); a copy that fails keeps the old file name, and
-    /// the profile is renamed all the same. Also the file it was made from (see the module's words). False, and
-    /// nothing changed: no such profile, or an empty name.
+    /// the profile is renamed all the same. Also the file it was made from (see the module's words). Without APO's
+    /// config folder only those two change: no file of APO's is touched. False, and nothing changed: no such profile,
+    /// or an empty name.
     pub fn rename_profile(&mut self, pid: &str, name: &str) -> io::Result<bool> {
         let name = words::cut(words::strip(name), 80).to_owned();
         let Some(old_file) = self.profile_file(pid) else { return Ok(false) };
@@ -48,26 +44,32 @@ impl Switcher {
         }
         let name = self.unique_name(&name, Some(pid));
         self.set_profile_text(pid, "name", &name);
-        let folder = self.apo.profiles();
-        let old = folder.join(&old_file);
-        let (mut file, mut n) = (file_name(&name, ""), 2);
-        // (another profile's file, or a file put there by hand)
-        while words::lower(&file) != words::lower(&old_file) && folder.join(&file).exists() {
-            file = file_name(&name, &format!(" {n}"));
-            n += 1;
-        }
         let mut gone = None;
-        if file != old_file && old.is_file() && !self.read_only {
-            let new = folder.join(&file);
-            let done = if words::lower(&file) == words::lower(&old_file) {
-                // (only capitals differ: the same file to Windows)
-                files::replace(&old, &new)
-            } else {
-                std::fs::read(&old).and_then(|raw| files::write_atomic(&new, &raw)).map(|()| gone = Some(old.clone()))
-            };
-            match done {
-                Ok(()) => self.set_profile_text(pid, "file", &file),
-                Err(_) => gone = None,
+        // (without APO's config folder the profiles folder would be relative: 1.7.17 then copied and deleted the
+        // files of an "AutoEQ Studio\profiles" folder in the folder the app was started from)
+        if self.apo.config.is_some() && !self.read_only {
+            let folder = self.apo.profiles();
+            let old = folder.join(&old_file);
+            let (mut file, mut n) = (file_name(&name, ""), 2);
+            // (another profile's file, or a file put there by hand)
+            while words::lower(&file) != words::lower(&old_file) && folder.join(&file).exists() {
+                file = file_name(&name, &format!(" {n}"));
+                n += 1;
+            }
+            if file != old_file && old.is_file() {
+                let new = folder.join(&file);
+                let done = if words::lower(&file) == words::lower(&old_file) {
+                    // (only capitals differ: the same file to Windows)
+                    files::replace(&old, &new)
+                } else {
+                    std::fs::read(&old)
+                        .and_then(|raw| files::write_atomic(&new, &raw))
+                        .map(|()| gone = Some(old.clone()))
+                };
+                match done {
+                    Ok(()) => self.set_profile_text(pid, "file", &file),
+                    Err(_) => gone = None,
+                }
             }
         }
         self.rename_source(pid);

@@ -22,7 +22,8 @@ is pinned in `rust-toolchain.toml`.
   loudness measure that the on/off hotkey and Listen share.
 - `fit\`: Best fit's core: an EQ grown one filter at a time as the Python app grows it (SciPy's trust-region least
   squares ported step by step), checked against python-final's results in `fit\tests\fixtures\fit.json` (the whole
-  bench, about 5 minutes on 8 threads, is a slow test). The December trial's fast method is kept behind a switch.
+  bench, about 5 minutes on 8 threads, is a bench test, run on demand). The December trial's fast method is kept
+  behind a switch.
 - `store\`: Make an EQ's own files: Targets, Measurements, History, Listen's EQs, where an added file came from,
   and the bring-over from AutoEQ Local, each written in 1.7.17's exact bytes.
 - `switcher\`: the device switcher: settings.json, profiles, devices, switcher.txt and Equalizer APO's config.txt,
@@ -54,6 +55,8 @@ Commands (from this folder; Rust from https://rustup.rs):
     cargo run -p check --release --             every check of the new app in one run (about 15 seconds now)
     cargo run -p check --release -- --since main --quick
                                                 only what a branch's changes can affect
+    cargo run -p check --release -- --bench     only the bench tests, measurements every other run leaves out (fit's
+                                                whole bench against Python: minutes), each with every processor
     cargo test --workspace                      every Rust test, about 10 seconds once built
     cargo fmt --check                           the code's layout (rustfmt.toml: 120 columns)
     cargo clippy --workspace --all-targets -- -D warnings

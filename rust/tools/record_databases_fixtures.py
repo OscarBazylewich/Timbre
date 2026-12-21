@@ -12,9 +12,11 @@ the fixture too, so the Rust tests serve the same answers through net's StandIn.
 - net: urllib.parse's urljoin, urlsplit, urlparse, urlunparse and quote over a table of addresses (the addresses the
   app makes from a site's words), repr() of texts, net.check's words; the proxy urllib chooses (getproxies_environment
   and getproxies_registry, proxy_bypass_environment, proxy_bypass_registry and _proxy_bypass_winreg_override, fnmatch,
-  _parse_proxy, unquote, http.client's _get_hostport) over tables of variables and Internet Settings values, and whole
-  requests through databases._OPENER's handlers, stopped where they would connect (nothing is sent). The variables and
-  winreg are stood in for: the PC's own variables and registry are never read;
+  _parse_proxy, unquote, http.client's _get_hostport) over tables of variables and Internet Settings values, whole
+  requests through databases._OPENER's handlers, stopped where they would connect (nothing is sent), the proxies the
+  opener took from a process's own variables (getproxies, odd names among them), and what it did on the connection
+  through a proxy, step by step (TLS to the proxy or to the site through a CONNECT), its socket and TLS stood in for.
+  The variables and winreg are stood in for: the PC's own variables and registry are never read;
 - the lists: each saved graph site's config (_squig_config) and list (_index_squig), phone-book entries
   (_phone_variants, with prefixes of letters whose case rules are Python's own), JavaScript read as the app reads it
   (_js_literal_to_json, _strip_comments, _bracketed), target groups (_clean_targets), AutoEq's tree (_index_autoeq)
@@ -31,6 +33,7 @@ import contextlib
 import fnmatch
 import http.client
 import inspect
+import io
 import json
 import os
 import shutil
@@ -225,6 +228,23 @@ ROUTES = [
     [[["HTTP_PROXY", "http://p%2Etest:3128"]], {}, "http://a.test/"],
     [[["HTTP_PROXY", "http://p test:3128"]], {}, "http://a.test/"],
     [[["HTTP_PROXY", "http://u%3A:p%40@p.test:3128"]], {}, "http://a.test/"]]
+# (the variables a test gives a process of its own, in the order Windows gives a process its variables: sorted, case
+# ignored; with Windows' proxy on, which counts only while the environment names no proxy at all)
+PROCESS_WINDOWS = {"ProxyEnable": 1, "ProxyServer": "w.test:8080"}
+PROCESS = [
+    [["ALL_PROXY", "http://a.test:1"]], [["NO_PROXY", "a.test"]], [["NPM_CONFIG_PROXY", "http://n.test:1"]],
+    [["Npm_Config_Https_Proxy", "http://n.test:2"]], [["HTTP_PROXY", "http://h.test:1"], ["REQUEST_METHOD", "GET"]],
+    [["HTTPS_PROXY", "http://s.test:2"], ["HTTP_PROXY", "http://h.test:1"], ["request_method", "GET"]],
+    [["all_proxy", "socks5://k.test:1080"], ["GIT_PROXY_COMMAND", "x"], ["no_proxy", "*"], ["X_PROXY", ""]]]
+# (an https address through a proxy whose address starts "https://", and the other pairs beside it)
+TUNNELS = [
+    [[["HTTPS_PROXY", "https://tls.test:443"]], {}, "https://a.test/"],
+    [[["HTTPS_PROXY", "https://tls.test"]], {}, "https://a.test:8443/x"],
+    [[["HTTPS_PROXY", "https://u:p%40ss@tls.test:3129"]], {}, "https://a.test/"],
+    [[], {"ProxyEnable": 1, "ProxyServer": "https=https://s.test:443"}, "https://a.test/"],
+    [[["HTTPS_PROXY", "http://p.test:3128"]], {}, "https://a.test/"],
+    [[["HTTP_PROXY", "https://tls.test:443"]], {}, "http://a.test/"],
+    [[["HTTP_PROXY", "http://p.test:3128"]], {}, "http://a.test/"]]
 INTERNET_SETTINGS = r"Software\Microsoft\Windows\CurrentVersion\Internet Settings"
 
 
@@ -305,9 +325,10 @@ class _SendHTTPS(urllib.request.HTTPSHandler):
         return self.do_open(_CAPTURE_HTTPS, req, context=_NO_CERTIFICATES)
 
 
-def opener_as_the_apps(databases):
+def opener_as_the_apps(databases, connections=None):
     """databases._OPENER's handlers made again (its ProxyHandler takes the proxies of this moment, as the app's took
-    them as it started), the connection itself stood in for: nothing is sent."""
+    them as it started), the connection itself stood in for (`connections`: the HTTP handlers' stand-ins, else the ones
+    that stop where they would connect): nothing is sent."""
     if "urllib.request.ProxyHandler()" not in inspect.getsource(databases):
         raise SystemExit("databases.py makes its opener without urllib's ProxyHandler(): nothing recorded")
     # (an opener leaves out a handler with nothing to handle, as the copy's ProxyHandler of no proxies: put back)
@@ -315,7 +336,7 @@ def opener_as_the_apps(databases):
     kinds += [type(h) for h in databases._OPENER.handlers if type(h) is not urllib.request.ProxyHandler]
     if not {urllib.request.HTTPHandler, urllib.request.HTTPSHandler} <= set(kinds):
         raise SystemExit(f"databases._OPENER has {kinds}, not urllib's HTTP handlers: nothing recorded")
-    stand_ins = {urllib.request.HTTPHandler: _SendHTTP, urllib.request.HTTPSHandler: _SendHTTPS}
+    stand_ins = connections or {urllib.request.HTTPHandler: _SendHTTP, urllib.request.HTTPSHandler: _SendHTTPS}
     opener = urllib.request.OpenerDirector()
     for kind in kinds:
         opener.add_handler(stand_ins.get(kind, kind)())
@@ -335,6 +356,85 @@ def route(databases, variables, registry, url):
         except Exception as e:  # noqa: BLE001 - (every error is recorded, by its type and words)
             return {"raises": type(e).__name__, "words": str(e)}
     raise SystemExit(f"{url}: the opener neither sent it nor stopped: nothing recorded")
+
+
+class _WireSocket:
+    """A connection's socket stood in for: what is done on it is noted, nothing is sent. A CONNECT is answered as a
+    proxy answers it when it agrees; the request itself ends the noting."""
+
+    def __init__(self, steps):
+        self.steps = steps
+        self.answer = b""
+
+    def sendall(self, data):
+        first = bytes(data).split(b"\r\n", 1)[0].decode("latin-1")
+        if not first.startswith("CONNECT "):
+            raise _Captured(self.steps)
+        self.steps.append(f"send {first}")
+        self.answer = b"HTTP/1.1 200 Connection established\r\n\r\n"
+
+    def makefile(self, *args, **kwargs):
+        return io.BytesIO(self.answer)
+
+    def setsockopt(self, *args):
+        pass
+
+    def close(self):
+        pass
+
+
+class _WireContext:
+    """An SSL context stood in for: TLS on the connection noted, with the name of the host it is for."""
+
+    def wrap_socket(self, sock, server_hostname=None, **kwargs):
+        sock.steps.append(f"tls {server_hostname}")
+        return sock
+
+
+def _on_the_wire(connection):
+    class OnTheWire(connection):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.steps = []
+            self._create_connection = self._made
+
+        def _made(self, address, *args, **kwargs):
+            self.steps.append(f"tcp {address[0]}:{address[1]}")
+            return _WireSocket(self.steps)
+    return OnTheWire
+
+
+_WIRE_HTTP, _WIRE_HTTPS = _on_the_wire(http.client.HTTPConnection), _on_the_wire(http.client.HTTPSConnection)
+
+
+class _WireHTTP(urllib.request.HTTPHandler):
+    def http_open(self, req):
+        return self.do_open(_WIRE_HTTP, req)
+
+
+class _WireHTTPS(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_WIRE_HTTPS, req, context=_WireContext())
+
+
+def on_the_wire(databases, variables, registry, url):
+    """What 1.7.17's opener did on the connection for this address under these settings, step by step up to the
+    request itself: the connection ("tcp host:port"), TLS on it and for which host ("tls host"), and what it sent
+    before the request ("send CONNECT host:port HTTP/1.1"). Nothing is sent."""
+    wire = {urllib.request.HTTPHandler: _WireHTTP, urllib.request.HTTPSHandler: _WireHTTPS}
+    with proxy_settings(variables, registry):
+        req = urllib.request.Request(url, headers={"User-Agent": databases.UA})
+        try:
+            opener_as_the_apps(databases, wire).open(req, timeout=20)
+        except _Captured as sent:
+            return sent.args[0]
+    raise SystemExit(f"{url}: the opener neither sent it nor stopped: nothing recorded")
+
+
+def process_proxies(variables):
+    """The proxies 1.7.17's opener took (getproxies) in a process with these variables and PROCESS_WINDOWS."""
+    with proxy_settings(variables, PROCESS_WINDOWS):
+        return [list(p) for p in urllib.request.getproxies().items()]
 
 
 def host_port(text, default):
@@ -364,6 +464,8 @@ def record_proxy(databases):
     out["unquote"] = [[t, urllib.parse.unquote(t)] for t in UNQUOTES]
     out["host port"] = [[t, d, attempt(lambda t=t, d=d: host_port(t, d))] for t, d in HOST_PORTS]
     out["routes"] = [[v, r, u, route(databases, v, r, u)] for v, r, u in ROUTES]
+    out["process"] = [[v, PROCESS_WINDOWS, process_proxies(v)] for v in PROCESS]
+    out["tunnels"] = [[v, r, u, on_the_wire(databases, v, r, u)] for v, r, u in TUNNELS]
     return out
 
 

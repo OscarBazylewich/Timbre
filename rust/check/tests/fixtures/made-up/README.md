@@ -9,6 +9,8 @@ testkit does (with std's own file calls, as a made-up crate can't use base).
 - `good`: tests that pass, a skipped check, a slow test (`#[ignore = "slow: …"]`) and a test that another test
   would start (any other `#[ignore]`: it fails on purpose, and the runner must never run it).
 - `slow`: only slow tests, so --quick leaves it nothing to run.
+- `bench`: two bench tests (`#[ignore = "bench: …"]`, which only --bench runs; one checks the settings it runs
+  with), a plain test and a slow one.
 - `bad`: a failed check, a failed check whose detail runs over several lines, and a plain failed assertion.
 - `waits`: a test that starts a child and waits for ten minutes (ended by --timeout).
 - `leaves`: a test that starts a child and leaves it running.

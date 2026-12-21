@@ -2,11 +2,11 @@
 //! parts, test_more_inputs_hostile.py's AutoEq parts and test_files_survive.py's lists parts, ported): a site's text
 //! can't freeze the app, a phone book's long prefix and a fault of the code while one list is read stop no other list,
 //! fields of the wrong type and huge counts are left out or capped, squig.link's list and the
-//! lists' file keep their good entries, a long squig.link list is indexed at once, a site on a local network address
-//! is refused, AutoEq's answers of another
+//! lists' file keep their good entries, a long squig.link list is indexed at once, AutoEq's answers of another
 //! form and its names that try to leave its folder; the lists' files through a power cut and damaged. Nothing is
-//! downloaded. (The web client's own checks of the same file, only web addresses and a slow site, are net's; the
-//! downloads' checks are the downloads unit's.)
+//! downloaded. (The same file's site on a local network address is lists_local_network.rs's; the web client's own
+//! checks of the same file, only web addresses and a slow site, are net's; the downloads' checks are the downloads
+//! unit's.)
 
 mod lists_kit;
 
@@ -327,31 +327,6 @@ fn test_a_cached_entry_with_parts_of_other_types() {
                      {"kind": "measurement", "name": "B", "sub": "", "tag": "", "ref": {"file": "B", "samples": 3}}]"#)
             && entries.iter().all(|e| !e.id.is_empty()),
         &got,
-    );
-}
-
-#[test]
-fn test_a_site_on_a_local_network_address() {
-    let mut c = checks();
-    // (a site in the lists can point the app at an address of the local network; the tests never connect past this
-    // PC, so the guard refuses it: the list fails as any list that can't be loaded, and nothing is written)
-    let folder = session().folder("local network");
-    let net = net::Net::new("2.0.0");
-    net.set_offline(false);
-    let lists = databases::Lists::new(databases::ListFiles::in_folder(&folder), net, TestClock::at(FIXED_TIME));
-    let site = Site::new("LAN", "LAN", "http://192.168.1.1/");
-    let before: Vec<_> = std::fs::read_dir(&folder).unwrap().flatten().map(|e| e.file_name()).collect();
-    lists.refresh_now(&[site], true);
-    let state = lists.status();
-    let err = state.sites.iter().find(|s| s.url == "http://192.168.1.1/").and_then(|s| s.error.clone());
-    let made: Vec<_> =
-        std::fs::read_dir(&folder).unwrap().flatten().map(|e| e.file_name()).filter(|n| !before.contains(n)).collect();
-    c.check(
-        "downloads: a site on a local network address that can't be reached is that list's error, nothing written \
-         but the lists' own file",
-        err.as_deref() == Some("test guard: a connection outside this PC (192.168.1.1)")
-            && made.iter().all(|n| n == "databases.json"),
-        &(err, made),
     );
 }
 

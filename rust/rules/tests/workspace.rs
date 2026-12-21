@@ -28,6 +28,7 @@ const FOLDER_VARIABLES_ALLOWED: &[(&str, &str)] = &[
     ),
     ("rust/testkit/src/session.rs", "the test kit finds the real TEMP and home, to keep every test out of them"),
     ("rust/winsys/", "Windows' own folders, each with a stand-in in tests"),
+    ("rust/net/src/proxy.rs", "reads the *_PROXY variables as urllib did, no folder"),
 ];
 /// Who may set up the write guard: base (the guard itself) and the test kit; a program's start (a src\main.rs or
 /// src\bin\ file, by the rule itself) and the guard's own tests may only call start().

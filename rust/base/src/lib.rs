@@ -8,8 +8,10 @@
 //! - `pyjson`: JSON exactly as the app's Python wrote and read it, so 1.7.17 and this app read each other's files.
 //! - `log`: app.log, each line with its time.
 //! - `clock`: the local time, and a fixed one for tests.
-//! - `words`: lengths, case folding, natural order and sentences as the Python app counted and joined them, and a
-//!   text as Python's repr() writes it.
+//! - `words`: lengths, case folding, natural order and sentences as the Python app counted and joined them, a text
+//!   as Python's repr() writes it, an OSError's words as Python said them, and Python's \s and \w for patterns.
+//! - `ntpath`: Windows paths taken apart and joined as Python's ntpath did (drive and root, the last name, the folder,
+//!   normpath, the extension, join).
 //! - `guard`: the tests' write guard: a write outside the test folders is refused and fails its test. Every write is
 //!   refused until the program says what it is: a program calls `guard::start()` first thing (the guard is then off,
 //!   or on in a test copy), and testkit turns it on in each test binary.
@@ -19,6 +21,7 @@ pub mod clock;
 pub mod files;
 pub mod guard;
 pub mod log;
+pub mod ntpath;
 pub mod places;
 mod printable;
 pub mod pyjson;

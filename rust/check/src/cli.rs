@@ -11,6 +11,9 @@ AutoEQ Studio's checks in one command. From the rust folder:
 
 --quick         leave out the slow tests: Rust tests marked #[ignore = \"slow: ...\"], the page's layout tests
                 and the e2e tests (the summary says how many)
+--bench         only the bench tests, marked #[ignore = \"bench: ...\"]: measurements run on demand, which other
+                runs leave out (their summary says how many); one test at a time with every processor as a worker
+                (RUST_TEST_THREADS and AUTOEQSTUDIO_MAX_WORKERS, unless set), no time limit unless --timeout
 --since REF     only the parts that the changes since this branch left REF need, committed or not (e.g. main)
 --only PARTS    only these parts, by name: fmt, build, clippy, a crate's name, svelte-check, page, layout, e2e
                 (several: --only base,rules)
@@ -20,13 +23,13 @@ AutoEQ Studio's checks in one command. From the rust folder:
 --list          say which parts would run, and why; run nothing
 --jobs N        how many parts run at once (else AUTOEQSTUDIO_TEST_JOBS, else half the processors, 1 to 8)
 --timeout MIN   end a test program or a page script still running after this many minutes, with everything it
-                started (default 30)
+                started (default 30; none with --bench)
 --ci            for GitHub: each FAIL line also as an error on the run's page, the summary on its summary page
 --root DIR      the project to check (default: the one this program was built from)
 
 Exit code: 0 when everything that ran passed, 1 when something failed, 2 for a wrong command line.";
 
-/// Minutes a test program or a page script may run before it is ended (--timeout).
+/// Minutes a test program or a page script may run before it is ended (--timeout), but in a run of the bench tests.
 pub const DEFAULT_TIMEOUT: f64 = 30.0;
 
 /// --timeout's minutes as a time: a number too large to count (1e18 minutes) is no limit, as 1.7.17's runner took it.
@@ -34,35 +37,31 @@ pub fn time_limit(minutes: f64) -> Duration {
     Duration::try_from_secs_f64(minutes * 60.0).unwrap_or(Duration::MAX)
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Options {
     pub quick: bool,
+    pub bench: bool,
     pub since: Option<String>,
     pub only: Vec<String>,
     pub out: Option<PathBuf>,
     pub all: bool,
     pub list: bool,
     pub jobs: Option<usize>,
-    pub timeout_minutes: f64,
+    /// --timeout's minutes (None: not given).
+    pub timeout_minutes: Option<f64>,
     pub ci: bool,
     pub root: Option<PathBuf>,
     pub help: bool,
 }
 
-impl Default for Options {
-    fn default() -> Options {
-        Options {
-            quick: false,
-            since: None,
-            only: Vec::new(),
-            out: None,
-            all: false,
-            list: false,
-            jobs: None,
-            timeout_minutes: DEFAULT_TIMEOUT,
-            ci: false,
-            root: None,
-            help: false,
+impl Options {
+    /// How long a test program or a page script may run: --timeout, else DEFAULT_TIMEOUT, or no limit for the bench
+    /// tests (a measurement can take long on a slow PC).
+    pub fn limit(&self) -> Duration {
+        match self.timeout_minutes {
+            Some(minutes) => time_limit(minutes),
+            None if self.bench => Duration::MAX,
+            None => time_limit(DEFAULT_TIMEOUT),
         }
     }
 }
@@ -89,10 +88,11 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             }
         };
         match name {
-            "--quick" | "--all" | "--list" | "--ci" | "--help" | "-h" if inline.is_some() => {
+            "--quick" | "--bench" | "--all" | "--list" | "--ci" | "--help" | "-h" if inline.is_some() => {
                 return Err(format!("{name} takes no value"));
             }
             "--quick" => o.quick = true,
+            "--bench" => o.bench = true,
             "--all" => o.all = true,
             "--list" => o.list = true,
             "--ci" => o.ci = true,
@@ -123,7 +123,7 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             "--timeout" => {
                 let text = value("a number of minutes (e.g. 30, or 0.5)")?;
                 match text.trim().parse::<f64>() {
-                    Ok(m) if m > 0.0 && m.is_finite() => o.timeout_minutes = m,
+                    Ok(m) if m > 0.0 && m.is_finite() => o.timeout_minutes = Some(m),
                     _ => {
                         return Err(format!(
                             "--timeout needs a number of minutes above 0, e.g. 30 or 0.5 (not \"{text}\")"
@@ -135,6 +135,9 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
             other => return Err(format!("takes no paths or words: {other} (--only names the parts to run)")),
         }
         i += 1;
+    }
+    if o.bench && o.quick {
+        return Err("--bench runs only the bench tests, which --quick would leave out: give one of them".to_owned());
     }
     Ok(o)
 }

@@ -4,9 +4,11 @@
 //! judged by its exit code), the end of a run (totals, what --quick left out, the last
 //! line), the slowest parts and tests, GitHub's annotations; svelte-check's and Vitest's outputs, recorded from
 //! svelte-check 4.8.1 and Vitest 5.1.2 on the Svelte trial with a failing test, a skipped one, a broken test file
-//! and a type error (their folder written C:\project\web); and the command line.
+//! and a type error (their folder written C:\project\web); the command line; and the bench tests (left out and
+//! counted, found in a test program's list, run with every processor and no time limit).
 
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use check::cli::{self, Options};
 use check::page;
@@ -723,22 +725,23 @@ fn command_line() {
          --ci, --root), each option's value read whether given after \"=\" or on its own",
         all == Options {
             quick: true,
+            bench: false,
             since: Some("main".to_owned()),
             only: vec!["base".to_owned(), "rules".to_owned(), "page".to_owned()],
             out: Some(PathBuf::from("logs")),
             all: true,
             list: true,
             jobs: Some(3),
-            timeout_minutes: 0.5,
+            timeout_minutes: Some(0.5),
             ci: true,
             root: Some(PathBuf::from("C:\\p")),
             help: false,
         } && equals.since.as_deref() == Some("main")
             && equals.only == ["base"]
             && equals.jobs == Some(2)
-            && equals.timeout_minutes == 1.5
+            && equals.timeout_minutes == Some(1.5)
             && plain == Options::default()
-            && plain.timeout_minutes == cli::DEFAULT_TIMEOUT,
+            && plain.limit() == cli::time_limit(cli::DEFAULT_TIMEOUT),
         &(all, equals),
     );
     let wrong: Vec<String> =
@@ -787,5 +790,86 @@ fn command_line() {
         ] && alone == [("RUST_TEST_THREADS", "4".to_owned()), ("AUTOEQSTUDIO_MAX_WORKERS", "2".to_owned())]
             && kept == [("RUST_TEST_THREADS", "4".to_owned())],
         &(side, alone, kept),
+    );
+}
+
+/// A test program's list of its tests, as Rust 1.100.1's test runner writes it (-Z unstable-options --format json
+/// --list, recorded from fit's bench test program, its names and reasons made up).
+const LISTED: &str = r#"{ "type": "suite", "event": "discovery" }
+{ "type": "test", "event": "discovered", "name": "measures", "ignore": true, "ignore_message": "bench: a measurement (minutes)", "source_path": "fit\\tests\\bench.rs", "start_line": 275, "start_col": 4, "end_line": 275, "end_col": 12 }
+{ "type": "test", "event": "discovered", "name": "plain", "ignore": false, "ignore_message": "", "source_path": "fit\\tests\\bench.rs", "start_line": 229, "start_col": 4, "end_line": 229, "end_col": 9 }
+{ "type": "test", "event": "discovered", "name": "slow", "ignore": true, "ignore_message": "slow: a long fit", "source_path": "fit\\tests\\bench.rs", "start_line": 257, "start_col": 4, "end_line": 257, "end_col": 8 }
+{ "type": "suite", "event": "completed", "tests": 3, "benchmarks": 0, "total": 3, "ignored": 2 }
+"#;
+
+#[test]
+fn the_bench_tests() {
+    let mut c = checks();
+    let run = json_lines(&[
+        &started("plain"),
+        &ok("plain", 0.01),
+        &ignored("measures", "bench: a measurement run on demand"),
+        &ignored("measures_again", "bench: another"),
+        &ignored("slow", "slow: a long fit"),
+        &ignored("inner", "run by plain"),
+        SUITE_OK,
+    ]);
+    let read = read_test_run(&run);
+    let result_of = |quick: bool| rust::tests_result("fit", &read, &read_check_log(""), &ended(0), quick);
+    let (full, quick) = (result_of(false), result_of(true));
+    c.check(
+        "runner: a test marked #[ignore = \"bench…\"] is a bench test, a measurement run on demand: every run but \
+         --bench's leaves it out and counts it, as neither a slow test nor one that another test starts",
+        read.bench() == ["measures", "measures_again"]
+            && read.slow() == ["slow"]
+            && full.bench_left_out == 2
+            && quick.bench_left_out == 2
+            && quick.left_out == 1
+            && full.tests == 1,
+        &(read.bench(), full.bench_left_out, quick.bench_left_out),
+    );
+    c.check(
+        "runner: --bench finds a test program's bench tests in its list of tests (Rust's test runner's JSON lines), by \
+         name",
+        rust::listed_bench(LISTED) == ["measures"],
+        &rust::listed_bench(LISTED),
+    );
+    let (lines, code) =
+        end_lines(&[part("fit", 3, 2, 1.0)], &End { seconds: 3.0, bench_left_out: 2, ..End::default() });
+    c.check(
+        "runner: a run that left bench tests out says how many in a note before the last line, which still says \"All \
+         checks passed.\" (they are measurements, not checks the run missed)",
+        lines
+            == [
+                "3 checks, 2 tests, 1 part, 3.0 s",
+                "note: 2 bench tests left out: measurements, run on demand with --bench",
+                "All checks passed.",
+            ]
+            && code == 0,
+        &lines,
+    );
+    let bench = cli::parse(&args("--bench")).unwrap();
+    let timed = cli::parse(&args("--bench --timeout 2")).unwrap();
+    let refused = [cli::parse(&args("--bench --quick")).err(), cli::parse(&args("--bench=yes")).err()];
+    let none = |_: &str| None;
+    let given = |k: &str| (k == "AUTOEQSTUDIO_MAX_WORKERS").then(|| "3".to_owned());
+    c.check(
+        "runner: --bench runs one test program at a time, one test at a time with every processor a worker (what is \
+         set already is kept), and with no time limit unless --timeout is given; with --quick it is refused",
+        bench.bench
+            && bench.limit() == Duration::MAX
+            && timed.limit() == Duration::from_secs(120)
+            && check::run::jobs_for(&Options { jobs: Some(3), ..bench.clone() }, 32) == 1
+            && check::run::bench_settings(32, &none)
+                == [("RUST_TEST_THREADS", "1".to_owned()), ("AUTOEQSTUDIO_MAX_WORKERS", "32".to_owned())]
+            && check::run::bench_settings(32, &given) == [("RUST_TEST_THREADS", "1".to_owned())]
+            && refused
+                == [
+                    Some(
+                        "--bench runs only the bench tests, which --quick would leave out: give one of them".to_owned(),
+                    ),
+                    Some("--bench takes no value".to_owned()),
+                ],
+        &(bench, timed, refused),
     );
 }

@@ -241,7 +241,8 @@ fn redirect_target(from: &str, header: &[u8]) -> Result<String, NetError> {
 }
 
 /// While the tests' write guard is on, only this PC's addresses (localhost, 127.x.x.x, [::1]): a test never reaches
-/// another computer, whatever a site's list names.
+/// another computer, whatever a site's list names. A refusal is recorded by the guard as a refused write is, so the
+/// test that tried fails at its end even when the code it ran swallowed this error.
 fn this_pc_only(asked: &str) -> Result<(), NetError> {
     if !base::guard::is_on() {
         return Ok(());
@@ -260,7 +261,8 @@ fn this_pc_only(asked: &str) -> Result<(), NetError> {
     if here {
         Ok(())
     } else {
-        Err(NetError::new(Kind::Guard, format!("test guard: a connection outside this PC ({host})")))
+        let refused = base::guard::refuse(&format!("a connection to a host outside this PC ({host})"));
+        Err(NetError::new(Kind::Guard, refused.to_string()))
     }
 }
 
@@ -296,11 +298,7 @@ fn control_characters(asked: &str) -> Result<(), NetError> {
 fn os_words(e: &io::Error) -> String {
     match e.raw_os_error() {
         Some(code) if (11001..=11004).contains(&code) => format!("[Errno {code}] getaddrinfo failed"),
-        Some(code) => {
-            let text = io::Error::from_raw_os_error(code).to_string();
-            let words = text.strip_suffix(&format!(" (os error {code})")).unwrap_or(&text);
-            format!("[WinError {code}] {}", words.trim_end_matches(|c: char| c <= ' ' || c == '.'))
-        }
+        Some(code) => base::words::win_error(code),
         None => e.to_string(),
     }
 }

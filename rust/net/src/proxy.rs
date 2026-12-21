@@ -1,8 +1,9 @@
 //! The proxy each request goes through, as 1.7.17's urllib chose it (ProxyHandler, Python 3.14.7 on Windows), so the
 //! app reaches the internet wherever 1.7.17 did, at home and behind a company's proxy:
 //!
-//! - the environment's proxy variables first (getproxies_environment: HTTP_PROXY, HTTPS_PROXY … in any case, as
-//!   Windows keeps names; an empty one left out; REQUEST_METHOD set drops http's), else Windows' proxy setting
+//! - the environment's proxy variables first (getproxies_environment: each <name>_PROXY, HTTP_PROXY, HTTPS_PROXY,
+//!   ALL_PROXY, NO_PROXY, a tool's own …, in any case, as Windows keeps names; an empty one left out; REQUEST_METHOD set
+//!   drops http's), else Windows' proxy setting
 //!   (getproxies_registry: ProxyEnable and ProxyServer, "host:port" for every scheme or "http=…;https=…" per scheme,
 //!   "http://" put before an address without a scheme);
 //! - the addresses reached without it: NO_PROXY's names when any proxy variable is set (proxy_bypass_environment),
@@ -60,12 +61,6 @@ pub struct Proxies {
     windows: WindowsProxy,
 }
 
-/// The variables urllib took its proxies from, read by name (Windows' own lookup ignores case). urllib took every
-/// <name>_PROXY variable, but only base's places and winsys may read every variable (the rules crate), so another
-/// name is read only once it is listed here.
-const VARIABLES: &[&str] =
-    &["HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "FTP_PROXY", "SOCKS_PROXY", "REQUEST_METHOD"];
-
 impl Proxies {
     /// The proxies of these environment variables (name, value) and this Windows setting.
     pub fn new<'a>(variables: impl IntoIterator<Item = (&'a str, &'a str)>, windows: WindowsProxy) -> Proxies {
@@ -73,13 +68,17 @@ impl Proxies {
     }
 
     /// The proxies of this process's variables, read once (Python read them once, as it started), and this Windows
-    /// setting.
+    /// setting. Every variable urllib took is read: each <name>_PROXY in any case (ALL_PROXY, NO_PROXY, a tool's own
+    /// such as NPM_CONFIG_PROXY), and REQUEST_METHOD; no other is kept.
     pub fn of_this_process(windows: WindowsProxy) -> Proxies {
-        let variables: Vec<(&str, String)> = VARIABLES
-            .iter()
-            .filter_map(|&name| std::env::var_os(name).map(|v| (name, v.to_string_lossy().into_owned())))
+        let variables: Vec<(String, String)> = std::env::vars_os()
+            .map(|(name, value)| (name.to_string_lossy().into_owned(), value.to_string_lossy().into_owned()))
+            .filter(|(name, _)| {
+                let name = base::words::upper(name);
+                name == "REQUEST_METHOD" || proxy_scheme(&name).is_some()
+            })
             .collect();
-        Proxies::new(variables.iter().map(|(name, value)| (*name, value.as_str())), windows)
+        Proxies::new(variables.iter().map(|(name, value)| (name.as_str(), value.as_str())), windows)
     }
 
     /// getproxies(): {scheme: proxy address}, the environment's when it names any, else Windows' setting's.
@@ -161,20 +160,23 @@ pub fn environment_proxies<'a>(variables: impl IntoIterator<Item = (&'a str, &'a
     }
     let mut proxies = Vec::new();
     for (name, value) in &environ {
-        let chars: Vec<char> = name.chars().collect();
-        let n = chars.len();
-        if n > 5
-            && chars[n - 6] == '_'
-            && base::words::lower(&chars[n - 5..].iter().collect::<String>()) == "proxy"
-            && !value.is_empty()
-        {
-            put(&mut proxies, &base::words::lower(&chars[..n - 6].iter().collect::<String>()), value.clone());
+        if let Some(scheme) = proxy_scheme(name).filter(|_| !value.is_empty()) {
+            put(&mut proxies, &scheme, value.clone());
         }
     }
     if environ.iter().any(|(name, _)| name == "REQUEST_METHOD") {
         proxies.retain(|(scheme, _)| scheme != "http");
     }
     proxies
+}
+
+/// The scheme a variable named <scheme>_PROXY (its name as os.environ keeps it, in upper case) gives, in lower case;
+/// None for any other name.
+fn proxy_scheme(name: &str) -> Option<String> {
+    let chars: Vec<char> = name.chars().collect();
+    let n = chars.len();
+    (n > 5 && chars[n - 6] == '_' && base::words::lower(&chars[n - 5..].iter().collect::<String>()) == "proxy")
+        .then(|| base::words::lower(&chars[..n - 6].iter().collect::<String>()))
 }
 
 /// getproxies_registry: {scheme: proxy address} of Windows' setting while it is on. "host:port" alone serves http,

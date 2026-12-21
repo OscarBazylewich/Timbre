@@ -2,7 +2,7 @@
 //! for the Python app). From the rust folder:
 //!
 //! ```text
-//! cargo run -p check --release -- [--quick] [--since REF] [--only PART] [--out DIR] [--ci] [--all] [--list]
+//! cargo run -p check --release -- [--quick | --bench] [--since REF] [--only PART] [--out DIR] [--ci] [--all] [--list]
 //! ```
 //!
 //! The parts, each a line in the summary as it ends:
@@ -25,13 +25,18 @@
 //! test sessions' folders that the run's test programs left in TEMP are deleted (testkit's sweep).
 //!
 //! A slow Rust test is marked `#[ignore = "slow: <why>"]`: a full run runs it, --quick leaves it out and says how
-//! many it left out (with the page's layout tests and the e2e tests). Any other `#[ignore]` test is one that another
-//! test starts in a process of its own (it fails on purpose, or waits): the runner never runs it.
+//! many it left out (with the page's layout tests and the e2e tests). A bench test, a measurement run on demand (fit's
+//! whole bench against Python), is marked `#[ignore = "bench: <why>"]`: every run leaves it out and says how many,
+//! but --bench, which runs only the bench tests: each test program's list of tests read first, then its bench tests,
+//! one program and one test at a time with every processor as a worker of its thread pools (RUST_TEST_THREADS 1 and
+//! AUTOEQSTUDIO_MAX_WORKERS, unless set), with no time limit unless --timeout is given. Any other `#[ignore]` test is
+//! one that another test starts in a process of its own (it fails on purpose, or waits): the runner never runs it.
 //!
 //! --since REF is the chooser (relevant_tests.py's successor): only the parts that the changes since this branch
 //! left REF need (chooser.rs says how a changed file chooses). Every program the runner starts runs in a Windows job
 //! object of its own, so nothing a test starts outlives its part, nor the runner; a test program or page script
-//! still running after --timeout minutes (30) is ended with everything it started.
+//! still running after --timeout minutes (30; none for the bench tests unless given) is ended with everything it
+//! started.
 
 pub mod changes;
 pub mod chooser;
