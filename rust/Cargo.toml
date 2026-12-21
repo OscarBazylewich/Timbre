@@ -29,9 +29,14 @@ rayon = "1.12.0"
 nalgebra = "0.35.0"
 faer = "0.24.4"
 mimalloc = "0.1.52"
-# (pcm: WAV and AIFF files hold PCM samples, which only the pcm decoder reads; the audio trial settles the list)
-symphonia = { version = "0.6.1", default-features = false, features = ["mp3", "flac", "wav", "ogg", "vorbis", "aiff", "pcm"] }
-opus-decoder = "0.1.1"
+# (pcm: WAV and AIFF files hold PCM samples, which only the pcm decoder reads; adpcm, caf and id3v2: the audio
+# trial's list, spikes\S3-audio\DECISION.md)
+symphonia = { version = "0.6.1", default-features = false, features = [
+    "mp3", "flac", "wav", "ogg", "vorbis", "aiff", "pcm", "adpcm", "caf", "id3v2",
+] }
+# (libopus, built from its source by opusic-sys with cmake and the C compiler at build time: faster than the
+# pure-Rust opus-decoder and nearer 1.7.17's sound, the audio trial's DECISION.md)
+opus = "0.4.0"
 cpal = "0.18.2"
 rubato = "5.1.1"
 rustfft = "6.4.1"
@@ -40,6 +45,9 @@ chrono = { version = "0.4.46", default-features = false, features = ["clock"] }
 dunce = "1.0.5"
 windows = "0.101.0"
 windows-registry = "0.101.0"
+windows-numerics = "0.101.0"
+# (tooltips and balloons cut at a grapheme's end, never inside an emoji: the tray trial)
+unicode-segmentation = "1.14.0"
 tauri = "2.13.1"
 tauri-build = "2.8.1"
 tauri-plugin-dialog = "2.9.0"
