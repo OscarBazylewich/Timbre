@@ -24,6 +24,7 @@ declare module "./maps" {
     files_folder_change: { args: FolderChange; answer: FolderChanged };
     files_open_folder: { args: NoArgs; answer: null };
     features_set: { args: FeaturesArgs; answer: FeaturesSet };
+    app_restart: { args: NoArgs; answer: null };
   }
   interface Events {
     "hotkey-note": HotkeyNote;

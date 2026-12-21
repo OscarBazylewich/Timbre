@@ -10,8 +10,9 @@ use testkit::checks;
 
 /// The command names of plan sections 2.5 to 2.8 and 2.10, as the plan has them (app_motion left out: S2 decided it
 /// isn't built unless the owner's check of Windows' Animation effects fails), and the commands the merged units'
-/// notes added to section 2: help_hover (S6), form_typed, form_left and form_step (G4b's notes for R25 and W6), and
-/// win_args (G5: what a window was opened with, plan 2.10).
+/// notes added to section 2: help_hover (S6), form_typed, form_left and form_step (G4b's notes for R25 and W6),
+/// win_args (G5: what a window was opened with, plan 2.10), and app_restart (R26b: after Load a backup, or a new folder
+/// for your files).
 const PLAN: &[&str] = &[
     // 2.5
     "eq_open",
@@ -142,6 +143,7 @@ const PLAN: &[&str] = &[
     "form_left",
     "form_step",
     "win_args",
+    "app_restart",
 ];
 
 /// The events of plan 2.9, and pointer-pressed (S2), max-button (G5: the window over Maximize tells the page) and

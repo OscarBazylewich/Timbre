@@ -1042,6 +1042,14 @@ pub fn open_url(s: &Studio, a: OpenUrl) -> Result<(), CmdError> {
     programs::open(&*s.shell, &Target::Web(a.url)).map_err(|e| words(e.to_string()))
 }
 
+/// The app started again: the page asks for it once its message about Load a backup, or about a new folder for your
+/// files, is closed.
+pub fn app_restart(s: &Studio) -> Result<(), CmdError> {
+    shell(s)?;
+    crate::shell::restart(s);
+    Ok(())
+}
+
 // ---------------------------------------------------------------- the tables
 
 pub const COMMANDS: &[Command] = &[
@@ -1054,6 +1062,7 @@ pub const COMMANDS: &[Command] = &[
     Command::new::<FolderChange, FolderChanged>("files_folder_change"),
     Command::new::<NoArgs, ()>("files_open_folder"),
     Command::new::<FeaturesArgs, FeaturesSet>("features_set"),
+    Command::new::<NoArgs, ()>("app_restart"),
 ];
 
 /// hotkey-note: a hotkey's note in Settings changed.

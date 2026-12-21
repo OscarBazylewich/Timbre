@@ -243,11 +243,11 @@ fn the_quit_ends_an_eq_off_for_now_and_lets_the_hotkeys_go() {
         off && k.switcher_txt().contains("Include: profiles\\Daily.txt") && k.keys.released.load(Ordering::SeqCst),
         &(off, k.switcher_txt()),
     );
-    shell::restart(&k.studio);
+    let answer = k.ask("app_restart", json!({}));
     c.check(
         "quit: the restart asks the app to start again",
-        k.life.restarts.load(Ordering::SeqCst) == 1,
-        &k.life.restarts.load(Ordering::SeqCst),
+        answer == Ok(json!(null)) && k.life.restarts.load(Ordering::SeqCst) == 1,
+        &(&answer, k.life.restarts.load(Ordering::SeqCst)),
     );
     c.done();
 }
