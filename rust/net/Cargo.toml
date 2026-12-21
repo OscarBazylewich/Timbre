@@ -1,0 +1,16 @@
+[package]
+name = "net"
+version = "0.1.0"
+edition = "2024"
+description = "AutoEQ Studio's web access: Online / Offline for the whole app and the one web client (web addresses only, each redirect checked, time and size limits, the app's name sent), with a stand-in for tests"
+publish = false
+
+[dependencies]
+base = { workspace = true }
+ureq = { workspace = true }
+
+[dev-dependencies]
+testkit = { workspace = true }
+
+[lints]
+workspace = true
