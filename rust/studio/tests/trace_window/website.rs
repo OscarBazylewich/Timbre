@@ -855,6 +855,26 @@ fn find_a_target_and_the_entrys_words() {
     c.done();
 }
 
+/// The status line of a failed read whose curve ends before both ends of the grid (the words themselves are the tracer
+/// crate's: steep_end.rs).
+#[test]
+fn the_status_line_of_a_failed_read() {
+    let mut c = testkit::checks();
+    let k = kit("a failed read's status line");
+    let why = "Curve covers only 85% of the grid width. From 20 Hz to 41 Hz, a channel curve is below the grid. At 14.2 \
+               kHz, a channel curve goes below the grid. Traced to 13.9 kHz.";
+    let s = k.traced(Reads::Poor("trace_curve", why));
+    let paras: Vec<&str> = status(&s).split('\n').collect();
+    c.check(
+        "tracer: a failed read whose curve check has the words of two ends: the status line is the first sentence and \
+         the reason, then the instruction on a new line",
+        paras == [format!("Couldn't auto-trace this image. {why}"), tracer::auto::read::correct_step()],
+        &paras,
+    );
+    c.check("tracer: no line of that status line ends with a space", !paras.iter().any(|p| p.ends_with(' ')), &paras);
+    c.done();
+}
+
 /// The real automatic read, on the recorded look-alikes with their true words.
 #[test]
 fn the_real_read_of_a_websites_graph() {

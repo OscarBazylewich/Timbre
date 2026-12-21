@@ -804,7 +804,7 @@ pub fn trace_save_txt(studio: &Studio, a: TraceSaveTxtArgs) -> Result<TraceAnswe
             outs.iter().map(|o| ntpath::join(folder, &o.file)).collect()
         }
         _ => {
-            let start = ntpath::join(studio.places.var("USERPROFILE").unwrap_or_default(), "Downloads");
+            let start = ntpath::join(&session.lock().home, "Downloads");
             return says(Says { files: Some(TraceFiles { names: names(), start }), ..Says::default() });
         }
     };
