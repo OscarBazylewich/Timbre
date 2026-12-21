@@ -1,5 +1,5 @@
 //! What the start sets for this process itself, before any window: how its windows are scaled, and the variables
-//! WebView2 would read over the app's own options.
+//! WebView2 would read over the app's own options; and the memory given back to Windows.
 
 use windows::Win32::System::Environment::{FreeEnvironmentStringsW, GetEnvironmentStringsW};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
@@ -8,6 +8,31 @@ use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetP
 /// before it draws at 96 DPI and Windows stretches it (S7, finding 13).
 pub fn dpi_aware() {
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+}
+
+unsafe extern "C" {
+    /// mimalloc's own (the app's allocator, main.rs): the memory it keeps for later given back to Windows.
+    fn mi_collect(force: bool);
+    fn mi_option_set(option: std::ffi::c_int, value: std::ffi::c_long);
+}
+
+/// mimalloc 3.3.2's mi_option_page_commit_on_demand (its place in mimalloc.h's list: another version may move it).
+const PAGE_COMMIT_ON_DEMAND: std::ffi::c_int = 40;
+
+/// The allocator takes memory from Windows as it is used, not a whole page of blocks at a time for each size on each
+/// thread, set before any other thread starts: Tauri answers the page on a thread per command, and each one's
+/// unused rest was the app's largest part once its window had closed (TS-A163).
+pub fn small_memory() {
+    // SAFETY: mimalloc's documented call; the option is one of its own.
+    unsafe { mi_option_set(PAGE_COMMIT_ON_DEMAND, 1) };
+}
+
+/// What the app no longer uses given back to Windows: the allocator keeps freed memory for later, for a thread that has
+/// ended too, and the start frees about 30 MB (measured in a debug build) once the rigs' conversions are read. Called
+/// on the thread that freed it.
+pub fn give_back() {
+    // SAFETY: mimalloc's documented call, from any thread; it is linked in as this program's allocator.
+    unsafe { mi_collect(true) };
 }
 
 /// The names of the process's environment variables (Windows' own block: only their names are kept).
@@ -58,6 +83,27 @@ pub fn webview2_names(names: &[String]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    unsafe extern "C" {
+        fn mi_version() -> std::ffi::c_int;
+        fn mi_option_get(option: std::ffi::c_int) -> std::ffi::c_long;
+    }
+
+    #[test]
+    fn the_allocator_takes_memory_as_it_is_used() {
+        let mut c = testkit::checks();
+        // SAFETY: mimalloc's own calls, with one of its options.
+        let (version, before) = unsafe { (mi_version(), mi_option_get(PAGE_COMMIT_ON_DEMAND)) };
+        small_memory();
+        // SAFETY: as above.
+        let after = unsafe { mi_option_get(PAGE_COMMIT_ON_DEMAND) };
+        c.check(
+            "memory: the allocator is the version whose list of options was read (another one: look up its \
+             mi_option_page_commit_on_demand), and takes memory from Windows as it is used",
+            version == 30302 && before == 0 && after == 1,
+            &(version, before, after),
+        );
+    }
 
     #[test]
     fn every_webview2_variable_and_no_other_is_taken_out() {

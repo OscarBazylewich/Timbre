@@ -12,7 +12,7 @@ use studio::windows::{Nav, Opened};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::windows::{self, Phase};
-use crate::{events, running, win};
+use crate::{events, process, running, win};
 
 /// How often the destroy is tried again while the main window owns a window that is still open (Adjust the target):
 /// Windows would destroy that window with it.
@@ -88,6 +88,9 @@ fn later(app: AppHandle, hide: u64, after: Duration) {
         }
         shell.note(json!({"event": "main web view goes"}));
         let _ = main.destroy();
+        // (after the destroy, which the window's thread does in its turn: what it freed there is given back there)
+        windows::on_main(&app, process::give_back);
+        process::give_back();
         winsys::system::trim_memory();
     });
 }

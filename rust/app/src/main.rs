@@ -24,6 +24,7 @@ mod windows;
 static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() {
+    process::small_memory();
     // (base refuses every write until the program says what it is: off here, on in a test copy)
     base::guard::start();
     let _ = win::STARTED.set(std::time::Instant::now());

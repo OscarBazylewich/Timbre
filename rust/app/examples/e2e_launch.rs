@@ -18,6 +18,10 @@
 //!   process with the run (no crash box anywhere), then lets it go.
 //! - Once the browser has written its port for this start (<data>\WebView2\EBWebView\DevToolsActivePort), one JSON
 //!   line goes to stdout: {"event": "port", "ws": "ws://127.0.0.1:<port>/devtools/browser/<id>", …}.
+//! - "run --quit" on stdin starts the app once more in the same session, on the same desktop and in the same job, and
+//!   says how it ended: {"event": "ran", "exit_code", …} (a second start, --quit, --uninstall). "begin --restarted"
+//!   starts one that is to stay, and only says {"event": "begun", "pid"}; "begun" asks how the last one of these is:
+//!   {"event": "begun", "exit_code"} (null while it runs).
 //! - Then it watches the run (the owner's foreground window, the run's windows on the owner's desktop and its own)
 //!   until a line "stop" comes on stdin or stdin ends (the test's process gone). After "stop" it waits for the test
 //!   build to end by itself (the test asked it to quit), then closes the job and prints {"event": "ended", …}.
@@ -471,6 +475,39 @@ fn measure(job: HANDLE, process: HANDLE, desk: HDESK) -> Value {
     })
 }
 
+/// The app started once more, for "run" and "begin" on stdin (`start` starts it, suspended or not, in the run's job).
+struct Again {
+    pi: PROCESS_INFORMATION,
+    started: Instant,
+}
+
+impl Again {
+    /// Its exit code once it has ended, waited for up to `limit`.
+    fn ended(&self, limit: Duration) -> Option<u32> {
+        let mut code = 0u32;
+        // SAFETY: the handle is this value's own, open until it is dropped.
+        let done = unsafe { WaitForSingleObject(self.pi.hProcess, limit.as_millis() as u32) } == WAIT_OBJECT_0;
+        (done && unsafe { GetExitCodeProcess(self.pi.hProcess, &mut code) }.is_ok()).then_some(code)
+    }
+}
+
+impl Drop for Again {
+    fn drop(&mut self) {
+        // SAFETY: both handles came from CreateProcessW and are closed here only.
+        let _ = unsafe { CloseHandle(self.pi.hThread) };
+        let _ = unsafe { CloseHandle(self.pi.hProcess) };
+    }
+}
+
+/// The options after "run" or "begin", each one that the app has.
+fn again_options(line: &str) -> Result<Vec<&str>, String> {
+    let options: Vec<&str> = line.split_whitespace().skip(1).collect();
+    match options.iter().find(|a| !APP_OPTIONS.contains(a)) {
+        Some(a) => Err(format!("{a} isn't an option of the app")),
+        None => Ok(options),
+    }
+}
+
 /// The suspended test build put in the job that ends it, and every process it starts, with the run. When Windows
 /// refuses, the test build is ended there and then (it never ran a line), and its handles and the job's are closed:
 /// the refusal's words.
@@ -571,37 +608,42 @@ fn main() {
     ));
     set.extend(args.env.iter().cloned());
     let block = env_block(std::env::vars_os(), &set);
-    let mut line = format!("\"{}\"", exe.display());
-    for a in &args.app_args {
-        line.push(' ');
-        line.push_str(a);
-    }
-    let mut command: Vec<u16> = line.encode_utf16().chain([0]).collect();
-    let si = STARTUPINFOW {
-        cb: size_of::<STARTUPINFOW>() as u32,
-        lpDesktop: PWSTR(desktop.as_mut_ptr()),
-        ..Default::default()
-    };
-    let mut pi = PROCESS_INFORMATION::default();
     // (no crash box anywhere: the run's processes inherit this error mode; the job sets it for any that resets it)
     unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX) };
     let since = SystemTime::now();
     let started = Instant::now();
-    unsafe {
-        CreateProcessW(
-            &HSTRING::from(exe.as_os_str()),
-            Some(PWSTR(command.as_mut_ptr())),
-            None,
-            None,
-            false,
-            CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
-            Some(block.as_ptr().cast()),
-            &HSTRING::from(f.program.as_os_str()),
-            &si,
-            &mut pi,
-        )
-    }
-    .unwrap_or_else(|e| fail(format!("the test build didn't start: {}", e.message())));
+    // The test build started on the run's desktop with its environment, suspended.
+    let mut start = |options: &[&str]| {
+        let line = std::iter::once(format!("\"{}\"", exe.display()))
+            .chain(options.iter().map(|o| (*o).to_owned()))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let mut command: Vec<u16> = line.encode_utf16().chain([0]).collect();
+        let si = STARTUPINFOW {
+            cb: size_of::<STARTUPINFOW>() as u32,
+            lpDesktop: PWSTR(desktop.as_mut_ptr()),
+            ..Default::default()
+        };
+        let mut pi = PROCESS_INFORMATION::default();
+        unsafe {
+            CreateProcessW(
+                &HSTRING::from(exe.as_os_str()),
+                Some(PWSTR(command.as_mut_ptr())),
+                None,
+                None,
+                false,
+                CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
+                Some(block.as_ptr().cast()),
+                &HSTRING::from(f.program.as_os_str()),
+                &si,
+                &mut pi,
+            )
+        }
+        .map(|()| pi)
+        .map_err(|e| format!("the test build didn't start: {}", e.message()))
+    };
+    let options: Vec<&str> = args.app_args.iter().map(String::as_str).collect();
+    let pi = start(&options).unwrap_or_else(|e| fail(e));
     let job = unsafe { CreateJobObjectW(None, PCWSTR::null()) }.unwrap_or_else(|e| fail(e.message()));
     if let Err(why) = contain(job, &pi) {
         let _ = unsafe { CloseDesktop(desk) };
@@ -665,6 +707,16 @@ fn main() {
     // Until "stop" (the test asked the test build to quit: it gets time to end by itself) or "end" (it is ended with
     // the job at once), or the end of stdin (the test's process gone, or it closed its end). "measure" asks for the
     // run's processes and the test build's memory (the tray's budget, TS-A163).
+    let mut again = |line: &str| {
+        let pi = start(&again_options(line)?)?;
+        if let Err(e) = unsafe { AssignProcessToJobObject(job, pi.hProcess) } {
+            let _ = unsafe { TerminateProcess(pi.hProcess, 1) };
+            return Err(format!("the job object: {}", e.message()));
+        }
+        unsafe { ResumeThread(pi.hThread) };
+        Ok(Again { pi, started: Instant::now() })
+    };
+    let mut begun: Option<Again> = None;
     let mut how = "input closed";
     for line in std::io::stdin().lock().lines() {
         match line.as_deref().map(str::trim) {
@@ -677,6 +729,24 @@ fn main() {
                 break;
             }
             Ok("measure") => say(&measure(job, pi.hProcess, desk)),
+            Ok("begun") => {
+                let code = begun.as_ref().and_then(|a| a.ended(Duration::ZERO));
+                say(&json!({"event": "begun", "pid": begun.as_ref().map(|a| a.pi.dwProcessId), "exit_code": code}));
+            }
+            Ok(more) if more.starts_with("begin") => match again(more) {
+                Ok(a) => {
+                    say(&json!({"event": "begun", "pid": a.pi.dwProcessId, "exit_code": null}));
+                    begun = Some(a);
+                }
+                Err(why) => say(&json!({"event": "refused", "why": why})),
+            },
+            Ok(more) if more.starts_with("run") => match again(more) {
+                Ok(a) => {
+                    let code = a.ended(Duration::from_secs_f64(30.0 * tf));
+                    say(&json!({"event": "ran", "exit_code": code, "ms": ms_since(a.started)}));
+                }
+                Err(why) => say(&json!({"event": "refused", "why": why})),
+            },
             Ok(_) => {}
             Err(_) => break,
         }
@@ -756,6 +826,19 @@ mod tests {
                     && a.test_copy
             }) && refused.iter().all(Result::is_err),
             &(good, refused),
+        );
+    }
+
+    #[test]
+    fn another_start_takes_the_app_s_options_only() {
+        let mut c = testkit::checks();
+        let got = [again_options("run"), again_options("run --quit"), again_options("begin --restarted --tray")];
+        let refused = [again_options("run C:/elsewhere.exe"), again_options("run --quit --app x")];
+        c.check(
+            "e2e launcher: the app started once more in a run gets only options that the app has",
+            got == [Ok(vec![]), Ok(vec!["--quit"]), Ok(vec!["--restarted", "--tray"])]
+                && refused.iter().all(Result::is_err),
+            &(got, refused),
         );
     }
 

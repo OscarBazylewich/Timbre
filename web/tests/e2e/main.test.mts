@@ -1,0 +1,266 @@
+// The main window on the test build (W1): its page over the one Studio, whose tray, hotkeys, devices, registry and
+// sound are stand-ins: the banner, the compare bar from the on/off hotkey to "Enable it again", a message near the
+// button that asked, the screens and where the tray sends you, F1, the close to the tray, and the page made again as
+// it was. Ported from tests\ui\test_window.py, test_onoff_hotkey.py and test_window_eq_opening.py (names kept). One
+// start of the test build for the file.
+
+import { readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { after, before, describe, it } from "node:test";
+import type { Page } from "playwright";
+import { Checks, Run, TIME_FACTOR, endChecks } from "./harness.mts";
+
+const LIFE_MS = 1500;
+const KEY = "Headset|EarPods";
+
+let run: Run;
+let tracer: Page;
+
+interface StandIns {
+  real: boolean;
+  icon_on: boolean;
+  tooltip: string;
+  menu: { text: string; ticked: boolean }[];
+  balloons: [string, string][];
+  asked: string[];
+}
+
+before(async () => {
+  run = await Run.start({
+    env: { AUTOEQSTUDIO_WEBVIEW_LIFE_MS: String(LIFE_MS) },
+    files: {
+      "studio\\data\\settings.json": JSON.stringify({
+        page: "profiles",
+        hotkey: "F13",
+        onoff_hotkey: "F14",
+        profiles: { p1: { name: "Test EQ", file: "Test EQ.txt" } },
+        devices: { [KEY]: { name: "Headset", conn: "EarPods", profiles: ["p1"], active: "p1" } },
+      }),
+      "apo\\config\\config.txt": "Preamp: 0 dB\r\n",
+      "apo\\config\\AutoEQ Studio\\profiles\\Test EQ.txt": "Preamp: -3 dB\r\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\r\n",
+    },
+  });
+  await run.call("stand_in_devices", { devices: [["{5}", "Headset", "EarPods"]], playing: "{5}" });
+  await run.call("poll_now");
+});
+
+after(async () => {
+  await run?.stop();
+});
+
+async function poll<T>(get: () => Promise<T>, ok: (v: T) => boolean, ms = 5_000 * TIME_FACTOR): Promise<T> {
+  const deadline = performance.now() + ms;
+  for (;;) {
+    const v = await get();
+    if (ok(v) || performance.now() > deadline) return v;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
+
+/** The notification that the app runs on in the tray, each time it was shown. */
+const inTheTray = async () => (await standIns()).balloons.filter(([title]) => title === "Running in the system tray");
+const standIns = () => run.call<StandIns>("stand_ins");
+const tab = (p: Page, name: string) => p.getByRole("tab", { name, exact: true });
+const bar = (p: Page, which: "banner" | "compare") => p.locator(`[data-bar='${which}']`);
+const shown = (p: Page) => p.evaluate(() => document.querySelector<HTMLElement>(".slot:not([hidden])")?.dataset.screen ?? null);
+const settings = () => JSON.parse(readFileSync(join(run.session, "studio", "data", "settings.json"), "utf8"));
+
+describe("the main window", () => {
+  it("opens on the screen shown last, over stand-ins for every part of this PC", async () => {
+    const c = new Checks("main: opens on the screen shown last, over stand-ins");
+    const main = await run.window("main");
+    const s = await standIns();
+    const w = (await run.wins()).windows.main;
+    c.check(
+      "parts: the test build in its run has a stand-in for every part of this PC: its tray, hotkeys, devices, \
+registry, sound and web pages are never the real ones",
+      s.real === false && s.asked.length === 0,
+      s,
+    );
+    c.check(
+      "tray: the stand-in has what the real icon would show: the device playing and its EQ, and Open AutoEQ Studio first",
+      s.icon_on && s.tooltip.includes("Headset") && s.tooltip.includes("Test EQ") && s.menu[0]?.text === "Open AutoEQ Studio",
+      s,
+    );
+    c.check(
+      "SH-WN-01, SH-WN-02: the main window opens at its size, whole, on the screen shown last; its smallest size is \
+680 x 420",
+      (await shown(main)) === "profiles" &&
+        w.fit !== null &&
+        Math.abs(w.inner[0] - w.fit.open[0]) <= 1 &&
+        Math.abs(w.inner[1] - w.fit.open[1]) <= 1 &&
+        w.smallest_inner[0] === 680 &&
+        w.shown_without_ready === false,
+      { shown: await shown(main), w },
+    );
+    c.done();
+  });
+
+  it("a tab's click saves the screen", async () => {
+    const c = new Checks("main: a tab's click saves the screen");
+    const main = await run.window("main");
+    await tab(main, "Settings").click();
+    const saved = await poll(async () => settings().page, (p) => p === "settings");
+    await main.keyboard.press("ArrowLeft");
+    c.check("SH-WN-02, SH-AX-04: a tab's click shows and saves its screen, and the arrows go to the next one", saved === "settings" && (await shown(main)) === "profiles", {
+      saved,
+      now: await shown(main),
+    });
+    c.done();
+  });
+
+  it("the banner says that Equalizer APO isn't loading AutoEQ Studio", async () => {
+    const c = new Checks("main: the banner says that Equalizer APO isn't loading AutoEQ Studio");
+    const main = await run.window("main");
+    const on: string[] = [];
+    for (const name of ["Make an EQ", "Settings", "Profiles", "Devices"]) {
+      await tab(main, name).click();
+      if (await bar(main, "banner").isVisible()) on.push(name);
+    }
+    const words = await bar(main, "banner").locator("p").innerText();
+    c.check(
+      "SW-005, SH-BN-03: with config.txt not including AutoEQ Studio the banner says so on Devices and Profiles, not \
+on Settings, whose card says it, nor on Make an EQ",
+      on.join() === "Profiles,Devices" && words === "Equalizer APO isn't loading AutoEQ Studio. Check config.txt.",
+      { on, words },
+    );
+    c.done();
+  });
+
+  it("the on/off hotkey shows the compare bar, and its button ends it", async () => {
+    const c = new Checks("main: the on/off hotkey shows the compare bar, and its button ends it");
+    const main = await run.window("main");
+    await run.call("hotkey", { which: "onoff" });
+    await bar(main, "compare").waitFor();
+    const words = await bar(main, "compare").locator("p").innerText();
+    const off = await standIns();
+    await bar(main, "compare").getByRole("button", { name: "Enable it again" }).click();
+    await bar(main, "compare").waitFor({ state: "detached" });
+    const on = await poll(standIns, (s) => s.tooltip.includes("Test EQ"));
+    c.check(
+      "SH-BN-04, SH-HK: the on/off hotkey turns the playing device's EQ off for now: the bar says so on the screen \
+shown, with the key that turns it back on",
+      words.startsWith("EQ off, to compare") && words.includes("Headset") && words.includes("Press F14 to turn EQ back on."),
+      words,
+    );
+    c.check(
+      "SH-BN-04: Enable it again turns the EQ back on, in the tray too, and the bar goes",
+      on.tooltip.includes("Test EQ") && off.tooltip !== on.tooltip,
+      { off: off.tooltip, on: on.tooltip },
+    );
+    c.done();
+  });
+
+  it("F1 opens Help over the main window's screens", async () => {
+    const c = new Checks("main: F1 opens Help");
+    const main = await run.window("main");
+    await tab(main, "Devices").focus();
+    await run.until((w) => w.keyboard === "main");
+    const got = await run.call<string>("post_key", {});
+    const w = await run.until((x) => x.windows.help?.shown === true);
+    c.check("SH-HG-01, SH-HG-02: F1 in the main window opens Help, one window that blocks nothing", got === "main" && w.windows.help?.shown === true && w.windows.main.enabled, {
+      got,
+      help: w.windows.help,
+    });
+    await run.call("post_close", { label: "help" });
+    await run.until((x) => x.windows.help?.shown === false);
+    c.done();
+  });
+
+  it("a bubble over the title bar takes its own clicks, and a message shows near the button used last", async () => {
+    const c = new Checks("main: a message shows near the button used last");
+    const main = await run.window("main");
+    // (Equalizer APO gone from its stand-in folder, and Offline: the banner's button can only say so)
+    rmSync(join(run.session, "apo"), { recursive: true, force: true });
+    await run.invoke(main, "app_set_offline", { args: { on: true } });
+    await run.call("stand_in_idle", { ms: 0 });
+    await run.call("stand_in_devices", { devices: [], playing: null });
+    await run.call("poll_now");
+    const get = bar(main, "banner").getByRole("button", { name: "Get Equalizer APO" });
+    await get.click();
+    const bubble = main.locator(".bubble");
+    await bubble.waitFor();
+    const [said, b, g] = [await bubble.locator(".words").innerText(), await bubble.boundingBox(), await get.boundingBox()];
+    const asked = (await standIns()).asked;
+    c.check(
+      "SH-ON-03, SW-003, GH-B01: Get Equalizer APO while offline opens nothing and says so in a bubble at the button",
+      said === "Offline: untick Offline in Settings to open websites" && asked.length === 0 && !!b && !!g && Math.abs(b.y - (g.y + g.height)) < 30 && b.x < g.x + g.width && b.x + b.width > g.x,
+      { said, asked, b, g },
+    );
+    // (put over the bar's empty part, as a bubble at a control of the bar is)
+    const [x, y] = await main.evaluate(() => {
+      const el = document.querySelector(".bubble") as HTMLElement;
+      el.style.cssText += ";left:420px;top:4px;right:auto;bottom:auto;margin:0;transform:none";
+      const r = el.getBoundingClientRect();
+      return [r.left + r.width / 2, 24];
+    });
+    type Hits = Record<string, { answer: number | null }>;
+    const hits = await poll(() => run.call<Hits>("hit_test", { label: "main", points: [["bubble", x, y]] }), (h) => h.bubble?.answer === 1, 3_000 * TIME_FACTOR);
+    c.check(
+      "titlebar: a bubble or the Guide's card over the top bar is the window's own (its ✕ and words are clicked, not \
+dragged); the bar is the title bar again when the bubble closes, and under the Guide's cover",
+      hits.bubble?.answer === 1,
+      hits,
+    );
+    await bubble.getByRole("button", { name: "Close the message" }).click();
+    const back = await poll(() => run.call<Hits>("hit_test", { label: "main", points: [["bubble", x, y]] }), (h) => h.bubble?.answer === 2, 3_000 * TIME_FACTOR);
+    c.check("SH-TB-13: the bubble gone, the bar's empty part moves the window again", back.bubble?.answer === 2, back);
+    await run.invoke(main, "app_set_offline", { args: { on: false } });
+    await get.click();
+    const web = await poll(async () => (await standIns()).asked, (a) => a.length > 0);
+    c.check("SW-003: online, Get Equalizer APO asks for Equalizer APO's page (a stand-in: no browser opens)", web.length === 1 && web[0].includes("https://sourceforge.net/projects/equalizerapo/"), web);
+    c.done();
+  });
+
+  it("closed to the tray, it says so once, and comes back as it was", async () => {
+    const c = new Checks("main: closed to the tray and back");
+    const main = await run.window("main");
+    await run.invoke(main, "win_open", { args: { label: "tracer" } });
+    tracer = await run.window("tracer");
+    // (kept by the page before this one: a screen not made since keeps it through each hide)
+    await run.invoke(main, "session_save", { args: { eq: { run: 7 } } });
+    await main.locator(".topbar").getByRole("button", { name: "Close", exact: true }).click();
+    await run.until((w) => w.windows.main?.shown === false);
+    const said = await poll(inTheTray, (b) => b.length > 0);
+    const gone = await run.until((w) => !w.windows.main, LIFE_MS + 5_000 * TIME_FACTOR);
+    c.check(
+      "window: closing it leaves the app in the tray (said once, in the words of the text survey)",
+      !gone.windows.main &&
+        said.length === 1 &&
+        said[0][1] === "Device EQs remain active. Right-click the tray icon to switch EQs or quit." && settings().told_tray === true,
+      { said, windows: Object.keys(gone.windows) },
+    );
+    // the tray's "Add a profile…": the window made again, on Devices
+    await run.invoke(tracer, "session_save", { args: { eq: { run: 8 } } });
+    await run.call("tray", { item: "add", device: KEY });
+    const again = await run.window("main");
+    const at = await shown(again);
+    await tab(again, "Profiles").click();
+    await run.call("tray", { item: "add", device: KEY });
+    const then = await poll(() => shown(again), (s) => s === "devices");
+    c.check(
+      "tray: Add a profile…, under the playing device, asks for Devices on that device: a window made for it opens \
+there, and one that shows another screen goes there",
+      at === "devices" && then === "devices",
+      { at, then },
+    );
+    await again.locator(".topbar").getByRole("button", { name: "Close", exact: true }).click();
+    await run.until((w) => w.windows.main?.shown === false);
+    const kept = await poll(() => run.invoke(tracer, "session_load", { args: {} }), (k) => k !== null);
+    await new Promise((r) => setTimeout(r, 100));
+    const [once, still] = [(await inTheTray()).length, await run.invoke(tracer, "session_load", { args: {} })];
+    c.check(
+      "T4: what the page keeps (session_save, as the window hides) comes back to the page made again, which keeps it \
+through its own hide; the notification isn't said again",
+      JSON.stringify([kept, still]) === JSON.stringify([{ eq: { run: 8 } }, { eq: { run: 8 } }]) && once === 1,
+      { kept, still, once },
+    );
+    c.done();
+  });
+
+  it("the run ends cleanly", async () => {
+    const c = new Checks("main: the run ends cleanly");
+    endChecks(c, await run.stop());
+    c.done();
+  });
+});

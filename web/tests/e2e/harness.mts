@@ -19,6 +19,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -98,6 +99,15 @@ export interface StartOptions {
   /** A test copy rather than the test build: no test-build.txt, so the app runs as the released one does (no test
    * commands, no debugging port: only the launcher's measures and the app's log tell of it). */
   testCopy?: boolean;
+  /** Files put in the session before the start, by their path in it ("studio\\data\\settings.json"). */
+  files?: Record<string, string>;
+}
+
+/** How the app started once more in a run ended (null: it still ran after 30 s). */
+export interface Ran {
+  event: "ran";
+  exit_code: number | null;
+  ms: number;
 }
 
 type Line = Record<string, unknown> & { event: string };
@@ -242,6 +252,12 @@ export class Run {
     // (spelled the long way, as the app spells its places: TEMP is often written short, C:\Users\LONGNA~1)
     const session = realpathSync.native(mkdtempSync(join(tmpdir(), "aeq-e2e-")));
     const lock = holdOwner(session, KEEP);
+    for (const [path, text] of Object.entries(o.files ?? {})) {
+      const at = join(session, path);
+      if (!inside(at, session)) throw new Error(`${path} is outside the session`);
+      mkdirSync(dirname(at), { recursive: true });
+      writeFileSync(at, text);
+    }
     const args = ["--app", APP_EXE, "--session", session];
     for (const [k, v] of Object.entries(o.env ?? {})) args.push("--env", `${k}=${v}`);
     for (const a of o.args ?? []) args.push("--arg", a);
@@ -407,6 +423,30 @@ export class Run {
     const line = await within("the launcher's measure", 10_000 * TIME_FACTOR, this.next());
     if (line.event !== "measure") throw new Error(`the launcher said ${JSON.stringify(line)}`);
     return line as unknown as Measure;
+  }
+
+  /** The app started once more in this run's session, and how it ended: a second start, --quit, --uninstall. */
+  async again(...options: string[]): Promise<Ran> {
+    const line = await this.tell(["run", ...options].join(" "), 40_000);
+    if (line.event !== "ran") throw new Error(`the launcher said ${JSON.stringify(line)}`);
+    return line as unknown as Ran;
+  }
+
+  /** The app started once more in this run's session, to stay (--restarted): its process id. begun() says how it is. */
+  async begin(...options: string[]): Promise<number> {
+    const line = await this.tell(["begin", ...options].join(" "), 10_000);
+    if (line.event !== "begun") throw new Error(`the launcher said ${JSON.stringify(line)}`);
+    return line.pid as number;
+  }
+
+  /** The exit code of the app started with begin(); null while it runs. */
+  async begun(): Promise<number | null> {
+    return (await this.tell("begun", 10_000)).exit_code as number | null;
+  }
+
+  private tell(line: string, ms: number): Promise<Line> {
+    this.child.stdin.write(`${line}\n`);
+    return within(`the launcher's answer to "${line}"`, ms * TIME_FACTOR, this.next());
   }
 
   /** Ends the run: the app is asked to quit (its own quit, through a page), Playwright lets go, the launcher ends

@@ -45,7 +45,8 @@ pub struct Spec {
 /// The ten windows (plan 1.4), with 1.7.17's sizes (each window's fit_to_screen call; inventory lines EW-F03,
 /// EW-S01, EW-O02, EW-R02, EW-H01, GH-H03, SH-WN-01, TR-101, EQ-ADJ-01).
 pub const SPECS: [Spec; 10] = [
-    Spec { label: "main", kind: Kind::Main, size: (1200.0, 760.0), smallest: (None, None) },
+    // (its smallest: half a 1366 px screen, with only symbols in its top bar, and 360 px of a screen under its bars)
+    Spec { label: "main", kind: Kind::Main, size: (1200.0, 760.0), smallest: (Some(680.0), Some(420.0)) },
     Spec { label: "find", kind: Kind::Modal, size: (900.0, 720.0), smallest: (Some(680.0), Some(420.0)) },
     Spec { label: "sources", kind: Kind::Modal, size: (760.0, 820.0), smallest: (Some(560.0), Some(700.0)) },
     Spec { label: "others", kind: Kind::Modal, size: (940.0, 860.0), smallest: (Some(700.0), Some(690.0)) },

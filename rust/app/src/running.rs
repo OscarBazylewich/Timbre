@@ -26,7 +26,7 @@ use winsys::tray::words::RUNNING_IN_THE_TRAY;
 use winsys::tray::{Action, Event};
 
 use crate::parts::Parts;
-use crate::{events, life, names, start, win, windows};
+use crate::{events, life, names, process, start, win, windows};
 
 /// How often Windows' devices, a refused hotkey and Equalizer APO's files are looked at again (ui\app.py: 1500 ms).
 const POLL: Duration = Duration::from_millis(1500);
@@ -89,6 +89,7 @@ pub fn make(places: &Places, env: &Env, exe: &Path, events: Sender<Event>) -> Re
         old_switcher: parts.old_switcher.clone(),
     };
     shell::start(&studio, world)?;
+    process::give_back();
     Ok(Running { studio, parts, quitting: AtomicBool::new(false) })
 }
 

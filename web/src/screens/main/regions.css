@@ -1,0 +1,5 @@
+/* What Windows takes the main window's top bar for (S2): its empty part and the name move the window, double-click
+   maximizes it, right-click opens the window menu; its controls, and whatever lies over the bar (a bubble, a menu, a
+   box: SH-TB-13), take their own clicks. In a file of its own: svelte-check doesn't know the property. */
+.topbar { app-region: drag; }
+.topbar button, .bubble, .menu, dialog { app-region: no-drag; }

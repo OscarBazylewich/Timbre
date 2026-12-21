@@ -193,35 +193,26 @@ the main window wait",
 
   it("Windows is told the title bar's parts and the window's edges (the Tauri trial's check)", async () => {
     const c = new Checks("shell: Windows is told the title bar's parts and the window's edges");
-    // (W1 builds the top bar; a stand-in of its parts as the page will draw them: the empty bar and the brand drag the
-    // window, the tab and the caption buttons are the page's own controls)
     const parts = await main.evaluate(() => {
-      const bar = document.createElement("div");
-      bar.style.cssText = "position:fixed;left:0;top:0;right:0;height:40px;display:flex;app-region:drag;z-index:9";
-      bar.innerHTML =
-        '<span id="brand" style="width:120px">AutoEQ Studio</span><button id="tab" style="app-region:no-drag">Make an EQ</button>' +
-        '<span style="flex:1"></span><button id="min" style="width:46px;app-region:no-drag">-</button>' +
-        '<button id="max" style="width:46px;app-region:no-drag">+</button><button id="close" style="width:46px;app-region:no-drag">x</button>';
-      document.body.append(bar);
-      const mid = (id: string) => {
-        const r = (document.getElementById(id) as HTMLElement).getBoundingClientRect();
+      const mid = (part: Element) => {
+        const r = part.getBoundingClientRect();
         return [r.left + r.width / 2, r.top + r.height / 2];
       };
-      const max = (document.getElementById("max") as HTMLElement).getBoundingClientRect();
+      const named = (name: string) => document.querySelector(`.topbar button[aria-label="${name}"]`) as Element;
+      const [tab] = document.querySelectorAll(".topbar [role='tab']");
+      const [tabs, end] = [".topbar .nav", ".topbar .end"].map((s) => (document.querySelector(s) as Element).getBoundingClientRect());
       return {
         points: {
-          "empty part of the bar": [innerWidth / 2, 20],
-          "the app's name": mid("brand"),
-          "a tab (Make an EQ)": mid("tab"),
-          "minimize button": mid("min"),
-          "maximize button": mid("max"),
-          "close button": mid("close"),
+          "empty part of the bar": [(tabs.right + end.left) / 2, 24],
+          "the app's name": mid(document.querySelector(".topbar .brand") as Element),
+          "a tab (Make an EQ)": mid(tab),
+          "minimize button": mid(named("Minimize")),
+          "maximize button": mid(named("Maximize")),
+          "close button": mid(named("Close")),
           "the page's middle": [innerWidth / 2, innerHeight / 2],
         },
-        max: { x: max.left, y: max.top, w: max.width, h: max.height },
       };
     });
-    await run.invoke(main, "win_max_rect", { args: parts.max });
     // (WebView2 makes its drag regions' windows when the page's layout is drawn: the bar's region is in once
     // Windows answers "title bar" over it)
     const points = Object.entries(parts.points).map(([name, [x, y]]) => [name, x, y]);
