@@ -276,6 +276,11 @@ pub fn source_note(site: Option<&str>, link: Option<&str>) -> String {
     }
 }
 
+/// The words for a curve with too few points to save.
+fn too_few(n: usize) -> String {
+    format!("Only {n} points ({MIN_POINTS} min). Trace more of the curve or increase points per octave.")
+}
+
 impl Tracer {
     /// A curve's points for its file, within Save from and to (comp: a target's dB to add at each frequency), and its
     /// untraced parts over 40 px; or the words of what to do first.
@@ -296,6 +301,11 @@ impl Tracer {
         if hi.partial_cmp(&lo) != Some(std::cmp::Ordering::Greater) {
             return Err(OUTSIDE_RANGE.to_owned());
         }
+        // (none at 0 or fewer: 0 made the first frequency NaN, and a negative number never ended the loop below. The
+        // box offers 12, 24, 48 or 96, and trace_set refuses any other)
+        if self.v.ppo <= 0 {
+            return Err(too_few(0));
+        }
         let vx: Vec<f64> = valid.iter().map(|&i| i as f64).collect();
         let vy: Vec<f64> = valid.iter().map(|&i| ys[i]).collect();
         let mut out = Vec::new();
@@ -311,10 +321,7 @@ impl Tracer {
             n += 1.0;
         }
         if out.len() < MIN_POINTS {
-            return Err(format!(
-                "Only {} points ({MIN_POINTS} min). Trace more of the curve or increase points per octave.",
-                out.len()
-            ));
+            return Err(too_few(out.len()));
         }
         // (the drawing shows a break there; the file can only bridge it with a straight line)
         let mut gaps = Vec::new();

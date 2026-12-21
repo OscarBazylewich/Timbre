@@ -440,7 +440,8 @@ impl Tracer {
         let Some(c) = self.pick_colour(x, y, hue) else { return NO_CURVE_THERE.to_owned() };
         // start from the nearest pixel of that colour: a click on a dash's pale end or in a gap between dashes has none
         // in its own column
-        let tol2 = (self.v.tol * self.v.tol) as f64;
+        // (squared as a float: a whole number's square overflows past about 3e9)
+        let tol2 = (self.v.tol as f64) * (self.v.tol as f64);
         let (mut sd, mut sx, mut sy) = (f64::INFINITY, x, y);
         if let Some(px) = &self.px {
             for dy in -4..=4i64 {
@@ -476,7 +477,7 @@ impl Tracer {
                 tries.push((true, None, "dashed"));
             }
             if !self.is_your_value(Setting::Tol) {
-                let tol = 128.min(js_round(self.v.tol as f64 * 1.4 / 5.0) as i64 * 5);
+                let tol = 128.min((js_round(self.v.tol as f64 * 1.4 / 5.0) as i64).saturating_mul(5));
                 tries.push((dashed_now || !self.is_your_value(Setting::Dashed), Some(tol), "tol"));
             }
             for (dashed, tol, why) in tries {
