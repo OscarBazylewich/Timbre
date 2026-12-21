@@ -2,7 +2,9 @@
 //! rust/tools/record_downloads_fixtures.py from a copy of python-final, with answers made there in place of the
 //! internet): each recorded case's downloads (the files and their names in the downloads folder, cut to the length of
 //! its path; the addresses asked; the bytes written; the words of each failure; refusals, marks and links), db_entry's
-//! answers, and Find…'s rows. Words, names, addresses, bytes and ids exactly.
+//! answers, and Find…'s rows. Words, names, addresses, bytes and ids exactly. Three edges have a check of their own: a
+//! page that is not a curve beside refusals, an old mark beside the copies on this PC, and the 32 points of a whole
+//! curve.
 
 mod downloads_kit;
 mod lists_kit;
@@ -187,13 +189,21 @@ fn replay(case: &Value) -> Option<Vec<String>> {
     Some(wrong)
 }
 
-/// The recorded cases of a group replayed: what differs, and the cases this PC's test folder is too long for.
+/// The recorded cases of a group replayed: what differs (a group with no recorded case too), and the cases this PC's
+/// test folder is too long for.
 fn group(name: &str) -> (Vec<String>, Vec<String>) {
     let mut wrong = Vec::new();
     let mut skipped = Vec::new();
-    for case in
-        part("downloads").as_list().unwrap().iter().filter(|c| c.get("group").and_then(Value::as_str) == Some(name))
-    {
+    let cases: Vec<&Value> = part("downloads")
+        .as_list()
+        .unwrap()
+        .iter()
+        .filter(|c| c.get("group").and_then(Value::as_str) == Some(name))
+        .collect();
+    if cases.is_empty() {
+        wrong.push(format!("no recorded case in the group {name:?}"));
+    }
+    for case in cases {
         match replay(case) {
             Some(w) => wrong.extend(w),
             None => skipped.push(s(case.get("name").unwrap()).to_owned()),
@@ -248,8 +258,41 @@ fn refusals_as_today() {
         "refusals",
         "list only: each recorded refusal as 1.7.17 takes it: HTTP 401 or 403 for every address makes the database \
          list only at once with its entries' links and its mark (beside another process's), some addresses only or \
-         AutoEq's is an error, a mark 8 days old goes when a download works, a database marked by the app or of a \
-         recent mark answers before anything is asked",
+         AutoEq's is an error, a mark 8 days old goes when the website answers a download that works, a database \
+         marked by the app or of a recent mark answers before anything is asked",
+    );
+}
+
+#[test]
+fn a_page_that_is_not_a_curve_beside_refusals_is_no_refusal() {
+    let mut c = checks();
+    check_group(
+        &mut c,
+        "page beside refusals",
+        "list only: a page that is not a curve from one address, with HTTP 403 from the others, is no refusal, as \
+         1.7.17 takes it: \"Couldn't download …\", no mark and no links",
+    );
+}
+
+#[test]
+fn an_old_mark_stays_when_only_the_copies_on_this_pc_are_used() {
+    let mut c = checks();
+    check_group(
+        &mut c,
+        "old mark and copies",
+        "list only: a mark 8 days old stays when a download uses only the copies on this PC and asks the site \
+         nothing, as 1.7.17 keeps it",
+    );
+}
+
+#[test]
+fn a_whole_curve_is_32_points() {
+    let mut c = checks();
+    check_group(
+        &mut c,
+        "whole at 32 points",
+        "downloads: 32 points make a whole curve, as 1.7.17 counts them: a copy of 32 points is used again and one of \
+         31 fetched again; a page of 32 points is kept and one of 31 is not",
     );
 }
 

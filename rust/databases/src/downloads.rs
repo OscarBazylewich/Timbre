@@ -16,7 +16,8 @@
 //!   one with fewer is fetched again. A file is written in one step: an interrupted download leaves no half file.
 //! - A graph site that answers every address of an entry with HTTP 401 or 403 refuses other programs: it is list
 //!   only from then on (lists_only.rs), and the Use goes on with the trace from its website. Never AutoEq (GitHub).
-//!   A 404, a time-out or a network error is no refusal. A download that works again takes the mark away.
+//!   A 404, a time-out, a network error or a page that is not a curve is no refusal. A download the website answered
+//!   takes the mark away; one from the copies on this PC alone keeps it.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -281,6 +282,8 @@ impl Downloads {
             None if it.kind == "target" => self.target_tries(&it, r, &folder, longest)?,
             None => self.measurement_tries(&it, r, &folder, &label)?,
         };
+        // (1.7.17's guard, kept: no input reaches its words, here or in 1.7.17, as each name is made safe and ends in
+        // .txt or .csv, and inside() compares the paths as text)
         if !tries.iter().all(|(_, jobs)| jobs.iter().all(|(_, path)| files::inside(path, &folder))) {
             return Err(DownloadError::Words(format!(
                 "{} referenced files outside its download folder, so they were skipped for safety",

@@ -66,7 +66,8 @@ def download_cases():
     """[case]: each {name, group, folder, site, items, conf, marks, before, answers, otherwise, offline, steps}; a step
     is {"entry": the entry's place in the lists (or an id the lists don't have), "set": changes before it ("answers"
     replaces the answers, "otherwise" what every other address answers, "offline")}. The groups ("files", "failures",
-    "refusals") are the Rust checks' subjects."""
+    "refusals", and an edge each: "page beside refusals", "old mark and copies", "whole at 32 points") are the Rust
+    checks' subjects."""
     out = []
     group = ["files"]
 
@@ -173,6 +174,23 @@ def download_cases():
          before={"Fake site\\Truthear Gate (Fake) L.txt": "20 1\n30 2\n", "Fake site\\Truthear Gate (Fake) R.txt": CURVE})
     case("line ends: each \\n written as \\r\\n, as Python writes text on Windows", [{"entry": 0}],
          answers={left: {"text": CURVE.replace("\n", "\r\n")}})
+    # (edges, each its own group and Rust check: a page that is no curve is an answer all the same; the site's answer,
+    # not the copies on this PC, takes a mark away; 32 points is the line between a whole curve and a cut-off one)
+    group[0] = "page beside refusals"
+    case("a page that is not a curve from one address, HTTP 403 from the others: no refusal", [{"entry": 0}],
+         answers={left: {"text": "<html>not a curve</html>"}}, otherwise=FORBIDDEN)
+    group[0] = "old mark and copies"
+    case("a mark 8 days old stays when the download uses only the copies on this PC", [{"entry": 0}],
+         marks={"sites": {"https://fake.squig.link": FIXED_TIME - 8 * 86400}},
+         before={"Fake site\\Truthear Gate (Fake) L.txt": CURVE, "Fake site\\Truthear Gate (Fake) R.txt": CURVE})
+    group[0] = "whole at 32 points"
+    points = CURVE.splitlines(keepends=True)
+    p32, p31 = "".join(points[:32]), "".join(points[:31])
+    case("copies of 32 and 31 points, then pages of 32 and 31 points", [
+        {"entry": 0},
+        {"entry": 1, "set": {"answers": {data("Aria 2023", "L"): {"text": p32}, data("Aria 2023", "R"): {"text": p31}},
+                             "otherwise": MISSING}},
+    ], before={"Fake site\\Truthear Gate (Fake) L.txt": p32, "Fake site\\Truthear Gate (Fake) R.txt": p31})
     return out
 
 
