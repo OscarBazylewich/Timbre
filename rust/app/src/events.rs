@@ -1,0 +1,31 @@
+//! The events the app's own Rust sends the pages (plan 2.9), by name; each payload's type is in studio's tables
+//! (studio::contract), from which the page's types are made. The parts' units add theirs as they send them.
+
+/// A message from another window (plan 2.10): studio::windows::Told.
+pub const TOLD: &str = "told";
+/// The main window hides (its web view goes a while later): nothing.
+pub const WINDOW_HIDING: &str = "window-hiding";
+/// A press on a title bar: none (a page's own press carries its name).
+pub const POINTER_PRESSED: &str = "pointer-pressed";
+/// The entry Help shows next.
+pub const HELP_ENTRY: &str = "help-entry";
+/// The pointer over the main window's Maximize, or pressing it: studio::windows::MaxButton.
+pub const MAX_BUTTON: &str = "max-button";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_app_s_events_are_the_contract_s() {
+        let mut c = testkit::checks();
+        let ours = [TOLD, WINDOW_HIDING, POINTER_PRESSED, HELP_ENTRY, MAX_BUTTON];
+        let missing: Vec<&str> =
+            ours.into_iter().filter(|e| !studio::contract::events().any(|(_, x)| x.name == *e)).collect();
+        c.check(
+            "events: every event the app sends is in the contract's tables, so the page has its payload's type",
+            missing.is_empty(),
+            &missing,
+        );
+    }
+}

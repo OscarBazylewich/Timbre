@@ -1,0 +1,28 @@
+//! AutoEQ Studio, the program (plan 1.4): its start (start.rs), its windows (windows.rs, rules.rs, win.rs, the title
+//! bars' parts in titlebar.rs, the main window's life in life.rs), the commands the page calls (commands\), the
+//! app's names (names.rs) and a stand-in for winsys until R16 and R17's crate is in (winsys.rs).
+// (no console window: the app's lines go to its log)
+#![windows_subsystem = "windows"]
+
+mod commands;
+mod events;
+mod life;
+mod names;
+mod rules;
+mod start;
+mod titlebar;
+mod win;
+mod windows;
+mod winsys;
+
+// (Windows' own allocator made the fit's threads wait for each other: 32 threads ran slower than 16 without this one,
+// framework-2026-12-15\research.md)
+#[global_allocator]
+static ALLOCATOR: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+fn main() {
+    // (base refuses every write until the program says what it is: off here, on in a test copy)
+    base::guard::start();
+    let _ = win::STARTED.set(std::time::Instant::now());
+    std::process::exit(start::run(std::env::args_os().map(|a| a.to_string_lossy().into_owned())));
+}

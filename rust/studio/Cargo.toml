@@ -1,0 +1,29 @@
+[package]
+name = "studio"
+version = "0.1.0"
+edition = "2024"
+description = "AutoEQ Studio's service layer, without Tauri: every command the page calls, as a plain function over one Studio state, and the contract's types for the page"
+publish = false
+
+[dependencies]
+serde = { workspace = true }
+serde_json = { workspace = true }
+ts-rs = { workspace = true }
+
+[dev-dependencies]
+base = { workspace = true }
+testkit = { workspace = true }
+
+# (writes the page's types: cargo run -p studio --example write_types)
+[[example]]
+name = "write_types"
+
+[lints]
+workspace = true
+
+# Files outside this crate that its tests read: a change to one of them chooses this crate's tests (rust\check's
+# chooser reads this list from every crate, as globs from the project's folder). tests\contract.rs compares the page's
+# generated types with what the tables here would write, the app's handler list with the tables, and index.ts's
+# imports with the parts.
+[package.metadata.check]
+covers = ["web/src/lib/api/**", "rust/app/src/commands/mod.rs"]
