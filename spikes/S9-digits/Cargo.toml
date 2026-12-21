@@ -1,0 +1,20 @@
+[package]
+name = "s9-digits"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Spike S9: the automatic read's drawn numbers (trace_digits.number of 1.7.17) drawn with fontdue"
+
+# Its own project, outside rust\ (plan 3.3): the empty table keeps cargo from looking for a workspace above it.
+[workspace]
+
+[dependencies]
+# (the version and features rust\Cargo.toml lists for the tracer, plan 1.3)
+fontdue = "=0.9.5"
+
+[dev-dependencies]
+serde_json = "=1.0.157"
+
+# (as rust\Cargo.toml: the checks run on optimised code)
+[profile.test]
+opt-level = 3
