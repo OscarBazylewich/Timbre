@@ -62,7 +62,8 @@ is pinned in `rust-toolchain.toml`.
   downloaded 6 at a time, levelled and compared on its rig, ranked for the target, and their average saved.
 - `winsys\`: the app's calls to Windows: the registry (through one wrapper, with a stand-in for tests), the playback
   devices, the known folders, one running copy, the hotkeys, Start with Windows, opening files and web pages,
-  Equalizer APO's tools and the restart.
+  Equalizer APO's tools and the restart; the tray (its icon, tooltip, balloons and menu, drawn in the demos' look),
+  the clipboard (behind a wrapper with a stand-in), Windows' text reader and the small system calls.
 - `studio\`: the service layer the page talks to, without Tauri: the contract's command and event tables, one
   module per part, and the page's types (`cargo run -p studio --example write_types` writes
   `..\web\src\lib\api\*.gen.ts`).
@@ -83,9 +84,11 @@ is pinned in `rust-toolchain.toml`.
   icons, recorded once), `record_audio_files_fixtures.py` (`--only <file>` records just that file into the record),
   `record_auto_fixtures.py` (it needs Windows' text reader and tracer's example `drawn_numbers`, built first with
   `cargo build -p tracer --release --example drawn_numbers`), `record_autoset_fixtures.py` and
-  `record_compare_fixtures.py`. `make_char_tables.py` and `make_loudness_tables.py` write two
-  generated tables of `curves\src`; `make_printable_table.py` writes `base\src\printable.rs` (which characters
-  Python prints as they are) from the project's Python.
+  `record_compare_fixtures.py`. `export_help.py` writes Help's and the Guide's words into
+  `..\web\src\lib\help\help-data.json`, once, and records 1.7.17's Help window for the page's tests.
+  `make_char_tables.py` and `make_loudness_tables.py` write two generated tables of `curves\src`;
+  `make_printable_table.py` writes `base\src\printable.rs` (which characters Python prints as they are) from the
+  project's Python.
 
 Commands (from this folder; Rust from https://rustup.rs; building also needs cmake and Visual Studio's C compiler,
 which build libopus):
