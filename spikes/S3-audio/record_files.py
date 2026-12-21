@@ -11,21 +11,24 @@
 
 Everything runs in a copy of python-final (rust\\tools\\fixtures_common.py). The sound in every file is the app's own
 music loop (ui\\audio.music_loop at the file's rate; mono files: left and right averaged), so the files are the same
-at every run except the Ogg files, whose stream serial number libsndfile draws at random. Each file is written by
+at every run except the Ogg files, whose stream serial number libsndfile draws at random, and the float and double
+ones, whose PEAK chunk holds the time they were written. Each file is written by
 soundfile (libsndfile 1.2.2: libmpg123 and LAME for MP3, libvorbis, libopus, libFLAC), then read by the app's own
 ui\\audio.read_file at the two usual sound card rates, 48 and 44.1 kHz, as Listen reads "Your audio file…": whole,
-the first 2 channels (mono in both ears), resampled by SciPy's resample_poly. Nothing asks for a sound device: the
-sound library (sounddevice) is never loaded, and the record is refused if it was.
+the first 2 channels (mono in both ears), resampled by SciPy's resample_poly; and at the file's own rate when that is
+neither (soundfile's own samples, nothing resampled). Nothing asks for a sound device: the sound library (sounddevice)
+is never loaded, and the record is refused if it was.
 
 What is recorded of each result (python\\read_file.json): the frames, the level of each ear (dB), the RMS of each
 50 ms block, the RMS in each third-octave band (a band-pass biquad of Q 4.32 run as SciPy's lfilter runs it, as
 rust\\audio's checks measure Listen's sounds), the CRC-32 of the float32 samples and the first frames. A file
-1.7.17 can't read is recorded with the words it raised. For the files of more than 2 channels, the levels and bands
-of each channel as soundfile reads them are recorded too, so a check can tell which channels a reader took.
+1.7.17 can't read is recorded with the words it raised. For the files of 3 to 8 channels, the levels and bands of
+each channel as soundfile reads them are recorded too, so a check can tell which channels a reader took.
 """
 import json
 import os
 import shutil
+import struct
 import sys
 import time
 import zlib
@@ -51,7 +54,13 @@ sys.path.insert(0, os.path.join(ROOT, "rust", "tools"))
 #   channel 0, its right in channel 2, other sounds in the rest; "wav order": left in 0, right in 1, others after;
 #   "cbr", "vbr": LAME's constant or variable bitrate; "cut": the file's bytes cut at 55 %; "id3": an ID3v2.3 tag with
 #   a 24 KB picture before the sound, an ID3v1 tag after it; "opus head": Opus's output gain set to +3 dB and its
-#   input rate to 44.1 kHz (the page's CRC made again); "text": a text file, not a sound
+#   input rate to 44.1 kHz (the page's CRC made again); "text": a text file, not a sound; "big": written big-endian
+#   (a WAV file is then RIFX); "little": written little-endian (a 24-bit AIFF-C file is then '42n1', a 32-bit one
+#   '23ni'); "sowt": little-endian with the AIFF-C compression renamed 'sowt', the tag libsndfile writes for 16 bits
+#   and reads at any width; "in wav": the MP3 in a WAV file of format 0x55 (MPEGLAYER3WAVEFORMAT), which libsndfile
+#   can't write; "zeros": 100 zero bytes before the MP3
+#   The files of 8 kHz and 22.05 kHz from "wavex-alaw" on are the kinds DECISION.md's "Kinds that can't be kept" names
+#   (those mended here and those refused) and the MP3 behind zero bytes of its damaged files.
 CASES = {
     "wav-pcm16-44100-2.wav": ("WAV", "PCM_16", 44100, 2, 1.0, None),
     "wav-pcm24-48000-1.wav": ("WAV", "PCM_24", 48000, 1, 0.75, None),
@@ -98,6 +107,39 @@ CASES = {
     "cut-ogg-44100-2.ogg": ("OGG", "VORBIS", 44100, 2, 1.0, "cut"),
     "cut-opus-48000-2.opus": ("OGG", "OPUS", 48000, 2, 1.0, "cut"),
     "text.mp3": (None, None, 0, 0, 0.0, "text"),
+    "wavex-alaw-8000-1.wav": ("WAVEX", "ALAW", 8000, 1, 0.25, None),
+    "wavex-ulaw-8000-1.wav": ("WAVEX", "ULAW", 8000, 1, 0.25, None),
+    "rf64-alaw-8000-1.wav": ("RF64", "ALAW", 8000, 1, 0.25, None),
+    "rf64-ulaw-8000-1.wav": ("RF64", "ULAW", 8000, 1, 0.25, None),
+    "caf-alaw-8000-1.caf": ("CAF", "ALAW", 8000, 1, 0.25, None),
+    "caf-ulaw-8000-1.caf": ("CAF", "ULAW", 8000, 1, 0.25, None),
+    "rifx-pcm16-8000-2.wav": ("WAV", "PCM_16", 8000, 2, 0.25, "big"),
+    "rifx-pcm24-8000-1.wav": ("WAV", "PCM_24", 8000, 1, 0.25, "big"),
+    "rifx-pcm32-8000-1.wav": ("WAV", "PCM_32", 8000, 1, 0.25, "big"),
+    "rifx-u8-8000-1.wav": ("WAV", "PCM_U8", 8000, 1, 0.25, "big"),
+    "rifx-float-8000-1.wav": ("WAV", "FLOAT", 8000, 1, 0.25, "big"),
+    "rifx-double-8000-1.wav": ("WAV", "DOUBLE", 8000, 1, 0.25, "big"),
+    "rifx-alaw-8000-1.wav": ("WAV", "ALAW", 8000, 1, 0.25, "big"),
+    "rifx-ulaw-8000-1.wav": ("WAV", "ULAW", 8000, 1, 0.25, "big"),
+    "rifx-imaadpcm-8000-1.wav": ("WAV", "IMA_ADPCM", 8000, 1, 0.25, "big"),
+    "rifx-msadpcm-8000-1.wav": ("WAV", "MS_ADPCM", 8000, 1, 0.25, "big"),
+    "aifc-42n1-8000-1.aiff": ("AIFF", "PCM_24", 8000, 1, 0.25, "little"),
+    "aifc-sowt24-8000-1.aiff": ("AIFF", "PCM_24", 8000, 1, 0.25, "sowt"),
+    "aifc-sowt32-8000-1.aiff": ("AIFF", "PCM_32", 8000, 1, 0.25, "sowt"),
+    "wav-mp3-22050-1.wav": ("MP3", "MPEG_LAYER_III", 22050, 1, 0.5, "in wav"),
+    "zeros-mp3-22050-1.mp3": ("MP3", "MPEG_LAYER_III", 22050, 1, 0.5, "zeros"),
+    "zeros-mp3-22050-1.wav": ("MP3", "MPEG_LAYER_III", 22050, 1, 0.5, "zeros"),
+    "wav-g721-8000-1.wav": ("WAV", "G721_32", 8000, 1, 0.25, None),
+    "wav-nms16-8000-1.wav": ("WAV", "NMS_ADPCM_16", 8000, 1, 0.25, None),
+    "wav-nms24-8000-1.wav": ("WAV", "NMS_ADPCM_24", 8000, 1, 0.25, None),
+    "wav-nms32-8000-1.wav": ("WAV", "NMS_ADPCM_32", 8000, 1, 0.25, None),
+    "aifc-gsm610-8000-1.aiff": ("AIFF", "GSM610", 8000, 1, 0.25, None),
+    "aifc-ima4-8000-1.aiff": ("AIFF", "IMA_ADPCM", 8000, 1, 0.25, None),
+    "caf-alac16-8000-1.caf": ("CAF", "ALAC_16", 8000, 1, 0.25, None),
+    "caf-s8-8000-1.caf": ("CAF", "PCM_S8", 8000, 1, 0.25, None),
+    "wav-pcm16-8000-27.wav": ("WAV", "PCM_16", 8000, 27, 0.02, "wav order"),
+    "wavex-pcm16-8000-19.wav": ("WAVEX", "PCM_16", 8000, 19, 0.02, "wav order"),
+    "caf-pcm16-8000-27.caf": ("CAF", "PCM_16", 8000, 27, 0.02, "wav order"),
 }
 
 
@@ -168,6 +210,23 @@ def id3_tags(raw, seed=3):
     return b"ID3\x03\x00\x00" + synchsafe + body + raw + v1
 
 
+def sowt(raw):
+    """The little-endian AIFF-C file with its compression's tag renamed 'sowt' (libsndfile writes '42n1' for 24 bits
+    and '23ni' for 32)."""
+    comm = raw.find(b"COMM", 12)
+    if comm < 0 or raw[comm + 26:comm + 30] not in (b"42n1", b"23ni"):
+        raise SystemExit("a little-endian AIFF-C file without its compression's tag: nothing recorded")
+    return raw[:comm + 26] + b"sowt" + raw[comm + 30:]
+
+
+def in_wav(mp3, rate, channels):
+    """The MP3's frames as the data of a WAV file of format 0x55 (MPEGLAYER3WAVEFORMAT: the WAVEFORMATEX fields, then
+    the MPEG-1 Layer III id, no padding flag, a frame's bytes, 1 frame a block, LAME's delay of 1393 frames)."""
+    fmt = struct.pack("<HHIIHHH", 0x55, channels, rate, 4000, 1, 0, 12) + struct.pack("<HIHHH", 1, 2, 418, 1, 1393)
+    body = b"WAVE" + b"fmt " + struct.pack("<I", len(fmt)) + fmt + b"data" + struct.pack("<I", len(mp3)) + mp3
+    return b"RIFF" + struct.pack("<I", len(body)) + body + b"\0" * (len(mp3) & 1)
+
+
 def make_file(sf, music, path, case):
     """Writes one case's file with soundfile (and the change the case asks for)."""
     fmt, subtype, rate, channels, seconds, what = case
@@ -179,12 +238,14 @@ def make_file(sf, music, path, case):
     # (soundfile sets a bitrate mode only with a compression level)
     kw = {"bitrate_mode": {"vbr": "VARIABLE", "cbr": "CONSTANT"}[what], "compression_level": 0.5} \
         if what in ("vbr", "cbr") else {}
-    sf.write(path, data, rate, format=fmt, subtype=subtype, **kw)
-    if what in ("cut", "id3", "opus head"):
+    endian = {"big": "BIG", "little": "LITTLE", "sowt": "LITTLE"}.get(what, "FILE")
+    sf.write(path, data, rate, format=fmt, subtype=subtype, endian=endian, **kw)
+    if what in ("cut", "id3", "opus head", "sowt", "in wav", "zeros"):
         with open(path, "rb") as fh:
             raw = fh.read()
         raw = {"cut": lambda r: r[:int(len(r) * 0.55)], "id3": id3_tags,
-               "opus head": lambda r: patch_opus_head(r, 3.0, 44100)}[what](raw)
+               "opus head": lambda r: patch_opus_head(r, 3.0, 44100), "sowt": sowt,
+               "in wav": lambda r: in_wav(r, rate, channels), "zeros": lambda r: bytes(100) + r}[what](raw)
         with open(path, "wb") as fh:
             fh.write(raw)
 
@@ -283,10 +344,10 @@ def record(app, raw_dir=None):
                            "channels": info.channels, "frames": info.frames}
         except Exception as e:  # (soundfile can't read it at all)
             rec["info"] = {"error": said(e, work)}
-        if channels > 2 and "error" not in rec["info"]:
+        if 2 < channels <= 8 and "error" not in rec["info"]:
             rec["each_channel"] = channel_measures(sf, path)
         rec["read_file"] = {}
-        for sr in CARD_RATES:
+        for sr in CARD_RATES + ((rate,) if rate and rate not in CARD_RATES else ()):
             try:
                 data = audio.read_file(path, sr)
             except Exception as e:  # (what the app's Listen shows as "Couldn't read <name>. …")

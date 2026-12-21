@@ -8,7 +8,9 @@
 //!   (without that reader the probe looks for the sound in the first 1 MB only).
 //! - A WAV file whose lengths symphonia refuses and libsndfile reads (one past its parent's or the file's end, a LIST
 //!   chunk of odd length, a file libsndfile never closed) is read again with them mended: `mended_wav`. So is an RF64
-//!   or BW64 file (a WAV file whose sizes past 4 GB are in its ds64 chunk), which symphonia has no reader for.
+//!   or BW64 file (a WAV file whose sizes past 4 GB are in its ds64 chunk), a RIFX file (a big-endian WAV file), a
+//!   WAVEX or RF64 file of µ-law or A-law and a WAV file holding an MP3, which symphonia has no reader for; and an
+//!   AIFF-C file of little-endian samples past 16 bits (`mended_aifc`).
 //! - Opus (.opus, or Opus in a .ogg): symphonia's Ogg reader hands over the packets and the Opus header; libopus, the
 //!   decoder libsndfile uses, decodes them at 48 kHz with the header's output gain. The header's pre-skip is dropped
 //!   from the start and the last page's padding from the end (symphonia marks it). opus-decoder, the pure-Rust
@@ -24,7 +26,7 @@
 //! made bigger with try_reserve and try_reserve_exact, whose failure can be told.
 
 use std::fs::File;
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Seek, SeekFrom};
 use std::path::Path;
 
 use opus_decoder::OpusDecoder;
@@ -34,6 +36,7 @@ use symphonia::core::codecs::audio::well_known::*;
 use symphonia::core::codecs::audio::{AudioCodecId, AudioCodecParameters, AudioDecoderOptions};
 use symphonia::core::errors::Error;
 use symphonia::core::formats::probe::Hint;
+use symphonia::core::formats::well_known::{FORMAT_ID_MP1, FORMAT_ID_MP2, FORMAT_ID_MP3};
 use symphonia::core::formats::{FormatOptions, FormatReader, TrackType};
 use symphonia::core::io::{MediaSource, MediaSourceStream};
 use symphonia::core::meta::MetadataOptions;
@@ -72,6 +75,11 @@ pub const MIN_RATE: u32 = 1000;
 /// of ADPCM in blocks of 64 KB, the most its header can state (FLAC's largest block is 65,535 frames, MP3's 1,152).
 pub const MAX_PACKET: u64 = 1 << 18;
 
+/// The most channels a file may have: libsndfile's limit (1.7.17 refused more: "Bad channel count"). symphonia's
+/// decoders make room for a packet of every channel at once, before reading any sound, and an AIFF header can state
+/// 65,535 channels: 604 MB for its 1,152 frames of 64-bit samples each.
+pub const MAX_CHANNELS: usize = 1024;
+
 /// The reading's words for a sound that doesn't fit in the memory left (Listen shows "Couldn't read …"; these go to
 /// the log).
 pub const NOT_ENOUGH_MEMORY: &str = "not enough memory";
@@ -93,47 +101,95 @@ pub fn decode(path: &Path) -> Result<Sound, String> {
 
 /// A file's bytes, already read, decoded (`extension`: the file name's, a hint for the kind).
 pub fn decode_bytes(bytes: Vec<u8>, extension: Option<&str>, opus: OpusWay) -> Result<Sound, String> {
+    if mended_first(&bytes) {
+        return decode_mended(bytes, extension, opus, None);
+    }
     let size = bytes.len() as u64;
-    let refused = match open(Box::new(Cursor::new(&bytes[..])), extension) {
+    let refused = match open(Box::new(Cursor::new(&bytes[..])), &bytes, extension) {
         Ok(reader) => return decode_reader(reader, size, opus),
         Err(refused) => refused,
     };
-    decode_mended(bytes, extension, opus).unwrap_or(Err(refused))
+    decode_mended(bytes, extension, opus, Some(refused))
 }
 
-/// symphonia's reader of the file's kind.
-fn open<'a>(source: Box<dyn MediaSource + 'a>, extension: Option<&str>) -> Result<Box<dyn FormatReader + 'a>, String> {
+/// symphonia's reader of the file's kind (`head`: the file's first bytes).
+fn open<'a>(
+    source: Box<dyn MediaSource + 'a>,
+    head: &[u8],
+    extension: Option<&str>,
+) -> Result<Box<dyn FormatReader + 'a>, String> {
     let source = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new();
     if let Some(ext) = extension {
         hint.with_extension(ext);
     }
-    symphonia::default::get_probe()
+    let reader = symphonia::default::get_probe()
         .probe(&hint, source, FormatOptions::default(), MetadataOptions::default())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    // (in a file whose start it doesn't know, symphonia's probe looks up to 1 MB in for any kind's mark, and an MPEG
+    // frame's 11-bit mark turns up in other kinds' samples: 10-second AU and RIFX files of 24-bit samples were read
+    // as MP3 noise, and W64 files taken for MPEG Layer I or II. libsndfile takes MPEG only from a file's start or from
+    // its name, .mp3; both measured in a scratch run)
+    let mpeg = matches!(reader.format_info().format, FORMAT_ID_MP1 | FORMAT_ID_MP2 | FORMAT_ID_MP3);
+    if mpeg && !starts_as_mpeg(head) && !extension.is_some_and(|e| e.eq_ignore_ascii_case("mp3")) {
+        return Err("an MPEG frame inside a file that isn't an MP3".to_owned());
+    }
+    Ok(reader)
 }
 
-/// A WAV file that symphonia refused, read again with its lengths mended (`mended_wav`); None when it isn't a WAV file
-/// or is refused again (the first refusal's words stand).
-fn decode_mended(bytes: Vec<u8>, extension: Option<&str>, opus: OpusWay) -> Option<Result<Sound, String>> {
-    let bytes = mended_wav(bytes)?;
+/// An MP3 file's start: an ID3v2 tag, or an MPEG frame's 11-bit mark.
+fn starts_as_mpeg(head: &[u8]) -> bool {
+    head.starts_with(b"ID3") || matches!(head, [0xFF, second, ..] if second & 0xE0 == 0xE0)
+}
+
+/// A WAV file of a kind symphonia has no reader for (RF64, BW64, RIFX): read mended at once, as its probe would look
+/// for another kind in it (`open`), and found an MP3 in a RIFX file's 24-bit samples.
+fn mended_first(head: &[u8]) -> bool {
+    is_wave(head) && head[..4] != *b"RIFF"
+}
+
+/// A file that symphonia refused (`refused`: its words) or has no reader for (None), read mended (`mended`): its sound,
+/// or the first refusal's words when there was one, else the mended reading's.
+fn decode_mended(
+    bytes: Vec<u8>,
+    extension: Option<&str>,
+    opus: OpusWay,
+    refused: Option<String>,
+) -> Result<Sound, String> {
+    let Some(bytes) = mended(bytes) else {
+        return Err(refused.unwrap_or_else(|| "nothing to mend".to_owned()));
+    };
     let size = bytes.len() as u64;
-    let reader = open(Box::new(Cursor::new(bytes)), extension).ok()?;
-    Some(decode_reader(reader, size, opus))
+    let head = bytes[..bytes.len().min(12)].to_vec();
+    match open(Box::new(Cursor::new(bytes)), &head, extension) {
+        Ok(reader) => decode_reader(reader, size, opus),
+        Err(again) => Err(refused.unwrap_or(again)),
+    }
 }
 
-/// The bytes of a file that starts as a WAV file (any other file the probe refused isn't read whole).
-fn wave_bytes(path: &Path) -> Option<Vec<u8>> {
-    let mut head = [0; 12];
-    File::open(path).ok()?.read_exact(&mut head).ok()?;
-    if is_wave(&head) { std::fs::read(path).ok() } else { None }
+/// A file's bytes mended where libsndfile reads what symphonia refuses (`mended_wav`, `mended_aifc`); None when there
+/// is nothing to mend.
+fn mended(bytes: Vec<u8>) -> Option<Vec<u8>> {
+    if is_wave(&bytes) {
+        mended_wav(bytes)
+    } else if is_aifc(&bytes) {
+        mended_aifc(bytes)
+    } else {
+        None
+    }
 }
 
-/// A WAV file's start: RIFF, or RF64 and BW64 (EBU's and the ITU's WAV for files past 4 GB).
+/// A WAV file's start: RIFF; RF64 and BW64 (EBU's and the ITU's WAV for files past 4 GB); RIFX (a WAV file whose
+/// numbers are big-endian).
 fn is_wave(bytes: &[u8]) -> bool {
     bytes.len() >= 12
-        && [*b"RIFF", *b"RF64", *b"BW64"].contains(&[bytes[0], bytes[1], bytes[2], bytes[3]])
+        && [*b"RIFF", *b"RF64", *b"BW64", *b"RIFX"].contains(&[bytes[0], bytes[1], bytes[2], bytes[3]])
         && bytes[8..12] == *b"WAVE"
+}
+
+/// An AIFF-C file's start (AIFF-C holds the compressed and little-endian kinds; a plain AIFF file is big-endian PCM).
+fn is_aifc(bytes: &[u8]) -> bool {
+    bytes.len() >= 12 && bytes[..4] == *b"FORM" && bytes[8..12] == *b"AIFC"
 }
 
 /// A WAV file's bytes, mended in place where libsndfile reads past what symphonia refuses; None when they aren't a
@@ -147,21 +203,34 @@ fn is_wave(bytes: &[u8]) -> bool {
 /// - an RF64 file (BW64 too, which 1.7.17's libsndfile refused: "Format not recognised"): its 32-bit lengths say
 ///   0xFFFFFFFF and its ds64 chunk holds them in 64 bits. It becomes a RIFF file, its ds64 chunk JUNK, and its data
 ///   length the one in ds64 when 32 bits hold it (else "unknown": read to the file's end), so a chunk after the sound
-///   isn't read as sound.
+///   isn't read as sound;
+/// - a RIFX file: its lengths and its fmt chunk's numbers turned little-endian (`riff_fmt`), its samples too where
+///   they are numbers of more than one byte, and its other chunks (big-endian inside) JUNK;
+/// - a WAVEX or RF64 file of µ-law or A-law: its fmt chunk made the plain one (`plain_law_fmt`);
+/// - a WAV file holding an MP3 (format 0x55): its data chunk alone, an MP3 file.
 fn mended_wav(mut bytes: Vec<u8>) -> Option<Vec<u8>> {
     if !is_wave(&bytes) {
         return None;
     }
-    let never_closed = bytes[4..8] == 8u32.to_le_bytes();
-    let rf64 = bytes[..4] != *b"RIFF";
+    let big = bytes[..4] == *b"RIFX";
+    let number = |b: &[u8]| {
+        let b = [b[0], b[1], b[2], b[3]];
+        if big { u32::from_be_bytes(b) } else { u32::from_le_bytes(b) }
+    };
+    let never_closed = number(&bytes[4..8]) == 8;
+    let rf64 = matches!(&bytes[..4], b"RF64" | b"BW64");
     bytes[..4].copy_from_slice(b"RIFF");
     bytes[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
     // (ds64's data length, when it fits the data chunk's 32 bits)
     let mut data_length = None;
+    // (the bytes of a RIFX file's sample, turned round; the format)
+    let (mut width, mut format) = (1, 0);
     let mut at = 12usize;
     while let Some(head) = at.checked_add(8).and_then(|end| bytes.get(at..end)) {
         let tag = [head[0], head[1], head[2], head[3]];
-        let len = u32::from_le_bytes([head[4], head[5], head[6], head[7]]);
+        let len = number(&head[4..8]);
+        bytes[at + 4..at + 8].copy_from_slice(&len.to_le_bytes());
+        let body = at + 8..(at + 8).saturating_add(len as usize).min(bytes.len());
         match &tag {
             // (ds64: the RIFF length, then the data length, each 8 bytes, then the frames and a table)
             b"ds64" if rf64 => {
@@ -171,18 +240,34 @@ fn mended_wav(mut bytes: Vec<u8>) -> Option<Vec<u8>> {
                     .filter(|&n| n != u32::MAX);
                 bytes[at..at + 4].copy_from_slice(b"JUNK");
             }
+            b"fmt " => {
+                if big {
+                    width = riff_fmt(&mut bytes[body.clone()]);
+                }
+                format = bytes[body].get(..2).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]));
+                plain_law_fmt(&mut bytes, at);
+            }
+            b"data" if format == WAVE_MP3 => {
+                bytes.truncate(body.end);
+                bytes.drain(..body.start);
+                return Some(bytes);
+            }
             b"data" => {
-                let mended = match data_length {
-                    Some(n) if len == u32::MAX => Some(n),
-                    _ if never_closed && len == 0 => Some(u32::MAX),
-                    _ => None,
+                // (the data length symphonia reads)
+                let n = match data_length {
+                    Some(n) if len == u32::MAX => n,
+                    _ if never_closed && len == 0 => u32::MAX,
+                    _ => len,
                 };
-                if let Some(n) = mended {
-                    bytes[at + 4..at + 8].copy_from_slice(&n.to_le_bytes());
+                bytes[at + 4..at + 8].copy_from_slice(&n.to_le_bytes());
+                if big {
+                    let end = body.start.saturating_add(n as usize).min(bytes.len());
+                    bytes[body.start..end].chunks_exact_mut(width).for_each(<[u8]>::reverse);
                 }
                 break;
             }
             b"LIST" => bytes[at..at + 4].copy_from_slice(b"JUNK"),
+            _ if big => bytes[at..at + 4].copy_from_slice(b"JUNK"),
             _ => {}
         }
         // (a chunk of odd length is followed by a pad byte)
@@ -191,11 +276,106 @@ fn mended_wav(mut bytes: Vec<u8>) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// WAVE_FORMAT_MPEGLAYER3: a WAV file whose data chunk is an MP3 stream.
+const WAVE_MP3: u16 = 0x55;
+
+/// A RIFX fmt chunk's numbers turned little-endian: the format and the channels (2 bytes each), the rate and the
+/// bytes a second (4), the block size and the bits (2), then the extension's size and its fields, 2-byte numbers in
+/// the kinds a RIFX file holds (IMA and MS ADPCM). Gives the bytes a sample takes in the data, turned round there: 2
+/// to 8 for PCM and float, 1 for the kinds whose data is bytes (8-bit PCM, A-law, µ-law, ADPCM: libsndfile writes
+/// them as in a RIFF file) and for a chunk too short to hold them (symphonia then refuses it).
+fn riff_fmt(fmt: &mut [u8]) -> usize {
+    if fmt.len() < 16 {
+        return 1;
+    }
+    for (at, n) in [(0, 2), (2, 2), (4, 4), (8, 4), (12, 2), (14, 2)] {
+        fmt[at..at + n].reverse();
+    }
+    fmt[16..].as_chunks_mut::<2>().0.iter_mut().for_each(|pair| pair.reverse());
+    let bits = u16::from_le_bytes([fmt[14], fmt[15]]);
+    match u16::from_le_bytes([fmt[0], fmt[1]]) {
+        // (PCM, IEEE float)
+        1 | 3 => usize::from(bits.div_ceil(8)).max(1),
+        _ => 1,
+    }
+}
+
+/// The last 14 bytes of the sub-format of a WAVEX fmt chunk whose first 2 bytes are a plain format's number
+/// (Microsoft's KSDATAFORMAT_SUBTYPE_… GUIDs).
+const SUBTYPE_TAIL: [u8; 14] = [0, 0, 0, 0, 0x10, 0, 0x80, 0, 0, 0xAA, 0, 0x38, 0x9B, 0x71];
+
+/// The fmt chunk at `at`, when it is a WAVEX one (40 bytes, format 0xFFFE) of µ-law or A-law (sub-format 7 or 6),
+/// made the plain 18-byte one of that format, its other 22 bytes a JUNK chunk: symphonia 0.6.1 takes µ-law's
+/// sub-format for an unknown one (it looks for 4 where Microsoft's is 7), and states A-law's samples as 8 bits, which
+/// its own decoder refuses (`decode_reader` mends that too).
+fn plain_law_fmt(bytes: &mut [u8], at: usize) {
+    if bytes.get(at + 4..at + 8) != Some(&40u32.to_le_bytes()[..]) {
+        return;
+    }
+    let Some(fmt) = bytes.get_mut(at + 8..at + 48) else { return };
+    let sub = u16::from_le_bytes([fmt[24], fmt[25]]);
+    if fmt[..2] != [0xFE, 0xFF] || !matches!(sub, 6 | 7) || fmt[26..40] != SUBTYPE_TAIL {
+        return;
+    }
+    fmt[..2].copy_from_slice(&sub.to_le_bytes());
+    // (the extension's size, then the JUNK chunk's tag and length)
+    fmt[16..18].copy_from_slice(&0u16.to_le_bytes());
+    fmt[18..22].copy_from_slice(b"JUNK");
+    fmt[22..26].copy_from_slice(&14u32.to_le_bytes());
+    bytes[at + 4..at + 8].copy_from_slice(&18u32.to_le_bytes());
+}
+
+/// An AIFF-C file's bytes, mended in place when its samples are little-endian past 16 bits ('sowt' of 24 or 32
+/// bits, libsndfile's '42n1' of 24), which symphonia reads only at 16 bits ('sowt') and 32 ('23ni'): its samples are
+/// turned round and its compression made 'NONE', the big-endian file symphonia reads. None when there is nothing to
+/// mend.
+fn mended_aifc(mut bytes: Vec<u8>) -> Option<Vec<u8>> {
+    let mut width = None;
+    let mut at = 12usize;
+    while let Some(head) = at.checked_add(8).and_then(|end| bytes.get(at..end)) {
+        let tag = [head[0], head[1], head[2], head[3]];
+        let len = u32::from_be_bytes([head[4], head[5], head[6], head[7]]) as usize;
+        let body = at.saturating_add(8);
+        match &tag {
+            // (the channels, 2 bytes; the frames, 4; the bits, 2; the rate, 10; then the compression's tag)
+            b"COMM" => {
+                let bits = bytes.get(body + 6..body + 8).map_or(0, |b| u16::from_be_bytes([b[0], b[1]]));
+                let kind = bytes.get_mut(body + 18..body + 22)?;
+                if bits > 0 && (kind == b"42n1" || (kind == b"sowt" && bits != 16)) {
+                    kind.copy_from_slice(b"NONE");
+                    width = Some(usize::from(bits.div_ceil(8)));
+                }
+            }
+            // (the samples' offset, 4 bytes, and the block size, 4, then the samples)
+            b"SSND" => {
+                let offset = bytes.get(body..body + 4).map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+                let start = body.saturating_add(8).saturating_add(offset as usize).min(bytes.len());
+                let end = body.saturating_add(len).min(bytes.len()).max(start);
+                bytes[start..end].chunks_exact_mut(width?).for_each(<[u8]>::reverse);
+                return Some(bytes);
+            }
+            _ => {}
+        }
+        // (a chunk of odd length is followed by a pad byte)
+        at = at.saturating_add(8 + len + (len & 1));
+    }
+    None
+}
+
 fn decode_reader(mut reader: Box<dyn FormatReader + '_>, size: u64, opus: OpusWay) -> Result<Sound, String> {
     let track = reader.default_track(TrackType::Audio).ok_or("no sound in the file")?;
     let id = track.id;
     let length = track.num_frames;
-    let params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or("no sound in the file")?.clone();
+    let mut params = track.codec_params.as_ref().and_then(|p| p.audio()).ok_or("no sound in the file")?.clone();
+    if let Some(n) = params.channels.as_ref().map(|c| c.count()).filter(|&n| n > MAX_CHANNELS) {
+        return Err(format!("a file of {n} channels"));
+    }
+    // (A-law and µ-law samples have their own widths, 8 bits in the file and 16 decoded; symphonia's WAVEX and CAF
+    // readers state 8 bits, which its own decoder refuses)
+    if params.codec == CODEC_ID_PCM_ALAW || params.codec == CODEC_ID_PCM_MULAW {
+        params.bits_per_sample = None;
+        params.bits_per_coded_sample = None;
+    }
     if params.codec == CODEC_ID_OPUS {
         let head = params.extra_data.as_deref().ok_or("an Opus stream without its header")?;
         return decode_opus(reader.as_mut(), id, head, room(length, size, &params), opus);
@@ -338,11 +518,20 @@ pub const OPUS_WAY: OpusWay = OpusWay { rate: OpusRate::Native, engine: OpusEngi
 /// The file's sound at its own rate, with Opus decoded the way `opus` says.
 pub fn decode_with(path: &Path, opus: OpusWay) -> Result<Sound, String> {
     let extension = path.extension().and_then(|e| e.to_str());
-    let file = File::open(path).map_err(|e| e.to_string())?;
+    let mut file = File::open(path).map_err(|e| e.to_string())?;
     let size = file.metadata().map_err(|e| e.to_string())?.len();
-    match open(Box::new(file), extension) {
+    let mut head = Vec::with_capacity(12);
+    (&mut file).take(12).read_to_end(&mut head).map_err(|e| e.to_string())?;
+    file.seek(SeekFrom::Start(0)).map_err(|e| e.to_string())?;
+    let whole = || std::fs::read(path).map_err(|e| e.to_string());
+    if mended_first(&head) {
+        return decode_mended(whole()?, extension, opus, None);
+    }
+    match open(Box::new(file), &head, extension) {
         Ok(reader) => decode_reader(reader, size, opus),
-        Err(refused) => wave_bytes(path).and_then(|b| decode_mended(b, extension, opus)).unwrap_or(Err(refused)),
+        // (only a file that starts as a kind a mended reading reads is read whole)
+        Err(refused) if is_wave(&head) || is_aifc(&head) => decode_mended(whole()?, extension, opus, Some(refused)),
+        Err(refused) => Err(refused),
     }
 }
 

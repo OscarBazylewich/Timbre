@@ -1,6 +1,6 @@
 //! Reading with little memory left, under this binary's own cap (tests\common\capped.rs): a sound too big for the
 //! memory left is a reading failure, as 1.7.17's MemoryError was ("Couldn't read <name>. …" on Listen's file row),
-//! never the end of the program; and a damaged length makes no room past what the file can hold.
+//! never the end of the program; and a damaged length or channel count makes no room past what the file can hold.
 
 mod common;
 
@@ -11,19 +11,19 @@ use s3_audio::files::{self, NOT_ENOUGH_MEMORY, OPUS_WAY};
 #[global_allocator]
 static MEMORY: Capped = Capped;
 
-/// A PCM WAV file (8-bit samples are unsigned, 16-bit signed): a saw of `frames` frames.
-fn wav(rate: u32, bits: u16, frames: usize) -> Vec<u8> {
-    let width = usize::from(bits / 8);
-    let data = frames * width;
+/// A PCM WAV file (8-bit samples are unsigned, 16-bit signed): a saw of `frames` frames in each channel.
+fn wav(rate: u32, bits: u16, channels: u16, frames: usize) -> Vec<u8> {
+    let frame = channels * bits / 8;
+    let data = frames * usize::from(frame);
     let mut b = [b"RIFF".as_slice(), &(36 + data as u32).to_le_bytes(), b"WAVEfmt ", &16u32.to_le_bytes()].concat();
-    // (PCM, 1 channel, the rate, bytes a second, bytes a frame, bits)
-    b.extend([1u16, 1].iter().flat_map(|v| v.to_le_bytes()));
-    b.extend(rate.to_le_bytes().into_iter().chain((rate * u32::from(bits / 8)).to_le_bytes()));
-    b.extend([bits / 8, bits].iter().flat_map(|v| v.to_le_bytes()));
+    // (PCM, the channels, the rate, bytes a second, bytes a frame, bits)
+    b.extend([1u16, channels].iter().flat_map(|v| v.to_le_bytes()));
+    b.extend(rate.to_le_bytes().into_iter().chain((rate * u32::from(frame)).to_le_bytes()));
+    b.extend([frame, bits].iter().flat_map(|v| v.to_le_bytes()));
     b.extend(b"data".iter().copied().chain((data as u32).to_le_bytes()));
-    b.extend((0..frames).flat_map(|i| {
-        let v = (i % 200) as u8;
-        if width == 1 { vec![v] } else { (i16::from(v) * 100 - 10_000).to_le_bytes().to_vec() }
+    b.extend((0..frames * usize::from(channels)).flat_map(|i| {
+        let v = (i / usize::from(channels) % 200) as u8;
+        if bits == 8 { vec![v] } else { (i16::from(v) * 100 - 10_000).to_le_bytes().to_vec() }
     }));
     b
 }
@@ -39,12 +39,18 @@ fn needs_more_than(what: &str, little: usize, enough: usize, read: impl Fn() -> 
 fn a_sound_too_big_for_the_memory_left_is_a_reading_failure_not_the_end() {
     let _one = capped::one_at_a_time();
     // 2,000,000 frames of 8 bits (2 MB in the file, 16 MB decoded): growing the decoded sound fails
-    let bytes = wav(8000, 8, 2_000_000);
+    let bytes = wav(8000, 8, 1, 2_000_000);
     needs_more_than("decoding", 8 << 20, 24 << 20, || {
         files::decode_bytes(bytes.clone(), Some("wav"), OPUS_WAY).map(|s| s.frames.len())
     });
+    // the same in stereo, music's usual case, which takes another way through the decoding: 1,000,000 frames (2 MB in
+    // the file, 8 MB decoded)
+    let bytes = wav(8000, 8, 2, 1_000_000);
+    needs_more_than("decoding stereo", 4 << 20, 16 << 20, || {
+        files::decode_bytes(bytes.clone(), Some("wav"), OPUS_WAY).map(|s| s.frames.len())
+    });
     // 200,000 frames at 8,000 Hz (1.6 MB decoded) are 1,200,000 at 48 kHz (9.6 MB): the result's room fails
-    let bytes = wav(8000, 16, 200_000);
+    let bytes = wav(8000, 16, 1, 200_000);
     needs_more_than("resampling", 6 << 20, 24 << 20, || {
         files::decode_bytes(bytes.clone(), Some("wav"), OPUS_WAY)
             .and_then(|s| files::to_rate(&s, 48000))
@@ -60,6 +66,22 @@ fn a_sound_too_big_for_the_memory_left_is_a_reading_failure_not_the_end() {
     needs_more_than("the copy at the card's rate", 512 << 10, 4 << 20, || {
         files::to_rate(&sound, 48000).map(|f| f.len())
     });
+}
+
+#[test]
+fn a_damaged_channel_count_makes_no_room_for_its_channels() {
+    // (an AIFF header stating 65,535 channels, the most its 16 bits hold: symphonia's decoder makes room for 1,152
+    // frames of every channel before reading any sound, 75 MB in all for this file's 8-bit samples (604 MB for 64-bit
+    // ones), in an allocation for each channel. More than 1,024 channels is refused before the decoder is made)
+    let _one = capped::one_at_a_time();
+    let mut bytes = std::fs::read(file("aiff-s8-8000-1.aiff")).unwrap();
+    let comm = bytes.windows(4).position(|w| w == b"COMM").expect("the COMM chunk");
+    bytes[comm + 8..comm + 10].copy_from_slice(&65535u16.to_be_bytes());
+    let start = capped::held();
+    capped::peak_held();
+    let got = files::decode_bytes(bytes, Some("aiff"), OPUS_WAY);
+    let more = capped::peak_held() - start;
+    assert!(got.is_err() && more < 1 << 20, "{:?}, {more} bytes more held at once", got.map(|s| s.frames.len()));
 }
 
 #[test]

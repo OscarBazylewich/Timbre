@@ -18,11 +18,19 @@ static HELD: AtomicUsize = AtomicUsize::new(0);
 static CAP: AtomicUsize = AtomicUsize::new(256 << 20);
 /// The largest single allocation asked for (refused ones too), since `largest_asked` was last called.
 static LARGEST: AtomicUsize = AtomicUsize::new(0);
+/// The most held at once since `peak_held` was last called.
+static PEAK: AtomicUsize = AtomicUsize::new(0);
 
 /// Counts `size` more bytes as held, or false when the cap would be passed (nothing counted then).
 fn take(size: usize) -> bool {
     LARGEST.fetch_max(size, Relaxed);
-    HELD.try_update(Relaxed, Relaxed, |held| held.checked_add(size).filter(|&now| now <= CAP.load(Relaxed))).is_ok()
+    match HELD.try_update(Relaxed, Relaxed, |held| held.checked_add(size).filter(|&now| now <= CAP.load(Relaxed))) {
+        Ok(before) => {
+            PEAK.fetch_max(before + size, Relaxed);
+            true
+        }
+        Err(_) => false,
+    }
 }
 
 unsafe impl GlobalAlloc for Capped {
@@ -91,4 +99,14 @@ pub fn budget<T>(bytes: usize, f: impl FnOnce() -> T) -> T {
 /// The largest single allocation asked for since the last call (refused ones too), in bytes.
 pub fn largest_asked() -> usize {
     LARGEST.swap(0, Relaxed)
+}
+
+/// The bytes the binary holds now.
+pub fn held() -> usize {
+    HELD.load(Relaxed)
+}
+
+/// The most the binary held at once since the last call, in bytes.
+pub fn peak_held() -> usize {
+    PEAK.swap(HELD.load(Relaxed), Relaxed)
 }
