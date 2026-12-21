@@ -1,0 +1,62 @@
+[package]
+name = "autoeq-studio"
+version = "0.1.0"
+edition = "2024"
+description = "AutoEQ Studio, the program: its start, its windows, the commands the page calls (thin wrappers over studio) and the events it sends"
+publish = false
+default-run = "autoeq-studio"
+
+[[bin]]
+name = "autoeq-studio"
+path = "src/main.rs"
+
+# The e2e tests' launcher (web\tests\e2e): starts a test build on a Windows desktop of its own, in a job object, with
+# every folder inside the test's session. A test tool, never shipped: cargo build --example e2e_launch.
+[[example]]
+name = "e2e_launch"
+test = true
+
+[build-dependencies]
+tauri-build = { workspace = true }
+
+[dependencies]
+base = { workspace = true }
+# (the workspace's list names studio once the main session adds it: then { workspace = true })
+studio = { path = "../studio" }
+tauri = { workspace = true }
+tauri-plugin-dialog = { workspace = true }
+mimalloc = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+# Windows' own calls of the windows (owners, input, the title bar, the window menu) and the web view's keys: the
+# versions Tauri 2.13.1 itself builds with (S2's note: allowed for rust\app), so the handles are the same types.
+webview2-com = "=0.39.1"
+windows = { version = "=0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Security",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Environment",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_ProcessStatus",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[dev-dependencies]
+testkit = { workspace = true }
+
+[features]
+# The page built into the exe (web\dist), as every release and the e2e tests' test build have it; without it the
+# windows load Vite's dev server (tauri dev).
+custom-protocol = ["tauri/custom-protocol"]
+
+[lints]
+workspace = true

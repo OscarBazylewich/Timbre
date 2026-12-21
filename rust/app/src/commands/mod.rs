@@ -1,0 +1,224 @@
+//! The commands the page calls (plan section 2), one file per part, each a thin wrapper over studio's function of
+//! the same name: every command of the contract is in the one list of `handler`, which rust\studio's tests hold to
+//! studio's tables and to the plan's names (a new command needs all three). Each runs off the window's thread
+//! (async) and inside `guarded`: a panic becomes an internal error, never a promise that never ends (plan 2.1).
+//! A part's unit fills in its own file; until then each command answers "not built yet".
+//!
+//! The test build's own commands (test.rs) come last in the list; each refuses unless the program is the test build
+//! on a desktop of its own.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+
+use studio::contract::{CmdError, Stub};
+
+mod apo;
+mod backup;
+mod compare;
+mod devices;
+mod eq;
+mod files;
+mod find;
+mod help;
+mod history;
+mod listen;
+mod profiles;
+mod result;
+mod run;
+mod settings;
+mod test;
+mod tracer;
+mod wait;
+mod windows;
+
+/// A command's body run so that a panic in it becomes an internal error (its words, the details in the log: the panic
+/// hook writes them) rather than a call that never answers.
+pub fn guarded<T>(name: &str, body: impl FnOnce() -> Result<T, CmdError>) -> Result<T, CmdError> {
+    match catch_unwind(AssertUnwindSafe(body)) {
+        Ok(answer) => answer,
+        Err(panic) => {
+            let why = panic
+                .downcast_ref::<&str>()
+                .map(|s| (*s).to_owned())
+                .or_else(|| panic.downcast_ref::<String>().cloned())
+                .unwrap_or_else(|| "a fault of the code".to_owned());
+            Err(CmdError::Internal { words: format!("{name}: {why}") })
+        }
+    }
+}
+
+/// A fault's words as an internal error.
+pub fn internal(words: impl Into<String>) -> CmdError {
+    CmdError::Internal { words: words.into() }
+}
+
+/// A command whose part isn't built yet.
+pub fn stub(name: &str, args: Stub) -> Result<Stub, CmdError> {
+    let _ = args;
+    guarded(name, || Err(CmdError::not_built(name)))
+}
+
+/// Every command, for Tauri's invoke handler.
+pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    tauri::generate_handler![
+        eq::eq_open,
+        eq::eq_state,
+        eq::eq_save_settings,
+        eq::eq_curves,
+        eq::eq_preview,
+        eq::eq_numbers,
+        eq::eq_edit,
+        eq::eq_example_filters,
+        files::files_add,
+        files::files_remove,
+        files::files_move,
+        files::files_use,
+        files::target_save,
+        files::files_old_places,
+        files::files_move_old,
+        run::eq_analysis,
+        run::eq_auto,
+        run::run_start,
+        run::run_state,
+        run::run_cancel,
+        run::eq_read_filters,
+        run::eq_read_profile,
+        run::form_typed,
+        run::form_left,
+        run::form_step,
+        result::eq_copy,
+        result::eq_export,
+        result::eq_open_folder,
+        result::eq_use_menu,
+        result::eq_use_on_device,
+        result::eq_update_profile,
+        result::eq_restore_profile,
+        result::eq_live_undo,
+        history::hist_list,
+        history::hist_add,
+        history::hist_remove,
+        history::hist_restore,
+        find::find_rows,
+        find::lib_scan,
+        find::lib_status,
+        find::db_refresh,
+        find::db_status,
+        find::db_directory,
+        find::db_added,
+        find::db_entry,
+        find::sources_view,
+        compare::cmp_query,
+        compare::cmp_search,
+        compare::cmp_average,
+        listen::listen_list,
+        listen::listen_save,
+        listen::audio_play,
+        listen::audio_set,
+        listen::audio_stop,
+        listen::audio_open_file,
+        listen::audio_device_eq,
+        devices::sw_devices,
+        devices::sw_set_active,
+        devices::sw_rename_device,
+        devices::sw_remove_device,
+        devices::sw_restore_device,
+        devices::sw_add_to_device,
+        devices::sw_remove_from_device,
+        devices::sw_check,
+        profiles::sw_profiles,
+        profiles::sw_import_profiles,
+        profiles::sw_rename_profile,
+        profiles::sw_delete_profile,
+        settings::app_set_notify,
+        settings::app_set_autostart,
+        settings::app_set_hotkey,
+        settings::sw_set_matched,
+        settings::files_folder_check,
+        settings::files_folder_count,
+        settings::files_folder_change,
+        settings::files_open_folder,
+        settings::features_set,
+        apo::apo_setup_info,
+        apo::apo_add,
+        apo::apo_remove,
+        apo::apo_open,
+        backup::backup_save,
+        backup::backup_read,
+        backup::backup_restore,
+        windows::app_state,
+        windows::app_set_ui,
+        windows::app_set_offline,
+        windows::app_idle_ms,
+        windows::open_url,
+        windows::notices_take,
+        windows::session_save,
+        windows::session_load,
+        windows::sw_compare_toggle,
+        windows::win_open,
+        windows::win_ready,
+        windows::win_args,
+        windows::win_close,
+        windows::win_caption,
+        windows::win_max_rect,
+        windows::win_tell,
+        help::help_open,
+        help::help_hover,
+        tracer::trace_load,
+        tracer::trace_picture,
+        tracer::trace_state,
+        tracer::trace_set,
+        tracer::trace_line,
+        tracer::trace_tool,
+        tracer::trace_auto,
+        tracer::trace_curve,
+        tracer::trace_edit,
+        tracer::trace_detect,
+        tracer::trace_read_labels,
+        tracer::trace_auto_read,
+        tracer::trace_add,
+        tracer::trace_save_txt,
+        tracer::trace_remove_image,
+        tracer::trace_sample,
+        tracer::trace_keep,
+        tracer::trace_put_back,
+        wait::wait_start,
+        wait::wait_paste,
+        wait::wait_cancel,
+        test::wins,
+        test::log,
+        test::places,
+        test::post_key,
+        test::post_text,
+        test::post_close,
+        test::post_message,
+        test::menus,
+        test::post_key_to_menu,
+        test::set_state,
+        test::activate,
+        test::win_resize,
+        test::place,
+        test::stand_in,
+        test::stand_in_pointer,
+        test::hit_test,
+        test::show_main,
+        test::quit,
+    ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_in_a_command_becomes_an_internal_error() {
+        let mut c = testkit::checks();
+        let answer: Result<(), CmdError> = guarded("eq_open", || panic!("the curves went missing"));
+        let stubbed = stub("eq_curves", serde_json::json!({"settings": {}}));
+        c.check(
+            "commands: a panic in a command answers an internal error with its words, not a promise that never ends; \
+             a command not built yet says so",
+            answer == Err(CmdError::Internal { words: "eq_open: the curves went missing".into() })
+                && stubbed == Err(CmdError::Internal { words: "eq_curves: not built yet".into() }),
+            &(answer, stubbed),
+        );
+    }
+}

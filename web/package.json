@@ -9,6 +9,7 @@
     "test": "vitest run --project page",
     "test:layout": "vitest run --project layout",
     "pictures": "node tests/pictures.mjs",
+    "e2e": "node tests/e2e/build.mts && node --test tests/e2e/",
     "tauri": "tauri"
   },
   "dependencies": {

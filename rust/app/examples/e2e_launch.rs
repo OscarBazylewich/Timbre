@@ -1,0 +1,795 @@
+//! e2e_launch: starts one test build of the app for an e2e test (web\tests\e2e\harness.mts starts it, one per test
+//! file), never on the owner's screen (spikes\S1-e2e\DECISION.md's "Rules for G5's harness", S6's launcher):
+//!
+//!     e2e_launch --app <autoeq-studio.exe> --session <folder> [--env NAME=value]... [--arg <app option>]...
+//!
+//! - The test build is a copy of the exe in <session>\program\ with test-build.txt beside it: its own names (the
+//!   test build's channel, mutex and app id, "AutoEQ Studio (test)"), never the owner's app.
+//! - Every folder the app uses is inside the session (TS-B19): its data, your files, Documents, Downloads, APPDATA,
+//!   LOCALAPPDATA, TEMP, Equalizer APO's config folder (a stand-in, empty) and EQ Switcher's settings; the app's own
+//!   write guard is on for the session (AUTOEQSTUDIO_TEST_ROOTS); it registers no hotkey and shows no message box.
+//!   The launcher refuses to start it when one of those isn't inside the session. The environment is this process's
+//!   less every WEBVIEW2_* and AUTOEQSTUDIO_* variable, then the session's, then WebView2's debugging port.
+//! - It makes a Windows desktop of its own (never switched to; no desktop, no start) and checks that Windows refuses
+//!   input sent from it; it starts the test build there, suspended, in a job object that ends it and every web view
+//!   process with the run (no crash box anywhere), then lets it go.
+//! - Once the browser has written its port for this start (<data>\WebView2\EBWebView\DevToolsActivePort), one JSON
+//!   line goes to stdout: {"event": "port", "ws": "ws://127.0.0.1:<port>/devtools/browser/<id>", …}.
+//! - Then it watches the run (the owner's foreground window, the run's windows on the owner's desktop and its own)
+//!   until a line "stop" comes on stdin or stdin ends (the test's process gone). After "stop" it waits for the test
+//!   build to end by itself (the test asked it to quit), then closes the job and prints {"event": "ended", …}.
+//!   A start that ends before the port (exit code, the start failed) prints {"event": "ended", …} at once.
+
+use std::ffi::{OsStr, OsString, c_void};
+use std::io::{BufRead, Write};
+use std::os::windows::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant, SystemTime};
+
+use base::files;
+use serde_json::{Value, json};
+use windows::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, HWND, LPARAM, RECT, WAIT_OBJECT_0};
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode};
+use windows::Win32::System::JobObjects::{
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList,
+    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+};
+use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS_EX2};
+use windows::Win32::System::StationsAndDesktops::{
+    CloseDesktop, CreateDesktopW, DESKTOP_CONTROL_FLAGS, EnumDesktopWindows, GetProcessWindowStation,
+    GetUserObjectInformationW, HDESK, SetThreadDesktop, UOI_NAME,
+};
+use windows::Win32::System::Threading::{
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess,
+    PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, WaitForSingleObject,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsWindowVisible,
+};
+use windows::core::{BOOL, HSTRING, PCWSTR, PWSTR};
+
+// (GENERIC_ALL: the test build makes its windows and gets its input there as on any desktop)
+const DESKTOP_ALL: u32 = 0x1000_0000;
+/// How often the watch looks (ms): often enough to see a window that flashes, cheap enough to cost nothing.
+const WATCH_MS: u64 = 50;
+/// The settings of the test build a test may give (--env): its shorter waits and its fault at the start.
+const TEST_SETTINGS: &[&str] =
+    &["AUTOEQSTUDIO_READY_LIMIT_MS", "AUTOEQSTUDIO_WEBVIEW_LIFE_MS", "AUTOEQSTUDIO_FAIL_AT_START"];
+/// The app's options a test may give (--arg).
+const APP_OPTIONS: &[&str] = &["--tray", "--restarted", "--quit", "--uninstall"];
+
+#[derive(Debug, PartialEq)]
+struct Args {
+    app: PathBuf,
+    session: PathBuf,
+    env: Vec<(String, String)>,
+    app_args: Vec<String>,
+}
+
+fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
+    let (mut app, mut session) = (None, None);
+    let (mut env, mut app_args) = (Vec::new(), Vec::new());
+    while let Some(k) = it.next() {
+        let mut v = || it.next().ok_or_else(|| format!("{k} needs a value"));
+        match k.as_str() {
+            "--app" => app = Some(PathBuf::from(v()?)),
+            "--session" => session = Some(PathBuf::from(v()?)),
+            "--env" => {
+                let pair = v()?;
+                match pair.split_once('=') {
+                    Some((name, value)) if TEST_SETTINGS.contains(&name) => {
+                        env.push((name.to_owned(), value.to_owned()))
+                    }
+                    _ => {
+                        return Err(format!(
+                            "--env takes one of {} as NAME=value, not {pair}",
+                            TEST_SETTINGS.join(", ")
+                        ));
+                    }
+                }
+            }
+            "--arg" => {
+                let a = v()?;
+                if !APP_OPTIONS.contains(&a.as_str()) {
+                    return Err(format!("--arg takes one of {}, not {a}", APP_OPTIONS.join(", ")));
+                }
+                app_args.push(a);
+            }
+            _ => return Err(format!("unknown option {k}")),
+        }
+    }
+    Ok(Args { app: app.ok_or("--app is needed")?, session: session.ok_or("--session is needed")?, env, app_args })
+}
+
+/// AUTOEQSTUDIO_TIME_FACTOR (testkit's rule): a finite number of at least 1 makes every wait that many times longer.
+fn time_factor() -> f64 {
+    std::env::var("AUTOEQSTUDIO_TIME_FACTOR")
+        .ok()
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|f| f.is_finite() && *f >= 1.0)
+        .unwrap_or(1.0)
+}
+
+/// The session's folders: what the test build is given as each of its places.
+struct Folders {
+    program: PathBuf,
+    studio: PathBuf,
+    data: PathBuf,
+    home: PathBuf,
+    tmp: PathBuf,
+    apo: PathBuf,
+}
+
+impl Folders {
+    fn of(session: &Path) -> Folders {
+        let studio = session.join("studio");
+        Folders {
+            program: session.join("program"),
+            data: studio.join("data"),
+            studio,
+            home: session.join("home"),
+            tmp: session.join("tmp"),
+            apo: session.join("apo"),
+        }
+    }
+
+    /// The test build's variables for its places (as testkit's session and tests\helpers\session.py set them), its
+    /// guard, and no hotkeys and no message box.
+    fn variables(&self, session: &Path) -> Vec<(String, String)> {
+        let t = |p: PathBuf| p.display().to_string();
+        let roaming = self.home.join("AppData").join("Roaming");
+        let local = self.home.join("AppData").join("Local");
+        vec![
+            ("USERPROFILE".into(), t(self.home.clone())),
+            ("APPDATA".into(), t(roaming)),
+            ("LOCALAPPDATA".into(), t(local)),
+            ("TEMP".into(), t(self.tmp.clone())),
+            ("TMP".into(), t(self.tmp.clone())),
+            ("AUTOEQSTUDIO_ROOT".into(), t(self.studio.clone())),
+            ("AUTOEQSTUDIO_DATA".into(), t(self.data.clone())),
+            ("AUTOEQSTUDIO_DOCUMENTS".into(), t(self.home.join("Documents"))),
+            ("AUTOEQSTUDIO_DOWNLOADS".into(), t(self.home.join("Downloads"))),
+            ("AUTOEQSTUDIO_APO_CONFIG".into(), t(self.apo.join("config"))),
+            ("AUTOEQSTUDIO_APO_INSTALL".into(), t(self.apo.clone())),
+            ("AUTOEQSTUDIO_OLD_SETTINGS".into(), t(session.join("old").join("settings.json"))),
+            ("AUTOEQSTUDIO_TEST_ROOTS".into(), t(session.to_path_buf())),
+            ("AUTOEQSTUDIO_NO_HOTKEYS".into(), "1".into()),
+            ("AUTOEQSTUDIO_NO_MESSAGE_BOX".into(), "1".into()),
+        ]
+    }
+
+    /// Where the test build's browser writes its port: its web view folder (the app's names::webview_folder: a test
+    /// build has no local folder, so its data folder's WebView2).
+    fn port_file(&self) -> PathBuf {
+        self.data.join("WebView2").join("EBWebView").join("DevToolsActivePort")
+    }
+}
+
+/// The variables that must each name a folder inside the session (TS-B19: data, your files, APO's config folder, EQ
+/// Switcher's settings, Documents, Downloads, APPDATA, LOCALAPPDATA, TEMP).
+const MUST_BE_INSIDE: &[&str] = &[
+    "AUTOEQSTUDIO_DATA",
+    "AUTOEQSTUDIO_ROOT",
+    "AUTOEQSTUDIO_APO_CONFIG",
+    "AUTOEQSTUDIO_OLD_SETTINGS",
+    "AUTOEQSTUDIO_DOCUMENTS",
+    "AUTOEQSTUDIO_DOWNLOADS",
+    "APPDATA",
+    "LOCALAPPDATA",
+    "TEMP",
+    "TMP",
+    "USERPROFILE",
+    "AUTOEQSTUDIO_TEST_ROOTS",
+];
+
+/// Why the test build may not start with these variables (None: it may): one of MUST_BE_INSIDE missing or outside the
+/// session (copy_env_problem's successor).
+fn env_problem(vars: &[(String, String)], session: &Path) -> Option<String> {
+    let inside = |v: &str| {
+        let p = base::guard::long_form(Path::new(v));
+        let s = base::guard::long_form(session);
+        p == s || p.starts_with(&format!("{}\\", s.trim_end_matches('\\')))
+    };
+    for name in MUST_BE_INSIDE {
+        match vars.iter().rev().find(|(k, _)| k.eq_ignore_ascii_case(name)) {
+            None => return Some(format!("{name} isn't given")),
+            Some((_, v)) if !inside(v) => return Some(format!("{name} is outside the session: {v}")),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// What Chromium writes in DevToolsActivePort: the port on the first line, the browser's own path on the second.
+fn parse_port_file(text: &str) -> Option<(u16, String)> {
+    let mut lines = text.lines().map(str::trim);
+    let port = lines.next()?.parse::<u16>().ok().filter(|p| *p > 0)?;
+    let path = lines.next()?.to_owned();
+    path.starts_with("/devtools/browser/").then_some((port, path))
+}
+
+/// The test build's environment block: this process's variables less any WEBVIEW2_* or AUTOEQSTUDIO_* one and the
+/// OneDrive folders (they would change its browser, its places or its run), plus `set`; sorted by name without regard
+/// to case, as CreateProcess asks. Windows' own strings throughout.
+fn env_block(base: impl Iterator<Item = (OsString, OsString)>, set: &[(String, String)]) -> Vec<u16> {
+    let upper = |k: &OsStr| k.to_string_lossy().to_uppercase();
+    let taken = |k: &OsStr| {
+        let up = upper(k);
+        up.starts_with("WEBVIEW2_")
+            || up.starts_with("AUTOEQSTUDIO_")
+            || up.starts_with("ONEDRIVE")
+            || matches!(up.as_str(), "HOMEDRIVE" | "HOMEPATH" | "TMPDIR")
+            || set.iter().any(|(s, _)| s.to_uppercase() == up)
+    };
+    let mut vars: Vec<(OsString, OsString)> = base.filter(|(k, _)| !taken(k)).collect();
+    vars.extend(set.iter().map(|(k, v)| (OsString::from(k), OsString::from(v))));
+    vars.sort_by_key(|(k, _)| upper(k));
+    let mut block: Vec<u16> = Vec::new();
+    for (k, v) in vars {
+        block.extend(k.encode_wide());
+        block.push(u16::from(b'='));
+        block.extend(v.encode_wide());
+        block.push(0);
+    }
+    block.push(0);
+    block
+}
+
+fn object_name(handle: HANDLE) -> String {
+    let mut buf = [0u16; 256];
+    let mut needed = 0u32;
+    let read = unsafe {
+        GetUserObjectInformationW(
+            handle,
+            UOI_NAME,
+            Some(buf.as_mut_ptr().cast()),
+            (buf.len() * 2) as u32,
+            Some(&mut needed),
+        )
+    };
+    match read {
+        Ok(()) => String::from_utf16_lossy(&buf[..buf.iter().position(|&c| c == 0).unwrap_or(0)]),
+        Err(_) => String::new(),
+    }
+}
+
+/// The WebView2 Runtime's version, as the test build's loader would pick it (empty: none installed).
+fn webview2_version() -> String {
+    let mut v = PWSTR::null();
+    let got = unsafe {
+        webview2_com::Microsoft::Web::WebView2::Win32::GetAvailableCoreWebView2BrowserVersionString(
+            PCWSTR::null(),
+            &mut v,
+        )
+    };
+    if got.is_err() || v.is_null() {
+        return String::new();
+    }
+    let text = unsafe { v.to_string() }.unwrap_or_default();
+    unsafe { CoTaskMemFree(Some(v.0 as *const c_void)) };
+    text
+}
+
+/// Whether Windows refuses input sent from the test desktop: (inputs sent, Windows' error code). Tauri's set_focus,
+/// when Windows won't make its window the foreground one, sends an Alt press and release (tao 0.38.0 window.rs,
+/// force_window_active); from the test desktop that must reach nobody. Tried with the most harmless input there is,
+/// a mouse move of 0 pixels, from a thread of this program put on the test desktop: (0, 5) is "refused, access denied".
+fn input_from(desk: HDESK) -> Result<(u32, u32), String> {
+    let raw = desk.0 as isize;
+    std::thread::spawn(move || {
+        unsafe { SetThreadDesktop(HDESK(raw as *mut c_void)) }
+            .map_err(|e| format!("SetThreadDesktop: {}", e.message()))?;
+        let nothing = INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: MOUSEEVENTF_MOVE, time: 0, dwExtraInfo: 0 },
+            },
+        };
+        let sent = unsafe { SendInput(&[nothing], size_of::<INPUT>() as i32) };
+        Ok((sent, unsafe { GetLastError() }.0))
+    })
+    .join()
+    .map_err(|_| "the input check's thread failed".to_owned())?
+}
+
+fn job_pids(job: HANDLE) -> Vec<u32> {
+    // (room for 256 processes: a run has about 7)
+    #[repr(C)]
+    struct List {
+        assigned: u32,
+        listed: u32,
+        ids: [usize; 256],
+    }
+    let mut list = List { assigned: 0, listed: 0, ids: [0; 256] };
+    let read = unsafe {
+        QueryInformationJobObject(
+            Some(job),
+            JobObjectBasicProcessIdList,
+            (&mut list as *mut List).cast(),
+            size_of::<List>() as u32,
+            None,
+        )
+    };
+    if read.is_err() {
+        return Vec::new();
+    }
+    list.ids[..(list.listed as usize).min(256)].iter().map(|&p| p as u32).collect()
+}
+
+fn class_name(hwnd: HWND) -> String {
+    let mut buf = [0u16; 128];
+    let n = unsafe { GetClassNameW(hwnd, &mut buf) } as usize;
+    String::from_utf16_lossy(&buf[..n])
+}
+
+struct Found<'a> {
+    pids: &'a [u32],
+    all: usize,
+    /// Each shown window: its class and size in pixels.
+    shown: Vec<String>,
+}
+
+unsafe extern "system" fn each_window(hwnd: HWND, l: LPARAM) -> BOOL {
+    let found = unsafe { &mut *(l.0 as *mut Found<'_>) };
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut pid)) };
+    if found.pids.contains(&pid) {
+        found.all += 1;
+        if unsafe { IsWindowVisible(hwnd) }.as_bool() {
+            let mut r = RECT::default();
+            let _ = unsafe { GetWindowRect(hwnd, &mut r) };
+            found.shown.push(format!("{} {}x{}", class_name(hwnd), r.right - r.left, r.bottom - r.top));
+        }
+    }
+    BOOL(1)
+}
+
+/// The top-level windows of the run's processes on a desktop (None: this thread's own, the owner's): how many, and
+/// the shown ones.
+fn windows_of(desk: Option<HDESK>, pids: &[u32]) -> (usize, Vec<String>) {
+    let mut found = Found { pids, all: 0, shown: Vec::new() };
+    let l = LPARAM(&mut found as *mut Found<'_> as isize);
+    let _ = unsafe {
+        match desk {
+            Some(d) => EnumDesktopWindows(Some(d), Some(each_window), l),
+            None => EnumWindows(Some(each_window), l),
+        }
+    };
+    (found.all, found.shown)
+}
+
+/// What the watch saw over the whole run.
+#[derive(Default)]
+struct Seen {
+    polls: u64,
+    processes: usize,
+    focus_taken: u64,
+    owner_desktop_windows: usize,
+    test_desktop_shown: usize,
+    /// Every shown window seen on the test desktop (class and size), each once.
+    test_desktop_shown_kinds: Vec<String>,
+}
+
+/// Looks every WATCH_MS ms until `stop`: never on the owner's screen (no window of the run on the owner's desktop),
+/// never the focus (the owner's foreground window never one of the run's).
+fn watch(job: isize, desk: isize, stop: Arc<AtomicBool>, seen: Arc<Mutex<Seen>>) {
+    let job = HANDLE(job as *mut c_void);
+    let desk = HDESK(desk as *mut c_void);
+    while !stop.load(Ordering::Relaxed) {
+        let pids = job_pids(job);
+        let fg = unsafe { GetForegroundWindow() };
+        let mut fg_pid = 0u32;
+        if !fg.is_invalid() {
+            unsafe { GetWindowThreadProcessId(fg, Some(&mut fg_pid)) };
+        }
+        let (owner_all, _) = windows_of(None, &pids);
+        let (_, test_shown) = windows_of(Some(desk), &pids);
+        {
+            let mut s = seen.lock().unwrap_or_else(|e| e.into_inner());
+            s.polls += 1;
+            s.processes = s.processes.max(pids.len());
+            s.focus_taken += u64::from(fg_pid != 0 && pids.contains(&fg_pid));
+            s.owner_desktop_windows = s.owner_desktop_windows.max(owner_all);
+            s.test_desktop_shown = s.test_desktop_shown.max(test_shown.len());
+            for kind in test_shown {
+                if !s.test_desktop_shown_kinds.contains(&kind) {
+                    s.test_desktop_shown_kinds.push(kind);
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(WATCH_MS));
+    }
+}
+
+fn say(line: &Value) {
+    // (the test may be gone: nothing to tell then)
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{line}");
+    let _ = out.flush();
+}
+
+fn fail(why: String) -> ! {
+    say(&json!({"event": "failed", "why": why}));
+    std::process::exit(1);
+}
+
+fn ms_since(t: Instant) -> u64 {
+    t.elapsed().as_millis() as u64
+}
+
+/// Waits until `done` says so, looking every 10 ms, for up to `limit`; Some(ms waited) or None when it ran out.
+fn wait_for(limit: Duration, mut done: impl FnMut() -> bool) -> Option<u64> {
+    let t = Instant::now();
+    loop {
+        if done() {
+            return Some(ms_since(t));
+        }
+        if t.elapsed() >= limit {
+            return None;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The run's processes and the test build's memory, measured from outside as Task Manager does: its private bytes
+/// (commit), its working set and its private working set (Task Manager's "Memory" column), in bytes.
+fn measure(job: HANDLE, process: HANDLE) -> Value {
+    let mut m =
+        PROCESS_MEMORY_COUNTERS_EX2 { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32, ..Default::default() };
+    let read = unsafe { GetProcessMemoryInfo(process, (&mut m as *mut PROCESS_MEMORY_COUNTERS_EX2).cast(), m.cb) };
+    json!({
+        "event": "measure",
+        "processes": job_pids(job).len(),
+        "private": read.is_ok().then_some(m.PrivateUsage),
+        "working_set": read.is_ok().then_some(m.WorkingSetSize),
+        "private_working_set": read.is_ok().then_some(m.PrivateWorkingSetSize),
+        "alive": unsafe { WaitForSingleObject(process, 0) } != WAIT_OBJECT_0,
+    })
+}
+
+/// The test build in the session: a copy of the exe in program\ with test-build.txt beside it, and the session's
+/// folders made.
+fn prepare(args: &Args, f: &Folders) -> Result<PathBuf, String> {
+    let name = args.app.file_name().ok_or("the app has no file name")?;
+    let exe = f.program.join(name);
+    for folder in [
+        &f.program,
+        &f.data,
+        &f.tmp,
+        &f.home.join("Documents"),
+        &f.home.join("Downloads"),
+        &f.home.join("AppData").join("Roaming"),
+        &f.home.join("AppData").join("Local"),
+        &f.apo.join("config"),
+    ] {
+        files::make_folder(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    }
+    files::copy_atomic(&args.app, &exe, 3).map_err(|e| format!("the test build's copy: {e}"))?;
+    files::write_atomic(&f.program.join("test-build.txt"), b"The e2e tests' test build\r\n")
+        .map_err(|e| format!("test-build.txt: {e}"))?;
+    Ok(exe)
+}
+
+fn main() {
+    base::guard::start();
+    let args = parse_args(std::env::args().skip(1)).unwrap_or_else(|e| fail(e));
+    let tf = time_factor();
+    if !args.app.is_file() {
+        fail(format!("no app at {} (cargo build -p autoeq-studio --features custom-protocol)", args.app.display()));
+    }
+    let session = base::guard::long_path(&args.session);
+    let f = Folders::of(&session);
+    let mut set = f.variables(&session);
+    if let Some(why) = env_problem(&set, &session) {
+        fail(format!("not started: {why}"));
+    }
+    let exe = prepare(&args, &f).unwrap_or_else(|e| fail(e));
+
+    // A desktop of its own, in this process's window station (WinSta0 on a person's session).
+    let station = unsafe { GetProcessWindowStation() }.map(|s| object_name(HANDLE(s.0))).unwrap_or_default();
+    let nanos = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+    let name = format!("aeq-e2e-{}-{nanos}", std::process::id());
+    let desk = unsafe {
+        CreateDesktopW(&HSTRING::from(name.as_str()), PCWSTR::null(), None, DESKTOP_CONTROL_FLAGS(0), DESKTOP_ALL, None)
+    }
+    .unwrap_or_else(|e| fail(format!("no desktop of its own for the test build ({}): not started", e.message())));
+    let mut desktop: Vec<u16> = format!("{station}\\{name}").encode_utf16().chain([0]).collect();
+    // Nothing the test build sends from its desktop may reach the owner's: else it doesn't start.
+    let (sent, error) = input_from(desk).unwrap_or_else(|e| fail(e));
+    if sent != 0 {
+        let _ = unsafe { CloseDesktop(desk) };
+        fail("input sent from the test desktop isn't refused by Windows: the test build is not started".to_owned());
+    }
+
+    set.push((
+        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS".into(),
+        // (no graphics card: with it, the driver kept the test build's shaders in %LOCALAPPDATA%: S2)
+        "--remote-debugging-port=0 --disable-gpu".into(),
+    ));
+    set.extend(args.env.iter().cloned());
+    let block = env_block(std::env::vars_os(), &set);
+    let mut line = format!("\"{}\"", exe.display());
+    for a in &args.app_args {
+        line.push(' ');
+        line.push_str(a);
+    }
+    let mut command: Vec<u16> = line.encode_utf16().chain([0]).collect();
+    let si = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        lpDesktop: PWSTR(desktop.as_mut_ptr()),
+        ..Default::default()
+    };
+    let mut pi = PROCESS_INFORMATION::default();
+    // (no crash box anywhere: the run's processes inherit this error mode; the job sets it for any that resets it)
+    unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX) };
+    let since = SystemTime::now();
+    let started = Instant::now();
+    unsafe {
+        CreateProcessW(
+            &HSTRING::from(exe.as_os_str()),
+            Some(PWSTR(command.as_mut_ptr())),
+            None,
+            None,
+            false,
+            CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
+            Some(block.as_ptr().cast()),
+            &HSTRING::from(f.program.as_os_str()),
+            &si,
+            &mut pi,
+        )
+    }
+    .unwrap_or_else(|e| fail(format!("the test build didn't start: {}", e.message())));
+    let job = unsafe { CreateJobObjectW(None, PCWSTR::null()) }.unwrap_or_else(|e| fail(e.message()));
+    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+    limits.BasicLimitInformation.LimitFlags =
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+    let joined = unsafe {
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
+            size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        )
+        .and_then(|_| AssignProcessToJobObject(job, pi.hProcess))
+    };
+    if let Err(e) = joined {
+        // (closing the job ends the suspended test build: it never ran outside a job)
+        let _ = unsafe { CloseHandle(job) };
+        fail(format!("the job object: {}", e.message()));
+    }
+    unsafe { ResumeThread(pi.hThread) };
+
+    let seen = Arc::new(Mutex::new(Seen::default()));
+    let stop = Arc::new(AtomicBool::new(false));
+    let watcher = {
+        let (seen, stop) = (seen.clone(), stop.clone());
+        let (job, desk) = (job.0 as isize, desk.0 as isize);
+        std::thread::spawn(move || watch(job, desk, stop, seen))
+    };
+    let exited = || unsafe { WaitForSingleObject(pi.hProcess, 0) } == WAIT_OBJECT_0;
+    let exit_code = || {
+        let mut code = 0u32;
+        unsafe { GetExitCodeProcess(pi.hProcess, &mut code) }.ok().map(|()| code)
+    };
+
+    // The port of this start (a file from an earlier start in the same folder is older than `since`), or the test
+    // build's end (a start with no window, or one that failed).
+    let file = f.port_file();
+    let mut port = None;
+    // (with --tray the app makes no window, so no web view and no port: it is told started at once; with --quit or
+    // --uninstall it makes none either, and ends by itself)
+    let tray = args.app_args.iter().any(|a| a == "--tray");
+    let waits_for_port = !tray && !args.app_args.iter().any(|a| a == "--quit" || a == "--uninstall");
+    let found = wait_for(Duration::from_secs_f64(60.0 * tf), || {
+        if tray {
+            return true;
+        }
+        if waits_for_port && std::fs::metadata(&file).and_then(|m| m.modified()).is_ok_and(|m| m >= since) {
+            port = std::fs::read_to_string(&file).ok().as_deref().and_then(parse_port_file);
+        }
+        port.is_some() || exited()
+    });
+    let first = match &port {
+        Some((p, path)) => json!({
+            "event": "port",
+            "pid": pi.dwProcessId,
+            "desktop": name,
+            "webview2": webview2_version(),
+            "input_refused_error": error,
+            "port": p,
+            "ws": format!("ws://127.0.0.1:{p}{path}"),
+            "ms_to_port": ms_since(started),
+        }),
+        None if tray => json!({"event": "started", "pid": pi.dwProcessId, "desktop": name, "ms": ms_since(started)}),
+        None if found.is_some() => json!({"event": "exited", "exit_code": exit_code(), "ms": ms_since(started)}),
+        None => {
+            stop.store(true, Ordering::Relaxed);
+            let _ = watcher.join();
+            let _ = unsafe { CloseHandle(job) };
+            fail(format!("no debugging port within {:.0} s ({})", 60.0 * tf, file.display()));
+        }
+    };
+    say(&first);
+
+    // Until "stop" (the test asked the test build to quit: it gets time to end by itself) or "end" (it is ended with
+    // the job at once), or the end of stdin (the test's process gone, or it closed its end). "measure" asks for the
+    // run's processes and the test build's memory (the tray's budget, TS-A163).
+    let mut how = "input closed";
+    for line in std::io::stdin().lock().lines() {
+        match line.as_deref().map(str::trim) {
+            Ok("stop") => {
+                how = "stop";
+                break;
+            }
+            Ok("end") => {
+                how = "end";
+                break;
+            }
+            Ok("measure") => say(&measure(job, pi.hProcess)),
+            Ok(_) => {}
+            Err(_) => break,
+        }
+    }
+    let asked = Instant::now();
+    let mut ended_by_itself = exited();
+    if how == "stop" && !ended_by_itself {
+        let grace = (5_000.0 * tf) as u32;
+        ended_by_itself = unsafe { WaitForSingleObject(pi.hProcess, grace) } == WAIT_OBJECT_0;
+    }
+    let ms_to_exit = ended_by_itself.then(|| ms_since(asked));
+    // (the web view's processes end by themselves once the test build has; the job ends any that don't)
+    let ms_all_gone =
+        if ended_by_itself { wait_for(Duration::from_secs_f64(3.0 * tf), || job_pids(job).is_empty()) } else { None };
+    stop.store(true, Ordering::Relaxed);
+    let _ = watcher.join();
+    let code = if ended_by_itself { exit_code() } else { None };
+    let _ = unsafe { CloseHandle(job) };
+    let gone = wait_for(Duration::from_secs_f64(5.0 * tf), exited).is_some();
+    let _ = unsafe { CloseHandle(pi.hThread) };
+    let _ = unsafe { CloseHandle(pi.hProcess) };
+    let _ = unsafe { CloseDesktop(desk) };
+    let s = seen.lock().unwrap_or_else(|e| e.into_inner());
+    say(&json!({
+        "event": "ended",
+        "how": how,
+        "ended_by_itself": ended_by_itself,
+        "exit_code": code,
+        "ms_to_exit": ms_to_exit,
+        "ms_all_gone": ms_all_gone,
+        "test_build_gone": gone,
+        "processes": s.processes,
+        "polls": s.polls,
+        "focus_taken": s.focus_taken,
+        "owner_desktop_windows": s.owner_desktop_windows,
+        "test_desktop_shown": s.test_desktop_shown,
+        "test_desktop_shown_kinds": s.test_desktop_shown_kinds,
+        "ms_alive": ms_since(started),
+    }));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Result<Args, String> {
+        parse_args(list.iter().map(|s| s.to_string()))
+    }
+
+    #[test]
+    fn options_are_read_and_checked() {
+        let mut c = testkit::checks();
+        let good = args(&[
+            "--app",
+            "C:/x/a.exe",
+            "--session",
+            "C:/s",
+            "--env",
+            "AUTOEQSTUDIO_WEBVIEW_LIFE_MS=1500",
+            "--arg",
+            "--tray",
+        ]);
+        let refused = [
+            args(&["--session", "C:/s"]),
+            args(&["--app", "a", "--session", "s", "--env", "AUTOEQSTUDIO_DATA=C:/elsewhere"]),
+            args(&["--app", "a", "--session", "s", "--env", "PATH=C:/x"]),
+            args(&["--app", "a", "--session", "s", "--arg", "-stylesheet"]),
+            args(&["--app"]),
+            args(&["--quick"]),
+        ];
+        c.check(
+            "e2e launcher: its options are read, and a folder, an unknown setting or option is refused",
+            good.as_ref().is_ok_and(|a| {
+                a.env == [("AUTOEQSTUDIO_WEBVIEW_LIFE_MS".to_owned(), "1500".to_owned())] && a.app_args == ["--tray"]
+            }) && refused.iter().all(Result::is_err),
+            &(good, refused),
+        );
+    }
+
+    #[test]
+    fn the_port_file_is_read_only_when_whole() {
+        let mut c = testkit::checks();
+        let ws = "/devtools/browser/2c6f0b6e-0d0b-4b6a-9d43-0a4c1f2b9d11";
+        let whole = [parse_port_file(&format!("53211\n{ws}\n")), parse_port_file(&format!("53211\r\n{ws}"))];
+        let half = [
+            parse_port_file("53211\n"),
+            parse_port_file("53211"),
+            parse_port_file(""),
+            parse_port_file(&format!("0\n{ws}")),
+            parse_port_file(&format!("port\n{ws}")),
+            parse_port_file("53211\n/json/version"),
+        ];
+        c.check(
+            "e2e launcher: the browser's port is taken only from a whole DevToolsActivePort file",
+            whole.iter().all(|w| *w == Some((53211, ws.to_owned()))) && half.iter().all(Option::is_none),
+            &(whole, half),
+        );
+    }
+
+    #[test]
+    fn every_folder_of_the_test_build_is_inside_its_session() {
+        let mut c = testkit::checks();
+        let session = testkit::session().folder("e2e session");
+        let vars = Folders::of(&session).variables(&session);
+        let good = env_problem(&vars, &session);
+        // (each folder variable in turn pointed outside, then left out: each refused)
+        let outside = testkit::session().folder("elsewhere");
+        let mut refusals = Vec::new();
+        for name in MUST_BE_INSIDE {
+            let mut moved = vars.clone();
+            moved.push(((*name).to_owned(), outside.display().to_string()));
+            let mut left_out = vars.clone();
+            left_out.retain(|(k, _)| k != name);
+            refusals.push((name, env_problem(&moved, &session).is_some(), env_problem(&left_out, &session).is_some()));
+        }
+        c.check(
+            "e2e launcher: a test build starts only with its data, your files, APO's config, EQ Switcher's settings, \
+             Documents, Downloads, APPDATA, LOCALAPPDATA and TEMP all inside the session, and its guard on there",
+            good.is_none() && refusals.iter().all(|(_, moved, left)| *moved && *left),
+            &(good, refusals),
+        );
+        let named: Vec<&str> = vars.iter().map(|(k, _)| k.as_str()).collect();
+        c.check(
+            "e2e launcher: the test build registers no hotkey and shows no message box",
+            named.contains(&"AUTOEQSTUDIO_NO_HOTKEYS") && named.contains(&"AUTOEQSTUDIO_NO_MESSAGE_BOX"),
+            &named,
+        );
+    }
+
+    #[test]
+    fn the_environment_drops_webview2_and_the_app_s_own_variables() {
+        let mut c = testkit::checks();
+        let base = [
+            ("Path", "C:/bin"),
+            ("webview2_user_data_folder", "C:/elsewhere"),
+            ("AUTOEQSTUDIO_DATA", "C:/real"),
+            ("OneDrive", "C:/Users/x/OneDrive"),
+            ("HOMEPATH", "\\Users\\x"),
+            ("temp", "C:/t"),
+        ]
+        .map(|(k, v)| (OsString::from(k), OsString::from(v)));
+        let set = [("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "--remote-debugging-port=0"), ("TEMP", "C:/s/tmp")]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()));
+        let block = env_block(base.into_iter(), &set);
+        let text = String::from_utf16(&block[..block.len() - 2]).unwrap_or_default();
+        let vars: Vec<&str> = text.split('\0').collect();
+        c.check(
+            "e2e launcher: the test build's environment has none of the owner's WebView2, AutoEQ Studio or OneDrive \
+             variables, the session's in their place, sorted as Windows asks",
+            block.ends_with(&[0, 0])
+                && vars
+                    == [
+                        "Path=C:/bin",
+                        "TEMP=C:/s/tmp",
+                        "WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=0",
+                    ],
+            &vars,
+        );
+    }
+}
