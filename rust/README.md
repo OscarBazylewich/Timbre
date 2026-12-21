@@ -44,6 +44,9 @@ is pinned in `rust-toolchain.toml`.
 - `tracer\`: Trace a graph image, part 1: a picture read as 1.7.17 reads it (Qt's limits, white under transparent
   parts, the 16 MP scale), the grid, frame and calibration, the axis labels through a text reader, the default
   values and their marks, and the arrow keys' steps.
+- `backup\`: Make a backup and Load a backup as 1.7.17 does (the .zip and its manifest, size limits against zip
+  bombs, every file and its place on this PC checked before the first write), the moves of your files' folder,
+  and the first start's bring-over.
 - `tools\`: the recorders, which run the Python app's own functions on a temporary copy of it and save what they
   give as the fixtures the Rust parts are checked against. `fixtures_common.py` is their shared kit: it always
   takes the Python app as tagged `python-final` from git (`--self-test` checks the kit in about 5 s). The recorders:
@@ -52,10 +55,10 @@ is pinned in `rust-toolchain.toml`.
   them; `--starts` records only its fit starts), `record_store_fixtures.py`, `record_switcher_fixtures.py`,
   `record_databases_fixtures.py`, `record_exports_fixtures.py`, `record_rigs_fixtures.py`,
   `record_audio_fixtures.py`, `record_run_fixtures.py`, `record_downloads_fixtures.py` (TEMP's path must stay under
-  about 50 characters), `record_tracer_pictures.py` and `record_tracer_fixtures.py` (it needs Windows' text
-  reader). `make_char_tables.py` and `make_loudness_tables.py` write two generated tables of
-  `curves\src`; `make_printable_table.py` writes `base\src\printable.rs` (which characters Python prints as they
-  are) from the project's Python.
+  about 50 characters), `record_tracer_pictures.py`, `record_tracer_fixtures.py` (it needs Windows' text
+  reader) and `record_backup_fixtures.py`. `make_char_tables.py` and `make_loudness_tables.py` write two
+  generated tables of `curves\src`; `make_printable_table.py` writes `base\src\printable.rs` (which characters
+  Python prints as they are) from the project's Python.
 
 Commands (from this folder; Rust from https://rustup.rs):
 

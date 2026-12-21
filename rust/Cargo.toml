@@ -59,6 +59,7 @@ rigs = { path = "rigs" }
 audio = { path = "audio" }
 fit = { path = "fit" }
 tracer = { path = "tracer" }
+backup = { path = "backup" }
 
 # Every crate the plan names is listed before the crates that use it exist: not a fault to warn of. (Each crate's
 # Cargo.toml says [lints] workspace = true, or cargo warns that it doesn't take these.)
