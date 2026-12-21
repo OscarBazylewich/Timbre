@@ -143,9 +143,33 @@ thread the 24 MP pictures took 0.17 and 0.20 s.
 | A cut BMP | Opens; the missing rows are leftover memory (two recordings differed) | Refused with the box above | Keep the refusal |
 | A cut GIF | Opens: the rows decoded, black below | Refused | Keep the refusal (image gives no part of a cut GIF) |
 | A cut JPEG | Opens: the picture above the cut, gray below | The same, except the one or two block rows at the cut (rows 31 to 48 of 61 here) | Accept |
-| A TIFF of 2 or 4 bits a sample (palette or gray), or of gray with alpha (8 or 16 bits) | Opens; gray with alpha as opaque gray (the alpha ignored; 16 bits cut to their high byte) | Refused: image's TIFF reader has neither | Accept (old scanner and fax files; gray with alpha is rare); or let the tracer use the tiff crate (already in the build through image) for them: ask 2 |
+| A TIFF of 2 or 4 bits a sample (palette or gray), or of gray with alpha (8 or 16 bits) | Opens; gray with alpha as opaque gray (the alpha ignored, a fault of 1.7.17; 16 bits cut to their high byte) | Refused: image's TIFF reader has neither | Accept (old scanner and fax files; gray with alpha is rare); or let the tracer use the tiff crate (already in the build through image) for them: ask 2 |
+| A TIFF of YCbCr without compression (subsampling 1 × 1 or 2 × 2) (R20) | Opens with the right colours (libtiff's conversion, BT.601 at full range: 0 of 840 bytes off that formula in the 1 × 1 case) | Refused: image's TIFF reader takes YCbCr only inside JPEG compression | Accept (YCbCr TIFFs come JPEG-compressed as a rule, not measured here); or the tiff crate: ask 2 |
+| A TIFF of 16-bit floats (R20) | Opens (Format_RGBX16FPx4) | Refused: image's TIFF reader has no 16-bit floats | Accept (high-dynamic-range and lab pictures; no graph comes as these); or the tiff crate: ask 2 |
 | ICO, CUR, PBM, PGM, PPM, TGA | Open | Refused with the same box | Accept: image alone takes 12 of the 18 such files recorded otherwise than Qt (next list); the file dialog lists none of them, the box names the six kinds, and no graph comes as these: ask 1 |
 | SVG, XPM, XBM, WBMP, ICNS | Open (Qt's readers) | Refused with the same box | Accept: image has no reader; no graph comes as these; the file dialog lists none, and the box names the six kinds |
+
+R20 (`rust\tracer\src\picture.rs`, 2026-12-21) took these rules over, fixed the spike's two open faults and measured more
+forms (the recorder is now `rust\tools\record_tracer_pictures.py`, the pictures and records
+`rust\tracer\tests\fixtures\`, the checks `rust\tracer\tests\pictures.rs`). With them: 234 recorded cases (207
+pictures, 27 of them also scaled); 206 give exactly 1.7.17's RGB picture with its same-picture mark, or are refused by
+both; the 28 that differ are 1 fault of 1.7.17, 3 broken files, 6 TIFFs image can't read (the rows above) and 18
+files of the other kinds.
+
+- **A scaled picture with a side over 32,767 px** (a 65,500 x 300 JPEG is 19.6 MP): Qt's 16.16 fixed point can't
+  hold the positions there. Qt checks each piece of 2,048 pixels (canUseFastMatrixPath) and fetches the pieces that
+  don't fit in floating point: the position m11 × cx + dx, the step m11 added for each sample, less half a pixel; the
+  neighbours its floor and the next, the weights the fraction × 256 cut; the four pixels blended down, then across.
+  The spike's fixed point wrapped there (or stopped, where overflows are checked). Now byte for byte on 6 recorded
+  cases (RGB32 and ARGB32, down to 0.9 and past half, wide and tall); a fixed-point fetch there puts 40 to 644 bytes
+  off in 3 of them.
+- **A 1-bit PNG with a transparent colour**: Qt holds it as Format_Mono, which has no alpha, but its reader gives the
+  colour table's two entries the transparent colour's alpha (gray: the transparent gray's entry; palette: each
+  entry's alpha, 100 of 255 too), so its transparent parts meet white. The spike took Format_Mono for opaque and
+  showed them in their colour. Now byte for byte (gray and palette).
+- **TIFFs of 32-bit floats** (RGB, and RGBA with straight alpha): read as 1.7.17 reads them, byte for byte, now with
+  Qt's formats (RGBX32FPx4, RGBA32FPx4) and its size limit for them (16 bytes a pixel).
+- Rule 10 is kept: each source row is converted as the scale needs it, so the decoded picture is held once.
 
 How image's readers take ICO, CUR, PBM, PGM, PPM and TGA otherwise than Qt (`compare`'s "image alone" lines):
 
@@ -244,4 +268,5 @@ Not measured, for want of a writer here: arithmetic-coded and lossless JPEGs.
    kinds kept, R20 adds those features and Qt's rules for each from that list. (This spike keeps the three features
    only so that `compare` can show what image alone makes of them.)
 2. Not now: the tiff crate (0.11.3, already in the build through image) as a direct dependency of tracer, only if
-   the owner wants TIFFs of 2 or 4 bits a sample, or of gray with alpha, read.
+   the owner wants TIFFs of 2 or 4 bits a sample, of gray with alpha, of YCbCr without compression or of 16-bit
+   floats read (the last two added by R20).
