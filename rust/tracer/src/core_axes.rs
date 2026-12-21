@@ -247,6 +247,18 @@ impl Tracer {
         self.label_token += 1;
     }
 
+    /// Remove image, once the user said yes (the window's remove_image): the picture and its curves go, with the axis
+    /// values, the name and how each default was set; the user's own values stay theirs, and Dashed or dotted line goes
+    /// back off unless it is the user's.
+    pub fn remove_picture(&mut self) {
+        self.unload();
+        (self.v.d1, self.v.d2, self.v.f1, self.v.f2, self.v.name) = Default::default();
+        (self.ta.notes, self.ta.auto, self.ta.dashed_found) = Default::default();
+        if self.ta.enabled && !self.is_your_value(crate::values::Setting::Dashed) {
+            self.v.dashed = false;
+        }
+    }
+
     pub fn has_image(&self) -> bool {
         self.px.is_some()
     }

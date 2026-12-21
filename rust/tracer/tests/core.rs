@@ -577,3 +577,38 @@ fn a_16_mp_picture_loads_in_under_a_second() {
         &took,
     );
 }
+
+#[test]
+fn remove_image_keeps_the_users_values() {
+    let mut c = checks();
+    let mut t = Tracer::new();
+    t.load(png("sample-sample.png"), "Sample IEM", false);
+    (t.v.d1, t.v.d2) = ("90".into(), "40".into());
+    t.typed.d = true;
+    t.move_line(CalLine::X1, t.cal.x1 + 3.0, 1.0);
+    t.v.tol = 70;
+    t.mark_your_value(Setting::Tol);
+    t.v.dashed = true;
+    t.ta.dashed_found = true;
+    t.fit_settings();
+    t.remove_picture();
+    let gone = !t.has_image()
+        && [&t.v.d1, &t.v.d2, &t.v.f1, &t.v.f2, &t.v.name].iter().all(|s| s.is_empty())
+        && t.ta.auto == Default::default()
+        && t.ta.notes == Default::default()
+        && t.curves.is_empty()
+        && t.typed == Marks::default()
+        && t.moved == Marks::default();
+    let kept = t.v.tol == 70 && t.is_your_value(Setting::Tol) && !t.v.dashed && !t.ta.dashed_found;
+    // (Dashed or dotted line that is the user's stays on)
+    let mut u = Tracer::new();
+    u.load(png("sample-sample.png"), "Sample IEM", false);
+    u.v.dashed = true;
+    u.mark_your_value(Setting::Dashed);
+    u.remove_picture();
+    c.check(
+        "values: Remove image takes the picture, its curves, axis values, name and how each default was set, sets the typed values and moved lines back, keeps the user's own values, and turns Dashed or dotted line off unless it is the user's",
+        gone && kept && u.v.dashed && u.is_your_value(Setting::Dashed),
+        &(gone, kept, u.v.dashed),
+    );
+}
