@@ -9,10 +9,14 @@
 //!   and the ones you add; which are on in Make an EQ's settings; what each measures (`name_form`, `site_form`).
 //! - List-only databases: marked by the app, or after a refusal of their server (kept 7 days); their entries get the
 //!   link that opens them on the website.
+//! - `Downloads`: an entry's files fetched into downloads\<database>\ when Use, Preview or Other measurements need
+//!   them (a whole copy already there used again), and a refusal of the site learned; `Rows`: Find…'s rows of the
+//!   entries, made once per list.
 //!
-//! Every connection goes through `net` (offline, nothing goes out). Downloads of the entries' files are the
-//! downloads module's.
+//! Every connection goes through `net` (offline, nothing goes out).
 
+mod downloads;
+mod downloads_rows;
 mod lists;
 mod lists_autoeq;
 mod lists_cache;
@@ -22,6 +26,11 @@ mod lists_py;
 mod lists_read;
 mod lists_sites;
 
+pub use downloads::{
+    DownloadError, Downloads, EntryInfo, FILES_AT_A_TIME, ListOnly, NO_DATA, NOT_FOUND, PATH_MAX, browse_note,
+    refused_note,
+};
+pub use downloads_rows::{Row, Rows};
 pub use lists::{
     AT_A_TIME, Entry, ListFiles, Lists, ListsNews, ListsStatus, MAX_AGE, RECHECK, Ref, SiteStatus, assign_ids,
 };
