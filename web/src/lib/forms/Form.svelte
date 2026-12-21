@@ -158,8 +158,8 @@
           {#if row.label || row.boxes.some((b) => b.kind !== "check")}
             <span class="label" use:tip={help(row.boxes[0].path)}>{row.label}</span>
           {/if}
-          <div class="boxes">
-            <span class={["box-row", row.boxes.length === 2 && "pair"]}>
+          <div class={["boxes", row.boxes.length === 2 && "pair", row.boxes.every((b) => b.kind === "check") && "tick"]}>
+            <span class="box-row">
               {#each row.boxes as spec, i (spec.path)}
                 {#if i}<span class="to">to</span>{/if}
                 {#if spec.kind === "check"}
@@ -275,17 +275,25 @@
     margin-bottom: 4px;
     color: var(--ink2);
   }
+  /* (the boxes keep their widths and their tags stay right after them, in the tags' column, in any cell that holds a
+     long box and a tag: a pair's second tag goes under its first when the cell has no room for both (1.7.17 widened
+     such a cell instead, which a grid's columns can't). With no room for one tag the tags go under the boxes; only a
+     cell narrower than its boxes makes them narrower, as in demo I's side panel) */
   .boxes {
+    --tag-h: 22px;
+    --tag-pad: 6px;
     display: flex;
-    align-items: center;
-    gap: 12px;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 4px 12px;
   }
   .box-row {
     display: inline-flex;
+    flex: 0 1 auto;
     align-items: center;
     min-width: 0;
   }
-  .box-row.pair {
+  .pair > .box-row {
     gap: 8px;
   }
   .to {
@@ -294,17 +302,35 @@
     text-align: center;
   }
   .tags {
-    display: inline-flex;
+    flex: 1 1 0;
+    min-width: min-content;
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    column-gap: 6px;
+    /* (the first tag in the middle of its boxes' line and a second under it, so the boxes stay where the other
+       cells' are; each tag's words 12 px after the boxes, as demo I's "default", its fill and ring in that gap) */
+    padding-top: calc((var(--ctl-h) - var(--tag-h)) / 2);
+    margin-left: calc(-1 * var(--tag-pad));
     white-space: nowrap;
   }
   .tags:empty {
     display: none;
   }
+  .tick {
+    align-items: center;
+  }
+  .tick > .tags {
+    padding-top: 0;
+  }
+  /* (its words where "custom ↺"'s are, as with 1.7.17's one tag button: the tags' words in one column) */
+  .default-tag {
+    padding: 0 var(--tag-pad);
+    line-height: var(--tag-h);
+  }
   .custom-tag {
-    height: 22px;
-    padding: 0 8px;
+    height: var(--tag-h);
+    padding: 0 var(--tag-pad);
     border: 0;
     border-radius: 11px;
     background: none;

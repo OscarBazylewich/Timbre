@@ -266,6 +266,30 @@ test("settings boxes: a screen reader reads the tooltip of a box, with its limit
   });
 });
 
+// (which entry a "to" box shares is Help's lookup, as 1.7.17's help_window.help_key: ".1" shares ".0", but
+// "best_fit.gain_max" has an entry of its own. So the form asks by each box's own setting)
+test("settings boxes: each box's Help line and Help key are asked by its own setting's path, a “to” box's too", () => {
+  const asked = new Set<string>();
+  const p = page(
+    [
+      {
+        title: "Limits",
+        rows: [
+          { label: "Fit range (Hz)", boxes: [{ path: "scoring.band_hz.0", kind: "num" }, { path: "scoring.band_hz.1", kind: "num" }] },
+          { label: "Gain from (dB)", boxes: [{ path: "best_fit.gain_min", kind: "num" }, { path: "best_fit.gain_max", kind: "numlist" }] },
+        ],
+      },
+    ],
+    { "scoring.band_hz.0": 20, "scoring.band_hz.1": 10000, "best_fit.gain_min": -7, "best_fit.gain_max": [6, 9] },
+    { help: (path) => (asked.add(path), "") },
+  );
+  const keys = [...p.r.container.querySelectorAll("[data-help]")].map((el) => el.getAttribute("data-help"));
+  expect({ asked: [...asked].sort(), keys }).toEqual({
+    asked: ["best_fit.gain_max", "best_fit.gain_min", "scoring.band_hz.0", "scoring.band_hz.1"],
+    keys: ["scoring.band_hz.0", "scoring.band_hz.1", "best_fit.gain_min", "best_fit.gain_max"],
+  });
+});
+
 test("settings boxes: a mouse click on “custom ↺” with the caret in a list's box shows the automatic value in the box", async () => {
   const p = page([BEST_FIT], { [COUNTS]: [4, 5, 6], [Q]: 0.5, [Q_TO]: [1, 2] }, { tags: { [COUNTS]: "auto" }, auto: { [COUNTS]: [1, 2, 3] } });
   const box = p.box("Filter counts to try");

@@ -6,13 +6,14 @@
 //    Adjust's, and a fill when pointed at, as Windows 11's expanders; light and dark"
 //   "folds: a fold's chevron and its content start at a card's inset (theme_sheet's CARD), as a card's title and
 //    content do; light and dark"
-// are the first two checks below.
+// are the first two checks below. The checks of cells too narrow for their boxes and tags side by side, and of the
+// fold's summary and the control in its head, are this kit's.
 
 import { afterEach, expect, test } from "vitest";
 import { createRawSnippet } from "svelte";
 import { render } from "@testing-library/svelte";
-import { commands } from "vitest/browser";
-import Form, { LONG, SHORT } from "../../../src/lib/forms/Form.svelte";
+import { commands, userEvent } from "vitest/browser";
+import Form, { LONG, PAIR_BOX, SHORT } from "../../../src/lib/forms/Form.svelte";
 import Fold from "../../../src/lib/ui/Fold.svelte";
 import type { BoxRules, Section, Tag } from "../../../src/lib/forms/types";
 import { apart, computed, drawn, hexOf, nextFrame, pixelsOf, windowColour } from "../drawn";
@@ -282,5 +283,177 @@ test(
       wide: { columns: 2, widths: [SHORT, LONG, LONG], cellsWide: true },
       narrow: { columns: 1, widths: [SHORT, LONG, LONG], cellsWide: true },
     });
+  },
+);
+
+/** Poppins drawn before anything is measured: a tag is as wide as its words. */
+async function poppins(): Promise<void> {
+  await Promise.all(["400", "500", "600"].map((w) => document.fonts.load(`${w} 14px Poppins`)));
+}
+
+// (the rows of cells too narrow for their boxes and tags side by side: two "custom ↺" after a pair need about 503 px,
+// "custom ↺" and "default" about 488 px, as Edge draws them in Poppins; 1.7.17's cells are 470 px)
+const TIGHT: Section[] = [
+  {
+    title: "Limits",
+    rows: [
+      { label: "Gain from (dB)", boxes: [{ path: "best_fit.gain_min", kind: "num" }, { path: "best_fit.gain_max", kind: "numlist" }] },
+      { label: "Fit range (Hz)", boxes: [{ path: "scoring.band_hz.0", kind: "num" }, { path: "scoring.band_hz.1", kind: "num" }] },
+      { label: "Filter counts to try", boxes: [{ path: "best_fit.filter_counts", kind: "intlist" }] },
+      { label: "Q from", boxes: [{ path: "best_fit.q_min", kind: "num" }, { path: "best_fit.q_max", kind: "numlist" }] },
+    ],
+  },
+];
+const TIGHT_TAGS: Record<string, Tag> = {
+  "best_fit.gain_min": "yours",
+  "best_fit.gain_max": "yours",
+  "scoring.band_hz.0": "yours",
+  "scoring.band_hz.1": "auto",
+  "best_fit.filter_counts": "yours",
+  "best_fit.q_min": "auto",
+  "best_fit.q_max": "auto",
+};
+const TIGHT_ROWS = { gain: "best_fit.gain_min", fit: "scoring.band_hz.0", counts: "best_fit.filter_counts", q: "best_fit.q_min" };
+const PAIRS = ["gain", "fit", "q"] as const;
+
+/** Where the words of an element start (its first text). */
+function wordsAt(el: Element): DOMRect {
+  const range = document.createRange();
+  range.selectNodeContents([...el.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())!);
+  return range.getBoundingClientRect();
+}
+
+/** Each of TIGHT's cells as Edge placed it: the cell, its boxes, its tags and their words. */
+function tightCells(h: HTMLElement) {
+  return Object.fromEntries(
+    Object.entries(TIGHT_ROWS).map(([k, path]) => {
+      const field = boxOf(h, path).closest(".field")!;
+      const tags = [...field.querySelectorAll(".tags > *")];
+      return [k, { cell: at(field), boxes: [...field.querySelectorAll("[data-guide^='box:']")].map(at), tags: tags.map(at), words: tags.map(wordsAt) }];
+    }),
+  ) as Record<keyof typeof TIGHT_ROWS, { cell: DOMRect; boxes: DOMRect[]; tags: DOMRect[]; words: DOMRect[] }>;
+}
+
+const middle = (r: DOMRect) => (r.top + r.bottom) / 2;
+
+test(
+  "settings boxes: in a cell too narrow for a “from … to” pair and its two tags side by side, the pair stays as " +
+    "wide as one long box, its “from” number 110 px, and the tags stay in the tags' column after the boxes, the " +
+    "first on the boxes' line, the second under it; the words of “default” and “custom ↺” start in one column",
+  async () => {
+    await poppins();
+    const seen: Record<number, unknown> = {};
+    // (cells of 470, 490, 508 and 520 px in two columns, and 444 px in one)
+    for (const width of [1000, 1040, 1076, 1100, 480]) {
+      const { h, r } = form(width, TIGHT, { tags: TIGHT_TAGS });
+      await nextFrame();
+      const c = tightCells(h);
+      const all = Object.values(c);
+      // (a pair's second tag: on its first's line after it, or under it)
+      const beside = (a: DOMRect, b: DOMRect) => Math.abs(middle(b) - middle(a)) <= 1 && b.left >= a.right;
+      const under = (a: DOMRect, b: DOMRect) => Math.abs(b.left - a.left) <= 1 && b.top >= a.bottom;
+      const startingLines = all.flatMap((x) => x.words.filter((_, i) => i === 0 || under(x.tags[0], x.tags[i])).map((w) => Math.round(w.left - x.cell.left)));
+      seen[width] = {
+        columns: new Set(all.map((x) => Math.round(x.cell.left))).size,
+        pairs: Object.fromEntries(PAIRS.map((k) => [k, Math.round(c[k].boxes[1].right - c[k].boxes[0].left)])),
+        froms: Object.fromEntries(PAIRS.map((k) => [k, Math.round(c[k].boxes[0].width)])),
+        long: Math.round(c.counts.boxes[0].width),
+        tagsInOneColumn: new Set(all.map((x) => Math.round(x.tags[0].left - x.cell.left))).size === 1 && all.every((x) => x.tags[0].left >= x.boxes.at(-1)!.right),
+        wordsInOneColumn: new Set(startingLines).size === 1,
+        firstTagsOnTheBoxesLine: all.every((x) => Math.abs(middle(x.tags[0]) - middle(x.boxes[0])) <= 1),
+        secondTags: (["gain", "fit"] as const).every((k) => beside(c[k].tags[0], c[k].tags[1]) || under(c[k].tags[0], c[k].tags[1])),
+        tagsInTheCell: all.every((x) => x.tags.every((t) => t.right <= x.cell.right + 0.5)),
+        boxesInLine: new Set(all.map((x) => Math.round(x.boxes[0].top - x.cell.top))).size === 1,
+      };
+      r.unmount();
+      h.remove();
+    }
+    const want = (columns: number) => ({
+      columns,
+      pairs: { gain: LONG, fit: LONG, q: LONG },
+      froms: { gain: SHORT, fit: PAIR_BOX, q: SHORT },
+      long: LONG,
+      tagsInOneColumn: true,
+      wordsInOneColumn: true,
+      firstTagsOnTheBoxesLine: true,
+      secondTags: true,
+      tagsInTheCell: true,
+      boxesInLine: true,
+    });
+    expect(seen).toEqual({ 1000: want(2), 1040: want(2), 1076: want(2), 1100: want(2), 480: want(1) });
+  },
+);
+
+test(
+  "settings boxes: in a cell too narrow for a long box and a tag side by side, the boxes keep their widths and " +
+    "the tags go under them at the cell's left; in a cell narrower than its boxes, they take the cell's width",
+  async () => {
+    await poppins();
+    const seen: Record<number, unknown> = {};
+    // (one column of 400 px, then of 300 px: as in demo I's side panel)
+    for (const width of [436, 336]) {
+      const { h, r } = form(width, TIGHT, { tags: TIGHT_TAGS });
+      await nextFrame();
+      const c = tightCells(h);
+      const all = Object.values(c);
+      const most = (x: { cell: DOMRect }) => Math.min(LONG, Math.round(x.cell.width));
+      seen[width] = {
+        cell: Math.round(c.gain.cell.width),
+        boxesAsWideAsTheyCan:
+          PAIRS.every((k) => Math.round(c[k].boxes[1].right - c[k].boxes[0].left) === most(c[k])) && Math.round(c.counts.boxes[0].width) === most(c.counts),
+        tagsUnderTheBoxes: all.every((x) => x.tags.every((t) => t.top >= x.boxes[0].bottom)),
+        atTheCellsLeft: all.every((x) => Math.abs(x.words[0].left - x.cell.left) <= 0.5),
+      };
+      r.unmount();
+      h.remove();
+    }
+    const want = (cell: number) => ({ cell, boxesAsWideAsTheyCan: true, tagsUnderTheBoxes: true, atTheCellsLeft: true });
+    expect(seen).toEqual({ 436: want(400), 336: want(300) });
+  },
+);
+
+test(
+  "folds: while closed, a short gray summary after the title on its line; while open, a control in its head " +
+    "after the title (Revert to defaults), which a click uses without closing the fold; light and dark",
+  async () => {
+    const seen: Record<string, unknown> = {};
+    for (const look of ["light", "dark"] as const) {
+      await commands.colorScheme(look);
+      const h = host(700);
+      let clicks = 0;
+      const head = createRawSnippet(() => ({
+        render: () => `<button type="button" class="btn">Revert to defaults</button>`,
+        setup: (el: Element) => el.addEventListener("click", () => clicks++),
+      }));
+      const f = render(Fold, { target: h, props: { title: "Settings", summary: "Fit range 20 Hz–10 kHz", head } });
+      const details = h.querySelector("details")!;
+      const title = h.querySelector<HTMLElement>("summary .strong")!;
+      const summary = [...h.querySelectorAll<HTMLElement>("summary span")].find((s) => s.textContent === "Fit range 20 Hz–10 kHz")!;
+      const button = h.querySelector<HTMLElement>("summary button")!;
+      await nextFrame();
+      const ink = (el: Element) => hexOf(drawn(getComputedStyle(el).color));
+      const onTheLine = (el: Element) => Math.abs(middle(at(el)) - middle(at(title))) <= 1 && at(el).left > at(title).right;
+      const closed = {
+        summaryShows: summary.checkVisibility(),
+        after: onTheLine(summary),
+        gray: ink(summary) === hexOf(drawn(computed("var(--ink2)", "color"))) && ink(summary) !== ink(title),
+        controlHidden: !button.checkVisibility(),
+      };
+      await userEvent.click(title);
+      await nextFrame();
+      const open = { open: details.open, summaryHidden: !summary.checkVisibility(), controlShows: button.checkVisibility(), after: onTheLine(button) };
+      await userEvent.click(button);
+      await nextFrame();
+      seen[look] = { closed, open, clicked: { clicks, stillOpen: details.open } };
+      f.unmount();
+      h.remove();
+    }
+    await commands.colorScheme("light");
+    const want = {
+      closed: { summaryShows: true, after: true, gray: true, controlHidden: true },
+      open: { open: true, summaryHidden: true, controlShows: true, after: true },
+      clicked: { clicks: 1, stillOpen: true },
+    };
+    expect(seen).toEqual({ light: want, dark: want });
   },
 );

@@ -1,5 +1,6 @@
 <!-- What the page kit draws, for its pictures (tests\kit\pictures.mjs): the settings boxes in a Settings fold (tags
-     "default" and "custom ↺", a "from … to" pair, a wrong value's red box, Adjust's arrows, tick boxes), and controls
+     "default" and "custom ↺", a "from … to" pair, a wrong value's red box, Adjust's arrows, tick boxes); pairs with two
+     tags in cells too narrow for them side by side (two columns of 478 px; one of 400 px; one of 300 px); and controls
      to show the focus ring on (the accent button, a push button, a ✕ button, a tick box, a drop-down, flush tabs). -->
 <script lang="ts">
   import Fold from "../../src/lib/ui/Fold.svelte";
@@ -66,6 +67,27 @@
     },
   ];
 
+  const tight: Section[] = [
+    {
+      title: "Limits",
+      rows: [
+        { label: "Gain from (dB)", boxes: [{ path: "best_fit.gain_min", kind: "num" }, { path: "best_fit.gain_max", kind: "numlist" }] },
+        { label: "Fit range (Hz)", boxes: [{ path: "scoring.band_hz.0", kind: "num" }, { path: "scoring.band_hz.1", kind: "num" }] },
+        { label: "Filter counts to try", boxes: [{ path: "best_fit.filter_counts", kind: "intlist" }] },
+        { label: "Q from", boxes: [{ path: "best_fit.q_min", kind: "num" }, { path: "best_fit.q_max", kind: "numlist" }] },
+      ],
+    },
+  ];
+  const tightTags: Record<string, Tag> = {
+    "best_fit.gain_min": "yours",
+    "best_fit.gain_max": "yours",
+    "scoring.band_hz.0": "yours",
+    "scoring.band_hz.1": "auto",
+    "best_fit.filter_counts": "yours",
+    "best_fit.q_min": "auto",
+    "best_fit.q_max": "auto",
+  };
+
   // (Rust's rules stood in for: a list of whole numbers, else a number)
   const rules: BoxRules = {
     async typed(_path, kind, text) {
@@ -101,6 +123,13 @@
       />
     </Fold>
   </section>
+  <section class="card tight" data-part="tight">
+    {#each [1000, 436, 336] as width (width)}
+      <div style:width={`${width}px`}>
+        <Form sections={tight} {texts} values={S} tags={tightTags} {rules} onchange={() => {}} say={() => {}} />
+      </div>
+    {/each}
+  </section>
   <section class="card" data-part="ring">
     <div class="buttons">
       <Button kind="accent">Calculate</Button>
@@ -127,6 +156,12 @@
   }
   .card {
     padding: 12px;
+  }
+  .tight {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: 24px;
   }
   .buttons {
     display: flex;

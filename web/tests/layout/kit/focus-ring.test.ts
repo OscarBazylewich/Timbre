@@ -5,7 +5,10 @@
 // a button with a menu whose first item moves the focus as the app does. What shows is read from the window's
 // picture, light and dark. Ported from tests\ui\test_focus_frame.py (the Guide's check from
 // tests\eq_screen\test_focus_frame_page.py, on a stand-in for the Guide). A control that hides or goes gives the focus
-// away through moveFocusOff, as each screen does (a page leaves the focus on it: S2).
+// away through moveFocusOff, as each screen does (a page leaves the focus on it: S2). The check of a part that floats
+// over the control is this kit's (Make an EQ's own, with its floating graph, is the screen's). Not here: no ring while
+// no window of the app is active (GH-R05) is the engine's, measured by S2 in WebView2; Playwright keeps every page of
+// these tests focused (a DevTools session of a test can't turn that off), so G5's end-to-end tests check it.
 // Renamed, because the page differs from Qt where the check says so (spikes\S2-webview2\DECISION.md):
 //   "focus frame: a tick box, a drop-down list and a slider get the frame too; a text box keeps its own focus style
 //    (the accent's line under it) and gets none, and a control that draws its own keyboard focus (the property
@@ -293,6 +296,28 @@ async function run(look: Look): Promise<Seen> {
     d.tab = tabbed;
     d.placesKept = JSON.stringify(places()) === JSON.stringify(before);
     d.framesInTheWindow = rings().length;
+    // ---- a part that floats over the control with the frame (filled as a menu is): over its right half and the
+    // frame's lines there
+    const xb = box(w.x);
+    const part = document.createElement("div");
+    part.style.cssText =
+      `position: absolute; z-index: 1; left: ${xb.cx}px; top: ${xb.top - 8}px; width: ${xb.right - xb.cx + 10}px; ` +
+      `height: ${xb.bottom - xb.top + 17}px; background: var(--menu)`;
+    w.win.append(part);
+    const covered = await picture();
+    const fill = drawn(computed("var(--menu)"), hexOf(drawn(windowColour())));
+    const pb = box(part);
+    let notThePart = 0;
+    for (let y = pb.top; y <= pb.bottom; y++) for (let x = pb.left; x <= pb.right; x++) if (!like(covered.at(x, y), fill)) notThePart++;
+    const xSides = sides(w.x, covered);
+    d.covered = {
+      focus: nameOf(w, document.activeElement),
+      frame: await framed(w.x),
+      freeSide: ringLines(xSides[0]),
+      coveredSide: xSides[2].every((col) => like(col, fill)),
+      framePixelsOnThePart: notThePart,
+    };
+    part.remove();
     if (full) {
       // ---- a click on a label (it takes no focus): the frame goes, and the picture is the one of the start
       const wasFramed = await framed(w.x);
@@ -702,6 +727,15 @@ test(
       inside: bothAre(want),
       count: bothAre(1),
     });
+  },
+);
+
+test(
+  "focus frame: a part that floats over the control with the frame (as the graph over Make an EQ's page, a bubble " +
+    "or the Guide) covers the frame: its lines show where the part leaves the control free, and none on the part; " +
+    "light and dark",
+  () => {
+    expect(both("covered")).toEqual(bothAre({ focus: "x", frame: true, freeSide: true, coveredSide: true, framePixelsOnThePart: 0 }));
   },
 );
 
