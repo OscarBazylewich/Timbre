@@ -13,7 +13,7 @@
 
 import { isShown } from "../ui/dom";
 import { on, tellAll } from "./events";
-import "./kit-contract";
+import "./windows.gen";
 
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "AltGraph", "CapsLock", "NumLock", "ScrollLock", "OS"]);
 

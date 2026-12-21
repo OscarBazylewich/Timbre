@@ -262,6 +262,27 @@ fn gray_line_as_in_1_7_17() {
 // ---------------------------------------------------------------- tests\tracer\test_trace_messages.py
 
 /// A tracer on a white picture with the 4 axis values typed: 20 Hz to 20 kHz across 0 to 399 px.
+#[test]
+fn points_per_octave_of_0_or_less() {
+    let mut c = checks();
+    let mut t = traced().clone();
+    (t.v.fmin, t.v.fmax) = ("20".into(), "20000".into());
+    let few = "Only 0 points (32 min). Trace more of the curve or increase points per octave.";
+    let got: Vec<(i64, Result<usize, String>)> = [0, -12, i64::MIN]
+        .into_iter()
+        .map(|ppo| {
+            t.v.ppo = ppo;
+            (ppo, t.points(&t.curves[0].ys, None).map(|(pts, _)| pts.len()))
+        })
+        .collect();
+    c.check(
+        "save: a points per octave of 0 or less is refused with the too-few-points words (a negative one never ended, \
+         0 said \"Only 1 points\")",
+        got.iter().all(|(_, r)| r.as_ref().err().map(String::as_str) == Some(few)),
+        &got,
+    );
+}
+
 fn white() -> Tracer {
     let mut t = Tracer::new();
     t.load(filled(400, 300, 255), "Traced graph", false);

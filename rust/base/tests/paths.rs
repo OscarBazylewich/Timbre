@@ -261,3 +261,30 @@ fn windows_fonts_folder() {
         &(got, from_process),
     );
 }
+
+#[test]
+fn the_variables_the_places_were_worked_out_from() {
+    let mut c = checks();
+    let s = session();
+    let text = |p: &Path| Some(p.to_string_lossy().into_owned());
+    // (the session's places: its stand-ins only, never the process's own OneDrive or PATH)
+    let places = s.places();
+    let got = ["USERPROFILE", "userprofile", "AutoEQStudio_Root", "Temp", "OneDrive", "Path"]
+        .map(|name| places.var(name).map(str::to_owned));
+    let want = [text(&s.home), text(&s.home), text(&s.studio), text(&s.tmp), None, None];
+    // (a copy of others: any name, in any case, an empty value kept as os.environ keeps it)
+    let env = Env::from_pairs([("OneDrive", r"Q:\OneDrive"), ("MyMusic", "")]);
+    let other = Places::locate(&env, &s.studio.join("app"), &s.studio, &s.system());
+    let looked_up = ["ONEDRIVE", "mymusic", "Other"].map(|name| other.var(name));
+    // (the app's copy is every variable of its process: here only compared, never used)
+    let process = Env::from_process();
+    let whole = std::env::var("PATH").is_ok_and(|p| process.raw("path") == Some(p.as_str()));
+    let shown = format!("{:?}", Env::from_pairs([("APPDATA", r"C:\a"), ("A_TOKEN", "secret")]));
+    c.check(
+        "places: the variables the places were worked out from are looked up by name in any case, an empty one too \
+         (This PC's search reads them); a test's places hold only its session's stand-ins, the app's every variable \
+         of its process, and none but the places' own is ever shown",
+        got == want && looked_up == [Some(r"Q:\OneDrive"), Some(""), None] && whole && !shown.contains("secret"),
+        &(got, want, looked_up, whole, shown),
+    );
+}

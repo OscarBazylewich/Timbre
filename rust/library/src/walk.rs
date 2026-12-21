@@ -69,12 +69,21 @@ pub enum Walked {
     Unnamed,
 }
 
-/// st_mtime as Python gives it on Windows: the seconds and the nanoseconds added as floats.
+/// st_mtime as Python gives it on Windows: the whole seconds rounded down and the nanoseconds after them (never
+/// negative) added as floats (CPython's FILE_TIME_to_time_t_nsec and fill_time), so a time before 1970 too: -0.3 s
+/// is -1 + 0.7, -0.29999999999999993.
 fn py_time(t: SystemTime) -> f64 {
-    match t.duration_since(UNIX_EPOCH) {
-        Ok(d) => d.as_secs() as f64 + f64::from(d.subsec_nanos()) * 1e-9,
-        Err(e) => -(e.duration().as_secs() as f64) - f64::from(e.duration().subsec_nanos()) * 1e-9,
-    }
+    let (secs, nanos) = match t.duration_since(UNIX_EPOCH) {
+        Ok(d) => (d.as_secs() as i64, d.subsec_nanos()),
+        Err(e) => {
+            let before = e.duration();
+            match before.subsec_nanos() {
+                0 => (-(before.as_secs() as i64), 0),
+                n => (-(before.as_secs() as i64) - 1, 1_000_000_000 - n),
+            }
+        }
+    };
+    secs as f64 + f64::from(nanos) * 1e-9
 }
 
 /// A downloads folder of another copy of AutoEQ Studio (a test copy, an unzipped one) or of AutoEQ Local: online

@@ -109,14 +109,15 @@ pub fn is_on() -> bool {
 }
 
 /// A path spelled the long way (C:\Users\LONGNA~1 as C:\Users\Long Name), its case as Windows has it: the deepest
-/// part that exists resolved by Windows (short names, links), the rest added as written.
+/// part that exists resolved by Windows (short names, links), the rest added as written. A path Windows reads as a
+/// device (\\.\nul: on this PC "nul" in any folder, on some Windows NUL.txt too) stays one.
 pub fn long_path(path: &Path) -> PathBuf {
     let full = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let mut base = full.as_path();
     let mut rest: Vec<&std::ffi::OsStr> = Vec::new();
     let resolved = loop {
-        if let Ok(p) = dunce::canonicalize(base) {
-            break p;
+        if let Ok(p) = std::fs::canonicalize(base) {
+            break plain(p);
         }
         match (base.parent(), base.file_name()) {
             (Some(parent), Some(name)) => {
@@ -131,6 +132,32 @@ pub fn long_path(path: &Path) -> PathBuf {
         out.push(name);
     }
     out
+}
+
+/// Windows' final path of a file (\\?\C:\x, \\?\UNC\server\share\x) spelled plainly when Windows reads the plain
+/// spelling as the same file, as Python's os.path.realpath decides (1.7.17's guard compared that). dunce's rule alone
+/// kept \\?\ before a name such as NUL.txt, COM1.txt or lpt1 (some Windows read its plain spelling as a device) and
+/// before a path past 260 characters: so such a file in a test session was refused once it existed, though its save
+/// had passed. A plain spelling that reaches anything else keeps \\?\, which no allowed folder matches.
+fn plain(verbatim: PathBuf) -> PathBuf {
+    let simple = dunce::simplified(&verbatim);
+    if simple != verbatim.as_path() {
+        return simple.to_path_buf();
+    }
+    let text = verbatim.to_string_lossy();
+    let spelled = if let Some(share) = text.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{share}")
+    } else if let Some(local) = text.strip_prefix(r"\\?\")
+        && local.as_bytes().get(1..3) == Some(b":\\")
+    {
+        local.to_owned()
+    } else {
+        return verbatim;
+    };
+    match std::fs::canonicalize(&spelled) {
+        Ok(again) if again == verbatim => PathBuf::from(spelled),
+        _ => verbatim,
+    }
 }
 
 /// long_path as os.path.normcase writes it (Windows' lower case, "\" between its parts): how the guard compares

@@ -356,6 +356,34 @@ fn colour_matches_kept_per_picture() {
 }
 
 #[test]
+fn a_colour_tolerance_past_the_boxes_choices() {
+    let mut c = checks();
+    let picture = set_up("sample", &Value::Null);
+    let seed = picture.clone().auto_seed(None).expect("a curve to click");
+    // (a tolerance whose square is past every colour's distance, 3 x 255²: every pixel matches, whatever its size.
+    // 3,037,000,500 is the first whose square a 64-bit whole number can't hold)
+    let click = |tol: i64| {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut t = picture.clone();
+            t.v.tol = tol;
+            let said = t.trace_at(seed.x as f64, seed.y, seed.hue);
+            let ys: Vec<u64> = t.curves[t.cur].ys.iter().map(|y| y.to_bits()).collect();
+            (said, ys, t.v.tol == tol)
+        }))
+        .ok()
+    };
+    let within = click(1_000_000);
+    let past: Vec<(i64, bool)> =
+        [3_037_000_500, 3_100_000_000, i64::MAX].into_iter().map(|tol| (tol, click(tol) == within)).collect();
+    c.check(
+        "trace: a click with a colour tolerance past 3e9 (its square past what a whole number holds) matches every \
+         pixel, as one of 1,000,000 does, and never stops the tracer",
+        within.is_some() && past.iter().all(|(_, same)| *same),
+        &(past, within.map(|w| w.0)),
+    );
+}
+
+#[test]
 fn trace_with_no_picture_or_curve() {
     let mut c = checks();
     let mut t = Tracer::new();

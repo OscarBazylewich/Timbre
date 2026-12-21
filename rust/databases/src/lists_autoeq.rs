@@ -85,21 +85,6 @@ fn tree(net: &Net, sha: &Value, prefix: &str) -> Result<Vec<Value>, ListError> {
     Ok(out)
 }
 
-/// A file name without its extension, as Windows' os.path.splitext cuts it (the last "." after the last "\" or "/",
-/// not the dots a name starts with).
-fn without_extension(name: &str) -> &str {
-    let sep = name.rfind(['\\', '/']);
-    if let Some(dot) = name.rfind('.')
-        && sep.is_none_or(|s| dot > s)
-    {
-        let start = sep.map_or(0, |s| s + 1);
-        if name[start..dot].chars().any(|c| c != '.') {
-            return &name[..dot];
-        }
-    }
-    name
-}
-
 /// AutoEq's entries (and an empty config: AutoEq has none).
 pub fn read_autoeq(net: &Net) -> Result<(Vec<Value>, Value), ListError> {
     let root = json_of(net, &format!("{TREES}master"), 20)?;
@@ -133,7 +118,7 @@ pub fn read_autoeq(net: &Net) -> Result<(Vec<Value>, Value), ListError> {
             if parts.iter().any(|part| matches!(*part, "" | "." | "..")) {
                 continue;
             }
-            let name = without_extension(parts[parts.len() - 1]);
+            let name = base::ntpath::splitext(parts[parts.len() - 1]).0;
             let (sub, tag) = if kind == "measurement" {
                 let source = parts[0];
                 let form = if parts.len() > 3 { parts[2] } else { "" };
