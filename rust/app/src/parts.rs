@@ -176,15 +176,27 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// The tray icon's pictures (rust\app\icons), built into the exe.
 fn assets() -> Assets {
-    macro_rules! pictures {
-        ($($px:literal),*) => {
-            vec![$(
-                ($px, true, include_bytes!(concat!("../icons/blue-", $px, ".png")).to_vec()),
-                ($px, false, include_bytes!(concat!("../icons/grey-", $px, ".png")).to_vec()),
-            )*]
-        };
-    }
-    Assets::new(pictures!(16, 20, 24, 32, 40, 48, 64, 128, 256))
+    let pictures: [(u32, bool, &[u8]); 18] = [
+        (16, true, include_bytes!("../icons/blue-16.png")),
+        (16, false, include_bytes!("../icons/grey-16.png")),
+        (20, true, include_bytes!("../icons/blue-20.png")),
+        (20, false, include_bytes!("../icons/grey-20.png")),
+        (24, true, include_bytes!("../icons/blue-24.png")),
+        (24, false, include_bytes!("../icons/grey-24.png")),
+        (32, true, include_bytes!("../icons/blue-32.png")),
+        (32, false, include_bytes!("../icons/grey-32.png")),
+        (40, true, include_bytes!("../icons/blue-40.png")),
+        (40, false, include_bytes!("../icons/grey-40.png")),
+        (48, true, include_bytes!("../icons/blue-48.png")),
+        (48, false, include_bytes!("../icons/grey-48.png")),
+        (64, true, include_bytes!("../icons/blue-64.png")),
+        (64, false, include_bytes!("../icons/grey-64.png")),
+        (128, true, include_bytes!("../icons/blue-128.png")),
+        (128, false, include_bytes!("../icons/grey-128.png")),
+        (256, true, include_bytes!("../icons/blue-256.png")),
+        (256, false, include_bytes!("../icons/grey-256.png")),
+    ];
+    Assets::new(pictures.into_iter().map(|(px, blue, png)| (px, blue, png.to_vec())).collect())
 }
 
 /// The real tray, and the two hotkeys, which live on its thread.

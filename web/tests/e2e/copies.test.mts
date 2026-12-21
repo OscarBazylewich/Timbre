@@ -2,7 +2,7 @@
 // running copy and ends, --quit and --uninstall make the running copy quit, --restarted waits for it. Ported from
 // tests\app\test_start.py (names kept). Each run's later starts are in its own session, desktop and job.
 
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { Checks, Run, TIME_FACTOR, endChecks } from "./harness.mts";
@@ -37,10 +37,28 @@ async function poll<T>(get: () => T | Promise<T>, ok: (v: T) => boolean, ms = 20
   }
 }
 
+/** What Equalizer APO's stand-in folder holds of AutoEQ Studio's own, by file. */
+function apoFiles(run: Run): Record<string, string> {
+  const folder = join(run.session, "apo", "config", "AutoEQ Studio");
+  const files = readdirSync(folder, { withFileTypes: true }).filter((f) => f.isFile());
+  return Object.fromEntries(files.map((f) => [f.name, readFileSync(join(folder, f.name), "utf8")]));
+}
+
 describe("one copy at a time", () => {
   it("a second start shows the running copy and ends; --uninstall ends it", async () => {
     const c = new Checks("copies: a second start shows the running copy and ends; --uninstall ends it");
-    const run = await start({ files: { "apo\\config\\config.txt": "Preamp: 0 dB\r\nInclude: AutoEQ Studio\\switcher.txt\r\n" } });
+    const run = await start({
+      files: {
+        "studio\\data\\settings.json": JSON.stringify({
+          profiles: { p1: { name: "Test EQ", file: "Test EQ.txt" } },
+          devices: { "Headset|EarPods": { name: "Headset", conn: "EarPods", profiles: ["p1"], active: "p1" } },
+        }),
+        "apo\\config\\config.txt": "Preamp: 0 dB\r\nInclude: AutoEQ Studio\\switcher.txt\r\n",
+        "apo\\config\\AutoEQ Studio\\profiles\\Test EQ.txt": "Preamp: -3 dB\r\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\r\n",
+      },
+    });
+    await run.call("stand_in_devices", { devices: [["{5}", "Headset", "EarPods"]], playing: "{5}" });
+    await run.call("poll_now");
     await run.call("post_close", { label: "main" });
     await run.until((w) => w.windows.main?.shown === false);
     const second = await run.again();
@@ -50,7 +68,16 @@ describe("one copy at a time", () => {
       second.exit_code === 0 && w.windows.main?.shown === true && starts(run) === 1,
       { second, main: w.windows.main, starts: starts(run) },
     );
+    const on = apoFiles(run);
+    await run.call("hotkey", { which: "onoff" });
+    const off = apoFiles(run);
     const out = await run.again("--uninstall");
+    const left = apoFiles(run);
+    c.check(
+      "SH-ST-21: a quit turns an EQ that is off to compare back on in Equalizer APO's files",
+      JSON.stringify(off) !== JSON.stringify(on) && JSON.stringify(left) === JSON.stringify(on),
+      { on, off, left },
+    );
     const config = readFileSync(join(run.session, "apo", "config", "config.txt"), "utf8");
     const log = readFileSync(join(run.session, "studio", "data", "app.log"), "utf8").split(/\r?\n/).filter(Boolean);
     const unstamped = log.filter((l) => !/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d {2}/.test(l));
