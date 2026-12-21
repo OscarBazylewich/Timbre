@@ -22,6 +22,11 @@ fn opening_make_an_eq() {
     let history = t.folder.join("data").join("eq").join("history.json");
     base::files::make_folder(history.parent().unwrap()).unwrap();
     base::files::write_atomic(&history, b"[{not json").unwrap();
+    // The lists load on a thread of their own: their news says when the load has ended.
+    let (news, heard) = std::sync::mpsc::channel();
+    t.studio.lists.on_change(move |n| {
+        let _ = news.send(*n);
+    });
     let opened = t.must("eq_open", json!({}));
     let said = "Couldn't read history.json. Backed up as history.json.bad and created a new file.";
     c.check(
@@ -45,11 +50,15 @@ fn opening_make_an_eq() {
             && opened["notices"]["imported"].is_null(),
         &opened["notices"],
     );
-    let loaded = t.events.wait_for("never", std::time::Duration::ZERO, |_| true);
+    let end = std::time::Instant::now() + testkit::seconds(5.0);
+    while t.studio.lists.status().loading
+        && heard.recv_timeout(end.saturating_duration_since(std::time::Instant::now())).is_ok()
+    {}
+    let lists = t.studio.lists.status();
     c.check(
         "opening: the online lists are asked to load (offline: from this PC's copy)",
-        loaded.is_none() && t.studio.lists.status().count > 0,
-        &t.studio.lists.status().count,
+        !lists.loading && lists.count > 0,
+        &(lists.loading, lists.count),
     );
     c.done();
 }
@@ -128,6 +137,39 @@ fn the_eq_s_numbers_and_an_edit() {
                 .flatten()
                 .all(|f| f["type"] == "PK" && f["gain"].as_f64().is_some_and(|g| (-12.0..=6.0).contains(&g))),
         &example,
+    );
+    c.done();
+}
+
+/// A follower that keeps every edit it was handed and has nothing to say, as Listen's Selected EQ follows edits.
+#[derive(Default)]
+struct Heard(Mutex<Vec<Edit>>);
+
+impl EditFollower for Heard {
+    fn edited(&self, _studio: &Studio, edit: &Edit) -> Option<LiveWrite> {
+        self.0.lock().unwrap().push(edit.clone());
+        None
+    }
+}
+
+#[test]
+fn every_follower_is_handed_each_edit() {
+    let mut c = testkit::checks();
+    let t = studio("followers");
+    let listen = Arc::new(Heard::default());
+    let live = Arc::new(Kept::default());
+    t.studio.follow_edits(listen.clone());
+    t.studio.follow_edits(live.clone());
+    let edited = t.must("eq_edit", json!({ "id": "run 1 #2", "filters": filters(), "preamp": -3 }));
+    let (heard, kept) = (listen.0.lock().unwrap().clone(), live.0.lock().unwrap().clone());
+    c.check(
+        "edit: every follower is handed each edit (Listen's Selected EQ and the live write both), and the one with \
+         words answers",
+        heard.len() == 1
+            && kept.len() == 1
+            && heard[0] == kept[0]
+            && edited["live"] == json!({ "say": "written", "undo": true }),
+        &(heard.len(), kept.len(), &edited["live"]),
     );
     c.done();
 }

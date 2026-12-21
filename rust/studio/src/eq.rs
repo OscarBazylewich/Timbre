@@ -998,7 +998,8 @@ impl Studio {
         };
         let numbers = self.eq_numbers(a)?;
         let followers = self.followers.read().unwrap_or_else(PoisonError::into_inner).clone();
-        let live = followers.iter().filter_map(|f| f.edited(self, &edit)).next_back();
+        // Every follower is handed the edit (Listen and the live write both need it); the last one with words answers.
+        let live = followers.iter().fold(None, |kept, f| f.edited(self, &edit).or(kept));
         Ok(Edited { numbers, live })
     }
 
