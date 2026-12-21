@@ -140,6 +140,20 @@ fn searches_and_lists_are_heard_of() {
 }
 
 #[test]
+fn the_first_command_s_lists_are_heard_of() {
+    let mut c = testkit::checks();
+    let (t, _) = studio("first command");
+    let opened = ask(&t, "eq_open", json!({}));
+    let loaded = t.events.wait_for("lists", testkit::seconds(30.0), |p| p["loading"] == false);
+    c.check(
+        "lists: the load that Make an EQ's opening starts is heard of, also when the opening is the app's first command",
+        opened.is_ok() && loaded.as_ref().is_some_and(|p| p["count"].as_u64().is_some_and(|n| n > 0)),
+        &(opened.is_ok(), loaded, t.events.all().iter().map(|(e, _)| e.clone()).collect::<Vec<_>>()),
+    );
+    c.done();
+}
+
+#[test]
 fn directory_and_added_names() {
     let mut c = testkit::checks();
     let (t, _) = studio("directory");

@@ -83,6 +83,12 @@ fn play_and_stop() {
             && heard.opens() == 1,
         &(&early, &played, heard.opens()),
     );
+    c.check(
+        "listen: the first Play of the music answers once the music is made and sounds: the page's “In progress…” lasts \
+         as long as its request",
+        heard.loudest() > 0.0,
+        &heard.loudest(),
+    );
     ask(&t, "audio_set", json!({ "source": "tone", "tone_hz": 1000 })).unwrap();
     let marked = t.events.wait_for("audio-marker", testkit::seconds(5.0), |p| p["hz"] == 1000.0);
     ask(&t, "audio_stop", json!({})).unwrap();
@@ -203,8 +209,47 @@ fn levels_and_the_selected_eq() {
     c.done();
 }
 
-/// A WAV file of `seconds` of silence, mono, 16 bits.
-fn wav(rate: u32, seconds: u32) -> Vec<u8> {
+/// One filter at 1 kHz with this gain.
+fn peak(gain: i32) -> serde_json::Value {
+    json!([{ "type": "PK", "freq": 1000, "gain": gain, "q": 1 }])
+}
+
+#[test]
+fn an_edit_before_the_first_play() {
+    let mut c = testkit::checks();
+    let (t, _) = with_sound("edit before play", StandIn::default());
+    ask(&t, "audio_set", json!({ "versions": versions(peak(6)), "chosen": "sel", "same_level": false })).unwrap();
+    ask(&t, "eq_edit", json!({ "filters": peak(3) })).unwrap();
+    let played = ask(&t, "audio_play", json!({ "source": "pink" })).unwrap_or_default();
+    ask(&t, "audio_stop", json!({})).unwrap();
+    c.check(
+        "listen: an edit made before the first Play is what the first Play plays",
+        level(&played, "sel").is_some_and(|d| (d + 3.0).abs() < 0.05),
+        &played,
+    );
+    let (t, _) = with_sound("versions at play", StandIn::default());
+    let more = |sel, other| {
+        json!([{ "key": "off", "filters": [] }, { "key": "sel", "filters": peak(sel) },
+               { "key": "eq2", "filters": peak(other) }])
+    };
+    ask(&t, "audio_set", json!({ "versions": versions(peak(6)), "same_level": false })).unwrap();
+    ask(&t, "audio_play", json!({ "source": "pink", "versions": more(6, 9) })).unwrap();
+    ask(&t, "eq_edit", json!({ "filters": peak(3) })).unwrap();
+    let after = ask(&t, "audio_set", json!({})).unwrap_or_default();
+    ask(&t, "audio_stop", json!({})).unwrap();
+    c.check(
+        "listen: an edit after the first Play changes the Selected EQ among the versions Play named, not those set \
+         before it",
+        level(&after, "sel").is_some_and(|d| (d + 3.0).abs() < 0.05)
+            && level(&after, "eq2").is_some_and(|d| (d + 9.0).abs() < 0.05),
+        &after,
+    );
+    c.done();
+}
+
+/// A WAV file of `seconds` at 48 kHz, mono, 16 bits: a square wave of 1 kHz this high (0: silence).
+fn wav(seconds: u32, height: i16) -> Vec<u8> {
+    let rate = 48000u32;
     let data = rate * seconds * 2;
     let mut b = Vec::new();
     b.extend_from_slice(b"RIFF");
@@ -219,7 +264,10 @@ fn wav(rate: u32, seconds: u32) -> Vec<u8> {
     b.extend_from_slice(&16u16.to_le_bytes());
     b.extend_from_slice(b"data");
     b.extend_from_slice(&data.to_le_bytes());
-    b.resize(b.len() + data as usize, 0);
+    for i in 0..rate * seconds {
+        let v = if i % 48 < 24 { height } else { -height };
+        b.extend_from_slice(&v.to_le_bytes());
+    }
     b
 }
 
@@ -229,7 +277,7 @@ fn your_audio_file() {
     let (t, heard) = with_sound("audio file", StandIn::default());
     let good = t.folder.join("Two seconds.wav");
     let bad = t.folder.join("bad.wav");
-    files::write_atomic(&good, &wav(48000, 2)).unwrap();
+    files::write_atomic(&good, &wav(2, 0)).unwrap();
     files::write_atomic(&bad, b"not a sound").unwrap();
     let read = ask(&t, "audio_open_file", json!({ "path": good.to_string_lossy() }));
     let refused = ask(&t, "audio_open_file", json!({ "path": bad.to_string_lossy() }));
@@ -251,6 +299,78 @@ fn your_audio_file() {
         played.is_ok() && heard.wait_for_blocks(2, testkit::seconds(5.0)),
         &played,
     );
+    ask(&t, "audio_stop", json!({})).unwrap();
+    c.done();
+}
+
+#[test]
+fn your_audio_file_chosen_before_it_is_read() {
+    // (Listen opened with "Your audio file…" kept as its sound: the card's settings come first, the file after)
+    let mut c = testkit::checks();
+    let settings = json!({ "source": "file", "versions": versions(peak(6)), "chosen": "sel", "volume": -60,
+                           "same_level": false });
+    // (half of full scale at -60 dB is 0.0005: at the engine's own -24 dB it would be 0.03, with no version 0)
+    let as_set = |heard: &audio::device::Heard, levels: &serde_json::Value| {
+        heard.wait_for_blocks(5, testkit::seconds(5.0))
+            && (0.0002..0.001).contains(&heard.loudest())
+            && level(levels, "sel").is_some_and(|d| (d + 6.0).abs() < 0.05)
+    };
+    let (t, heard) = with_sound("file chosen first", StandIn::default());
+    let good = t.folder.join("Two seconds.wav").to_string_lossy().into_owned();
+    files::write_atomic(std::path::Path::new(&good), &wav(2, 16384)).unwrap();
+    let early = ask(&t, "audio_set", settings.clone());
+    let unread = ask(&t, "audio_play", json!({}));
+    let read = ask(&t, "audio_open_file", json!({ "path": good }));
+    let played = ask(&t, "audio_play", json!({})).unwrap_or_default();
+    c.check(
+        "listen: your audio file chosen as the sound before one is read: the volume, the version heard, Same level and \
+         the versions set with it are kept, and Play (which first asks for a file) plays the file as they say",
+        early.is_ok()
+            && unread.as_ref().err().map(String::as_str) == Some("Missing file")
+            && read.as_ref().is_ok_and(|r| r["read"] == true)
+            && as_set(&heard, &played),
+        &(&early, &unread, &read, &played, heard.loudest()),
+    );
+    ask(&t, "audio_stop", json!({})).unwrap();
+
+    let (t, heard) = with_sound("file chosen after a bad one", StandIn::default());
+    let bad = t.folder.join("bad.wav");
+    files::write_atomic(&bad, b"not a sound").unwrap();
+    ask(&t, "audio_open_file", json!({ "path": bad.to_string_lossy() })).unwrap();
+    let set = ask(&t, "audio_set", settings);
+    ask(&t, "audio_open_file", json!({ "path": good })).unwrap();
+    let played = ask(&t, "audio_play", json!({})).unwrap_or_default();
+    c.check(
+        "listen: the same after a file that couldn't be read: the settings with your audio file are taken, and the next \
+         file plays as they say",
+        set.is_ok() && as_set(&heard, &played),
+        &(&set, &played, heard.loudest()),
+    );
+    ask(&t, "audio_stop", json!({})).unwrap();
+
+    let (t, _) = with_sound("file chosen while a tone plays", StandIn::default());
+    let marks = || t.events.of("audio-marker").iter().map(|p| p["hz"].clone()).collect::<Vec<_>>();
+    ask(&t, "audio_play", json!({ "source": "tone", "tone_hz": 1000 })).unwrap();
+    let tone = t.events.wait_for("audio-marker", testkit::seconds(5.0), |p| p["hz"] == 1000.0).is_some();
+    let chosen = ask(&t, "audio_set", json!({ "source": "file" }));
+    ask(&t, "audio_open_file", json!({ "path": good })).unwrap();
+    let file = t.events.wait_for("audio-marker", testkit::seconds(5.0), |p| p["hz"].is_null()).is_some();
+    let playing = t.events.of("audio-state");
+    c.check(
+        "listen: your audio file chosen while another sound plays: that sound goes on until a file is read, then the \
+         file plays",
+        tone && chosen.is_ok() && file && playing == [json!({ "playing": true, "error": null })],
+        &(chosen, marks(), playing),
+    );
+    ask(&t, "audio_stop", json!({})).unwrap();
+
+    let (t, _) = with_sound("another sound chosen again", StandIn::default());
+    ask(&t, "audio_set", json!({ "source": "file" })).unwrap();
+    ask(&t, "audio_set", json!({ "source": "tone", "tone_hz": 500 })).unwrap();
+    ask(&t, "audio_open_file", json!({ "path": good })).unwrap();
+    ask(&t, "audio_play", json!({})).unwrap();
+    let tone = t.events.wait_for("audio-marker", testkit::seconds(5.0), |p| p["hz"] == 500.0);
+    c.check("listen: another sound chosen before the file is read stays the sound", tone.is_some(), &tone);
     ask(&t, "audio_stop", json!({})).unwrap();
     c.done();
 }

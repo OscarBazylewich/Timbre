@@ -12,7 +12,9 @@ offscreen platform), with the clock fixed. What is kept:
 - /api/db/entry of the lists' "Truthear Gate" (its link and site) and of an id that isn't there;
 - /api/compare/query on the sample device and target; /api/compare/average with keys that aren't a list;
   service.LISTS_NOT_READY;
-- picture_wait's words: one_line, short_words and spoken of fixed texts, the steps and the line over the folder;
+- picture_wait's words: one_line, short_words and spoken of fixed texts, the steps and the line over the folder; and
+  the wait window's name and description for a screen reader, its heading and its first line, whole, for entries of
+  each kind (the window is made, never shown);
 - picture_wait.new_picture's answers, look by look, for files written into an empty folder of the copy's stand-in
   Downloads (a new picture, half a PNG then the whole, a file that is no picture, a browser's download names, a small
   picture, two new pictures, an old file changed, JPEGs with and without their end mark), with the pictures' bytes
@@ -38,6 +40,18 @@ TEXTS = ["Truthear Gate", "  Gate\r\n(Wide)\t tips  ", "Ga\u200bte\u202e reverse
          ("word " * 30).strip(), "   ", "", "\u00e9\u0301 combined"]
 SPOKEN = ["Press Win+Shift+S and drag over the graph\nOr click Screenshot on the site to save it to Downloads",
           "Opened on \u201cSite\u201d. Capture its graph:", "Waiting for \u2026", "One!\n\nTwo?\n  three  ", ""]
+
+
+# (the wait window's words: each entry, and the Downloads folder it is made with, "" for none)
+GATE = {"id": "x", "kind": "measurement", "as": "measurement", "name": "Truthear Gate", "site": "Hangout.Audio 5128",
+        "link": "https://graph.hangout.audio/iem/5128/?share=Gate",
+        "site_url": "https://graph.hangout.audio/iem/5128/", "site_page": False}
+WINDOWS = {"a measurement": (GATE, "C:\\Users\\me\\Downloads"),
+           "no folder": (GATE, ""),
+           "a target": (dict(GATE, kind="target", name="JM-1"), "C:/Users/me/Downloads/"),
+           "the database's page, no site's name": (dict(GATE, site_page=True, site=""), "C:\\Users\\me\\Downloads"),
+           "a target of the database's page, long names": (
+               dict(GATE, kind="target", site_page=True, name="\u202eGate\r\n" + "word " * 30, site="site " * 30), "")}
 
 
 def qt_session():
@@ -158,6 +172,21 @@ def looks(pw, downloads):
     return out
 
 
+def windows(pw):
+    """The words of the wait window made for each of WINDOWS (never shown, so it watches nothing)."""
+    kept, out = os.environ["AUTOEQSTUDIO_DOWNLOADS"], {}
+    try:
+        for name, (entry, folder) in WINDOWS.items():
+            os.environ["AUTOEQSTUDIO_DOWNLOADS"] = folder
+            w = pw.PictureWait(None, entry)
+            out[name] = {"entry": entry, "folder": folder, "title": w.windowTitle(), "name": w.accessibleName(),
+                         "description": w.accessibleDescription(), "heading": w.head.text(), "intro": w.intro.text()}
+            w.deleteLater()
+    finally:
+        os.environ["AUTOEQSTUDIO_DOWNLOADS"] = kept
+    return out
+
+
 def main():
     qt_session()
     with app_copy() as app, fixed_clock():
@@ -202,6 +231,7 @@ def main():
                            for w, h in ((400, 199), (400, 200), (299, 400), (300, 200))],
         }
         downloads = os.environ["AUTOEQSTUDIO_DOWNLOADS"]
+        out["windows"] = windows(pw)
         out["looks"] = looks(pw, downloads)
         write_fixture(OUT, out)
 

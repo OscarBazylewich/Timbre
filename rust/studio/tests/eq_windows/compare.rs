@@ -156,3 +156,68 @@ fn undo_after_averaging() {
     );
     c.done();
 }
+
+#[test]
+fn an_average_of_the_measurements_found() {
+    let mut c = testkit::checks();
+    let (t, _) = studio("compare average");
+    load_lists(&t);
+    // (AutoEq's three of the model, each from its own source; the other databases answer nothing)
+    let sources = ["Fahryst", "Filk", "Jaytiss"];
+    for (i, source) in sources.iter().enumerate() {
+        let url = format!(
+            "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/measurements/{source}/data/in-ear/\
+             Truthear%20Gate.csv"
+        );
+        let text: String =
+            (0..80).map(|k| format!("{:.2}\t{}\n", 20.0 * 1.1f64.powi(k), 80 + (k + i as i32) % 5)).collect();
+        t.web.page(&url, &text);
+    }
+    t.studio.lists.net().set_offline(false);
+    let found = ask(&t, "cmp_search", json!({ "query": "Truthear Gate" })).unwrap_or_default();
+    t.studio.lists.net().set_offline(true);
+    let items = found["items"].as_array().cloned().unwrap_or_default();
+    let mut of: Vec<&str> = items.iter().filter_map(|i| i["source"].as_str()).collect();
+    of.sort();
+    let keys: Vec<&serde_json::Value> = items.iter().map(|i| &i["hash"]).collect();
+    let body = json!({ "keys": keys, "name": "Truthear Gate" });
+    let files = || t.studio.store.inputs.names(store::Kind::Measurement).unwrap().len();
+    let in_use = |a: &serde_json::Value| -> Vec<serde_json::Value> {
+        let rows = a["inputs"]["measurements"].as_array().cloned().unwrap_or_default();
+        rows.into_iter().filter(|m| m["included"] == true).map(|m| m["name"].clone()).collect()
+    };
+    let (n, was) = (files(), in_use(&json!({ "inputs": ask(&t, "eq_state", json!({})).unwrap()["inputs"] })));
+    let used = ask(&t, "cmp_average", body.clone()).unwrap_or_default();
+    let file = "Truthear Gate (average of 3, 711).txt";
+    let text = std::fs::read_to_string(t.folder.join("Measurements").join(file)).unwrap_or_default();
+    c.check(
+        "compare: Use the average saves the ticked measurements of the search as \"<model> (average of N, <rig>)\", \
+         named in its first lines, and puts only it in use",
+        of == sources
+            && used["names"] == json!([file])
+            && used["created"] == json!([file])
+            && used["name"] == "Truthear Gate (average of 3, 711)"
+            && in_use(&used) == [json!(file)]
+            && files() == n + 1
+            && sources.iter().all(|s| text.lines().any(|l| l == format!("*   Truthear Gate ({s})"))),
+        &(of, &used["names"], &used["created"], in_use(&used), files(), text.lines().take(4).collect::<Vec<_>>()),
+    );
+    let again = ask(&t, "cmp_average", body).unwrap_or_default();
+    c.check(
+        "compare: the same average again adds no file, and its Undo would remove none",
+        again["names"] == json!([file]) && again["created"] == json!([]) && files() == n + 1,
+        &(&again["names"], &again["created"]),
+    );
+    // (what the page's Undo asks: the file made removed, the file choice before it)
+    let mut before = used["settings"].clone();
+    before["files"] = used["before"].clone();
+    let undone =
+        ask(&t, "files_remove", json!({ "kind": "measurement", "names": used["created"], "settings": before }))
+            .unwrap_or_default();
+    c.check(
+        "compare: Undo of an average removes its file and puts the measurement before it in use again",
+        files() == n && !was.is_empty() && in_use(&undone) == was,
+        &(was, in_use(&undone)),
+    );
+    c.done();
+}

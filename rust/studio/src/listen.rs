@@ -68,7 +68,7 @@ pub fn listen_save(s: &Studio, a: ListenArgs) -> Result<ListenSaved, CmdError> {
 // ---------------------------------------------------------------- the sound
 
 /// Listen's sound, one for the app: the output, the engine (made at the card's rate at the first Play or file), the
-/// versions as last set, your audio file, and the choices of a file (a second chosen while one is read wins).
+/// versions as last set or edited, your audio file, and the choices of a file (a second chosen while one is read wins).
 pub struct Sound {
     state: Mutex<Playing>,
     choices: Choices,
@@ -78,10 +78,12 @@ struct Playing {
     output: Output,
     engine: Option<Engine>,
     /// What was set before the engine was made (it is made at the first Play or file, as 1.7.17 asked the card's rate
-    /// then).
+    /// then), but the versions, which are only in `versions`: an edit of the EQ changes them there.
     waiting: Wanted,
     versions: Vec<Version>,
     file: Option<Arc<Frames>>,
+    /// Your audio file is the sound chosen, but none is read yet: the next one read is set as the sound.
+    file_waits: bool,
     polling: bool,
     /// The marker's frequency as last sent.
     marker: Option<f64>,
@@ -97,6 +99,7 @@ impl Sound {
                 waiting: Wanted::default(),
                 versions: Vec::new(),
                 file: None,
+                file_waits: false,
                 polling: false,
                 marker: None,
             }),
@@ -194,13 +197,20 @@ impl Playing {
     /// The engine, made at the card's rate (asked once) with what was set before it.
     fn engine(&mut self) -> &mut Engine {
         if self.engine.is_none() {
-            let rate = f64::from(self.output.rate());
-            self.engine = Some(Engine::new(rate));
+            let mut e = Engine::new(f64::from(self.output.rate()));
+            e.set_versions(&self.versions);
+            self.engine = Some(e);
             let waiting = std::mem::take(&mut self.waiting);
-            // (a sound set before the engine was made: set again here with the rest, the file's frames as kept)
-            let _ = self.set(waiting, false);
+            self.change(waiting);
         }
         self.engine.as_mut().unwrap_or_else(|| unreachable!("made just above"))
+    }
+
+    /// The sound chosen: as last played or set, or your audio file while it waits for one to be read.
+    fn chosen_sound(&mut self) -> Option<SoundKind> {
+        // (the engine first: made here, it takes what was set before it)
+        let kind = self.engine().kind();
+        if self.file_waits { Some(SoundKind::File) } else { kind }
     }
 
     /// A sound as the engine takes it (your audio file with none read: "Missing file").
@@ -217,10 +227,18 @@ impl Playing {
         })
     }
 
-    /// What is wanted, set on the engine (made when there is none); a request refused changes nothing. The sound
+    /// The card's changes, set on the engine (made when there is none). Your audio file chosen with none read yet
+    /// waits for one, and the sound set before goes on; everything else is set now.
+    fn change(&mut self, w: Wanted) {
+        let source = w.source.map(|kind| self.source(kind));
+        let waits = matches!(source, Some(Err(_)));
+        self.set(w, source.and_then(Result::ok), false);
+        self.file_waits |= waits;
+    }
+
+    /// What is wanted, with its sound as the engine takes it, set on the engine (made when there is none). The sound
     /// already set goes on where it is, unless `from_start` (Play: a sound starts from its start each time).
-    fn set(&mut self, w: Wanted, from_start: bool) -> Result<(), CmdError> {
-        let source = w.source.map(|kind| self.source(kind)).transpose()?;
+    fn set(&mut self, w: Wanted, source: Option<Source>, from_start: bool) {
         if let Some(v) = &w.versions {
             self.versions = v.clone();
         }
@@ -249,8 +267,8 @@ impl Playing {
             if from_start || !same {
                 e.set_source(source);
             }
+            self.file_waits = false;
         }
-        Ok(())
     }
 }
 
@@ -263,12 +281,12 @@ pub fn audio_play(s: &Studio, a: AudioArgs) -> Result<Levels, CmdError> {
     let (started, poll, levels) = {
         let mut st = lock(&snd.state);
         if w.source.is_none() {
-            w.source = st.engine().kind();
+            w.source = st.chosen_sound();
         }
-        if w.source.is_none() {
-            return Err(CmdError::Missing { field: "source".to_owned() });
-        }
-        st.set(w, true)?;
+        let kind = w.source.ok_or_else(|| CmdError::Missing { field: "source".to_owned() })?;
+        // (refused here, before anything is set)
+        let source = st.source(kind)?;
+        st.set(w, Some(source), true);
         let Playing { output, engine, .. } = &mut *st;
         let mut started = false;
         if let Some(e) = engine.as_mut() {
@@ -293,20 +311,21 @@ pub fn audio_play(s: &Studio, a: AudioArgs) -> Result<Levels, CmdError> {
 }
 
 /// The card's changes while it plays or not (the engine's setters): the levels of each version (none before the first
-/// Play or file).
+/// Play or file). Your audio file chosen with none read yet isn't refused: the page asks for a file (audio_open_file),
+/// which is then the sound.
 pub fn audio_set(s: &Studio, a: AudioArgs) -> Result<Levels, CmdError> {
-    let w = wanted(a)?;
+    let mut w = wanted(a)?;
     let snd = sound(s);
     let mut st = lock(&snd.state);
     if st.engine.is_none() {
-        if let Some(v) = &w.versions {
-            st.versions = v.clone();
+        if let Some(v) = w.versions.take() {
+            st.versions = v;
         }
         let waiting = std::mem::take(&mut st.waiting);
         st.waiting = waiting.and(w);
         return Ok(Levels { levels: Vec::new() });
     }
-    st.set(w, false)?;
+    st.change(w);
     Ok(Levels { levels: st.engine().levels() })
 }
 
@@ -388,7 +407,8 @@ pub struct AudioFile {
 }
 
 /// Your audio file read whole at the card's rate (off the window's thread: a long file takes a moment). None: another
-/// file was chosen meanwhile, and wins. Chosen while your file plays, the new one plays.
+/// file was chosen meanwhile, and wins. While your audio file is the sound chosen, the new one is set as it, and plays
+/// when a sound plays.
 pub fn audio_open_file(s: &Studio, a: FileArgs) -> Result<Option<AudioFile>, CmdError> {
     let path = args::text(a.path.as_ref(), "path")?;
     let snd = sound(s);
@@ -403,9 +423,9 @@ pub fn audio_open_file(s: &Studio, a: FileArgs) -> Result<Option<AudioFile>, Cmd
                 return Ok(None);
             }
             st.file = Some(frames.clone());
-            let e = st.engine();
-            if e.kind() == Some(SoundKind::File) {
-                e.set_source(Source::File(frames.clone()));
+            if st.chosen_sound() == Some(SoundKind::File) {
+                st.file_waits = false;
+                st.engine().set_source(Source::File(frames.clone()));
             }
             Ok(Some(AudioFile { name: loaded.name, words, read: true, seconds: Some(frames.len() as f64 / rate) }))
         }

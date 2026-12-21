@@ -11,8 +11,8 @@ use std::time::{Duration, SystemTime};
 use base::files;
 use serde_json::{Value as J, json};
 use studio::wait::{
-    self, Captured, CapturedNotice, Listed, Look, READ_TRIES, TracerHolds, TracerWork, WaitTimes, folder_pictures,
-    pictures_in,
+    self, Captured, CapturedNotice, Listed, Look, READ_TRIES, TracerHolds, TracerWork, WaitEntry, WaitTimes,
+    WaitWindow, folder_pictures, pictures_in,
 };
 use winsys::clipboard::Data;
 use winsys::programs::Asked;
@@ -73,6 +73,90 @@ fn the_wait_s_words() {
             && winsys::clipboard::big_enough((400, 200))
             && sizes.iter().all(|(ours, theirs)| ours == theirs),
         &sizes,
+    );
+    c.done();
+}
+
+/// The entry of a recorded wait window as the lists give one.
+fn entry_of(v: &J) -> databases::EntryInfo {
+    let text = |k: &str| v[k].as_str().unwrap_or("").to_owned();
+    databases::EntryInfo {
+        id: text("id"),
+        kind: text("kind"),
+        name: text("name"),
+        sub: text("sub"),
+        tag: text("tag"),
+        site: text("site"),
+        site_url: text("site_url"),
+        link: v["link"].as_str().map(str::to_owned),
+        site_page: v["site_page"] == true,
+    }
+}
+
+#[test]
+fn the_wait_window_s_words_whole() {
+    let mut c = testkit::checks();
+    let recorded = part("windows");
+    let made: BTreeMap<&String, (WaitWindow, &J)> = recorded
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(k, w)| {
+            let folder = w["folder"].as_str().filter(|f| !f.is_empty()).map(Path::new);
+            (k, (WaitWindow::of(WaitEntry::of(entry_of(&w["entry"]), None), folder), w))
+        })
+        .collect();
+    let wrong: Vec<String> = made
+        .iter()
+        .filter(|(_, (ours, w))| {
+            w["title"] != ours.title
+                || w["name"] != ours.title
+                || w["heading"] != ours.heading
+                || w["intro"] != ours.intro
+                || w["description"] != ours.description
+        })
+        .map(|(k, (ours, w))| format!("{k}: {ours:?} against {w}"))
+        .collect();
+    c.check(
+        "wait: the window's title, heading, first line and its whole description for a screen reader are python-final's \
+         (a measurement, a target, the database's page, long names, with and without a folder)",
+        made.len() == 5 && wrong.is_empty(),
+        &wrong,
+    );
+    let desc = |k: &str| made.iter().find(|(name, _)| **name == k).map_or("", |(_, (w, _))| w.description.as_str());
+    c.check(
+        "website flow: the wait window's description has the folder words and the folder's path, and the window has its \
+         name for a screen reader",
+        desc("a measurement").contains(
+            "Auto-imports the next image from your clipboard or Downloads (watches only this folder): \
+             C:\\Users\\me\\Downloads",
+        ) && made.values().all(|(w, _)| w.title == "Image from the website"),
+        &desc("a measurement"),
+    );
+    c.check(
+        "website flow: in the wait window's description, each line of a step ends with a period, also where the window \
+         shows none",
+        desc("a measurement").contains(
+            "2. Press Win+Shift+S and drag over the graph. Or click Screenshot on the site to save it to Downloads. ",
+        ),
+        &desc("a measurement"),
+    );
+    let mut seen = BTreeMap::new();
+    for (kind, as_kind) in [("target", "measurement"), ("measurement", "target"), ("target", "target")] {
+        let mut e = entry_of(&recorded["a target"]["entry"]);
+        e.kind = kind.to_owned();
+        let w = WaitWindow::of(WaitEntry::of(e, Some(as_kind)), None);
+        seen.insert((kind, as_kind), (w.target_note.is_some(), w.description.contains(wait::TARGET_SETTINGS)));
+    }
+    c.check(
+        "website targets: the words about the settings of the website show for an entry of kind target (also from Find a \
+         measurement), not for a measurement (also from Find a target), and a screen reader reads them",
+        seen == BTreeMap::from([
+            (("target", "measurement"), (true, true)),
+            (("measurement", "target"), (false, false)),
+            (("target", "target"), (true, true)),
+        ]),
+        &seen,
     );
     c.done();
 }

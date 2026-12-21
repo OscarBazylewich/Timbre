@@ -109,10 +109,14 @@ fn the_table() {
         &(&off["settings"]["databases"], &refused),
     );
     let none = [json!({ "search": "zzzz" }), json!({ "show": "off" })].map(|m| view(&t, &s, m)["nothing"].clone());
+    // (no databases at all: only in a copy of the app without its own, so asked of the words)
+    let empty = studio::find::nothing_words(false);
     c.check(
         "sources: with nothing to show, the list says why",
-        none.iter().all(|w| w == "No matches. Try a different search or select All."),
-        &none,
+        none.iter().all(|w| w == "No matches. Try a different search or select All.")
+            && v["nothing"].is_null()
+            && empty == "No databases yet. Click Add a database.",
+        &(&none, empty),
     );
     c.done();
 }
@@ -191,6 +195,74 @@ fn databases_you_added() {
 }
 
 #[test]
+fn an_address_twice_is_one_row() {
+    let mut c = testkit::checks();
+    let (t, _) = studio("sources twice");
+    let mut s = settings(&t);
+    s["databases"]["extra"] = json!([MINE, "https://example.squig.link", " https://EXAMPLE.squig.link// ", MINE]);
+    let rows = |v: &J| urls(v).into_iter().filter(|u| u.to_lowercase().contains("example.squig")).count();
+    let before = rows(&view(&t, &s, json!({})));
+    let cfg = base::pyjson::loads(&s.to_string()).unwrap();
+    t.studio.lists.refresh_now(&t.studio.lists.sites_for(&cfg), false);
+    let v = view(&t, &s, json!({}));
+    let added: Vec<&J> = groups(&v).iter().filter(|g| g["key"] == "added").map(|g| &g["line"]).collect();
+    c.check(
+        "sources: the same address twice (with or without its last “/”, in capitals) is one row, before the lists load \
+         and after",
+        before == 1 && rows(&v) == 1 && added == ["1 of 1 on"],
+        &(before, rows(&v), added),
+    );
+    c.done();
+}
+
+#[test]
+fn cells_while_the_lists_load_and_after_they_fail() {
+    let mut c = testkit::checks();
+    let (t, _) = studio("sources loading");
+    let s = settings(&t);
+    let all = |v: &J| -> Vec<J> {
+        groups(v).iter().flat_map(|g| g["rows"].as_array().cloned().unwrap_or_default()).collect()
+    };
+    let one = all(&view(&t, &s, json!({}))).iter().find(|r| r["on"] == true).map(|r| r["url"].clone());
+    let s = view(&t, &s, json!({ "change": { "do": "turn", "urls": [one], "on": false } }))["settings"].clone();
+    let split = |v: &J| all(v).into_iter().partition::<Vec<J>, _>(|r| r["on"] == true);
+    let unloaded = split(&view(&t, &s, json!({}))).0;
+    t.web.hold();
+    t.studio.lists.net().set_offline(false);
+    ask(&t, "db_refresh", json!({ "settings": s, "force": true })).unwrap();
+    let held = t.web.wait_for_waiting(1, testkit::seconds(10.0));
+    let loading = view(&t, &s, json!({}));
+    t.web.release();
+    let ended = t.events.wait_for("lists", testkit::seconds(30.0), |p| p["loading"] == false);
+    t.studio.lists.net().set_offline(true);
+    let failed = view(&t, &s, json!({}));
+    let (on, off) = split(&loading);
+    c.check(
+        "sources: while the lists load, a database that is on says “loading…”, one that is off says “off”, and the line \
+         says “In progress…”; before any load its cell is empty",
+        held.is_ok()
+            && !on.is_empty()
+            && on.iter().all(|r| r["curves"] == "loading…" && r["error"].is_null())
+            && !off.is_empty()
+            && off.iter().all(|r| r["curves"] == "off")
+            && loading["db_line"] == "In progress…"
+            && unloaded.iter().all(|r| r["curves"] == ""),
+        &(held, on.first(), off.first(), &loading["db_line"], unloaded.first()),
+    );
+    let (on, off) = split(&failed);
+    c.check(
+        "sources: a database whose list couldn't be loaded says “failed to load”, with the reason for its tooltip; one \
+         that is off says only “off”; the line then has its numbers",
+        ended.is_some()
+            && on.iter().all(|r| r["curves"] == "failed to load" && r["error"] == "no internet in the tests")
+            && off.iter().all(|r| r["curves"] == "off" && r["error"].is_null())
+            && failed["db_line"] == format!("{} on · {} curves", on.len(), find::commas(t.studio.lists.status().count)),
+        &(ended, on.iter().find(|r| r["curves"] != "failed to load"), off.first(), &failed["db_line"]),
+    );
+    c.done();
+}
+
+#[test]
 fn an_added_database_of_squig_link_s_list() {
     // (squig.link's list saved after the databases were last looked at: the settings hold one of it as added, which the
     // app doesn't list yet as its own)
@@ -254,6 +326,12 @@ fn folders_to_search() {
             && again["refused"] == "Folder already added"
             && folders(&again) == folders(&two),
         &(folders(&two), &again["refused"]),
+    );
+    let cancelled = ["", " "].map(|w| change(&t, &two, json!({ "do": "add_folder", "folder": w })));
+    c.check(
+        "sources: Windows' folder dialog closed with no folder chosen changes nothing and says nothing",
+        cancelled.iter().all(|v| folders(v) == folders(&two) && v["refused"].is_null() && v["said"].is_null()),
+        &cancelled.iter().map(|v| (folders(v), v["refused"].clone())).collect::<Vec<_>>(),
     );
     let gone = change(&t, &two, json!({ "do": "remove_folder", "folder": "C:\\Music" }));
     let undone = change(&t, &gone, gone["undo"].clone());

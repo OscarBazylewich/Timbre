@@ -48,7 +48,7 @@ struct Wired(Once);
 
 /// The events of the online lists and This PC's search (plan 2.9: only their counts and change numbers, so Find asks
 /// for rows again only when they change), and Listen's Selected EQ following each edit (EW-L16). Once per Studio: the
-/// app calls it at start, and `call` before any command of these parts.
+/// app calls it at start, and `call` before any command (eq_open, the app's first, starts the lists' load).
 pub fn wire(studio: &Studio) {
     studio.part(|_| Wired::default()).0.call_once(|| {
         let emit = studio.emit.clone();
@@ -80,10 +80,10 @@ fn answer<T: Serialize>(r: Result<T, CmdError>) -> Result<serde_json::Value, Cmd
 /// Any command of Make an EQ's windows (and through `eq::call`, any other of the Studio's), from the page's JSON to
 /// its answer's. A fault of the code is an internal error with its words (logged), never a promise that never ends.
 pub fn call(studio: &Studio, command: &str, args: serde_json::Value) -> Result<serde_json::Value, CmdError> {
+    wire(studio);
     if !CALLED.contains(&command) {
         return crate::eq::call(studio, command, args);
     }
-    wire(studio);
     let out = catch_unwind(AssertUnwindSafe(|| dispatch(studio, command, args))).unwrap_or_else(|fault| {
         let said = fault_words(&*fault);
         base::log::say(&format!("{command}: {said}"));

@@ -218,7 +218,7 @@ pub enum SourcesChange {
     Remove { url: String },
     /// Undo of a removal: back in its place, on or off as it was.
     PutBack { url: String, at: usize, off: bool },
-    /// Add a folder…: the folder chosen, at the end of the list.
+    /// Add a folder…: the folder chosen, at the end of the list ("", none chosen: nothing).
     AddFolder { folder: String },
     /// A folder's ✕ (old settings can list a folder twice: one copy goes).
     RemoveFolder { folder: String },
@@ -380,10 +380,14 @@ fn rows(s: &Studio, cfg: &Value, status: &ListsStatus) -> Vec<Row> {
         .collect();
     let mine: Vec<String> = db_list(cfg, "extra").iter().map(|u| url_key(u)).collect();
     let off: Vec<String> = db_list(cfg, "extra_off").iter().map(|u| url_key(u)).collect();
-    // (one that squig.link's list names since it was added is a row above)
-    let listed: Vec<String> = rows.iter().map(|r| url_key(&r.url)).collect();
-    let yours = |st: &&SiteStatus| st.extra && mine.contains(&url_key(&st.url)) && !listed.contains(&url_key(&st.url));
-    for st in status.sites.iter().filter(yours) {
+    // (one row for each address: one that squig.link's list names since it was added is a row above, and settings that
+    // hold an address twice load it twice)
+    let mut have: Vec<String> = rows.iter().map(|r| url_key(&r.url)).collect();
+    for st in status.sites.iter().filter(|st| st.extra && mine.contains(&url_key(&st.url))) {
+        if have.contains(&url_key(&st.url)) {
+            continue;
+        }
+        have.push(url_key(&st.url));
         rows.push(Row {
             name: st.name.clone(),
             url: st.url.clone(),
@@ -395,7 +399,6 @@ fn rows(s: &Studio, cfg: &Value, status: &ListsStatus) -> Vec<Row> {
             site: s.lists.added_site(&st.url),
         });
     }
-    let mut have: Vec<String> = rows.iter().map(|r| url_key(&r.url)).collect();
     let rest: Vec<String> =
         db_list(cfg, "extra").into_iter().filter(|u| !have.contains(&url_key(u)) && web_address(u)).collect();
     let named = if rest.is_empty() { Vec::new() } else { s.lists.added_names(&rest) };
@@ -504,6 +507,10 @@ fn change(s: &Studio, cfg: &mut Value, c: SourcesChange, status: &ListsStatus) -
             (None, None, None)
         }
         SourcesChange::AddFolder { folder } => {
+            // (Windows' folder dialog cancelled gives no name, which normpath would make ".", the folder the app runs in)
+            if base::words::strip(&folder).is_empty() {
+                return (None, None, None);
+            }
             let mut have = folder_list(cfg);
             let got = base::ntpath::normpath(&folder);
             let vars = |n: &str| s.places.var(n).map(str::to_owned);
@@ -547,6 +554,16 @@ fn files_words(n: u64, what: &str) -> String {
 /// A folder's last name ("C:\Users\me\Downloads" is "Downloads").
 fn last_name(folder: &str) -> &str {
     folder.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or(folder)
+}
+
+/// Sources' words for a list with nothing to show: `narrowed` by a search or by On or Off, or no databases at all
+/// (only a copy of the app with no databases of its own).
+pub fn nothing_words(narrowed: bool) -> &'static str {
+    if narrowed {
+        "No matches. Try a different search or select All."
+    } else {
+        "No databases yet. Click Add a database."
+    }
 }
 
 /// The gray line of This PC's search (poll_lib).
@@ -684,14 +701,7 @@ pub fn sources_view(s: &Studio, a: SourcesArgs) -> Result<SourcesView, CmdError>
             rows,
         });
     }
-    let nothing = groups.is_empty().then(|| {
-        if !search.is_empty() || show != "all" {
-            "No matches. Try a different search or select All."
-        } else {
-            "No databases yet. Click Add a database."
-        }
-        .to_owned()
-    });
+    let nothing = groups.is_empty().then(|| nothing_words(!search.is_empty() || show != "all").to_owned());
     let db_line = if status.loading {
         "In progress\u{2026}".to_owned()
     } else {
