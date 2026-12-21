@@ -1,0 +1,19 @@
+[package]
+name = "audio"
+version = "0.1.0"
+edition = "2024"
+description = "AutoEQ Studio's audio: Listen's sound (the test sounds, each version through its own filters, crossfades, level matching, the volume's glide, the marker frequency), made without a sound card"
+publish = false
+
+[dependencies]
+curves = { workspace = true }
+eqtext = { workspace = true }
+serde = { workspace = true }
+ts-rs = { workspace = true }
+
+[dev-dependencies]
+base = { workspace = true }
+testkit = { workspace = true }
+
+[lints]
+workspace = true
