@@ -14,9 +14,15 @@
 //! and delete, EQ Switcher's bring-over, the APO check's words) have files of their own.
 
 pub mod apo;
+pub mod bring_over;
+pub mod check;
+pub mod compare;
 pub mod devices;
+pub mod profile_update;
 pub mod profiles;
 pub mod py;
+pub mod remove;
+pub mod rename;
 pub mod settings;
 pub mod state;
 
