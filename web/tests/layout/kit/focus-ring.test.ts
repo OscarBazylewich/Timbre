@@ -45,6 +45,7 @@ import { standIn, standInOff } from "../../../src/lib/api/mock";
 import { contrast } from "../../theme/colour";
 import { apart, computed, drawn, hexOf, nextFrame, windowColour } from "../drawn";
 import { timeLimit } from "../../kit/time";
+import NestedDialogs from "../../kit/NestedDialogs.svelte";
 import type { Rgba } from "../../theme/colour";
 
 const LOOKS = ["light", "dark"] as const;
@@ -792,6 +793,62 @@ test(
       anotherWindow: { noFrameBehind: true, noFrameInTheDialogBeforeAKey: true, frameAfterTabInIt: true },
       activeAgain: { focus: "accent", frame: true },
       afterAPressInAnotherWindow: { focus: "accent", noFrame: true, keys: false },
+    });
+  },
+);
+
+/** A dialog opened from a dialog (G4a's Dialog in another's content), step by step: where the focus is, which controls
+ * show a ring and which dialogs have the keys, each control named "<its dialog's title>: <its words>". */
+async function nestedDialogs(): Promise<Seen> {
+  const nameIn = (el: Element | null) =>
+    el ? `${el.closest("dialog")?.getAttribute("aria-label") ?? "page"}: ${el.getAttribute("aria-label") ?? el.textContent?.trim()}` : null;
+  const now = async () => {
+    await nextFrame();
+    return {
+      focus: nameIn(document.activeElement),
+      rings: rings().map(nameIn),
+      keys: [...document.querySelectorAll("dialog[data-keys]")].map((d) => d.getAttribute("aria-label")),
+    };
+  };
+  await userEvent.click(document.body);
+  const shown = render(NestedDialogs);
+  try {
+    const out: Seen = { opened: await now() };
+    await key("{Shift>}{Tab}{Tab}{/Shift}");
+    out.shiftTabToAdd = await now();
+    await key("{Enter}");
+    out.enterOpensTheSecond = await now();
+    await byCode(document.querySelector<HTMLElement>("dialog[aria-label='A problem'] .flush-tab")!);
+    out.theCodeFocusesItsFlushTab = await now();
+    await key("{Shift>}{Tab}{/Shift}");
+    out.shiftTabInTheSecond = await now();
+    await key("{Tab}");
+    out.tabBackToTheFlushTab = await now();
+    await key("{Escape}");
+    // (a dialog's close event comes a task after it closes)
+    await new Promise((r) => setTimeout(r, 0));
+    out.escClosesTheSecond = await now();
+    return out;
+  } finally {
+    shown.unmount();
+  }
+}
+
+test(
+  "focus frame: a dialog opened from a dialog (in its content, as a problem shown over Set up) shows no frame before " +
+    "a key is pressed in it, though the keys were in use in the dialog it opened from, also on a tab with no padding " +
+    "at its sides; after Shift+Tab in it its button with the focus has the frame, and so has that tab after Tab; " +
+    "closed with Esc, the frame is back on the button that opened it",
+  async () => {
+    const both = ["Set up", "A problem"];
+    expect(await nestedDialogs()).toEqual({
+      opened: { focus: "Set up: Done", rings: [], keys: [] },
+      shiftTabToAdd: { focus: "Set up: Add", rings: ["Set up: Add"], keys: ["Set up"] },
+      enterOpensTheSecond: { focus: "A problem: OK", rings: [], keys: ["Set up"] },
+      theCodeFocusesItsFlushTab: { focus: "A problem: Table", rings: [], keys: ["Set up"] },
+      shiftTabInTheSecond: { focus: "A problem: Close", rings: ["A problem: Close"], keys: both },
+      tabBackToTheFlushTab: { focus: "A problem: Table", rings: ["A problem: Table"], keys: both },
+      escClosesTheSecond: { focus: "Set up: Add", rings: ["Set up: Add"], keys: ["Set up"] },
     });
   },
 );

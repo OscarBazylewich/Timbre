@@ -3,7 +3,8 @@
 // Headless Edge (already on the PC: no browser is downloaded, no window shows); the page served by Vite on this PC
 // only. Each look: the settings boxes with a wrong value typed and the focus ring on "custom ↺" (reached with Tab);
 // pairs with two tags in cells too narrow for them side by side; then the ring on the accent button, on a tick box
-// and on a tab with no padding at its sides.
+// and on a tab with no padding at its sides; last, a dialog opened with Enter from a dialog: no ring in it until a
+// key is pressed in it, then the ring on its Cancel and on its tab with no padding at its sides (Shift+Tab each).
 
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -54,6 +55,21 @@ try {
       await page.keyboard.press("Tab");
       await shot(page, "ring", `kit-ring-${name}-${look}`);
     }
+    // (the window as it shows: the dialogs are in the page's top layer, over everything)
+    const whole = async (name) => {
+      const path = `${out}\\${name}.png`;
+      await page.screenshot({ path, animations: "disabled" });
+      console.log(path);
+    };
+    await page.evaluate(() => window.nestedDialogs());
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Enter");
+    await whole(`kit-nested-${look}`);
+    await page.keyboard.press("Shift+Tab");
+    await whole(`kit-nested-cancel-${look}`);
+    await page.keyboard.press("Shift+Tab");
+    await whole(`kit-nested-tab-${look}`);
     await page.close();
   }
 } finally {

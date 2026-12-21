@@ -15,10 +15,13 @@
 /* (no element keeps the engine's own ring: it draws one on anything that matches :focus-visible, a menu among them) */
 :focus { outline: none; }
 
+/* A dialog's mark counts only while no dialog is open inside it: a dialog opened from a dialog can lie in the first
+   one's content (G4a's Dialog is drawn where the screen puts it), and it shows no ring until a key is pressed in it,
+   as 1.7.17's window of its own. */
 html[data-keys]:where(:not([data-guide-shows]))
   :where(button, summary, select, [role="combobox"]:not(input), [role="button"]:not(input), input[type="checkbox"],
     input[type="radio"], input[type="range"]):where(:not(:modal *, .menu *, [data-own-focus], .flush-tab)):focus-visible,
-html:where(:not([data-guide-shows])) dialog[data-keys]
+html:where(:not([data-guide-shows])) dialog[data-keys]:where(:not(:has(:modal)))
   :where(button, summary, select, [role="combobox"]:not(input), [role="button"]:not(input), input[type="checkbox"],
     input[type="radio"], input[type="range"]):where(:not(.menu *, [data-own-focus], .flush-tab)):focus-visible {
   outline: 2px solid var(--focus-outer);
@@ -31,7 +34,7 @@ html:where(:not([data-guide-shows])) dialog[data-keys]
    never under 3 px (focus_frame.py's side_margin). */
 .flush-tab { position: relative; }
 html[data-keys]:where(:not([data-guide-shows])) .flush-tab:where(:not(:modal *)):focus-visible::after,
-html:where(:not([data-guide-shows])) dialog[data-keys] .flush-tab:focus-visible::after {
+html:where(:not([data-guide-shows])) dialog[data-keys]:where(:not(:has(:modal))) .flush-tab:focus-visible::after {
   content: "";
   position: absolute;
   inset: -3px calc(-1 * clamp(3px, var(--tab-gap, 10px) - 2px, 8px));

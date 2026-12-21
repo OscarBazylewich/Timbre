@@ -9,7 +9,8 @@ import { dialogMethods } from "./jsdom";
 const missed: string[] = [];
 
 /** Rust stood in for in each test of the file that calls this (at its top): `stand` answers its commands, also()
- * adds more in a test. A command with no stand-in fails its test. */
+ * adds more in a test. A command with no stand-in fails its test. (Every page test has the kit with no commands
+ * already: setup.ts.) */
 export function useKit(stand: Handlers = {}): void {
   beforeEach(() => kitStart(stand));
   afterEach(() => kitEnd());
