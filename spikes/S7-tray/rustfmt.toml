@@ -1,0 +1,3 @@
+# As the workspace's Rust (rust\rustfmt.toml): 120 characters a line.
+max_width = 120
+use_small_heuristics = "Max"
