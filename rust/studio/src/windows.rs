@@ -1,5 +1,6 @@
 //! The windows and the shell's own commands (plan 2.7's app_*, win_*, open_url, notices_take, session_*, and 2.10's
-//! calls between windows): the window plumbing is rust\app's (windows.rs: G5); the shell's state is W1's.
+//! calls between windows): the window plumbing is rust\app's (windows.rs: G5); the shell's state and its commands are
+//! settings.rs's and devices.rs's (R26b); the session snapshot and set-aside are W1's.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -200,15 +201,15 @@ pub struct PointerPressed {
 }
 
 pub const COMMANDS: &[Command] = &[
-    Command::stub("app_state"),
-    Command::stub("app_set_ui"),
-    Command::stub("app_set_offline"),
+    crate::settings::APP_STATE,
+    crate::settings::APP_SET_UI,
+    crate::settings::APP_SET_OFFLINE,
     Command::new::<NoArgs, u64>("app_idle_ms"),
-    Command::stub("open_url"),
-    Command::stub("notices_take"),
+    crate::settings::OPEN_URL,
+    crate::settings::NOTICES_TAKE,
     Command::stub("session_save"),
     Command::stub("session_load"),
-    Command::stub("sw_compare_toggle"),
+    crate::devices::SW_COMPARE_TOGGLE,
     Command::new::<WinOpen, Opened>("win_open"),
     Command::new::<NoArgs, ()>("win_ready"),
     Command::new::<NoArgs, Stub>("win_args"),
@@ -219,7 +220,7 @@ pub const COMMANDS: &[Command] = &[
 ];
 
 pub const EVENTS: &[Event] = &[
-    Event::stub("offline"),
+    crate::settings::OFFLINE,
     Event::stub("set-aside"),
     Event::new::<Told>("told"),
     Event::stub("nav"),

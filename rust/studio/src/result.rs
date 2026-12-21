@@ -1,5 +1,5 @@
 //! Your result (plan 2.5): Save filters, Copy and the Saved EQs folder (R25, service.py's export, text and open), and
-//! Use on device with Update a profile and Undo changes of an applied EQ (R26b's: their commands stay stubs here).
+//! the rows of Use on device with Update a profile and Undo changes of an applied EQ (live.rs: R26b's).
 
 use base::pyjson::Value;
 use serde::{Deserialize, Serialize};
@@ -85,14 +85,14 @@ pub const COMMANDS: &[Command] = &[
     Command::new::<CopyArgs, Copied>("eq_copy"),
     Command::new::<ExportArgs, Exported>("eq_export"),
     Command::new::<OpenFolderArgs, ()>("eq_open_folder"),
-    Command::stub("eq_use_menu"),
-    Command::stub("eq_use_on_device"),
-    Command::stub("eq_update_profile"),
-    Command::stub("eq_restore_profile"),
-    Command::stub("eq_live_undo"),
+    crate::live::EQ_USE_MENU,
+    crate::live::EQ_USE_ON_DEVICE,
+    crate::live::EQ_UPDATE_PROFILE,
+    crate::live::EQ_RESTORE_PROFILE,
+    crate::live::EQ_LIVE_UNDO,
 ];
 
-pub const EVENTS: &[Event] = &[];
+pub const EVENTS: &[Event] = &[crate::live::LIVE_EDIT];
 
 /// Equalizer APO's text of these filters and the pre-amp in it (service.text): what Copy, Use on device, Update a
 /// profile and the live edit write (BE-SAVE-16).

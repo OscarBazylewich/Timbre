@@ -27,6 +27,7 @@ pub mod profiles;
 pub mod result;
 pub mod run;
 pub mod settings;
+pub mod shell;
 pub mod tracer;
 pub mod wait;
 pub mod windows;
