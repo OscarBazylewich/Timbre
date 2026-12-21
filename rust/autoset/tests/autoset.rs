@@ -430,6 +430,32 @@ fn analysis_refused_in_pythons_words() {
     );
 }
 
+#[test]
+fn blank_lines_cant_hold_up_the_analysis() {
+    // (the top of a file's data was looked for again from each line of a run of blank lines to the run's end: 80,000
+    // blank lines after a sample file took 8.5 s, and 300,000 would take about 2 minutes by that growth, while
+    // Calculate waited at "Loading files…". 1.7.17's expression too)
+    let mut c = checks();
+    let (curves, texts, _) = sample();
+    let want = (analyse(&with_auto("{}"), curves, &[texts[0].as_str()]).map(|a| a.data_top), 30000.0);
+    let after = format!("{}{}", texts[0], "\n".repeat(300_000));
+    let between =
+        format!("20 1\n{}notes\n{}30000 2\n{}", "  \r\n".repeat(100_000), "\t\n".repeat(100_000), "\n".repeat(100_000));
+    let (tx, rx) = std::sync::mpsc::channel();
+    let started = std::time::Instant::now();
+    std::thread::spawn(move || {
+        let top = analyse(&with_auto("{}"), curves, &[&after]).map(|a| a.data_top);
+        let _ = tx.send((top, autoset::file_top(&between)));
+    });
+    let got = rx.recv_timeout(testkit::seconds(2.0));
+    c.check(
+        "the analysis: a file with 300,000 blank lines after its data, or between its lines, is read in under 2 s \
+         (more on a busy PC), and its top is the same",
+        got.as_ref().is_ok_and(|g| *g == want),
+        &(got, started.elapsed()),
+    );
+}
+
 // ---------------------------------------------------------------- the analysis's key
 
 #[test]

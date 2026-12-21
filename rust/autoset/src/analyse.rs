@@ -311,20 +311,24 @@ pub fn file_top(text: &str) -> f64 {
             }
         };
         match number_at(&chars, start) {
-            Some((value, end)) => {
+            Ok((value, end)) => {
                 if value > top {
                     top = value;
                 }
                 from = end;
             }
-            None => from = start + 1,
+            // (every line start before where the spaces end has the same spaces to that point, so it fails the same
+            // way: the search goes on after it. Going on from the next line instead read a run of blank lines again
+            // from each of its lines, a time that grew as the square of the run, as 1.7.17's expression does)
+            Err(spaces_end) => from = spaces_end + 1,
         }
     }
     if top == 0.0 { 20000.0 } else { top }
 }
 
-/// The match of _file_top's expression at a line's start: the number's value and where the match ends.
-fn number_at(c: &[char], start: usize) -> Option<(f64, usize)> {
+/// The match of _file_top's expression at a line's start: the number's value and where the match ends; Err with where
+/// the spaces it starts with end when there is none.
+fn number_at(c: &[char], start: usize) -> Result<(f64, usize), usize> {
     let mut i = start;
     while i < c.len() && base::words::is_space(c[i]) {
         i += 1;
@@ -338,7 +342,7 @@ fn number_at(c: &[char], start: usize) -> Option<(f64, usize)> {
         *i > s
     };
     if !ascii_digits(&mut i) {
-        return None;
+        return Err(from);
     }
     if i + 1 < c.len() && c[i] == '.' && c[i + 1].is_ascii_digit() {
         i += 1;
@@ -363,9 +367,9 @@ fn number_at(c: &[char], start: usize) -> Option<(f64, usize)> {
         i += 1;
     }
     if i == gap || i >= c.len() || !matches!(c[i], '-' | '+' | '0'..='9' | '.') {
-        return None;
+        return Err(from);
     }
-    Some((py::float_of(&number)?, i + 1))
+    Ok((py::float_of(&number).ok_or(from)?, i + 1))
 }
 
 /// What analyse depends on, as one key (autoset.analysis_key): sha1 of the curves' texts, the settings that shape
