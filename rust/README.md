@@ -83,8 +83,9 @@ is pinned in `rust-toolchain.toml`.
   study's results), `record_library_fixtures.py`, `record_winsys_fixtures.py`, `record_icons.py` (the app's
   icons, recorded once), `record_audio_files_fixtures.py` (`--only <file>` records just that file into the record),
   `record_auto_fixtures.py` (it needs Windows' text reader and tracer's example `drawn_numbers`, built first with
-  `cargo build -p tracer --release --example drawn_numbers`), `record_autoset_fixtures.py` and
-  `record_compare_fixtures.py`. `export_help.py` writes Help's and the Guide's words into
+  `cargo build -p tracer --release --example drawn_numbers`), `record_autoset_fixtures.py`,
+  `record_compare_fixtures.py`, `record_band_fixtures.py` (2 to 4 minutes; it needs `record_auto_fixtures.py`'s
+  pictures, the local ones included). `export_help.py` writes Help's and the Guide's words into
   `..\web\src\lib\help\help-data.json`, once, and records 1.7.17's Help window for the page's tests.
   `make_char_tables.py` and `make_loudness_tables.py` write two generated tables of `curves\src`;
   `make_printable_table.py` writes `base\src\printable.rs` (which characters Python prints as they are) from the
