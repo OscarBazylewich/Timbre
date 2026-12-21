@@ -7,6 +7,13 @@
 //! The limits each come from trace_auto.py, where its comment says how it was measured. `Rules` holds those a check
 //! turns off to show what its rule does (the Python tests replace them); the app reads with `Rules::default()`.
 
+pub mod band;
+pub mod band_checks;
+pub mod band_colour;
+pub mod band_cuts;
+pub mod band_lines;
+pub mod band_np;
+pub mod band_parts;
 pub mod digits;
 pub mod labels;
 pub mod ndimage;
