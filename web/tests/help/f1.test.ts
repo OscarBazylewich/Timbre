@@ -67,6 +67,16 @@ test("F1: the setting under the pointer comes before the control with the focus;
   expect(asked()).toEqual([{ entry: "set-best-fit-filter-counts" }, {}]);
 });
 
+test("F1: a setting that was under the pointer and has left the page (its part was taken away) gives way to the control with the focus", async () => {
+  stop = f1Keys("main");
+  el("counts").focus();
+  point(el("from"));
+  el("from").closest("[data-help]")!.remove();
+  press(el("counts"));
+  await settle();
+  expect(asked()).toEqual([{ entry: "set-best-fit-filter-counts" }]);
+});
+
 test("F1: a setting under the pointer whose key has no Help entry gives way to the control with the focus, as 1.7.17's help_here; a part tagged with an empty key is passed over, as entry_of_widget does", async () => {
   host.insertAdjacentHTML(
     "beforeend",

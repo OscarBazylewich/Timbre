@@ -447,7 +447,10 @@ impl JobRun {
             Err(fit::RunError::Canceled) => {
                 self.shared.end(self.id, RunStatus::Cancelled, Some("Canceled".to_owned()), None)
             }
-            Err(fit::RunError::Refused(w)) => self.shared.end(self.id, RunStatus::Error, Some(w), None),
+            Err(fit::RunError::Refused(w)) => {
+                base::log::say(&format!("Calculate: {w}"));
+                self.shared.end(self.id, RunStatus::Error, Some(w), None)
+            }
             Err(fit::RunError::Failed(w)) => {
                 base::log::say(&format!("Calculate: {w}"));
                 let w = if w.is_empty() { format!("Couldn't generate an EQ. {}", self.log) } else { w };

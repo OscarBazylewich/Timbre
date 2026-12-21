@@ -10,7 +10,7 @@ use sha1::{Digest, Sha1};
 use store::Kind;
 use store::inputs;
 
-use crate::py::{channel_device, is_targets_folder};
+use crate::py::is_targets_folder;
 use crate::sniff::Sniff;
 
 /// The app's own two folders: a file there is a target or a measurement by its folder, and its row is "in the app".
@@ -71,7 +71,7 @@ pub fn group(found: &[(String, Sniff)], app: &AppFolders) -> Vec<Group> {
     for (path, info) in found {
         let (folder, fname) = ntpath::split(path);
         let stem = ntpath::splitext(fname).0;
-        let base = match channel_device(stem).map(words::strip) {
+        let base = match inputs::channel(stem).map(|c| words::strip(c.device)) {
             Some(b) if !b.is_empty() => b,
             _ => stem,
         };

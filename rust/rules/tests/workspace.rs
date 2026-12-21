@@ -234,6 +234,22 @@ fn known_folders_and_apo_s_key_only_in_winsys() {
 }
 
 #[test]
+fn a_file_name_s_channel_is_read_in_one_place() {
+    let mut c = checks();
+    // (three copies of the pattern once: a change to one of them would have told a device's files apart in Find… and not
+    // in the app)
+    let pattern = "(L|R|Left|R[iİı]ght)";
+    let copies = findings(&rust_files(&["src"]), |_, t| {
+        t.lines().enumerate().filter(|(_, l)| l.contains(pattern)).map(|(i, l)| (i + 1, l.trim().to_owned())).collect()
+    });
+    c.check(
+        "own code: the pattern of a channel at a file name's end is written once, in store (store::inputs::channel)",
+        copies.len() == 1 && copies[0].starts_with("rust/store/src/inputs.rs:"),
+        &copies,
+    );
+}
+
+#[test]
 fn folder_variables_read_only_by_places() {
     let mut c = checks();
     let files: Vec<PathBuf> =

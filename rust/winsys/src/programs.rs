@@ -71,7 +71,7 @@ pub fn open(shell: &dyn Shell, target: &Target) -> io::Result<()> {
             if !(low.starts_with("http://") || low.starts_with("https://")) {
                 return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("Not a web address: {url}")));
             }
-            shell.open(url.trim())
+            shell.open(url.trim()).map_err(words::worded(Call::Windows, Path::new(url.trim())))
         }
     }
 }

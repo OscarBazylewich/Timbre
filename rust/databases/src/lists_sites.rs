@@ -453,7 +453,8 @@ impl crate::lists::Lists {
     }
 
     /// The databases these settings (Make an EQ's) use: the app's and squig.link's that are on, then the web
-    /// addresses you added (one you switched off stays in "extra" and is in "extra_off": only ✕ removes it).
+    /// addresses you added (one you switched off stays in "extra" and is in "extra_off": only ✕ removes it). An address
+    /// the settings hold twice is one database, by its first writing (1.7.17 loaded and listed it twice).
     pub fn sites_for(&self, cfg: &Value) -> Vec<Site> {
         let known = self.all_sites();
         let mut have: Vec<String> = known.iter().map(|s| norm_url(&s.url)).collect();
@@ -462,7 +463,12 @@ impl crate::lists::Lists {
             .iter()
             .filter(|u| {
                 let u = base::words::strip(u);
-                (u.starts_with("http://") || u.starts_with("https://")) && !have.contains(&norm_url(u))
+                let known = have.contains(&norm_url(u));
+                let new = (u.starts_with("http://") || u.starts_with("https://")) && !known;
+                if new {
+                    have.push(norm_url(u));
+                }
+                new
             })
             .map(|u| self.added_site(u))
             .collect();

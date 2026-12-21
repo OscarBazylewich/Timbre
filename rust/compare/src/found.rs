@@ -16,6 +16,7 @@ use regex::Regex;
 use rigs::{EntryRef, Item, Rig, Rigs, rig_name, unit_key};
 use serde::Serialize;
 use store::Kind;
+use store::inputs::channel;
 use ts_rs::TS;
 
 use crate::World;
@@ -128,25 +129,17 @@ pub fn matches(query: &str, name: &str) -> bool {
 static SOURCE_END: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(&format!(r"[{S}]*\([^()]*\)[{S}]*\z")).expect("a source at the end"));
 
-/// inputs.CHANNEL_RE, as store and library have it for the regex crate: "GATe Wide L1", "HD600_R", "X (Left)" give the
-/// device's part, then the channel.
-static CHANNEL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r"(?i)^(.*?)[{S}_-]+(?:\(|\[)?(L|R|Left|R[iİı]ght)(?:\)|\])?[{S}_-]*(\d{{0,2}})$"))
-        .expect("CHANNEL_RE")
-});
-
 /// The channel ("L" or "R") a file's name without its extension ends in, if any.
 pub(crate) fn channel_of(stem: &str) -> Option<char> {
-    let c = CHANNEL.captures(stem)?;
-    c.get(2)?.as_str().chars().next().map(|first| first.to_ascii_uppercase())
+    channel(stem)?.side.chars().next().map(|first| first.to_ascii_uppercase())
 }
 
 /// A device's name without its channel and seating words or a "(source)" at its end: the model to search for.
 pub fn clean_query(name: &str) -> String {
     let cut = SOURCE_END.replace(name, "");
     let name = words::strip(&cut);
-    match CHANNEL.captures(name).and_then(|c| c.get(1)) {
-        Some(device) if !words::strip(device.as_str()).is_empty() => words::strip(device.as_str()).to_owned(),
+    match channel(name).map(|c| words::strip(c.device)) {
+        Some(device) if !device.is_empty() => device.to_owned(),
         _ => name.to_owned(),
     }
 }

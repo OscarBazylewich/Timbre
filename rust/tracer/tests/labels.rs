@@ -317,6 +317,22 @@ fn a_region_too_large_for_the_text_reader() {
 }
 
 #[test]
+fn a_position_that_is_not_a_number() {
+    let mut c = checks();
+    let at = |text: String, y: f64| Word { text, x0: 0.0, y0: y, x1: 10.0, y1: y + 10.0 };
+    // (rows far apart, given from the last to the first, every fifth with no place)
+    let ws: Vec<Word> =
+        (0..100).rev().map(|i| at(i.to_string(), if i % 5 == 0 { f64::NAN } else { f64::from(i) * 100.0 })).collect();
+    let got: Vec<i32> = join_words(&ws).iter().map(|w| w.text.parse().unwrap()).collect();
+    let placed: Vec<i32> = (0..100).filter(|i| i % 5 != 0).collect();
+    c.check(
+        "labels: a word whose position is not a number goes after the others, which keep their reading order",
+        got.len() == 100 && got[..80] == placed && got[80..].iter().all(|i| i % 5 == 0),
+        &got,
+    );
+}
+
+#[test]
 fn words_joined_and_matched() {
     let mut c = checks();
     let mut wrong = Vec::new();

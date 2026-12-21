@@ -25,7 +25,8 @@ type Marked = Window & { [IN]?: () => void };
 export function f1Keys(label: string): () => void {
   const w = window as Marked;
   if (w[IN]) return () => {};
-  // (the part with a Help key under the pointer: none when there is none, or the pointer left the page)
+  // (the part with a Help key under the pointer: none when there is none, or the pointer left the page. No event
+  // says that a part under a resting pointer was taken off the page: F1 looks)
   let under: Element | null = null;
   let told: string | null = null;
   let asking = 0;
@@ -54,6 +55,7 @@ export function f1Keys(label: string): () => void {
   const key = (e: KeyboardEvent) => {
     if (e.key !== "F1" || e.ctrlKey || e.altKey || e.shiftKey || e.metaKey || e.repeat || e.defaultPrevented) return;
     e.preventDefault();
+    if (!under?.isConnected) under = null;
     const entry = entryOfElement(under) ?? entryOfElement(document.activeElement);
     const waits = BLOCKING.includes(label);
     if (waits) asking++;

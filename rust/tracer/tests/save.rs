@@ -259,9 +259,6 @@ fn gray_line_as_in_1_7_17() {
     );
 }
 
-// ---------------------------------------------------------------- tests\tracer\test_trace_messages.py
-
-/// A tracer on a white picture with the 4 axis values typed: 20 Hz to 20 kHz across 0 to 399 px.
 #[test]
 fn points_per_octave_of_0_or_less() {
     let mut c = checks();
@@ -283,6 +280,9 @@ fn points_per_octave_of_0_or_less() {
     );
 }
 
+// ---------------------------------------------------------------- tests\tracer\test_trace_messages.py
+
+/// A tracer on a white picture with the 4 axis values typed: 20 Hz to 20 kHz across 0 to 399 px.
 fn white() -> Tracer {
     let mut t = Tracer::new();
     t.load(filled(400, 300, 255), "Traced graph", false);

@@ -9,6 +9,7 @@
 
 mod common;
 
+use std::os::windows::fs::OpenOptionsExt;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -290,6 +291,20 @@ fn a_history_another_program_holds_is_left_as_it_is() {
         "history: a history.json another program holds open is an error, and nothing is written over it",
         added.is_err() && before == after,
         &added,
+    );
+    let name = base::words::repr(&h.path().to_string_lossy());
+    // (one that others may read and write but not replace, as an editor's reading holds it)
+    let held = std::fs::OpenOptions::new().read(true).share_mode(0x1 | 0x2).open(h.path()).unwrap();
+    let unsaved = h.add(&with(&[("key", Value::from("while read"))]));
+    drop(held);
+    let said = [added.map_err(|e| e.to_string()).err(), unsaved.map_err(|e| e.to_string()).err()];
+    c.check(
+        "history: a history.json that can't be read, or can't be written, is said in Python's words, naming the file",
+        said == [
+            Some(format!("[Errno 13] Permission denied: {name}")),
+            Some(format!("[WinError 5] Access is denied: {name}")),
+        ],
+        &said,
     );
 }
 

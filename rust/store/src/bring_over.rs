@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use base::files::{self, RETRIES};
 use base::places::Places;
 use base::pyjson::Value;
+use base::words::{Call, worded};
 
 /// The cache files that come along (timing.json: how long runs took on this PC, for the time estimates).
 pub const CACHE_FILES: [&str; 4] = ["databases.json", "squigsites.json", "library.json", "timing.json"];
@@ -77,9 +78,9 @@ pub fn bring_over(places: &Places) -> io::Result<Vec<PathBuf>> {
 fn copy_file(src: &Path, dst: &Path, done: &mut Vec<PathBuf>) -> io::Result<()> {
     if src.is_file() && !dst.exists() {
         if let Some(folder) = dst.parent() {
-            files::make_folder(folder)?;
+            files::make_folder(folder).map_err(worded(Call::Windows, folder))?;
         }
-        files::copy_atomic(src, dst, RETRIES)?;
+        files::copy_atomic(src, dst, RETRIES).map_err(worded(Call::Windows, dst))?;
         done.push(dst.to_path_buf());
     }
     Ok(())

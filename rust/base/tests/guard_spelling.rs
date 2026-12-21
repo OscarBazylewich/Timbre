@@ -2,7 +2,8 @@
 //! spelling as that file, as 1.7.17's guard did through os.path.realpath. So a file or folder named like one of
 //! Windows' devices (NUL.txt, CON.txt, COM1.txt, lpt1 …), or with a path past 260 characters, inside a test session
 //! is judged alike before it exists and after, by every base::files function and by files::inside; and a name
-//! Windows reads as a device (here "nul": its full path is \\.\nul) is refused by each of them, never let through.
+//! Windows reads as a device (here "nul": its full path is \\.\nul) is refused by each of them, never let through. A
+//! real file of that name, which only a path with \\?\ in front reaches, is judged by its folder too.
 
 use std::path::Path;
 use std::time::SystemTime;
@@ -65,6 +66,42 @@ fn a_file_named_like_a_device() {
          (nul) is refused by each of them, and files::inside judges both the same way",
         wrong.is_empty() && devices >= 1 && refused.len() == devices * 11,
         &(wrong, devices, refused.len()),
+    );
+}
+
+#[test]
+fn a_real_file_named_like_a_device() {
+    let mut c = checks();
+    let verbatim = |p: &Path| std::path::PathBuf::from(format!(r"\\?\{}", p.display()));
+    let dir = session().folder("a real nul");
+    let real = verbatim(&dir.join("nul"));
+    let done = every_function(&real, &dir);
+    c.check(
+        "guard: a real file named nul inside the session, written through \\\\?\\, is timed, marked, appended to, held, \
+         copied, renamed and moved onto and removed through it as well, once it exists",
+        done.iter().all(|(_, ok)| *ok) && !real.exists(),
+        &done,
+    );
+    // (outside the session, in the folder above it: only what makes nothing there, should the guard ever let it through)
+    let above = session().root.parent().expect("the folder above the session").join("nul");
+    let times = |p: &Path| files::set_times(p, SystemTime::now(), SystemTime::now()).is_ok();
+    // (a file that isn't there fails anyway: the count of refusals below says that the guard refused each)
+    let let_through: Vec<_> = [
+        ("timed outside", times(&verbatim(&above))),
+        ("marked outside", files::set_read_only(&verbatim(&above), true).is_ok()),
+        ("removed outside", files::remove_file(&verbatim(&above)).is_ok()),
+        ("a step up", times(&verbatim(&dir.join("..").join("..").join("..").join("nul")))),
+        ("the device in the session's folder", times(&dir.join("nul"))),
+    ]
+    .into_iter()
+    .filter(|(_, ok)| *ok)
+    .collect();
+    let refused = guard::take_blocked(std::thread::current().name().unwrap_or(""));
+    c.check(
+        "guard: a file named nul outside the session is refused through \\\\?\\ too, and so is the device nul named in a \
+         session's folder",
+        let_through.is_empty() && refused.len() == 5,
+        &(let_through, refused),
     );
 }
 
