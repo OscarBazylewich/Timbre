@@ -4,10 +4,10 @@
 //! - `make`: Save a backup: everything of yours in one .zip (format 1), written as "<file>.part", put on the disk, then
 //!   renamed, so a power cut leaves the old file or the new one.
 //! - `restore`: Load a backup: a backup's manifest read and checked, then every file of it read and checked before
-//!   the first write (the limits refuse a zip bomb), and its place on this PC with it (a read-only file there, one
-//!   another program holds open, a folder you may not add to: refused, nothing written), how things are now kept first
-//!   as another backup, and the files put in place under names Windows takes that can't reach outside your folders;
-//!   your files' folder stays this PC's and the profiles lose the file they were made from.
+//!   the first write (the limits refuse a zip bomb), and its place on this PC with it (a drive that isn't there, a
+//!   read-only file there, one another program holds open, a folder you may not add to: refused, nothing written), how
+//!   things are now kept first as another backup, and the files put in place under names Windows takes that can't
+//!   reach outside your folders; your files' folder stays this PC's and the profiles lose the file they were made from.
 //! - `userfiles`: your targets, measurements and saved EQs moved from where older copies kept them, or to a folder
 //!   you choose: a move never replaces a file, the same file is never removed by another path, the records of where
 //!   files came from are merged (ours first); and why a folder can't hold your files.
@@ -31,13 +31,18 @@
 //!   start (1.7.17 removed it anyway, and the records were lost);
 //! - a backup holding a file and a folder whose names differ only in capitals ("x" and "X/y.txt": one name to
 //!   Windows) is refused as damaged; one whose file can't be written at its place on this PC is refused with the words
-//!   its write gives: a folder there, a file where its folder goes, a read-only file, a file another program holds
-//!   open (as Excel holds a .csv), a folder this Windows user may not add to (Equalizer APO's, when its installer
-//!   didn't let every user write there). Nothing is written in any of these cases (1.7.17 wrote the copy kept before
-//!   the restore, settings.json and the files before it, then stopped with an error);
-//! - a backup's names holding < > " | ? *, or a part longer than Windows takes (255 characters), are left out, as
-//!   Windows' device names always were (1.7.17 wrote the copy kept first, settings.json and the files before such a
-//!   name, then stopped with an error).
+//!   its write gives: a drive that isn't there (an unplugged USB disk, an offline network drive), a folder there, a
+//!   file where its folder goes, a read-only file, a file another program holds open (as Excel holds a .csv), a folder
+//!   this Windows user may not add to (Equalizer APO's, when its installer didn't let every user write there). Nothing
+//!   is written in any of these cases (1.7.17 wrote the copy kept before the restore, settings.json and the files
+//!   before it, then stopped with an error);
+//! - a backup's names holding < > " | ? *, a part longer than Windows takes (255 UTF-16 units: an emoji counts 2), or
+//!   a name or its place on this PC longer than LONGEST_PATH (32,000 characters), are left out, as Windows' device
+//!   names always were (1.7.17 wrote the copy kept first, settings.json and the files before such a name, then stopped
+//!   with an error);
+//! - a backup made by hand with very deep names is checked in memory and time in step with its size (1.7.17 kept every
+//!   folder of every name as a text of its own to find a name that is a file and a folder too: 258 MB for one name
+//!   16,000 folders deep, so a backup of a few MB could take all the PC's memory after the Yes).
 //!
 //! And one this app can't do the same: a backup packed another way than deflate (bzip2, LZMA; made by another
 //! program: 1.7.17's own never are) is refused, as no backup when its manifest is packed so, else as damaged. The .zip
@@ -79,6 +84,11 @@ pub const MAX_FILE: u64 = 50_000_000;
 pub const MAX_TOTAL: u64 = 500_000_000;
 /// The largest manifest read, in bytes.
 pub const MAX_MANIFEST: u64 = 1_000_000;
+/// The longest name of a backup's file, and the longest place on this PC it is written to, in UTF-16 units as Windows
+/// counts: Windows takes a whole path of up to about 32,700 (32,698 on this PC's drive C:, measured with Rust 1.100.1,
+/// 2026-12-21, where Microsoft's pages say about 32,767), and a save's temporary file is longer than the file. A
+/// longer one is left out.
+pub const LONGEST_PATH: usize = 32_000;
 
 /// Where the things a backup holds are on this PC: the places worked out at start (or a test's), and Equalizer APO's
 /// profiles folder when APO is found.

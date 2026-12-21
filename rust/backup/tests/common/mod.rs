@@ -1,7 +1,7 @@
 //! What the backup crate's test files share: a test's own place (the app's folders pointed at a folder of the test,
 //! as the Python tests pointed them with AUTOEQSTUDIO_ROOT and AUTOEQSTUDIO_DATA), files put and read back, .zip files
-//! made by hand, the recorded fixtures, a folder link made the way Windows makes one, and a folder this user may not
-//! add to.
+//! made by hand, the recorded fixtures, a folder link made the way Windows makes one, a folder this user may not add
+//! to, and a drive letter that has no drive.
 // (each test file uses its own part of these)
 #![allow(dead_code)]
 
@@ -187,6 +187,18 @@ pub fn may_not_add_to(folder: &Path, taken: bool) {
     }
     let done = icacls.creation_flags(0x0800_0000).output().is_ok_and(|o| o.status.success()); // (CREATE_NO_WINDOW)
     assert!(done, "icacls on {}", folder.display());
+}
+
+/// A drive letter Windows has no drive for now (as an unplugged USB disk's), from the letters it says are in use, so
+/// no path on it is looked for on a network.
+pub fn a_drive_that_isnt_there() -> char {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetLogicalDrives() -> u32;
+    }
+    // SAFETY: it takes nothing and answers a bit for each letter that has a drive (A in bit 0).
+    let used = unsafe { GetLogicalDrives() };
+    ('D'..='Z').rev().find(|l| used & (1 << (*l as u32 - 'A' as u32)) == 0).expect("a drive letter not in use")
 }
 
 // ---------------------------------------------------------------- the recorded fixtures

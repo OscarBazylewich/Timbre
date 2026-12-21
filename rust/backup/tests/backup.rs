@@ -3,11 +3,11 @@
 //! version's trial file) and back again, keeping how things were first and this PC's folder for your files; a
 //! backup's odd names never written outside its parts, and a file that isn't a backup, or one from a newer AutoEQ
 //! Studio, said plainly. Backups made by hand or by another program: nothing written before every file is read and
-//! checked, and its place on this PC (no restore half done: a read-only file there, one another program holds open, a
-//! folder you may not add to), a zip bomb refused by its size, names that are a file and a folder refused, names
-//! Windows refuses or changes left out (its device names, < > " | ? *), a profile's file must be an EQ file as one
-//! imported in Profiles. And a backup made and one restored through a power cut: each file whole, no temporary file
-//! left.
+//! checked, and its place on this PC (no restore half done: a drive that isn't there, a read-only file there, one
+//! another program holds open, a folder you may not add to), a zip bomb refused by its size, names that are a file and
+//! a folder refused, names Windows refuses or changes left out (its device names, < > " | ? *, names longer than it
+//! takes), a profile's file must be an EQ file as one imported in Profiles. And a backup made and one restored through
+//! a power cut: each file whole, no temporary file left. (Very deep names: deep_names.rs, a program of its own.)
 //!
 //! Each test has its own place (the app's folders in a folder of the test's own, as the Python tests pointed them
 //! there); test_backup.py's three tests ran as a chain on one place, and run so here, in one test.
@@ -17,11 +17,12 @@ mod common;
 use std::collections::BTreeSet;
 use std::fs::OpenOptions;
 use std::os::windows::fs::OpenOptionsExt;
+use std::path::PathBuf;
 
 use backup::restore::{DAMAGED, NOT_A_BACKUP, restorable};
 use backup::{Error, MAX_FILE};
 use base::files;
-use common::{Place, may_not_add_to, names, put, tree, zip_of};
+use common::{Place, a_drive_that_isnt_there, may_not_add_to, names, put, tree, zip_of};
 use testkit::{checks, saved_under_cut, session};
 
 const MANIFEST: &[u8] = br#"{"app": "AutoEQ Studio", "format": 1}"#;
@@ -336,6 +337,108 @@ fn a_folder_this_user_may_not_add_to() {
          it, then stopped)",
         seen.iter().all(|s| s.0),
         &seen,
+    );
+}
+
+#[test]
+fn a_folder_on_a_drive_that_isnt_there() {
+    let mut c = checks();
+    // (your files' folder on a USB disk that isn't plugged in, or a network drive that is offline: no part of its path
+    // is there. The restore wrote the copy kept before it, settings.json and History, then stopped at the first target,
+    // as 1.7.17's did)
+    let p = Place::new("a drive that isnt there");
+    files::make_folder(&p.prof).unwrap();
+    put(&p.top, "data/settings.json", br#"{"before": 1}"#, None);
+    let members: Members = vec![
+        ("backup.json", MANIFEST),
+        ("data/settings.json", br#"{"x": 1}"#),
+        ("data/eq/history.json", b"[]"),
+        ("inputs/target/T.csv", b"20 1\n"),
+    ];
+    let z = zip_of(&session().folder("a drive that isnt there, the backup").join("b.zip"), &members, false);
+    let mut yours = p.yours(true);
+    yours.targets = PathBuf::from(format!("{}:\\AutoEQ files\\Targets", a_drive_that_isnt_there()));
+    let before = tree(&p.top, &["prog"]);
+    let said = words(backup::restore(&z, &yours, None, &*testkit::clock_at(2026, 12, 19, 12, 0, 0)));
+    let unchanged = tree(&p.top, &["prog"]) == before && !p.path("data/backups").exists();
+    let refused = format!(
+        "[WinError 3] The system cannot find the path specified: {}",
+        base::words::repr(&yours.targets.to_string_lossy())
+    );
+    c.check(
+        "backup: a backup whose files go to a drive that isn't there (an unplugged USB disk, an offline network drive) \
+         is refused before anything is written, in the words its write gave (1.7.17 wrote the copy, settings.json and \
+         History, then stopped)",
+        said == refused && unchanged,
+        &(&said, unchanged),
+    );
+}
+
+/// A name "inputs/target/<first>…" of `len` characters: parts of 200 characters (few folders), the last one a .txt.
+fn long_name(first: &str, len: usize) -> String {
+    let mut name = format!("inputs/target/{first}");
+    while name.len() + 211 < len {
+        name.push_str(&format!("{}/", "b".repeat(200)));
+    }
+    name.push_str(&format!("{}.txt", "c".repeat(len - name.len() - 4)));
+    name
+}
+
+#[test]
+fn names_longer_than_windows_takes_are_left_out() {
+    let mut c = checks();
+    // (a backup made by hand: Windows takes a whole path of up to about 32,700 characters, so the restore wrote the
+    // copy kept before it, settings.json and the files before such a name, then stopped, as 1.7.17's did)
+    let clock = testkit::clock_at(2026, 12, 19, 12, 0, 0);
+    let p = Place::new("names too long");
+    files::make_folder(&p.prof).unwrap();
+    put(&p.top, "data/settings.json", br#"{"before": 1}"#, None);
+    put(&p.top, "Targets/F", b"a file", None);
+    let zips = session().folder("names too long, the backups");
+    let longest = backup::LONGEST_PATH;
+    // (a name whose place on this PC, the Targets folder, "\" and the name's rest, is `place` characters long)
+    let here = p.places.targets.to_string_lossy().encode_utf16().count() + 1 - "inputs/target/".len();
+    let placed = |place: usize, first: &str| long_name(first, place - here);
+    let (alone, place_over, place_at) = (long_name("", longest + 1), placed(longest + 1, ""), placed(longest, "F/"));
+
+    // (at the limit, a name goes on to the checks of its place: here a file is where one of its folders goes)
+    let before = tree(&p.top, &["prog"]);
+    let members: Members =
+        vec![("backup.json", MANIFEST), ("data/settings.json", br#"{"x": 1}"#), (place_at.as_str(), b"20 1\n")];
+    let said_at = words(backup::restore(&zip_of(&zips.join("at.zip"), &members, false), &p.yours(true), None, &*clock));
+    let unchanged = tree(&p.top, &["prog"]) == before && !p.path("data/backups").exists();
+    let folder = common::at(&p.places.targets, &place_at["inputs/target/".len()..]);
+    let refused_at = format!(
+        "[WinError 183] Cannot create a file when that file already exists: {}",
+        base::words::repr(&folder.parent().expect("its folder").to_string_lossy())
+    );
+
+    let members: Members = vec![
+        ("backup.json", MANIFEST),
+        ("data/settings.json", br#"{"x": 1}"#),
+        ("inputs/target/A.txt", b"20 1\n"),
+        (alone.as_str(), b"20 2\n"),
+        (place_over.as_str(), b"20 3\n"),
+        ("inputs/target/Z.txt", b"20 4\n"),
+    ];
+    let z = zip_of(&zips.join("over.zip"), &members, false);
+    let listed = backup::read(&z).map(|m| m.names.len()).map_err(|e| e.to_string());
+    let got =
+        backup::restore(&z, &p.yours(true), None, &*clock).map(|r| (r.files, r.skipped)).map_err(|e| e.to_string());
+    let written = names(&tree(&p.top, &["prog", "data/backups"]).0);
+    let lengths = [alone.len(), place_over.len() + here, place_at.len() + here];
+    c.check(
+        "backup: a name longer than Windows takes, by itself or with its folder on this PC (over 32,000 characters), is \
+         left out and the rest of the backup is restored; one at the limit goes on to the checks of its place (1.7.17 \
+         wrote the files before such a name, then stopped)",
+        restorable(&long_name("", longest))
+            && !restorable(&alone)
+            && listed == Ok(4)
+            && got == Ok((3, vec![place_over.clone()]))
+            && written == ["Targets/A.txt", "Targets/F", "Targets/Z.txt", "data/settings.json"]
+            && said_at == refused_at
+            && unchanged,
+        &(&listed, got.as_ref().map(|g| g.0), &written, said_at.chars().take(100).collect::<String>(), unchanged, lengths),
     );
 }
 

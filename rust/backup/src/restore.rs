@@ -1,21 +1,24 @@
 //! Load a backup (backup.read and backup.restore): a backup's manifest read and checked, then the backup put in place.
 //!
 //! A backup may come from anywhere (made by hand or by another program), so nothing is written before every file of it
-//! is read and checked, and its place on this PC with it: that no file is where one of its folders goes, that this
-//! Windows user may add to the folder it goes in, and that what is there can be replaced now (not a folder, a read-only
-//! file, or a file another program holds open as Excel holds a .csv). A place that fails is refused in the words its
-//! write gives. A restore that stopped halfway had written the copy kept before it, settings.json and the files before
-//! the one it stopped at, while the running app kept its old settings. What changes after the checks (a file opened
-//! meanwhile, a disk that fills up), or a file name too long for the save's temporary file (about 240 to 255
-//! characters), can still stop it, as in 1.7.17.
+//! is read and checked, and its place on this PC with it: that some part of its path is there (its drive is connected),
+//! that no file is where one of its folders goes, that this Windows user may add to the folder it goes in, and that
+//! what is there can be replaced now (not a folder, a read-only file, or a file another program holds open as Excel
+//! holds a .csv). A place that fails is refused in the words its write gives. A restore that stopped halfway had
+//! written the copy kept before it, settings.json and the files before the one it stopped at, while the running app
+//! kept its old settings. What changes after the checks (a file opened meanwhile, a disk that fills up or is
+//! unplugged), a file name too long for the save's temporary file (about 240 to 255 characters), or a folder link whose
+//! folder is gone where a folder of the backup goes, can still stop it, as in 1.7.17. The checks take memory and time
+//! in step with the backup's size, however deep its names go (1.7.17's check for a name that is a file and a folder too
+//! grew with the square of a name's depth).
 //!
 //! A file over 50 MB unpacked, or files over 500 MB together, are refused whatever their headers say (a zip bomb
 //! unpacked whole ran out of memory); a name that is a file and a folder too, in any capitals, is damage. Names are
 //! read as Python's zipfile reads them ("\" as "/", cut at a NUL), and only names inside a backup's own parts, which
 //! Windows takes as they are, are ever written (never "/" at the start, "..", Windows' device names, a part ending in
-//! a dot or a space, < > : " \ | ? * or control characters, a part over 255 characters); and a profile's file must be
-//! an EQ file as one imported in Profiles: one with an Include: or a Device: line would make Equalizer APO read any
-//! file, or apply it to other devices.
+//! a dot or a space, < > : " \ | ? * or control characters, a part over 255 UTF-16 units: an emoji counts 2, a name or
+//! its place on this PC over LONGEST_PATH); and a profile's file must be an EQ file as one imported in Profiles: one
+//! with an Include: or a Device: line would make Equalizer APO read any file, or apply it to other devices.
 //!
 //! Restoring keeps a backup of how things are now first (data\backups\before restore YYYY-MM-DD HHMMSS.zip), then
 //! writes the backup's files, each in one step: files of the same names are replaced, nothing else is deleted. The
@@ -23,7 +26,7 @@
 //! renaming a profile renames that file, and a backup's settings could name any file of this PC there (the owner,
 //! 2026-12-18).
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -43,7 +46,8 @@ use zip::ZipArchive;
 use crate::make::make;
 use crate::py::worded;
 use crate::{
-    DATA_FILES, Error, FOLDERS, FORMAT, MANIFEST, MAX_FILE, MAX_MANIFEST, MAX_TOTAL, PROFILES, SOURCES, Yours,
+    DATA_FILES, Error, FOLDERS, FORMAT, LONGEST_PATH, MANIFEST, MAX_FILE, MAX_MANIFEST, MAX_TOTAL, PROFILES, SOURCES,
+    Yours,
 };
 
 /// Load a backup's refusals, said as they are in the box "Load a backup".
@@ -172,12 +176,15 @@ pub fn read(src: &Path) -> Result<Manifest, Error> {
 /// Whether a name of a backup may be restored (backup._safe): one of its parts, never outside them, and a name Windows
 /// takes as it is. A part may not be Windows' device name ("inputs/target/NUL" is the NUL device), end in a dot or a
 /// space (Windows changes such a name), hold a character Windows refuses in a name (< > : " \ | ? * and control
-/// characters), or be longer than Windows' 255 (UTF-16 units). 1.7.17 let < > " | ? * and long parts through, and its
-/// restore stopped at such a name after the files before it. A profile's file is a .txt in the profiles folder
-/// itself; data/ holds the four data files only.
+/// characters), or be longer than Windows' 255 (UTF-16 units); the whole name may not be longer than LONGEST_PATH.
+/// 1.7.17 let < > " | ? *, long parts and long names through, and its restore stopped at such a name after the files
+/// before it. A profile's file is a .txt in the profiles folder itself; data/ holds the four data files only.
 pub fn restorable(name: &str) -> bool {
+    if name.is_empty() || name.ends_with('/') || name.starts_with('/') || name.encode_utf16().count() > LONGEST_PATH {
+        return false;
+    }
     let parts: Vec<&str> = name.split('/').collect();
-    if name.is_empty() || name.ends_with('/') || name.starts_with('/') || parts.contains(&"..") {
+    if parts.contains(&"..") {
         return false;
     }
     let odd = |p: &&str| {
@@ -207,7 +214,9 @@ pub fn destination(name: &str, yours: &Yours) -> Option<PathBuf> {
     }
     yours.folders().into_iter().find_map(|(arc, folder)| {
         let rest = name.strip_prefix(arc)?.strip_prefix('/')?;
-        Some(rest.split('/').fold(folder.to_path_buf(), |p, part| p.join(part)))
+        let mut place = folder.to_path_buf();
+        place.extend(rest.split('/'));
+        Some(place)
     })
 }
 
@@ -254,17 +263,17 @@ fn checked_within(
     max_total: u64,
 ) -> Result<HashMap<String, Vec<u8>>, Error> {
     let damaged = || words_of(DAMAGED);
-    let all: HashSet<String> = names.iter().map(|n| words::normcase(n)).collect();
-    let folders: HashSet<String> = names
-        .iter()
-        .flat_map(|n| {
-            let parts: Vec<&str> = n.split('/').collect();
-            (1..parts.len()).map(move |k| words::normcase(&parts[..k].join("/")))
-        })
-        .collect();
     // (a name that is a file and a folder too, in any capitals, as Windows compares names: the second could not be
-    // written. 1.7.17 told capitals apart, so "x" and "X/y.txt" stopped its restore halfway)
-    if folders.iter().any(|f| all.contains(f)) {
+    // written. 1.7.17 told capitals apart, so "x" and "X/y.txt" stopped its restore halfway. Sorted, the first name from
+    // "x\" on is inside "x" if any name is: one look a name. 1.7.17 kept every folder of every name as a text of its
+    // own, 258 MB for one name 16,000 folders deep, so a small backup made by hand could take all the PC's memory)
+    let mut all: Vec<String> = names.iter().map(|n| words::normcase(n)).collect();
+    all.sort_unstable();
+    let folder_too = all.iter().any(|n| {
+        let inside = format!("{n}\\");
+        all.get(all.partition_point(|m| *m < inside)).is_some_and(|m| m.starts_with(&inside))
+    });
+    if folder_too {
         return Err(damaged());
     }
     let mut z = archive(src, DAMAGED)?;
@@ -296,28 +305,52 @@ fn checked_within(
 }
 
 /// Where a backup's file goes on this PC, or why it is left out: Err(true) for a profile's file while Equalizer APO
-/// isn't installed, Err(false) for a name of no folder of the app's.
+/// isn't installed, Err(false) for a name of no folder of the app's, or one whose place here is longer than
+/// LONGEST_PATH (this PC's folder stands for the backup's "inputs/target" and the like, so a name within it can go past
+/// it).
 fn place_of(name: &str, yours: &Yours) -> Result<PathBuf, bool> {
     let parts: Vec<&str> = name.split('/').collect();
-    let join = |top: &Path| parts[1..].iter().fold(top.to_path_buf(), |p, part| p.join(part));
-    if parts[0] == "data" {
-        Ok(join(&yours.data))
+    let join = |top: &Path| {
+        let mut place = top.to_path_buf();
+        place.extend(&parts[1..]);
+        place
+    };
+    let place = if parts[0] == "data" {
+        join(&yours.data)
     } else if parts[0] == PROFILES {
-        yours.apo_profiles.as_deref().map(join).ok_or(true)
+        yours.apo_profiles.as_deref().map(join).ok_or(true)?
     } else {
-        destination(name, yours).ok_or(false)
+        destination(name, yours).ok_or(false)?
+    };
+    if place.to_string_lossy().encode_utf16().count() > LONGEST_PATH {
+        return Err(false);
     }
+    Ok(place)
 }
 
 /// Why a file can't be written at its place on this PC, found before the first write, in the words its write gives
-/// there (1.7.17 found out only as it wrote, after the files before it): a file is where one of its folders goes, this
-/// Windows user may not add to the folder it goes in (Equalizer APO's, when its installer didn't let every user write
-/// there), or what is at its place can't be replaced now: a folder, a read-only file, a file another program holds
-/// open as Excel holds a .csv (asked again for about a second, as the write tries again).
+/// there (1.7.17 found out only as it wrote, after the files before it): no part of its path is there (its drive isn't
+/// connected), a file is where one of its folders goes, this Windows user may not add to the folder it goes in
+/// (Equalizer APO's, when its installer didn't let every user write there), or what is at its place can't be replaced
+/// now: a folder, a read-only file, a file another program holds open as Excel holds a .csv (asked again for about a
+/// second, as the write tries again).
 fn blocked(dest: &Path) -> Option<Error> {
     let refused = |e: io::Error, path: &Path| Some(Error::Io(worded(Call::Windows, path)(e)));
     let folder = dest.parent()?;
-    let there = dest.ancestors().skip(1).find(|a| a.exists())?;
+    // (the deepest folder of the path that is there, looked for from the top: none below the first one missing is
+    // there, and a deep name has thousands, each look longer than the last)
+    let mut there = None;
+    for part in folder.ancestors().filter(|a| !a.as_os_str().is_empty()).collect::<Vec<_>>().into_iter().rev() {
+        if !part.exists() {
+            break;
+        }
+        there = Some(part);
+    }
+    let Some(there) = there else {
+        // (no part of the path is there, as on a drive that isn't connected: its folders can't be made, and making them
+        // gives Windows' answer for the folder, "[WinError 3] The system cannot find the path specified" for a drive)
+        return std::fs::metadata(folder).err().and_then(|e| refused(e, folder));
+    };
     if !there.is_dir() {
         // (ERROR_ALREADY_EXISTS: the file's folders made)
         return refused(io::Error::from_raw_os_error(183), folder);
