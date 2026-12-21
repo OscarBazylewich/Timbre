@@ -173,10 +173,10 @@ files of the other kinds.
 - **A damaged animated WebP** stopped image-webp 0.2.5 at one of its own checks as it blends the first frame
   (alpha_blending.rs), in builds with debug assertions, as every test build is; a release build reads such files.
   Found by R20's verifier (25 of 199,000 copies of the small pictures with random bytes changed, all of them
-  webp-anim.webp); measured since: 364 of the 21,499 different one-byte changes of that file, and none of the other
-  five WebP files'. The decode now runs under catch_unwind: such a stop is a broken file (the same box; its words go
-  to the log). The check "pictures: a damaged animated WebP that stops the decoder …" changes byte 168 (0x4b to
-  0x4a).
+  webp-anim.webp); measured since: 364 of the 21,499 different one-byte changes of that file, and none of those of
+  five other WebP files (lossless and lossy, each also with alpha, and one with EXIF). The decode now runs under
+  catch_unwind: such a stop is a broken file (the same box; its words go to the log). The check "pictures: a damaged
+  animated WebP that stops the decoder …" changes byte 168 (0x4b to 0x4a).
 
 How image's readers take ICO, CUR, PBM, PGM, PPM and TGA otherwise than Qt (`compare`'s "image alone" lines):
 
