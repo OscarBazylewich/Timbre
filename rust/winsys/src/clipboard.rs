@@ -8,9 +8,12 @@
 //! The wait for a picture (picture_wait.py, TR-1110 and 1111): `PictureWait` hears every new copy by any program (a
 //! picture that was there before does not count), reads the clipboard SETTLE after it, and tries again up to
 //! SETTLE_TRIES times while the clipboard says "picture" but gives none yet; a picture smaller than MIN_SIZE (a copied
-//! icon) or text does not count. A copied picture file counts too, only a file of this PC.
+//! icon) or text does not count. A copied picture file counts too, only a file of this PC. Stopping it waits for no
+//! read, and at most READS_AT_ONCE reads are under way.
 
 use std::io;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -197,41 +200,97 @@ pub fn big_enough((w, h): (u32, u32)) -> bool {
     w >= MIN_SIZE.0 && h >= MIN_SIZE.1
 }
 
-enum Heard {
-    Changed,
-    Stop,
+/// The most reads of the clipboard under way over all waits that share a `Reads`, those of waits already over too: a
+/// copied picture file on a drive that never answers keeps its read for good. A wait past them reads once one returns.
+pub const READS_AT_ONCE: usize = 4;
+
+/// The reads under way of the waits that share it (READS_AT_ONCE).
+#[derive(Clone, Debug, Default)]
+pub struct Reads(Arc<AtomicUsize>);
+
+/// A read's place among READS_AT_ONCE, free again when it is dropped.
+struct ReadPlace(Reads);
+
+impl Reads {
+    fn place(&self) -> Option<ReadPlace> {
+        let more = |n| (n < READS_AT_ONCE).then_some(n + 1);
+        self.0.try_update(Ordering::SeqCst, Ordering::SeqCst, more).ok().map(|_| ReadPlace(self.clone()))
+    }
 }
 
-/// The wait's watch on the clipboard (TR-1110): on its own thread until a picture counts or it is stopped.
+impl Drop for ReadPlace {
+    fn drop(&mut self) {
+        self.0.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// What the wait's watch is told: a new copy, the wait is over, or a read's answer: the picture (whether it is a JPEG),
+/// or none and whether the clipboard says it holds one.
+enum Heard<P> {
+    Changed,
+    Stop,
+    Read(Option<(P, bool)>, bool),
+}
+
+/// One read of the clipboard on a thread of its own, its answer told to the watch (dropped when the wait is over).
+/// False when none can start now.
+fn read_apart<P: Send + 'static>(
+    reads: &Reads,
+    cb: &Arc<dyn Clipboard>,
+    open: &Arc<impl Fn(Found) -> Option<P> + Send + Sync + 'static>,
+    tell: &mpsc::Sender<Heard<P>>,
+) -> bool {
+    let Some(place) = reads.place() else { return false };
+    let (cb, open, tell) = (cb.clone(), open.clone(), tell.clone());
+    let started = std::thread::Builder::new().name("clipboard read".into()).spawn(move || {
+        // (a fault in a read is a read with no picture: the wait goes on, and hears the next copy)
+        let (got, says) = catch_unwind(AssertUnwindSafe(|| {
+            let got = clipboard_picture(&*cb, true, &*open);
+            let says = got.is_none() && cb.has_picture();
+            (got, says)
+        }))
+        .unwrap_or((None, false));
+        drop(place);
+        let _ = tell.send(Heard::Read(got, says));
+    });
+    started.is_ok()
+}
+
+/// The wait's watch on the clipboard (TR-1110): on its own thread until a picture counts or it is stopped. It never
+/// waits for a read: each is on a thread of its own, one at a time, as a copied picture file on a drive that doesn't
+/// answer can keep its read for minutes.
 pub struct PictureWait {
-    tell: mpsc::Sender<Heard>,
+    tell_stop: Box<dyn Fn() + Send>,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl PictureWait {
-    /// Starts listening. `open` reads what the clipboard holds into a picture (the tracer's picture reader), `size`
-    /// gives a picture's width and height, and `got` gets the first picture that counts and whether it is a JPEG,
-    /// once; the watch then ends. A copy made before the start does not count.
-    pub fn start<P: 'static>(
+    /// Starts listening. `reads` counts the reads under way (the app's waits share one), `open` reads what the
+    /// clipboard holds into a picture (the tracer's picture reader), `size` gives a picture's width and height, and
+    /// `got` gets the first picture that counts and whether it is a JPEG, once; the watch then ends. A copy made before
+    /// the start does not count; one made during a read is read after it.
+    pub fn start<P: Send + 'static>(
         cb: Arc<dyn Clipboard>,
-        open: impl Fn(Found) -> Option<P> + Send + 'static,
+        reads: &Reads,
+        open: impl Fn(Found) -> Option<P> + Send + Sync + 'static,
         size: impl Fn(&P) -> (u32, u32) + Send + 'static,
         got: impl FnOnce(P, bool) + Send + 'static,
     ) -> io::Result<PictureWait> {
-        let (tell, heard) = mpsc::channel();
+        let (tell, heard) = mpsc::channel::<Heard<P>>();
         let from_listener = Mutex::new(tell.clone());
         let listening = cb.listen(Box::new(move || {
             let _ = from_listener.lock().unwrap_or_else(PoisonError::into_inner).send(Heard::Changed);
         }))?;
+        let (reads, open, from_reads) = (reads.clone(), Arc::new(open), tell.clone());
         let thread = std::thread::Builder::new().name("clipboard wait".into()).spawn(move || {
             let _listening = listening;
-            let mut got = Some(got);
             let mut due: Option<Instant> = None;
+            let mut reading = false;
             let mut tries = 0;
             loop {
                 let next = match due {
-                    Some(at) => heard.recv_timeout(at.saturating_duration_since(Instant::now())),
-                    None => heard.recv().map_err(|_| RecvTimeoutError::Disconnected),
+                    Some(at) if !reading => heard.recv_timeout(at.saturating_duration_since(Instant::now())),
+                    _ => heard.recv().map_err(|_| RecvTimeoutError::Disconnected),
                 };
                 match next {
                     Ok(Heard::Changed) => {
@@ -239,28 +298,30 @@ impl PictureWait {
                         due = Some(Instant::now() + SETTLE);
                     }
                     Ok(Heard::Stop) | Err(RecvTimeoutError::Disconnected) => return,
-                    Err(RecvTimeoutError::Timeout) => {
-                        due = None;
-                        match clipboard_picture(&*cb, true, &open) {
-                            Some((p, jpeg)) if big_enough(size(&p)) => {
-                                if let Some(g) = got.take() {
-                                    g(p, jpeg);
-                                }
-                                return;
-                            }
-                            Some(_) => {}
-                            // (it says "picture" but gives none yet)
-                            None if cb.has_picture() && tries < SETTLE_TRIES => {
-                                tries += 1;
-                                due = Some(Instant::now() + SETTLE);
-                            }
-                            None => {}
+                    Ok(Heard::Read(Some((p, jpeg)), _)) if big_enough(size(&p)) => {
+                        got(p, jpeg);
+                        return;
+                    }
+                    Ok(Heard::Read(_, says)) => {
+                        reading = false;
+                        // (it says "picture" but gives none yet; a copy made meanwhile is due already)
+                        if says && due.is_none() && tries < SETTLE_TRIES {
+                            tries += 1;
+                            due = Some(Instant::now() + SETTLE);
                         }
+                    }
+                    Err(RecvTimeoutError::Timeout) => {
+                        reading = read_apart(&reads, &cb, &open, &from_reads);
+                        // (no read can start now: asked again, not a try)
+                        due = (!reading).then(|| Instant::now() + SETTLE);
                     }
                 }
             }
         })?;
-        Ok(PictureWait { tell, thread: Some(thread) })
+        let tell_stop = Box::new(move || {
+            let _ = tell.send(Heard::Stop);
+        });
+        Ok(PictureWait { tell_stop, thread: Some(thread) })
     }
 
     /// Whether the watch still runs (no picture yet, not stopped).
@@ -268,13 +329,14 @@ impl PictureWait {
         self.thread.as_ref().is_some_and(|t| !t.is_finished())
     }
 
-    /// Everything stopped: a late copy does nothing.
+    /// Everything stopped, at once: a late copy does nothing, and a read under way isn't waited for (its answer is
+    /// dropped when it comes).
     pub fn stop(mut self) {
         self.stop_now();
     }
 
     fn stop_now(&mut self) {
-        let _ = self.tell.send(Heard::Stop);
+        (self.tell_stop)();
         if let Some(t) = self.thread.take()
             // (stopped from its own thread, by `got` say: that thread ends by itself once it returns, and a join
             // would wait for itself for ever)

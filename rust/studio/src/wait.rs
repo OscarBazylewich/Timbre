@@ -9,10 +9,12 @@
 //! - the Downloads folder (a website's Screenshot button saves there): one look each second, read only (`Look`: a file
 //!   counts once two looks in a row give the same time and size, a JPEG once it has its end mark or after 5 looks, a
 //!   file another program holds isn't a try, small or unreadable files are old after 5 tries, links aren't followed,
-//!   errors say nothing). Nothing waits for a look: one that doesn't return (a network drive that is away) leaves the
-//!   clipboard, Paste the image, Cancel and the time limit as they are. A test copy looks at no folder unless
-//!   AUTOEQSTUDIO_DOWNLOADS names one;
+//!   errors say nothing). A test copy looks at no folder unless AUTOEQSTUDIO_DOWNLOADS names one;
 //! - Paste the image (wait_paste): the clipboard's picture now, old or new, any size.
+//!
+//! Nothing waits for a look at the folder or a read of the clipboard: one that doesn't return (a network drive that is
+//! away) leaves the other watch, Cancel and the time limit as they are. (Paste the image reads the clipboard itself: a
+//! copied file on such a drive keeps its answer waiting, and nothing else.)
 //!
 //! The first picture ends the wait (everything stops first, so a late copy does nothing): it is kept for the tracer
 //! (`take_picture`, the tracer's trace_load), the `wait` event tells the wait window and the asking window, and the app
@@ -34,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use store::Kind;
 use tracer::picture::{self, Picture};
 use ts_rs::TS;
-use winsys::clipboard::{Found, IMAGE_SUFFIXES, JPEG_SUFFIXES, PictureWait, big_enough, clipboard_picture};
+use winsys::clipboard::{Found, IMAGE_SUFFIXES, JPEG_SUFFIXES, PictureWait, Reads, big_enough, clipboard_picture};
 use winsys::programs::{Target, open};
 
 use crate::contract::{CmdError, Command, Event, NoArgs};
@@ -451,7 +453,7 @@ impl Look {
 
 /// The wait running: its number, what it is for, who asked, the clipboard's watch, and its timer (the turns to look at
 /// the folder and the time limit). Let go, everything stops: no watch of the clipboard, no turn, no time limit. A look
-/// under way isn't waited for: its answer comes to a timer that is gone.
+/// or a read of the clipboard under way isn't waited for: its answer comes to a timer or a watch that is gone.
 struct Running {
     number: u64,
     entry: WaitEntry,
@@ -492,8 +494,9 @@ pub struct Waits {
     /// The newest wait whose first look listed the folder's old files.
     listed: Mutex<u64>,
     listed_now: Condvar,
-    /// The looks under way (LOOKS_AT_ONCE).
+    /// The looks under way (LOOKS_AT_ONCE), and the reads of the clipboard (winsys's READS_AT_ONCE).
     looks: Arc<AtomicUsize>,
+    reads: Reads,
 }
 
 fn waits(s: &Studio) -> Arc<Waits> {
@@ -765,7 +768,7 @@ fn start(s: &Studio, w: &Arc<Waits>, entry: WaitEntry, from: String, folder: Opt
     let mut running = lock(&w.running);
     let clip_ends = ends.clone();
     // (a clipboard that can't be listened to: no message, the folder and Paste the image still work)
-    let clip = PictureWait::start(s.clipboard.clone(), clipboard_open, size_of, move |p, jpeg| {
+    let clip = PictureWait::start(s.clipboard.clone(), &w.reads, clipboard_open, size_of, move |p, jpeg| {
         clip_ends.take(number, p, jpeg)
     })
     .ok();
@@ -806,7 +809,7 @@ pub fn wait_paste(s: &Studio) -> Result<(), CmdError> {
 }
 
 /// Cancel, Esc or the title bar's ✕: everything stopped, a late picture does nothing. It waits for no look at the
-/// Downloads folder, only for a read of the clipboard under way (its picture, or a copied picture file).
+/// Downloads folder and no read of the clipboard.
 pub fn wait_cancel(s: &Studio) {
     let running = lock(&waits(s).running).take();
     // (once the lock is let go: the clipboard's watch may be about to ask for it)
