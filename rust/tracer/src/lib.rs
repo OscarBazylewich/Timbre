@@ -12,7 +12,9 @@ pub mod labels;
 pub mod picture;
 pub mod values;
 
-pub use core_axes::{Cache, Cal, CalLine, Calib, Curve, Frame, GridLine, Line, Marks, Piecewise, Snapshot, Tracer};
+pub use core_axes::{
+    Arrow, Cache, Cal, CalLine, Calib, Curve, Frame, GridLine, Line, Marks, Piecewise, Snapshot, Tracer,
+};
 pub use labels::{LabelJob, LabelsRead, Pair, Part, Reader};
 pub use picture::{CANT_READ, Mark, Picture, Refusal, Rgb};
 pub use values::{Adjusted, Auto, Setting, Typed, ValueBox, Values};

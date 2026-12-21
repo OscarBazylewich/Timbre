@@ -204,7 +204,8 @@ pub enum Refusal {
     NotAPicture,
     /// The header asks for more than Qt's allocation limit, or a side longer than its reader takes.
     TooLarge,
-    /// The decoder stopped (a cut or broken file): its words, for the log.
+    /// The decoder refused the file, or stopped at one of its own checks (a cut or broken file): its words, for the
+    /// log.
     Broken(String),
 }
 
@@ -236,9 +237,17 @@ pub fn read(bytes: &[u8], max_pixels: f64) -> Result<Picture, Refusal> {
         return Err(Refusal::TooLarge);
     }
     let data = edited(bytes, &header.edits).ok_or(Refusal::NotAPicture)?;
-    let img = ImageReader::with_format(Cursor::new(&*data), header.kind)
-        .decode()
-        .map_err(|e| Refusal::Broken(e.to_string()))?;
+    // (a damaged file can stop a decoder at one of its own checks: image-webp 0.2.5, blending a damaged animated
+    // WebP's first frame, in a build with debug assertions. Broken all the same, and the reading goes on)
+    let decoded = std::panic::catch_unwind(|| ImageReader::with_format(Cursor::new(&*data), header.kind).decode());
+    let img = match decoded {
+        Ok(img) => img.map_err(|e| Refusal::Broken(e.to_string()))?,
+        Err(stop) => {
+            let why =
+                stop.downcast_ref::<&str>().copied().or_else(|| stop.downcast_ref::<String>().map(String::as_str));
+            return Err(Refusal::Broken(format!("the decoder stopped: {}", why.unwrap_or("no words"))));
+        }
+    };
     let (w, h) = (img.width() as usize, img.height() as usize);
     let (dw, dh) = scaled_size(w, h, max_pixels);
     let data = match img {

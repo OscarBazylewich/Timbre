@@ -7,7 +7,8 @@
 //! log pattern: 2, 3 … 9 a decade, or 1-2-5 and the like, the power of ten nearest 20 Hz to 20 kHz), the red lines
 //! on the top and bottom grid lines and the blue ones on the first and last grid line of known frequency. Then the
 //! calibration: pixels to Hz (log) and dB between the four lines, piece by piece along every known grid line when
-//! "Follow all grid lines" is ticked; a line dragged snaps onto a grid line within 8 screen pixels.
+//! "Follow all grid lines" is ticked; a line dragged snaps onto a grid line within 8 screen pixels, one moved with an
+//! arrow key doesn't.
 //!
 //! JavaScript's rounding is kept where AutoEQ Local's tracer used it (`js_round`: floor(v + 0.5);
 //! `round_3_digits`: toPrecision(3)), so the values match 1.7.17's to the last digit.
@@ -80,8 +81,17 @@ pub enum CalLine {
     X2,
 }
 
-/// Values typed by hand (`typed`) and lines dragged (`moved`): d for the red lines' dB, f for the blue lines' Hz. A
-/// label read doesn't write over them.
+/// An arrow key, for the selected calibration line (Tracer::arrow_key).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Arrow {
+    Up,
+    Down,
+    Left,
+    Right,
+}
+
+/// Values typed by hand (`typed`) and lines dragged or moved with the arrow keys (`moved`): d for the red lines' dB, f
+/// for the blue lines' Hz. A label read doesn't write over them.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Marks {
     pub d: bool,
@@ -629,6 +639,27 @@ impl Tracer {
                 }
             }
         }
+    }
+
+    /// An arrow key with a red or blue line selected (trace_window's keyPressEvent): Up and Down move a red line, Left
+    /// and Right a blue one, by 1 screen pixel (10 with Shift) when zoomed in, by 1 picture pixel (10) when not
+    /// (`zoom`: screen pixels a picture pixel); another arrow does nothing (false). Unlike a drag, the line doesn't
+    /// snap onto a grid line, isn't kept on the picture and takes no grid line's frequency. The line is the user's (a
+    /// label read running doesn't move it) and the default values follow it. True when it moved: 1 Axes then shows.
+    pub fn arrow_key(&mut self, line: CalLine, arrow: Arrow, shift: bool, zoom: f64) -> bool {
+        let red = matches!(line, CalLine::Y1 | CalLine::Y2);
+        if !self.has_image() || red != matches!(arrow, Arrow::Up | Arrow::Down) {
+            return false;
+        }
+        let step = if shift { 10.0 } else { 1.0 } / py_max(1.0, zoom);
+        *self.cal_mut(line) += if matches!(arrow, Arrow::Up | Arrow::Left) { -step } else { step };
+        if red {
+            self.moved.d = true;
+        } else {
+            self.moved.f = true;
+        }
+        self.fit_settings();
+        true
     }
 
     fn cal_mut(&mut self, key: CalLine) -> &mut f64 {

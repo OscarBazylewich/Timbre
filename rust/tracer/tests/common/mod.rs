@@ -9,7 +9,7 @@ use std::sync::Arc;
 use base::pyjson::Value;
 use base::text_reader::{ReadError, Word};
 use tracer::labels::{Part, Reader};
-use tracer::{Rgb, Setting, Tracer};
+use tracer::{Curve, Rgb, Setting, Snapshot, Tracer};
 
 pub fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures")
@@ -213,6 +213,80 @@ pub fn state_diff(t: &Tracer, want: &Value) -> Vec<String> {
     let dbg_sum = t.dbg.as_ref().map(|d| d.iter().map(|&x| u64::from(x)).sum::<u64>() as i64);
     part("dbg_sum", field(want, "dbg_sum").as_i64() == dbg_sum, format!("{dbg_sum:?}"));
     d
+}
+
+/// The parts in which two tracers differ (empty: none). Every part of the state is named, so a part added to the
+/// Tracer stops this from building until it is compared here; numbers to the last bit.
+pub fn tracer_diff(a: &Tracer, b: &Tracer) -> Vec<&'static str> {
+    let Tracer {
+        ta,
+        v,
+        px,
+        width,
+        height,
+        h_lines,
+        v_lines,
+        grid_x,
+        frame,
+        label_words,
+        src_name,
+        curves,
+        cur,
+        undo_stack,
+        redo_stack,
+        cal,
+        bg,
+        dbg,
+        axis_note,
+        detect_note,
+        cache,
+        typed,
+        moved,
+        label_token,
+    } = a;
+    let same_curves = |x: &[Curve], y: &[Curve]| {
+        x.len() == y.len()
+            && x.iter().zip(y).all(|(p, q)| {
+                (&p.label, p.colour, p.target, p.website_line) == (&q.label, q.colour, q.target, q.website_line)
+                    && p.ys.len() == q.ys.len()
+                    && p.ys.iter().zip(&q.ys).all(|(m, n)| same(*m, *n))
+            })
+    };
+    let same_snapshots = |x: &[Snapshot], y: &[Snapshot]| {
+        x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.cur == q.cur && same_curves(&p.curves, &q.curves))
+    };
+    let same_ta = *ta == b.ta && same(ta.noise, b.ta.noise) && same(ta.px_oct, b.ta.px_oct);
+    let same_cal =
+        [cal.y1, cal.y2, cal.x1, cal.x2].iter().zip([b.cal.y1, b.cal.y2, b.cal.x1, b.cal.x2]).all(|(m, n)| same(*m, n));
+    [
+        ("ta", same_ta),
+        ("v", *v == b.v),
+        ("px", *px == b.px),
+        ("size", (*width, *height) == (b.width, b.height)),
+        ("h_lines", *h_lines == b.h_lines),
+        ("v_lines", *v_lines == b.v_lines),
+        ("grid_x", *grid_x == b.grid_x),
+        ("frame", *frame == b.frame),
+        ("label_words", *label_words == b.label_words),
+        ("src_name", *src_name == b.src_name),
+        ("curves", same_curves(curves, &b.curves)),
+        ("cur", *cur == b.cur),
+        ("undo_stack", same_snapshots(undo_stack, &b.undo_stack)),
+        ("redo_stack", same_snapshots(redo_stack, &b.redo_stack)),
+        ("cal", same_cal),
+        ("bg", *bg == b.bg),
+        ("dbg", *dbg == b.dbg),
+        ("axis_note", *axis_note == b.axis_note),
+        ("detect_note", *detect_note == b.detect_note),
+        ("cache", format!("{cache:?}") == format!("{:?}", b.cache)),
+        ("typed", *typed == b.typed),
+        ("moved", *moved == b.moved),
+        ("label_token", *label_token == b.label_token),
+    ]
+    .into_iter()
+    .filter(|(_, alike)| !alike)
+    .map(|(name, _)| name)
+    .collect()
 }
 
 /// How the calibration at the recorded places differs (empty: none).

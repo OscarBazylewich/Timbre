@@ -420,6 +420,23 @@ fn hostile_changes() {
 }
 
 #[test]
+fn a_decoder_that_stops() {
+    let mut c = checks();
+    // (byte 168, in the first frame's pixels, changed from 0x4b to 0x4a: image-webp 0.2.5 stops at one of its own
+    // checks as it blends the frame, in a build with debug assertions, as every test build is; a release build reads
+    // the file)
+    let mut damaged = case("webp-anim.webp").bytes.clone();
+    damaged[168] = 0x4a;
+    let got = std::panic::catch_unwind(|| read(&damaged, MAX_PIXELS));
+    let refused = matches!(&got, Ok(Err(Refusal::Broken(words))) if !words.is_empty());
+    c.check(
+        "pictures: a damaged animated WebP that stops the decoder is refused as a broken file, and the reading goes on",
+        if cfg!(debug_assertions) { refused } else { got.is_ok() },
+        &got.map(|r| r.map(|p| (p.rgb.width, p.rgb.height))).map_err(|_| "stopped"),
+    );
+}
+
+#[test]
 fn exif_orientation_not_applied() {
     let mut c = checks();
     let same_as = |a: &str, b: &str| match (case(a).ours(), case(b).ours()) {

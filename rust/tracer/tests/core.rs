@@ -15,7 +15,7 @@ use tracer::core_axes::{
     CalLine, GridLine, Piecewise, Scale, fmt_db, fmt_hz, freq_values, js_round, nice_log, np_sum, round_3_digits,
     sentences, sequence_axis, uniform_axis,
 };
-use tracer::{Marks, Rgb, Setting, Tracer, Typed, ValueBox};
+use tracer::{Arrow, Marks, Rgb, Setting, Snapshot, Tracer, Typed, ValueBox};
 
 fn axis(v: &Value) -> Option<Vec<Option<f64>>> {
     v.as_list().map(|l| l.iter().map(maybe).collect())
@@ -326,6 +326,69 @@ fn lines_moved_and_snapped() {
 }
 
 #[test]
+fn arrow_keys_move_the_selected_line() {
+    let mut c = checks();
+    let mut base = Tracer::new();
+    base.load(png("sample-sample.png"), "Sample IEM", false);
+    (base.v.d1, base.v.d2) = ("90".into(), "40".into());
+    let mut wrong = Vec::new();
+    for case in list(part("arrows")) {
+        let line = match text(field(case, "line")) {
+            "x1" => CalLine::X1,
+            "x2" => CalLine::X2,
+            "y1" => CalLine::Y1,
+            _ => CalLine::Y2,
+        };
+        let mut t = base.clone();
+        t.v.snap = field(case, "snap").as_bool() == Some(true);
+        t.v.every = field(case, "every").as_bool() == Some(true);
+        t.fit_settings();
+        let zoom = number(field(case, "zoom"));
+        let mut keys = Vec::new();
+        let mut shown = Vec::new();
+        for key in list(field(case, "keys")) {
+            let (name, shift) = (text(&list(key)[0]), list(key)[1].as_bool() == Some(true));
+            let arrow = match name {
+                "up" => Arrow::Up,
+                "down" => Arrow::Down,
+                "left" => Arrow::Left,
+                _ => Arrow::Right,
+            };
+            keys.push(format!("{name}{}", if shift { " with Shift" } else { "" }));
+            shown.push(t.arrow_key(line, arrow, shift, zoom));
+        }
+        // (1.7.17 showed 1 Axes for each key that moved the line)
+        let tabs: Vec<bool> =
+            list(field(case, "tabs")).iter().map(|k| list(k).iter().any(|tab| tab.as_i64() == Some(0))).collect();
+        let mut d = state_diff(&t, field(case, "state"));
+        d.extend(calib_diff(&t, field(case, "calib")));
+        if shown != tabs {
+            d.push(format!("1 Axes shown {shown:?}, 1.7.17 {tabs:?}"));
+        }
+        if !d.is_empty() {
+            wrong.push(format!("{line:?} at zoom {zoom}, {keys:?}: {d:?}"));
+        }
+    }
+    c.check(
+        "axes: the arrow keys move the selected line as in 1.7.17: Up and Down a red line, Left and Right a blue one, by 1 screen pixel (Shift: 10) when zoomed in, 1 picture pixel when not, with no snap onto a grid line, not kept on the picture, taking no grid line's frequency; the line is the user's, the default values follow it; another arrow does nothing",
+        wrong.is_empty() && list(part("arrows")).len() >= 13,
+        &wrong,
+    );
+    // (the blue line on the 20 Hz grid line: a drag to 97 snaps back onto it, the arrow key leaves it at 97; with no
+    // picture nothing moves)
+    let (mut dragged, mut stepped) = (base.clone(), base.clone());
+    dragged.move_line(CalLine::X1, 97.0, 1.0);
+    let moved = stepped.arrow_key(CalLine::X1, Arrow::Right, false, 1.0);
+    let mut empty = Tracer::new();
+    let nothing = !empty.arrow_key(CalLine::X1, Arrow::Right, false, 1.0) && empty.cal.x1 == 0.0 && !empty.moved.f;
+    c.check(
+        "axes: a blue line on a grid line moves 1 pixel with an arrow key, where a drag there snaps back onto the grid line; with no picture an arrow key moves nothing",
+        moved && (dragged.cal.x1, stepped.cal.x1) == (96.0, 97.0) && nothing,
+        &(dragged.cal.x1, stepped.cal.x1, nothing),
+    );
+}
+
+#[test]
 fn values_and_their_marks() {
     let mut c = checks();
     let sample = png("sample-sample.png");
@@ -463,6 +526,70 @@ fn default_values_are_of_the_picture_taken() {
     c.check(
         "values: take() of another tracer's picture copies what describes it, keeps the user's selections (snap, points per octave, tolerance) and sets Undo, the marks and the typed values back, as in 1.7.17",
         wrong.is_empty() && a.is_your_value(Setting::Fmax) == (field(take, "fmax_yours").as_bool() == Some(true)),
+        &wrong,
+    );
+}
+
+#[test]
+fn loaded_in_a_thread_as_on_the_windows_thread() {
+    let mut c = checks();
+    let (picture, name) = (png("sample-shrunk-75.png"), "Large graph");
+    // (test_trace_load's check: the window's tracer with no picture, the user's two settings set, takes the picture
+    // loaded off the window's thread (prepared, then take); the reference is a new tracer with the same settings that
+    // loaded it. Remove image keeps the last picture's Color tolerance in its box: so no picture before here, as
+    // there. Their own counts of label reads differ, as the window's grows with each picture)
+    let off_the_thread = |enabled: bool, every: bool| -> Vec<&'static str> {
+        let mut w = Tracer::new();
+        (w.ta.enabled, w.v.every) = (enabled, every);
+        let p = w.prepared(picture.clone(), name, false);
+        w.take(p);
+        let mut r = Tracer::new();
+        (r.ta.enabled, r.v.every) = (enabled, every);
+        r.load(picture.clone(), name, false);
+        tracer_diff(&w, &r).into_iter().filter(|part| *part != "label_token").collect()
+    };
+    let wrong = off_the_thread(false, false);
+    c.check(
+        "tracer: a picture loaded in a thread gives the same tracer as Tracer.load on the window's thread, with the user's settings (Follow all grid lines off, the automatic settings off)",
+        wrong.is_empty(),
+        &wrong,
+    );
+    // (the other settings; and a tracer that holds the user's work on the picture before, compared with Tracer.load
+    // on the same tracer, its count of label reads too)
+    let mut before = Tracer::new();
+    before.load(png("sample-shrunk-60.png"), "Picture before", false);
+    let mut wrong = Vec::new();
+    for (enabled, every) in [(true, true), (true, false), (false, false)] {
+        if enabled {
+            let d = off_the_thread(enabled, every);
+            if !d.is_empty() {
+                wrong.push(format!("no picture before, automatic settings on, Follow all grid lines {every}: {d:?}"));
+            }
+        }
+        let mut w = before.clone();
+        (w.ta.enabled, w.v.every) = (enabled, every);
+        w.typed(ValueBox::D1, "90");
+        w.typed(ValueBox::D2, "40");
+        w.move_line(CalLine::X1, w.cal.x1 + 30.0, 1.0);
+        (w.v.tol, w.v.ppo, w.v.dashed) = (70, 24, true);
+        for k in [Setting::Tol, Setting::Ppo, Setting::Dashed] {
+            w.mark_your_value(k);
+        }
+        w.undo_stack.push(Snapshot { cur: 0, curves: w.curves.clone() });
+        let mut by_load = w.clone();
+        by_load.load(picture.clone(), name, false);
+        let p = w.prepared(picture.clone(), name, false);
+        w.take(p);
+        let d = tracer_diff(&w, &by_load);
+        if !d.is_empty() {
+            wrong.push(format!(
+                "over the user's work, automatic settings {enabled}, Follow all grid lines {every}: {d:?}"
+            ));
+        }
+    }
+    c.check(
+        "tracer: a picture loaded in a thread (prepared, then take) gives the same tracer as Tracer.load also with the automatic settings on (Follow all grid lines on or off), and over a picture with the user's work on it (typed values, a dragged line, their own values, Undo)",
+        wrong.is_empty(),
         &wrong,
     );
 }

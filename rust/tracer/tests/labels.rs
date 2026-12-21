@@ -15,7 +15,7 @@ use tracer::labels::{
     OCR_SIDE, Pair, Part, Reader, db_num, db_pairs, hz_num, hz_pairs, join_words, pairs_on_one_line, read_region,
     zoom_linear,
 };
-use tracer::{Line, Rgb, Tracer};
+use tracer::{CalLine, Line, Rgb, Tracer, Typed, ValueBox};
 
 fn form(i: usize) -> &'static base::pyjson::Value {
     &list(part("pictures"))[i]
@@ -167,6 +167,67 @@ fn a_late_read_is_dropped() {
         "labels: the second try at 2x is made only while the read is still wanted",
         !asked.is_empty() && asked.iter().all(|a| a.ends_with("at 4")),
         &asked,
+    );
+}
+
+#[test]
+fn a_label_read_keeps_what_the_user_set_meanwhile() {
+    let mut c = checks();
+    let f = form(0);
+    let base = loaded(f);
+    // (the read's answer depends on the picture alone: read once, then given to each tracer that started a read)
+    let res = {
+        let job = base.clone().start_label_read().expect("a picture to read");
+        job.read(&Recorded::new(field(f, "reads")), &|| true).expect("the recorded words")
+    };
+    let (mut typed, mut dragged) = (Vec::new(), Vec::new());
+    for case in list(part("marked_reads")) {
+        let name = text(field(case, "name"));
+        let mut t = base.clone();
+        let job = t.start_label_read().expect("a picture to read");
+        assert_eq!(job.token, res.token, "the read's answer is this read's");
+        // (while it reads: two values typed as the boxes take them, or a line dragged and let go)
+        let taken = match name {
+            "dB typed" => [(ValueBox::D1, "80"), (ValueBox::D2, "30")].map(|(k, s)| t.typed(k, s)),
+            "Hz typed" => [(ValueBox::F1, "25"), (ValueBox::F2, "16000")].map(|(k, s)| t.typed(k, s)),
+            _ => {
+                let (line, at) = if name == "a red line dragged" { (CalLine::Y1, 150.0) } else { (CalLine::X2, 900.0) };
+                t.move_line(line, at, 1.0);
+                t.fit_settings();
+                [Typed::Used, Typed::Used]
+            }
+        };
+        let (v, cal, grid) = (t.v.clone(), t.cal, t.grid_x.clone());
+        let said = t.use_labels(&res, &job.before);
+        let kept = match name {
+            "dB typed" | "a red line dragged" => {
+                (&t.v.d1, &t.v.d2, t.cal.y1, t.cal.y2) == (&v.d1, &v.d2, cal.y1, cal.y2)
+            }
+            _ => (&t.v.f1, &t.v.f2, t.cal.x1, t.cal.x2, &t.grid_x) == (&v.f1, &v.f2, cal.x1, cal.x2, &grid),
+        };
+        let mut d = state_diff(&t, field(case, "state"));
+        d.extend(calib_diff(&t, field(case, "calib")));
+        if said.as_deref() != field(case, "said").as_str() {
+            d.push(format!("said {said:?}"));
+        }
+        if !kept {
+            d.push("the read changed what the user set".into());
+        }
+        if taken != [Typed::Used, Typed::Used] {
+            d.push(format!("the boxes took {taken:?}"));
+        }
+        if name.ends_with("typed") { &mut typed } else { &mut dragged }.push((name, d));
+    }
+    let wrong = |cases: &[(&str, Vec<String>)]| cases.len() != 2 || cases.iter().any(|(_, d)| !d.is_empty());
+    c.check(
+        "labels: a dB or Hz value typed while the labels are read is the user's: the read writes over neither the values nor their lines and takes the other axis, as in 1.7.17",
+        !wrong(&typed),
+        &typed,
+    );
+    c.check(
+        "labels: a red or blue line dragged while the labels are read is the user's: the read neither moves it nor changes its values and takes the other axis, as in 1.7.17",
+        !wrong(&dragged),
+        &dragged,
     );
 }
 

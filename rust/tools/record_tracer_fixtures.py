@@ -21,10 +21,13 @@ What it records:
   labels' numbers (db_num, hz_num), join_words, pairs_on_one_line, db_pairs, hz_pairs, SciPy's ndimage.zoom of order
   1 on small pictures, NumPy's sums;
 - the Tracer on hostile pictures (1 pixel, a row, a column, all white, noise, none), lines moved and snapped, and
-  the default values and their marks (fit_settings, mark_your_value, make_auto, take).
+  the default values and their marks (fit_settings, mark_your_value, make_auto, take);
+- the sample graph's label read taken by a tracer whose dB or Hz values were typed, or whose red or blue line was
+  dragged, while it read;
+- the arrow keys on a selected red or blue line, through 1.7.17's own TraceWindow.keyPressEvent with a stand-in
+  for the window (as record_tracer_pictures.py calls open_file).
 Numbers keep every digit (the Rust checks compare them bit for bit); NaN is the word "NaN".
 """
-import json
 import math
 import os
 import random
@@ -174,7 +177,8 @@ def read_and_record(tc, t, ocr_words):
 
 
 def pictures(tc, tw, ocr):
-    out = []
+    """The recorded forms, and the sample graph's picture with its label read's answer (for marked_reads)."""
+    out, sample = [], None
     for name, q, jpeg in forms(tw):
         rgb = tw.rgb_of(q)
         file = f"sample-{name}.png"
@@ -200,7 +204,101 @@ def pictures(tc, tw, ocr):
                                             "db": pairs_of(res["db"])},
                     "said": said, "read": read, "read_calib": calib_at(t),
                     "typed": state(typed), "typed_calib": calib_at(typed)})
+        if sample is None:
+            sample = (rgb, res)
         print(name, rgb.shape, len(calls), "reads;", said, flush=True)
+    return out, sample
+
+
+def marked_reads(tc, sample):
+    """The sample graph's label read (its answer as pictures() read it) taken by a tracer whose dB or Hz values were
+    typed while it read (value_typed's part of the tracer: the value, its mark, the defaults fitted), or whose red or
+    blue line was dragged while it read (move_line, then the defaults fitted at the release)."""
+    rgb, res = sample
+    users = {"dB typed": [("d1", "80"), ("d2", "30")], "Hz typed": [("f1", "25"), ("f2", "16000")],
+             "a red line dragged": ("y1", 150.0), "a blue line dragged": ("x2", 900.0)}
+    out = []
+    for name, what in users.items():
+        t = tc.Tracer()
+        t.load(rgb, "Sample IEM")
+        before = t.detect_note
+        t.moved = {"d": False, "f": False}  # (the window's read_labels as it starts)
+        t.label_token += 1
+        if name.endswith("typed"):
+            for key, text in what:
+                t.v[key] = text
+                t.typed[key[0]] = True
+                t.fit_settings()
+        else:
+            t.move_line(*what)
+            t.fit_settings()
+        said = t.use_labels(dict(res, token=t.label_token), before)
+        out.append({"name": name, "said": said, "state": state(t), "calib": calib_at(t)})
+    return out
+
+
+class KeyWindow:
+    """What TraceWindow.keyPressEvent uses of the window for an arrow key on a selected line: the stage (its selected
+    line and zoom), the tracer, whether a read or a load runs, show_tab, and fit_and_show (TraceWindow's own:
+    fit_settings, then the window's redraws, none here)."""
+
+    def __init__(self, tw, t, line, zoom):
+        from types import SimpleNamespace
+        self.tw, self.t = tw, t
+        self.stage = SimpleNamespace(sel_line=line, view={"s": zoom}, space=False)
+        self.reading_graph = self.loading = False
+        self.tabs = []
+
+    def show_tab(self, i):
+        self.tabs.append(i)
+
+    def fit_and_show(self):
+        self.tw.TraceWindow.fit_and_show(self)
+
+    def show_values(self):
+        pass
+
+    def render_auto_settings(self):
+        pass
+
+    def update_ui(self):
+        pass
+
+
+def arrows(tc, tw):
+    """The arrow keys on a selected red or blue line of the sample graph (its dB values given), through 1.7.17's own
+    TraceWindow.keyPressEvent: each case its line, its keys (with Shift or not), the stage's zoom (screen pixels a
+    picture pixel) and Align with grid lines and Follow all grid lines; the tabs shown, the state and the calibration
+    after. The blue lines start on the 20 Hz and 20 kHz grid lines (96 and 1160), the red ones on +90 and +40 dB (76
+    and 636); the 30 Hz grid line is at 158."""
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+    img, _truth = tw.sample_image()
+    rgb = tw.rgb_of(img)
+    keys = {"up": Qt.Key_Up, "down": Qt.Key_Down, "left": Qt.Key_Left, "right": Qt.Key_Right}
+    cases = [("x1", [("right", False)], 1.0, True, True), ("x1", [("right", True)], 1.0, True, True),
+             ("x1", [("left", False)], 4.0, True, True), ("x1", [("left", True)], 2.5, True, True),
+             ("x2", [("right", True)] * 6, 0.5, True, True), ("x2", [("left", False)], 1.0, False, False),
+             ("y1", [("up", False)], 1.0, True, True), ("y2", [("down", True)], 3.0, True, True),
+             ("y1", [("up", True)] * 8, 1.0, True, True), ("y1", [("left", False), ("right", True)], 1.0, True, True),
+             ("x2", [("up", True), ("down", False)], 1.0, True, True),
+             ("x1", [("right", True)] * 6 + [("right", False)] * 2, 1.0, True, True),
+             ("y2", [("up", False), ("up", False), ("down", True)], 1.5, True, False)]
+    out = []
+    for line, presses, zoom, snap, every in cases:
+        t = tc.Tracer()
+        t.load(rgb, "Sample IEM")
+        t.v.update(d1="90", d2="40", snap=snap, every=every)
+        t.fit_settings()
+        win = KeyWindow(tw, t, line, zoom)
+        tabs = []
+        for key, shift in presses:
+            win.tabs = []
+            tw.TraceWindow.keyPressEvent(win, QKeyEvent(QEvent.KeyPress, keys[key],
+                                                        Qt.ShiftModifier if shift else Qt.NoModifier))
+            tabs.append(win.tabs)
+        out.append({"line": line, "keys": [[k, s] for k, s in presses], "zoom": full(zoom), "snap": snap,
+                    "every": every, "tabs": tabs, "state": state(t), "calib": calib_at(t)})
     return out
 
 
@@ -564,14 +662,17 @@ def main():
         import PySide6
         import scipy
         from PySide6.QtCore import qVersion
+        forms_read, sample = pictures(tc, tw, ocr)
         data = {"about": {"qt": qVersion(), "pyside6": PySide6.__version__, "numpy": np.__version__,
                           "scipy": scipy.__version__},
-                "pictures": pictures(tc, tw, ocr)}
+                "pictures": forms_read}
         data.update(functions(tc, rnd))
         data["label_pairs"] = label_pairs(tc, tw, rnd)
         data["hostile"] = hostile(tc, rnd)
         data["moves"] = moves(tc, tw)
         data["values"] = values(tc, tw)
+        data["marked_reads"] = marked_reads(tc, sample)
+        data["arrows"] = arrows(tc, tw)
         write_fixture(os.path.join(OUT, "core.json"), data)
 
 

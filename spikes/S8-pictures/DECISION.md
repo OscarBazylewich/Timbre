@@ -170,6 +170,13 @@ files of the other kinds.
 - **TIFFs of 32-bit floats** (RGB, and RGBA with straight alpha): read as 1.7.17 reads them, byte for byte, now with
   Qt's formats (RGBX32FPx4, RGBA32FPx4) and its size limit for them (16 bytes a pixel).
 - Rule 10 is kept: each source row is converted as the scale needs it, so the decoded picture is held once.
+- **A damaged animated WebP** stopped image-webp 0.2.5 at one of its own checks as it blends the first frame
+  (alpha_blending.rs), in builds with debug assertions, as every test build is; a release build reads such files.
+  Found by R20's verifier (25 of 199,000 copies of the small pictures with random bytes changed, all of them
+  webp-anim.webp); measured since: 364 of the 21,499 different one-byte changes of that file, and none of the other
+  five WebP files'. The decode now runs under catch_unwind: such a stop is a broken file (the same box; its words go
+  to the log). The check "pictures: a damaged animated WebP that stops the decoder …" changes byte 168 (0x4b to
+  0x4a).
 
 How image's readers take ICO, CUR, PBM, PGM, PPM and TGA otherwise than Qt (`compare`'s "image alone" lines):
 
@@ -243,7 +250,8 @@ Not measured, for want of a writer here: arithmetic-coded and lossless JPEGs.
     BMP, GIF, TIFF." (today's words; no new text). A broken file's decoder words go to the log only.
 13. **Hostile files never stop the reading**: every header field is read with bounds checks and overflow-safe sums;
     the check "cut pictures and pictures with header bytes changed …" (24,116 variants of the small pictures, in
-    0.5 s on 8 threads) moves with the others.
+    0.5 s on 8 threads) moves with the others. A decoder that stops at one of its own checks (a panic) gives a
+    broken file, as an error does (R20, below).
 14. **The checks move with it**: `tests\against_qt.rs` (each check's words kept), the pictures and the records
     (1.94 MB: under GitHub's 10 MB for the core pictures, the owner's O2) into `rust\tracer\tests\`, and the
     recorder into `rust\tools\` (it already works on a python-final copy through fixtures_common.py).
