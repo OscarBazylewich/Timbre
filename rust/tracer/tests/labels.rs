@@ -15,7 +15,7 @@ use tracer::labels::{
     OCR_SIDE, Pair, Part, Reader, db_num, db_pairs, hz_num, hz_pairs, join_words, pairs_on_one_line, read_region,
     zoom_linear,
 };
-use tracer::{Frame, Line, Rgb, Tracer};
+use tracer::{Line, Rgb, Tracer};
 
 fn form(i: usize) -> &'static base::pyjson::Value {
     &list(part("pictures"))[i]
@@ -312,7 +312,6 @@ fn words_joined_and_matched() {
         wrong.is_empty(),
         &wrong,
     );
-    let _ = Frame { x0: 0, x1: 0, y0: 0, y1: 0 };
 }
 
 #[test]
@@ -349,4 +348,20 @@ fn scipy_zoom() {
         wrong.is_empty() && list(part("zoom")).len() >= 10,
         &wrong,
     );
+}
+
+#[test]
+fn the_note_while_reading() {
+    let mut c = checks();
+    let mut t = loaded(form(0));
+    let grid = t.detect_note.clone();
+    t.moved.f = true;
+    let job = t.start_label_read().expect("a picture to read");
+    c.check(
+        "labels: while the labels are read, 1 Axes' note is the grid's note and \"Reading axis labels…\"; the lines dragged before are no longer the user's",
+        job.reading_note == format!("{grid} Reading axis labels\u{2026}") && job.before == grid && !t.moved.f,
+        &job.reading_note,
+    );
+    let mut empty = Tracer::new();
+    c.check("labels: with no picture no label read starts", empty.start_label_read().is_none(), &());
 }
