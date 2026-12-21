@@ -21,8 +21,7 @@ tauri-build = { workspace = true }
 
 [dependencies]
 base = { workspace = true }
-# (the workspace's list names studio once the main session adds it: then { workspace = true })
-studio = { path = "../studio" }
+studio = { workspace = true }
 tauri = { workspace = true }
 tauri-plugin-dialog = { workspace = true }
 mimalloc = { workspace = true }

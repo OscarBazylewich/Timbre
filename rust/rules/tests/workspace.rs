@@ -11,10 +11,17 @@ use scan::*;
 use testkit::checks;
 
 /// The places allowed to do what a rule keeps to one place, each with its reason.
-const WRITES_ALLOWED: &[(&str, &str)] = &[(
-    "rust/base/src/files.rs",
-    "the writer itself: every save, copy, move and delete of the app, each guarded in tests",
-)];
+const WRITES_ALLOWED: &[(&str, &str)] = &[
+    (
+        "rust/base/src/files.rs",
+        "the writer itself: every save, copy, move and delete of the app, each guarded in tests",
+    ),
+    (
+        "rust/winsys/src/instance/client.rs",
+        "the one-copy channel: the words show and quit written to the running copy's pipe, no file",
+    ),
+    ("rust/winsys/tests/instance.rs", "the channel's checks open its pipe as a client does, no file"),
+];
 const HTTP_ALLOWED: &[(&str, &str)] = &[("rust/net/", "the one web client: web addresses only, time limits, offline")];
 const WINSYS_ALLOWED: &[(&str, &str)] = &[("rust/winsys/", "Windows' own calls, each with a stand-in in tests")];
 const PROGRAMS_ALLOWED: &[(&str, &str)] = &[

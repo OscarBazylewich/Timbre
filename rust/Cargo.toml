@@ -2,9 +2,9 @@
 # crate needs no change here.
 [workspace]
 members = ["*"]
-# (target: cargo's build output; tools: the fixture recorders, in Python; .cargo: ts-rs's settings. Any other folder
-# here must have a Cargo.toml: one without stops every cargo command with "failed to load manifest for workspace
-# member")
+# (target: cargo's build output; tools: the fixture recorders, in Python; .cargo: cargo's own settings, if any. Any
+# other folder here must have a Cargo.toml: one without stops every cargo command with "failed to load manifest for
+# workspace member")
 exclude = ["target", "tools", ".cargo"]
 resolver = "3"
 
@@ -60,6 +60,10 @@ audio = { path = "audio" }
 fit = { path = "fit" }
 tracer = { path = "tracer" }
 backup = { path = "backup" }
+library = { path = "library" }
+find = { path = "find" }
+winsys = { path = "winsys" }
+studio = { path = "studio" }
 
 # Every crate the plan names is listed before the crates that use it exist: not a fault to warn of. (Each crate's
 # Cargo.toml says [lints] workspace = true, or cargo warns that it doesn't take these.)

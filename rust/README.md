@@ -14,17 +14,19 @@ is pinned in `rust-toolchain.toml`.
 - `rules\`: the project's rules as tests: no JavaScript engine and none of squig.link's code anywhere, files written
   only through `base`, web access only in `net`, Windows' registry and shell only in `winsys`, no remote content in
   the page, and the text rules.
-- `check\`: the runner of every check (formatting, clippy, the tests, the page's checks and tests, later the
-  end-to-end tests): one line per part, a FAIL line per failed check, the slowest tests, exit 0, 1 or 2.
+- `check\`: the runner of every check (formatting, clippy, the tests, the page's checks and tests, the end-to-end
+  tests): one line per part, a FAIL line per failed check, the slowest tests, exit 0, 1 or 2.
 - `eqset\`: Make an EQ's settings (defaults, limits, choices, loading and saving as 1.7.17 does), the EQ apps
   (`eqset\data\eq_apps.json`, the table from now on) and the layouts, and the rules of the settings boxes.
 - `eqtext\`: Equalizer APO's filter lines, EQ text from APO, REW and Peace, a profile file's summary, and the
   loudness measure that the on/off hotkey and Listen share.
-- `fit\`: Best fit's core: an EQ grown one filter at a time as the Python app grows it (SciPy's trust-region least
-  squares ported step by step), checked against python-final's results in `fit\tests\fixtures\fit.json` (the whole
-  bench, about 5 minutes on 8 threads, is a bench test, run on demand). The December trial's fast method is kept
-  behind a switch. The run as Calculate makes it: which counts to make, the early stop at the audible pick, the
-  progress lines, Cancel and the pick, with 1.7.17's refusals word for word.
+- `fit\`: Best fit's core: an EQ grown one filter at a time. The app's method is the fit-method study's winner
+  (`reports\fit-methods-2026-12-20\README.md`), checked against the study's own results (its bench tests read the
+  reports folder); the Python app's method stays beside it, ported step by step from SciPy's trust-region least
+  squares and checked against python-final's results in `fit\tests\fixtures\fit.json` (the whole bench, about 5
+  minutes on 8 threads, is a bench test, run on demand). The December trial's fast method is kept behind a switch.
+  The run as Calculate makes it: which counts to make, the early stop at the audible pick, the progress lines,
+  Cancel and the pick, with 1.7.17's refusals word for word.
 - `store\`: Make an EQ's own files: Targets, Measurements, History, Listen's EQs, where an added file came from,
   and the bring-over from AutoEQ Local, each written in 1.7.17's exact bytes.
 - `switcher\`: the device switcher: settings.json, profiles, devices, switcher.txt and Equalizer APO's config.txt,
@@ -41,12 +43,26 @@ is pinned in `rust-toolchain.toml`.
 - `audio\`: Listen's sound: the test sounds, each version through its own filters, the crossfades, Same level,
   the volume's glide and the marker frequency, without waiting on a lock on the sound card's thread (the sound
   card and audio files come later).
-- `tracer\`: Trace a graph image, part 1: a picture read as 1.7.17 reads it (Qt's limits, white under transparent
-  parts, the 16 MP scale), the grid, frame and calibration, the axis labels through a text reader, the default
-  values and their marks, and the arrow keys' steps.
+- `tracer\`: Trace a graph image: a picture read as 1.7.17 reads it (Qt's limits, white under transparent parts,
+  the 16 MP scale), the grid, frame and calibration, the axis labels through a text reader, the default values and
+  their marks, the arrow keys' steps, Click curve and Trace automatically, the curve tools, and the points and files
+  to save.
 - `backup\`: Make a backup and Load a backup as 1.7.17 does (the .zip and its manifest, size limits against zip
   bombs, every file and its place on this PC checked before the first write), the moves of your files' folder,
   and the first start's bring-over.
+- `library\`: This PC: the search of your folders for frequency-response files (never links, program folders or
+  online-only files), grouped by device and kept in `cache\library.json` as 1.7.17 writes it.
+- `find\`: Find…'s rows: the tabs and their counts, the typed words, the filters, the notes and each row's words
+  and tooltip, over the app's files, This PC and the online lists.
+- `winsys\`: the app's calls to Windows: the registry (through one wrapper, with a stand-in for tests), the playback
+  devices, the known folders, one running copy, the hotkeys, Start with Windows, opening files and web pages,
+  Equalizer APO's tools and the restart.
+- `studio\`: the service layer the page talks to, without Tauri: the contract's command and event tables, one
+  module per part, and the page's types (`cargo run -p studio --example write_types` writes
+  `..\web\src\lib\api\*.gen.ts`).
+- `app\`: the program itself (Tauri): its start, its windows and the commands the page calls. Its example
+  `e2e_launch` starts a test build on a Windows desktop of its own for the end-to-end tests (`npm run e2e` in
+  `..\web\`).
 - `tools\`: the recorders, which run the Python app's own functions on a temporary copy of it and save what they
   give as the fixtures the Rust parts are checked against. `fixtures_common.py` is their shared kit: it always
   takes the Python app as tagged `python-final` from git (`--self-test` checks the kit in about 5 s). The recorders:
@@ -56,7 +72,9 @@ is pinned in `rust-toolchain.toml`.
   `record_databases_fixtures.py`, `record_exports_fixtures.py`, `record_rigs_fixtures.py`,
   `record_audio_fixtures.py`, `record_run_fixtures.py`, `record_downloads_fixtures.py` (TEMP's path must stay under
   about 50 characters), `record_tracer_pictures.py`, `record_tracer_fixtures.py` (it needs Windows' text
-  reader) and `record_backup_fixtures.py`. `make_char_tables.py` and `make_loudness_tables.py` write two
+  reader), `record_trace_fixtures.py`, `record_backup_fixtures.py`, `record_fit_best_fixtures.py` (from the fit
+  study's results), `record_library_fixtures.py`, `record_winsys_fixtures.py` and `record_icons.py` (the app's
+  icons, recorded once). `make_char_tables.py` and `make_loudness_tables.py` write two
   generated tables of `curves\src`; `make_printable_table.py` writes `base\src\printable.rs` (which characters
   Python prints as they are) from the project's Python.
 

@@ -9,8 +9,8 @@ publish = false
 base = { workspace = true }
 databases = { workspace = true }
 indexmap = { workspace = true }
-# (library: This PC's rows; a path until the main session lists the crate in the workspace)
-library = { path = "../library" }
+# (library: This PC's rows)
+library = { workspace = true }
 rigs = { workspace = true }
 serde = { workspace = true }
 store = { workspace = true }

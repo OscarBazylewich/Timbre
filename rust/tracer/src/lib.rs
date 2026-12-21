@@ -6,6 +6,9 @@
 //!   frequencies of the grid lines, the calibration (pixels to Hz and dB) and the red and blue lines.
 //! - `labels`: the axis labels read with a text reader, matched to the grid lines, and put into the values.
 //! - `values`: the values of the boxes, the app's own values for each picture ("default") and the user's ("custom").
+//! - `trace`: Click curve and Trace automatically, with their retries and messages.
+//! - `curves`: the curve rows and tools: add, select, rename, remove, Undo and Redo, Smooth, Draw, Erase, Clear.
+//! - `save`: the points and the file text, the files to save, a target added back, and 3 Save's words.
 
 pub mod core_axes;
 pub mod curves;
