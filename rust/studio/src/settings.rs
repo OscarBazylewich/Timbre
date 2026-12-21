@@ -1059,7 +1059,7 @@ pub const COMMANDS: &[Command] = &[
 /// hotkey-note: a hotkey's note in Settings changed.
 pub const EVENTS: &[Event] = &[Event::new::<HotkeyNote>("hotkey-note")];
 
-/// The shell's commands whose rows are in windows.rs's table (W1's): give them these types there.
+/// The shell's commands whose rows are in windows.rs's table.
 pub const APP_STATE: Command = Command::new::<AppStateArgs, AppState>("app_state");
 pub const APP_SET_UI: Command = Command::new::<SetUi, ()>("app_set_ui");
 pub const APP_SET_OFFLINE: Command = Command::new::<OnOff, ()>("app_set_offline");

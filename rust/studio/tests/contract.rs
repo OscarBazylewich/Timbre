@@ -144,7 +144,8 @@ const PLAN: &[&str] = &[
     "win_args",
 ];
 
-/// The events of plan 2.9, and pointer-pressed (S2) and max-button (G5: the window over Maximize tells the page).
+/// The events of plan 2.9, and pointer-pressed (S2), max-button (G5: the window over Maximize tells the page) and
+/// live-edit (R26b: what a live write that waited for its turn has to say).
 const PLAN_EVENTS: &[&str] = &[
     "switcher",
     "offline",
@@ -163,6 +164,7 @@ const PLAN_EVENTS: &[&str] = &[
     "help-entry",
     "pointer-pressed",
     "max-button",
+    "live-edit",
 ];
 
 fn project() -> PathBuf {

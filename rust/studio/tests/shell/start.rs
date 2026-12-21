@@ -35,6 +35,17 @@ fn the_first_start_brings_eq_switcher_over_and_offline_is_kept() {
             && names(&second) == ["EarPods"],
         &(&brought, offline, &kept),
     );
+    // (the internet part of the app starts offline by itself: only the saved setting lets it go online)
+    second.must("app_set_offline", json!({ "on": false }));
+    let third = open(&first.folder, Setup { settings: None, linked: false, ..Setup::default() });
+    let never_set = kit("start online").studio.lists.net().offline();
+    c.check(
+        "start: with Offline saved off, or never set, the app starts online",
+        !third.studio.lists.net().offline()
+            && third.must("app_state", json!({}))["offline"] == json!(false)
+            && !never_set,
+        &(third.studio.lists.net().offline(), never_set),
+    );
     c.check(
         "features: a new install starts on Simple with the defaults for hidden features, and a selection there stays",
         features == json!({ "mode": "simple", "on": [], "defaults": true, "shown": [] })

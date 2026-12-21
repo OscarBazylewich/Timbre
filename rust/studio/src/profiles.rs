@@ -8,7 +8,7 @@ use ts_rs::TS;
 
 use crate::contract::{CmdError, Command, Event, NoArgs};
 use crate::devices::{profile_line, sorted_profiles};
-use crate::eq::{Studio, words};
+use crate::eq::{Studio, lock, words};
 use crate::shell::shell;
 
 /// A row of the profiles table (A to Z, numbers as numbers).
@@ -123,7 +123,17 @@ pub fn sw_rename_profile(s: &Studio, a: RenameProfile) -> Result<bool, CmdError>
     shell(s)?.with_sw(s, |sw| sw.rename_profile(&a.id, &a.name)).map_err(|e| words(e.to_string()))
 }
 
-/// Delete a profile (after its question): off every device, its file deleted.
+/// Delete a profile (after its question): off every device, its file deleted. An Undo of Make an EQ's that can't be
+/// done any more says its name.
 pub fn sw_delete_profile(s: &Studio, a: ProfileId) -> Result<(), CmdError> {
-    shell(s)?.with_sw(s, |sw| sw.remove_profile(&a.id)).map_err(|e| words(e.to_string()))
+    let part = shell(s)?;
+    // (the live edit's state first, then the switcher, as everywhere)
+    let mut live = lock(&part.live);
+    part.with_sw(s, |sw| {
+        if let Some(name) = sw.profile_name(&a.id) {
+            live.deleted(&a.id, &name);
+        }
+        sw.remove_profile(&a.id)
+    })
+    .map_err(|e| words(e.to_string()))
 }

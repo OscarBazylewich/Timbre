@@ -7,7 +7,7 @@ use base::pyjson::{Dict, Value};
 use serde_json::{Value as J, json};
 use studio::settings::{features_of, graph_of, listen_of};
 
-use crate::kit::{EQ, KEY, Kit, Setup, kit, kit_with, write};
+use crate::kit::{EQ, KEY, Kit, Setup, kit, kit_with, open, prepare, write};
 
 fn state(k: &Kit) -> J {
     k.must("app_state", json!({ "probe": true }))
@@ -37,6 +37,14 @@ fn the_state_and_the_banner() {
             && s["banner"].is_null(),
         &s,
     );
+    c.check(
+        "settings: the state has Equalizer APO's config folder in a line, and Save a backup's folder (Documents) and \
+         name, with today's date",
+        s["apo"]["folder_line"] == json!(format!("Config folder: {}", k.conf.display()))
+            && s["documents"] == json!(testkit::session().documents.to_string_lossy())
+            && s["backup_name"] == json!("AutoEQ Studio backup 2026-12-21.zip"),
+        &(&s["apo"]["folder_line"], &s["documents"], &s["backup_name"]),
+    );
     let unlinked = state(&kit_with("settings unlinked", Setup { linked: false, ..Setup::default() }));
     let no_apo = state(&kit_with("settings no apo", Setup { apo: false, ..Setup::default() }));
     c.check(
@@ -47,6 +55,7 @@ fn the_state_and_the_banner() {
             && unlinked["banner"]["words"] == json!("Equalizer APO isn't loading AutoEQ Studio. Check config.txt.")
             && no_apo["banner"]["action"] == json!("download")
             && no_apo["banner"]["on_settings"] == json!(true)
+            && no_apo["apo"]["folder_line"].is_null()
             && no_apo["apo"]["state"] == json!("Equalizer APO isn't installed, or its config folder couldn't be found"),
         &(&unlinked["banner"], &no_apo["banner"]),
     );
@@ -72,6 +81,57 @@ fn the_state_and_the_banner() {
             })
             && allowed.is_null(),
         &(&refused, &allowed),
+    );
+    c.done();
+}
+
+#[test]
+fn where_import_eq_files_starts() {
+    let mut c = testkit::checks();
+    // (AutoEQ Local is looked for beside the program's folder: one level down, so that it is this test's own)
+    let own = testkit::session().folder("settings import folder");
+    let started = |name: &str, setup: Setup| {
+        let folder = own.join(name).join("program");
+        prepare(&folder, &setup);
+        open(&folder, setup)
+    };
+    let k = started("apo", Setup::default());
+    let folder = |k: &Kit| state(k)["import_folder"].clone();
+    let places = &k.studio.places;
+    let local = places.autoeq_output == own.join("apo").join("AutoEQ Local").join("output");
+    let config = folder(&k);
+    base::files::make_folder(&places.autoeq_output).unwrap();
+    let output = folder(&k);
+    base::files::make_folder(&places.saved_eqs).unwrap();
+    let saved = folder(&k);
+    let none = folder(&started("no apo", Setup { apo: false, ..Setup::default() }));
+    c.check(
+        "settings: Import EQ files… starts in your Saved EQs folder, else in AutoEQ Local's output, else in Equalizer \
+         APO's config folder",
+        local
+            && config == json!(k.conf.to_string_lossy())
+            && output == json!(places.autoeq_output.to_string_lossy())
+            && saved == json!(places.saved_eqs.to_string_lossy())
+            && none == json!(""),
+        &(local, &config, &output, &saved, &none),
+    );
+    c.done();
+}
+
+#[test]
+fn whether_apos_configurator_is_there() {
+    let mut c = testkit::checks();
+    let k = kit("settings configurator");
+    let there = |k: &Kit| {
+        (state(k)["apo"]["configurator"].clone(), k.must("sw_devices", json!({}))["card"]["configurator"].clone())
+    };
+    let without = there(&k);
+    write(&k.install.join("DeviceSelector.exe"), b"stand-in");
+    let with = there(&k);
+    c.check(
+        "settings: Open APO's Configurator shows, in Settings and on a device's card, only when its program is there",
+        without == (json!(false), json!(false)) && with == (json!(true), json!(true)),
+        &(&without, &with),
     );
     c.done();
 }

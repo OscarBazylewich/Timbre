@@ -8,7 +8,7 @@ use std::sync::atomic::Ordering;
 use serde_json::{Value as J, json};
 use winsys::programs::Asked;
 
-use crate::kit::{EQ, KEY, Kit, Setup, kit, kit_with, write};
+use crate::kit::{EQ, KEY, Kit, Setup, kit, kit_with, open, prepare, write};
 
 fn info(k: &Kit) -> J {
     k.must("apo_setup_info", json!({}))
@@ -74,6 +74,254 @@ fn a_config_txt_that_cant_be_written() {
         refused.as_ref().is_err_and(|w| w.starts_with("Couldn't update config.txt: [WinError 5] Access is denied"))
             && std::fs::read(&config).unwrap() == was,
         &refused,
+    );
+    c.done();
+}
+
+/// Your profiles A to Z, the headset's in its order, the one it has on, and whether EarPods.txt's line is on in
+/// config.txt.
+fn now(k: &Kit) -> (Vec<String>, Vec<String>, Option<String>, bool) {
+    let config = base::files::read(&k.conf.join("config.txt")).unwrap();
+    k.sw(|sw| {
+        let name = |id: &String| sw.profile_name(id).unwrap_or_default();
+        let mut all: Vec<String> = sw.profiles().keys().map(name).collect();
+        all.sort();
+        let rec = sw.device_record(KEY).unwrap();
+        let here = rec.profiles.iter().map(name).collect();
+        (all, here, rec.active.as_ref().map(name), config.lines().any(|l| l == "Include: EarPods.txt"))
+    })
+}
+
+fn texts(l: &[&str]) -> Vec<String> {
+    l.iter().map(|t| (*t).to_owned()).collect()
+}
+
+/// Set up done: both files profiles, once each, the one that was on in config.txt on for the headset, its line off.
+fn done() -> (Vec<String>, Vec<String>, Option<String>, bool) {
+    (texts(&["EarPods", "Samson"]), texts(&["EarPods"]), Some("EarPods".to_owned()), false)
+}
+
+/// Whether config.txt includes AutoEQ Studio, and switcher.txt has the headset's EQ.
+fn plays(k: &Kit) -> bool {
+    k.sw(|sw| sw.apo().includes_studio().unwrap()) && k.switcher_txt().contains("Include: profiles\\EarPods.txt")
+}
+
+#[test]
+fn set_up_tried_again_after_config_txt_couldnt_be_written() {
+    let mut c = testkit::checks();
+    let (again, reopened) = ("setup again", "setup reopened");
+    for name in [again, reopened] {
+        let k = kit_with(name, Setup { linked: false, ..Setup::default() });
+        let config = k.conf.join("config.txt");
+        let first = json!({ "files": files(&info(&k)), "turn_off": true });
+        base::files::set_read_only(&config, true).unwrap();
+        let refused = k.ask("apo_add", first.clone());
+        base::files::set_read_only(&config, false).unwrap();
+        let (all, here, on, line) = now(&k);
+        let kept = refused.is_err() && all.len() == 2 && here.is_empty() && on.is_none() && line;
+        if name == again {
+            let answer = k.must("apo_add", first);
+            c.check(
+                "set up: tried again after config.txt couldn't be written, the EQ file that was on becomes the playing \
+                 device's EQ all the same, with no second copy of any profile",
+                kept && answer["problems"] == json!([]) && now(&k) == done() && plays(&k),
+                &(&refused, &answer, now(&k)),
+            );
+        } else {
+            let i = info(&k);
+            k.must("apo_add", json!({ "files": files(&i), "turn_off": true }));
+            c.check(
+                "set up: closed after config.txt couldn't be written and opened again, it offers no file twice, still \
+                 says that the enabled EQ file becomes the device's EQ, and does it",
+                kept && i["files"] == json!([])
+                    && i["playing_note"] == json!("The enabled EQ file becomes the active EQ for Headset (EarPods)")
+                    && now(&k) == done()
+                    && plays(&k),
+                &(&i, now(&k)),
+            );
+        }
+    }
+    // (a profile whose own file is gone plays nothing: the EQ file is made a profile again)
+    let k = kit_with("setup file gone", Setup { linked: false, ..Setup::default() });
+    let ids =
+        k.must("sw_import_profiles", json!({ "paths": [k.conf.join("EarPods.txt").to_string_lossy()] }))["ids"].clone();
+    base::files::remove_file(&k.file(ids[0].as_str().unwrap())).unwrap();
+    k.must("apo_add", json!({ "turn_off": true }));
+    let on = k.active(KEY).unwrap_or_default();
+    c.check(
+        "set up: an enabled EQ file whose profile has lost its own file is made a profile again, so the device plays it",
+        on != ids[0].as_str().unwrap() && !now(&k).3 && k.raw(&on) == testkit::apo::EARPODS,
+        &(&ids, &on, now(&k)),
+    );
+    c.done();
+}
+
+#[test]
+fn set_up_leaves_config_txt_while_nothing_takes_its_eqs_place() {
+    let mut c = testkit::checks();
+    let k = kit_with("setup stopped", Setup { linked: false, ..Setup::default() });
+    let config = k.conf.join("config.txt");
+    let was = std::fs::read(&config).unwrap();
+    let args = json!({ "files": files(&info(&k)), "turn_off": true });
+    // (what each try leaves: config.txt as it was, no EQ on for the headset)
+    let as_it_was = || {
+        let (_, here, on, _) = now(&k);
+        std::fs::read(&config).unwrap() == was && here.is_empty() && on.is_none()
+    };
+    let held = base::files::open_exclusive(&k.conf.join("EarPods.txt")).unwrap();
+    let file = (k.ask("apo_add", args.clone()), as_it_was());
+    drop(held);
+    c.check(
+        "set up: when the EQ file that is on can't be made a profile, it says why and stops, with config.txt as it was",
+        file.0.as_ref().is_err_and(|w| w.starts_with("EarPods.txt: [Errno 13] Permission denied")) && file.1,
+        &file,
+    );
+    let read_only = |path: &Path| {
+        base::files::set_read_only(path, true).unwrap();
+        let said = (k.ask("apo_add", args.clone()), as_it_was());
+        base::files::set_read_only(path, false).unwrap();
+        said
+    };
+    let settings = k.folder.join("data").join("settings.json");
+    let new = read_only(&settings);
+    // (now that both files are profiles: the device's own step)
+    let own = read_only(&k.conf.join("AutoEQ Studio").join("switcher.txt"));
+    let known = read_only(&settings);
+    let says = |t: &(Result<J, String>, bool), file: &str| {
+        t.1 && t.0.as_ref().is_err_and(|w| w.contains("[WinError 5] Access is denied") && w.contains(file))
+    };
+    c.check(
+        "set up: when settings.json or AutoEQ Studio's switcher.txt can't be written, it says why and stops, with \
+         config.txt as it was and the device too",
+        says(&new, "settings.json") && says(&own, "switcher.txt") && says(&known, "settings.json"),
+        &(&new, &own, &known),
+    );
+    let answer = k.must("apo_add", args);
+    let saved = base::files::read(&settings).unwrap();
+    c.check(
+        "set up: once they can be written again, the next try does it all, with no second copy of any profile, and \
+         saves it",
+        answer["problems"] == json!([])
+            && now(&k) == done()
+            && plays(&k)
+            && ["EarPods", "Samson"].iter().all(|n| saved.contains(&format!("\"name\": \"{n}\""))),
+        &(&answer, now(&k), &saved),
+    );
+    c.done();
+}
+
+#[test]
+fn set_up_tried_again_with_two_files_the_same_and_nothing_playing() {
+    let mut c = testkit::checks();
+    let folder = testkit::session().folder("setup twins");
+    let setup = || Setup { linked: false, ..Setup::default() };
+    prepare(&folder, &setup());
+    let conf = folder.join("apo").join("config");
+    // (Copy.txt, off, has EarPods.txt's bytes and comes first)
+    write(&conf.join("Copy.txt"), testkit::apo::EARPODS);
+    write(&conf.join("config.txt"), b"# Include: Copy.txt\r\nInclude: EarPods.txt\r\n");
+    let k = open(&folder, setup());
+    let args = json!({ "files": files(&info(&k)), "turn_off": true });
+    base::files::set_read_only(&conf.join("config.txt"), true).unwrap();
+    let refused = k.ask("apo_add", args.clone());
+    base::files::set_read_only(&conf.join("config.txt"), false).unwrap();
+    k.must("apo_add", args);
+    c.check(
+        "set up: two files with the same EQ each become a profile, and the next try uses the profile made from each",
+        refused.is_err()
+            && now(&k) == (texts(&["Copy", "EarPods"]), texts(&["EarPods"]), Some("EarPods".to_owned()), false),
+        &(&refused, now(&k)),
+    );
+    let k = kit_with("setup nothing playing", Setup { playing: None, ..setup() });
+    let args = json!({ "files": files(&info(&k)), "turn_off": true });
+    let held = [k.folder.join("data").join("settings.json"), k.conf.join("config.txt")];
+    held.iter().for_each(|f| base::files::set_read_only(f, true).unwrap());
+    let refused = k.ask("apo_add", args.clone());
+    held.iter().for_each(|f| base::files::set_read_only(f, false).unwrap());
+    k.must("apo_add", args);
+    let saved = base::files::read(&held[0]).unwrap();
+    c.check(
+        "set up: profiles that a try couldn't save are saved by the next one, also with no device playing",
+        refused.is_err()
+            && now(&k) == (texts(&["EarPods", "Samson"]), Vec::new(), None, false)
+            && ["EarPods", "Samson"].iter().all(|n| saved.contains(&format!("\"name\": \"{n}\""))),
+        &(&refused, now(&k), &saved),
+    );
+    c.done();
+}
+
+#[test]
+fn set_up_that_may_change_nothing() {
+    let mut c = testkit::checks();
+    let folder = testkit::session().folder("setup held");
+    prepare(&folder, &Setup { linked: false, ..Setup::default() });
+    let conf = folder.join("apo").join("config");
+    let (settings, config, own) = (
+        folder.join("data").join("settings.json"),
+        conf.join("config.txt"),
+        conf.join("AutoEQ Studio").join("switcher.txt"),
+    );
+    write(&own, b"# changed by hand\r\n");
+    let was = std::fs::read(&config).unwrap();
+    let setup = || Setup { settings: None, linked: false, ..Setup::default() };
+    let as_it_was = |k: &Kit| {
+        std::fs::read(&config).unwrap() == was && k.switcher_txt() == "# changed by hand\r\n" && now(k).1.is_empty()
+    };
+    let held = base::files::open_exclusive(&settings).unwrap();
+    let k = open(&folder, setup());
+    drop(held);
+    let refused = k.ask("apo_add", json!({ "files": files(&info(&k)), "turn_off": true }));
+    c.check(
+        "set up: with settings that another program held at the start it says so, and changes nothing",
+        refused.as_ref().is_err_and(|w| w.starts_with("Couldn't update config.txt: Couldn't read the settings file ("))
+            && as_it_was(&k),
+        &(&refused, now(&k)),
+    );
+    // (damaged settings set aside: the devices keep their EQs in switcher.txt until something changes)
+    write(&settings, b"{not json");
+    let k = open(&folder, setup());
+    base::files::set_read_only(&config, true).unwrap();
+    let refused = k.ask("apo_add", json!({ "turn_off": true }));
+    base::files::set_read_only(&config, false).unwrap();
+    c.check(
+        "set up: after damaged settings, a config.txt that can't be written leaves AutoEQ Studio's switcher.txt too",
+        refused.is_err() && as_it_was(&k),
+        &(&refused, k.switcher_txt()),
+    );
+    let none = kit_with("setup no apo", Setup { apo: false, ..Setup::default() }).ask("apo_add", json!({}));
+    c.check(
+        "set up: without Equalizer APO it says so",
+        none == Err(
+            "Couldn't update config.txt: Equalizer APO isn't installed, or its config folder couldn't be found"
+                .to_owned(),
+        ),
+        &none,
+    );
+    c.done();
+}
+
+#[test]
+fn a_file_unticked_and_a_file_refused() {
+    let mut c = testkit::checks();
+    let k = kit_with("setup unticked", Setup { linked: false, ..Setup::default() });
+    let samson: Vec<String> = files(&info(&k)).into_iter().filter(|f| f.ends_with("Samson.txt")).collect();
+    k.must("apo_add", json!({ "files": samson, "turn_off": true }));
+    c.check(
+        "set up: a file left unticked doesn't become a profile, and is no device's EQ",
+        now(&k) == (texts(&["Samson"]), Vec::new(), None, false),
+        &now(&k),
+    );
+    let k = kit_with("setup refused", Setup { linked: false, ..Setup::default() });
+    let args = json!({ "files": files(&info(&k)), "turn_off": true });
+    let held = base::files::open_exclusive(&k.conf.join("Samson.txt")).unwrap();
+    let answer = k.must("apo_add", args);
+    drop(held);
+    c.check(
+        "set up: a ticked file that is off in config.txt and can't be made a profile is said at the end, the rest done",
+        answer["problems"].as_array().is_some_and(|p| {
+            p.len() == 1 && p[0].as_str().is_some_and(|w| w.starts_with("Samson.txt: [Errno 13] Permission denied"))
+        }) && now(&k) == (texts(&["EarPods"]), texts(&["EarPods"]), Some("EarPods".to_owned()), false),
+        &(&answer, now(&k)),
     );
     c.done();
 }

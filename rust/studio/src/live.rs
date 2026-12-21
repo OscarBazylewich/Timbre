@@ -204,6 +204,8 @@ struct Applied {
 struct Live {
     id: String,
     pid: String,
+    /// The profile's name when they began (its last one, once it is deleted): what Undo changes says then.
+    name: String,
     before: Update,
     /// The text written last.
     text: String,
@@ -261,6 +263,16 @@ impl LiveState {
             && was != id
         {
             self.calm.insert(was, left);
+        }
+    }
+
+    /// A profile of this name is being deleted: what an Undo says of it afterwards.
+    pub(crate) fn deleted(&mut self, pid: &str, name: &str) {
+        if let Some(live) = self.live.as_mut().filter(|l| l.pid == pid) {
+            live.name = name.to_owned();
+        }
+        for u in self.updates.values_mut().filter(|u| u.pid == pid) {
+            u.name = name.to_owned();
         }
     }
 
@@ -493,7 +505,7 @@ fn write(s: &Studio, part: &ShellPart, st: &mut LiveState, edit: &Edit) -> Optio
         before.raw = old.before.raw.clone();
         before.rec = old.before.rec.clone();
     }
-    st.live = Some(Live { id: id.to_owned(), pid: pid.clone(), before, text, start });
+    st.live = Some(Live { id: id.to_owned(), pid: pid.clone(), name: name.clone(), before, text, start });
     let who = part.with_sw(s, |sw| on_sentences(sw, &on, unlinked(sw), true));
     let first = format!("“{name}” updates live as you edit");
     said(Some(sentences(&[&first, &who, "Click Undo changes to restore the previous EQ."])), true)
@@ -839,7 +851,7 @@ pub fn eq_update_profile(s: &Studio, a: UpdateArgs) -> Result<Updated, CmdError>
 
 /// Undo of an Update (its message's Undo, Ctrl+Z): the profile's file back byte for byte, with its old counts and
 /// From: "Restored previous EQ for “X”", "Can't undo: “X” was deleted from Profiles", "Can't undo: “X” was modified
-/// externally after the update" (X: its name now). Changes written live before the update stay undone by one Undo
+/// externally after the update" (X: its name now, or the one it was deleted with). Changes written live before the update stay undone by one Undo
 /// changes. An error (read-only settings) is the box "Update the profile"'s words.
 pub fn eq_restore_profile(s: &Studio, a: RestoreArgs) -> Result<String, CmdError> {
     let part = shell(s)?;
@@ -865,7 +877,7 @@ pub fn eq_restore_profile(s: &Studio, a: RestoreArgs) -> Result<String, CmdError
 
 /// Undo changes (EQ-LIVE-03): the profile's file as it was before the first change written, byte for byte:
 /// "Restored previous EQ for “X”", "Can't undo: “X” was deleted from Profiles", "Can't undo: “X” was modified
-/// externally". An error is the box "Undo changes"'s words.
+/// externally" (X: its name now, or the one it was deleted with: 1.7.17 said "EQ" then). An error is the box "Undo changes"'s words.
 pub fn eq_live_undo(s: &Studio, a: LiveUndoArgs) -> Result<LiveUndone, CmdError> {
     let part = shell(s)?;
     let mut st = lock(&part.live);
@@ -874,7 +886,7 @@ pub fn eq_live_undo(s: &Studio, a: LiveUndoArgs) -> Result<LiveUndone, CmdError>
         return Ok(LiveUndone { words: String::new(), done: false });
     };
     let (name, why) = part.with_sw(s, |sw| {
-        let name = sw.profile_name(&live.pid).unwrap_or_else(|| "EQ".to_owned());
+        let name = sw.profile_name(&live.pid).unwrap_or_else(|| live.name.clone());
         (name, sw.restore_profile(&live.pid, &live.before))
     });
     let why = why.map_err(|e| words(e.to_string()))?;
@@ -894,12 +906,11 @@ pub fn eq_live_undo(s: &Studio, a: LiveUndoArgs) -> Result<LiveUndone, CmdError>
     Ok(LiveUndone { words, done: why == Restore::Done })
 }
 
-/// eq_use_menu, eq_use_on_device, eq_update_profile, eq_restore_profile and eq_live_undo: their rows are in
-/// result.rs's table (R25's): give them these types there.
+/// eq_use_menu, eq_use_on_device, eq_update_profile, eq_restore_profile, eq_live_undo and the event live-edit: rows of
+/// result.rs's tables (Your result's part of the page).
 pub const EQ_USE_MENU: Command = Command::new::<UseMenuArgs, UseMenu>("eq_use_menu");
 pub const EQ_USE_ON_DEVICE: Command = Command::new::<UseArgs, UsedOn>("eq_use_on_device");
 pub const EQ_UPDATE_PROFILE: Command = Command::new::<UpdateArgs, Updated>("eq_update_profile");
 pub const EQ_RESTORE_PROFILE: Command = Command::new::<RestoreArgs, String>("eq_restore_profile");
 pub const EQ_LIVE_UNDO: Command = Command::new::<LiveUndoArgs, LiveUndone>("eq_live_undo");
-/// live-edit's row belongs in result.rs's events too.
 pub const LIVE_EDIT: Event = Event::new::<LiveSaid>("live-edit");

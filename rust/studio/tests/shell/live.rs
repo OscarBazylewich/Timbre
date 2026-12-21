@@ -556,15 +556,16 @@ fn undo_changes_that_cant_be_done() {
     let changed = undo(&k, &id);
     let left = k.raw(&pid) == b"Preamp: -1 dB\r\n";
     edit(&k, Some(&id), 1000.0, 5.0);
+    // (renamed after the changes: its name as it was deleted. 1.7.17 said "EQ" here)
+    k.must("sw_rename_profile", json!({ "id": pid, "name": "Evening" }));
     k.must("sw_delete_profile", json!({ "id": pid }));
     let deleted = undo(&k, &id);
-    // (a deleted profile has no name any more: 1.7.17 says "EQ" there)
     c.check(
         "live edit: Undo changes after another program changed the file leaves it and says so, and after the profile was \
-         deleted it says that",
+         deleted it says that, with the profile's name",
         changed == json!({ "words": "Can't undo: “Mine” was modified externally", "done": false })
             && left
-            && deleted == json!({ "words": "Can't undo: “EQ” was deleted from Profiles", "done": false }),
+            && deleted == json!({ "words": "Can't undo: “Evening” was deleted from Profiles", "done": false }),
         &(&changed, left, &deleted),
     );
     c.done();

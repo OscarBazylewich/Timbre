@@ -197,7 +197,7 @@ pub const COMMANDS: &[Command] = &[
     Command::new::<CheckArgs, CheckLine>("sw_check"),
 ];
 
-/// sw_compare_toggle (the compare bar's "Enable it again"): its row is in windows.rs's table (W1's).
+/// sw_compare_toggle (the compare bar's "Enable it again"): its row is in windows.rs's table.
 pub const SW_COMPARE_TOGGLE: Command = Command::new::<NoArgs, ()>("sw_compare_toggle");
 
 /// switcher: what changed (devices, profiles, active, settings, apo), after every change: also from the poll, the

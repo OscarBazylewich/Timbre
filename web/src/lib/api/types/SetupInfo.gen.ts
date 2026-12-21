@@ -19,6 +19,7 @@ eq_switcher_note: string | null, eq_switcher_autostart: boolean, eq_switcher_run
  */
 files: Array<SetupFile>, 
 /**
- * "The enabled EQ file becomes the active EQ for <device>" (the playing device has no profiles).
+ * "The enabled EQ file becomes the active EQ for <device>" (the playing device has no profiles). Also with no
+ * files: the enabled one is a profile already (a try before this one made it).
  */
 playing_note: string | null, };

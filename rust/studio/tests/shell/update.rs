@@ -325,6 +325,16 @@ fn undo_after_delete_or_change() {
     k.must("sw_delete_profile", json!({ "id": ids[0] }));
     let deleted = k.must("eq_restore_profile", json!({ "undo": up["undo"] }));
     let still_gone = k.sw(|sw| !sw.profiles().contains_key(&ids[0])) && k.active(KEY).is_none();
+    let ids = k.profiles(&[("Daily", &[])], EQ);
+    let up = update(&k, &ids[0]).unwrap();
+    k.must("sw_rename_profile", json!({ "id": ids[0], "name": "Evening" }));
+    k.must("sw_delete_profile", json!({ "id": ids[0] }));
+    let renamed = k.must("eq_restore_profile", json!({ "undo": up["undo"] }));
+    c.check(
+        "update a profile: Undo after the profile was renamed and deleted says the name it had last",
+        renamed == json!("Can't undo: “Evening” was deleted from Profiles"),
+        &renamed,
+    );
     let ids = k.profiles(&[("Daily", &[(KEY, "on")])], EQ);
     let up = update(&k, &ids[0]).unwrap();
     let mut changed_bytes = k.raw(&ids[0]);

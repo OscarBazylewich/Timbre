@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use switcher::Apo;
+use switcher::{Apo, Switcher};
 use ts_rs::TS;
 use winsys::programs::{self, Started, Target};
 
@@ -28,7 +28,8 @@ pub struct SetupInfo {
     pub eq_switcher_running: bool,
     /// The EQ files config.txt includes (on or off) in APO's folder that aren't profiles yet: each ticked.
     pub files: Vec<SetupFile>,
-    /// "The enabled EQ file becomes the active EQ for <device>" (the playing device has no profiles).
+    /// "The enabled EQ file becomes the active EQ for <device>" (the playing device has no profiles). Also with no
+    /// files: the enabled one is a profile already (a try before this one made it).
     pub playing_note: Option<String>,
 }
 
@@ -60,8 +61,8 @@ pub struct SetupArgs {
 }
 
 /// What Add to APO left to say: the problems, together in one warning "Add AutoEQ Studio to APO" (a paragraph each),
-/// none when all went well. config.txt not written is an error instead ("Couldn't update config.txt: …"): the dialog
-/// stays open.
+/// none when all went well. A step it can't go on without is an error instead ("Couldn't update config.txt: …", or why
+/// the EQ that is on couldn't be kept): the dialog stays open, to try again.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 pub struct SetupDone {
     pub problems: Vec<String>,
@@ -115,7 +116,7 @@ fn eq_switcher_note(has_its_profiles: bool) -> String {
 }
 
 /// The EQ files Set up offers: config.txt's (on or off, in APO's folder) that aren't a profile already.
-fn offered(sw: &switcher::Switcher) -> Vec<PathBuf> {
+fn offered(sw: &Switcher) -> Vec<PathBuf> {
     sw.apo().referenced_files().unwrap_or_default().into_iter().filter(|f| !sw.has_profile_like(f)).collect()
 }
 
@@ -136,8 +137,12 @@ pub fn apo_setup_info(s: &Studio) -> Result<SetupInfo, CmdError> {
                 SetupFile { name: base::ntpath::basename(&path).to_owned(), path }
             })
             .collect::<Vec<_>>();
+        // (an enabled file that is a profile already isn't offered, but goes onto the device all the same)
+        let known = || on_now(sw.apo(), &others).iter().any(|f| sw.has_profile_like(Path::new(f)));
         let playing_note = match sw.playing() {
-            (Some(_), Some(rec)) if !files.is_empty() && !rec.get("profiles").is_some_and(switcher::py::truthy) => {
+            (Some(_), Some(rec))
+                if !rec.get("profiles").is_some_and(switcher::py::truthy) && (!files.is_empty() || known()) =>
+            {
                 Some(format!("The enabled EQ file becomes the active EQ for {}", switcher::shown(Some(rec))))
             }
             _ => None,
@@ -153,9 +158,10 @@ pub fn apo_setup_info(s: &Studio) -> Result<SetupInfo, CmdError> {
     }))
 }
 
-/// The files that config.txt's lines on now include (their whole paths as Windows compares them).
+/// The files in APO's folder that config.txt's lines on now include (their whole paths as Windows compares them).
 fn on_now(apo: &Apo, others: &[String]) -> Vec<String> {
-    let config = apo.config.clone().unwrap_or_default().to_string_lossy().into_owned();
+    let folder = apo.config.clone().unwrap_or_default();
+    let config = folder.to_string_lossy().into_owned();
     others
         .iter()
         .filter_map(|line| {
@@ -166,50 +172,82 @@ fn on_now(apo: &Apo, others: &[String]) -> Vec<String> {
                 base::words::normcase(&base::ntpath::join(&config, file))
             })
         })
+        .filter(|file| base::files::inside(Path::new(file), &folder))
         .collect()
 }
 
-/// Add to APO (SH-SU-07, 08, SW-029), in 1.7.17's order: each ticked file made a profile (its refusal kept for the
-/// end); config.txt written (its other lines turned off when ticked, AutoEQ Studio's line added; an error stops here
-/// and is the box's words); the files that were on in config.txt onto the playing device when it has no profiles,
-/// the first switched on; EQ Switcher's Start with Windows taken off and EQ Switcher asked to quit, when ticked.
+/// The profile an EQ file already is (Switcher::has_profile_like's rules): the one made from it with its bytes, else
+/// one with its bytes, else the one made from it and changed since; none whose own file is gone, as it plays nothing.
+fn profile_like(sw: &Switcher, file: &Path) -> Option<String> {
+    let here = base::words::normcase(&switcher::py::abspath(file).to_string_lossy());
+    let raw = std::fs::read(file).ok();
+    let folder = sw.apo().profiles();
+    let rank = |id: &String| {
+        let p = sw.profile(id)?;
+        let from = p.source.is_some_and(|s| base::words::normcase(&s) == here);
+        let own = std::fs::read(folder.join(&p.file)).ok()?;
+        let same = raw.as_ref() == Some(&own);
+        match (from, same) {
+            (true, true) => Some(0),
+            (false, true) => Some(1),
+            (true, false) => Some(2),
+            (false, false) => None,
+        }
+    };
+    sw.profiles().keys().filter_map(|id| Some((rank(id)?, id))).min_by_key(|(rank, _)| *rank).map(|(_, id)| id.clone())
+}
+
+/// An EQ file Set up looks at.
+struct Candidate {
+    path: PathBuf,
+    ticked: bool,
+    /// Its line in config.txt is on.
+    on: bool,
+    /// config.txt names it and it reads as an EQ (so the dialog offers it while it is no profile).
+    named: bool,
+    /// The profile it already is.
+    profile: Option<String>,
+}
+
+/// The EQ files Set up looks at: those config.txt names, then the ones ticked, or on in config.txt, that can't be read
+/// now (another program holds them). Each one's profile is looked up before any is made.
+fn candidates(sw: &Switcher, ticked: &[String], on: &[String]) -> Vec<Candidate> {
+    let folder = sw.apo().config.clone().unwrap_or_default();
+    let mut paths: Vec<(PathBuf, bool)> =
+        sw.apo().referenced_files().unwrap_or_default().into_iter().map(|f| (f, true)).collect();
+    let same = |a: &Path, b: &str| base::words::normcase(&a.to_string_lossy()) == base::words::normcase(b);
+    for f in ticked.iter().chain(on) {
+        if base::files::inside(Path::new(f), &folder) && !paths.iter().any(|(p, _)| same(p, f)) {
+            paths.push((PathBuf::from(f), false));
+        }
+    }
+    paths
+        .into_iter()
+        .map(|(path, named)| Candidate {
+            ticked: ticked.iter().any(|t| same(&path, t)),
+            on: on.iter().any(|o| same(&path, o)),
+            named,
+            profile: profile_like(sw, &path),
+            path,
+        })
+        .collect()
+}
+
+/// Add to APO (SH-SU-07, 08, SW-029): each ticked file made a profile (its refusal kept for the end), or the profile it
+/// already is used (a try before this one stopped after making it); the files that are on in config.txt onto the
+/// playing device when it has no profiles, the first switched on; config.txt written (its other lines turned off when
+/// ticked, AutoEQ Studio's line added); EQ Switcher's Start with Windows taken off and EQ Switcher asked to quit, when
+/// ticked.
+///
+/// The EQ you hear stays: its line in config.txt goes off only once what takes its place is written (1.7.17 wrote
+/// config.txt first, and a device's EQ that couldn't be saved then went off with no word). An error before that, or
+/// config.txt's own, is the box's words, with config.txt and the device as they were: the dialog stays open, to try
+/// again. An enabled EQ file that is a profile already, so that the dialog doesn't offer it, goes onto the device too
+/// when its line is turned off.
 pub fn apo_add(s: &Studio, a: SetupArgs) -> Result<SetupDone, CmdError> {
     let part = shell(s)?;
-    let mut problems = Vec::new();
-    part.with_sw(s, |sw| {
-        let others = Apo::others_on(&sw.apo().read_config().unwrap_or_default());
-        let on = on_now(sw.apo(), &others);
-        let asked: Vec<String> = a.files.iter().map(|f| base::words::normcase(f)).collect();
-        let mut added_on = Vec::new();
-        // (only the files the dialog offered: the page can't make a profile of any other file this way)
-        for f in offered(sw) {
-            let here = base::words::normcase(&f.to_string_lossy());
-            if !asked.contains(&here) {
-                continue;
-            }
-            match sw.import_profile(&f, None) {
-                Ok(id) => {
-                    if on.contains(&here) {
-                        added_on.push(id);
-                    }
-                }
-                Err(e) => problems.push(format!("{}: {e}", base::ntpath::basename(&f.to_string_lossy()))),
-            }
-        }
-        sw.add_to_apo(a.turn_off.unwrap_or(true)).map_err(|e| words(format!("Couldn't update config.txt: {e}")))?;
-        let playing = match sw.playing() {
-            (Some(key), Some(rec)) if !rec.get("profiles").is_some_and(switcher::py::truthy) => Some(key.to_owned()),
-            _ => None,
-        };
-        if let Some(key) = playing {
-            for (i, id) in added_on.iter().enumerate() {
-                if let Err(e) = sw.add_to_device(&key, id, i == 0, None, false) {
-                    base::log::say(&format!("A file of config.txt couldn't be put on the playing device: {e}"));
-                }
-            }
-        }
-        Ok::<(), CmdError>(())
-    })?;
+    let turn_off = a.turn_off.unwrap_or(true);
+    let mut problems = part.with_sw(s, |sw| add_to_apo(sw, &a.files, turn_off))?;
     if a.eq_switcher_autostart_off.unwrap_or(false)
         && let Err(e) = winsys::autostart::eq_switcher_off(&*part.registry)
     {
@@ -222,6 +260,81 @@ pub fn apo_add(s: &Studio, a: SetupArgs) -> Result<SetupDone, CmdError> {
     }
     let words = (!problems.is_empty()).then(|| problems.join("\n\n"));
     Ok(SetupDone { problems, words })
+}
+
+/// Add to APO's steps in the switcher: the files that couldn't be made profiles, each with why.
+fn add_to_apo(sw: &mut Switcher, ticked: &[String], turn_off: bool) -> Result<Vec<String>, CmdError> {
+    let config_words = |e: std::io::Error| words(format!("Couldn't update config.txt: {e}"));
+    if sw.read_only() {
+        // (nothing may be saved: refused here with why, before anything changes)
+        return sw.add_to_apo(turn_off).map(|_| Vec::new()).map_err(config_words);
+    }
+    let others = Apo::others_on(&sw.apo().read_config().unwrap_or_default());
+    let on = on_now(sw.apo(), &others);
+    // (the playing device, when it has no profiles)
+    let device = match sw.playing() {
+        (Some(key), Some(rec)) if !rec.get("profiles").is_some_and(switcher::py::truthy) => Some(key.to_owned()),
+        _ => None,
+    };
+    let (mut problems, mut now_on) = (Vec::new(), Vec::new());
+    let (mut known, mut stop) = (false, false);
+    for f in candidates(sw, ticked, &on) {
+        let goes_off = f.on && turn_off;
+        let made = match f.profile {
+            Some(id) if f.ticked || goes_off => {
+                known = true;
+                Ok(id)
+            }
+            // (not ticked, as the dialog didn't offer it: its profile's own file is gone)
+            None if f.named && (f.ticked || goes_off && device.is_some() && sw.has_profile_like(&f.path)) => {
+                sw.import_profile(&f.path, None)
+            }
+            // (why it can't be read; a file config.txt doesn't name is never made a profile this way)
+            None if f.ticked => match switcher::profiles::read_eq(&f.path) {
+                Err(e) => Err(e),
+                Ok(_) => continue,
+            },
+            _ => continue,
+        };
+        match made {
+            Ok(id) if f.on => now_on.push(id),
+            Ok(_) => {}
+            Err(e) => {
+                problems.push(format!("{}: {e}", base::ntpath::basename(&f.path.to_string_lossy())));
+                stop |= goes_off && device.is_some();
+            }
+        }
+    }
+    if stop {
+        return Err(words(problems.join("\n\n")));
+    }
+    let done = (|| {
+        let said = |e: std::io::Error| words(e.to_string());
+        if known {
+            // (a try that couldn't save left its profiles in memory only)
+            sw.save().map_err(said)?;
+        }
+        if let Some(key) = &device {
+            for (i, id) in now_on.iter().enumerate() {
+                sw.add_to_device(key, id, i == 0, None, false).map_err(said)?;
+            }
+        }
+        // (a switcher.txt that can't be written is only logged by the switcher itself. Damaged settings hold it back
+        // until something changes: config.txt's step below writes it then)
+        if sw.apo().found() && !sw.hold() {
+            sw.apo().write_switcher(&sw.sections()).map_err(said)?;
+        }
+        sw.add_to_apo(turn_off).map_err(config_words)
+    })();
+    if let (Err(_), Some(key)) = (&done, &device) {
+        // (it had no profiles: all it has now came from here)
+        for id in &now_on {
+            if let Err(e) = sw.remove_from_device(key, id) {
+                base::log::say(&format!("A file of config.txt couldn't be taken off the playing device again: {e}"));
+            }
+        }
+    }
+    done.map(|_| problems)
 }
 
 /// Remove AutoEQ Studio from APO (after its question): its line out of config.txt, the lines it turned off on again;
