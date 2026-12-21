@@ -1,13 +1,21 @@
 //! Load a backup (backup.read and backup.restore): a backup's manifest read and checked, then the backup put in place.
 //!
 //! A backup may come from anywhere (made by hand or by another program), so nothing is written before every file of it
-//! is read and checked, and its place on this PC with it: a damaged file found halfway left a restore half done. A
-//! file over 50 MB unpacked, or files over 500 MB together, are refused whatever their headers say (a zip bomb
+//! is read and checked, and its place on this PC with it: that no file is where one of its folders goes, that this
+//! Windows user may add to the folder it goes in, and that what is there can be replaced now (not a folder, a read-only
+//! file, or a file another program holds open as Excel holds a .csv). A place that fails is refused in the words its
+//! write gives. A restore that stopped halfway had written the copy kept before it, settings.json and the files before
+//! the one it stopped at, while the running app kept its old settings. What changes after the checks (a file opened
+//! meanwhile, a disk that fills up), or a file name too long for the save's temporary file (about 240 to 255
+//! characters), can still stop it, as in 1.7.17.
+//!
+//! A file over 50 MB unpacked, or files over 500 MB together, are refused whatever their headers say (a zip bomb
 //! unpacked whole ran out of memory); a name that is a file and a folder too, in any capitals, is damage. Names are
-//! read as Python's zipfile reads them ("\" as "/", cut at a NUL), and only names inside a backup's own parts are ever
-//! written (never "/" at the start, "..", ":", "\", Windows' device names, a part ending in a dot or a space, control
-//! characters), and a profile's file must be an EQ file as one imported in Profiles: one with an Include: or a
-//! Device: line would make Equalizer APO read any file, or apply it to other devices.
+//! read as Python's zipfile reads them ("\" as "/", cut at a NUL), and only names inside a backup's own parts, which
+//! Windows takes as they are, are ever written (never "/" at the start, "..", Windows' device names, a part ending in
+//! a dot or a space, < > : " \ | ? * or control characters, a part over 255 characters); and a profile's file must be
+//! an EQ file as one imported in Profiles: one with an Include: or a Device: line would make Equalizer APO read any
+//! file, or apply it to other devices.
 //!
 //! Restoring keeps a backup of how things are now first (data\backups\before restore YYYY-MM-DD HHMMSS.zip), then
 //! writes the backup's files, each in one step: files of the same names are replaced, nothing else is deleted. The
@@ -21,7 +29,7 @@ use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
 
 use base::clock::Clock;
-use base::files;
+use base::files::{self, Add};
 use base::places::{FILES_KEY, read_chosen};
 use base::pyjson::{self, Style, Value};
 use base::words;
@@ -161,26 +169,23 @@ pub fn read(src: &Path) -> Result<Manifest, Error> {
     })
 }
 
-/// Whether a name of a backup may be restored (backup._safe): one of its parts, never outside them. A part may not be
-/// Windows' device name ("inputs/target/NUL" is the NUL device), end in a dot or a space (Windows changes such a
-/// name), or hold a control character. A profile's file is a .txt in the profiles folder itself; data/ holds the
-/// four data files only.
+/// Whether a name of a backup may be restored (backup._safe): one of its parts, never outside them, and a name Windows
+/// takes as it is. A part may not be Windows' device name ("inputs/target/NUL" is the NUL device), end in a dot or a
+/// space (Windows changes such a name), hold a character Windows refuses in a name (< > : " \ | ? * and control
+/// characters), or be longer than Windows' 255 (UTF-16 units). 1.7.17 let < > " | ? * and long parts through, and its
+/// restore stopped at such a name after the files before it. A profile's file is a .txt in the profiles folder
+/// itself; data/ holds the four data files only.
 pub fn restorable(name: &str) -> bool {
     let parts: Vec<&str> = name.split('/').collect();
-    if name.is_empty()
-        || name.ends_with('/')
-        || name.starts_with('/')
-        || parts.contains(&"..")
-        || name.contains(':')
-        || name.contains('\\')
-    {
+    if name.is_empty() || name.ends_with('/') || name.starts_with('/') || parts.contains(&"..") {
         return false;
     }
     let odd = |p: &&str| {
         let first = p.split('.').next().unwrap_or("");
         RESERVED.contains(&words::upper(words::strip(first)).as_str())
             || *p != p.trim_end_matches(['.', ' '])
-            || p.chars().any(|c| (c as u32) < 32)
+            || p.chars().any(|c| (c as u32) < 32 || "<>:\"\\|?*".contains(c))
+            || p.encode_utf16().count() > 255
     };
     if parts.iter().any(odd) {
         return false;
@@ -304,26 +309,30 @@ fn place_of(name: &str, yours: &Yours) -> Result<PathBuf, bool> {
     }
 }
 
-/// Why a file can't be written at its place on this PC, found before the first write: a folder is there (Windows
-/// won't put a file over one), or a file is where one of its folders goes. In the words its write gives (1.7.17 found
-/// out only as it wrote, after the files before it).
+/// Why a file can't be written at its place on this PC, found before the first write, in the words its write gives
+/// there (1.7.17 found out only as it wrote, after the files before it): a file is where one of its folders goes, this
+/// Windows user may not add to the folder it goes in (Equalizer APO's, when its installer didn't let every user write
+/// there), or what is at its place can't be replaced now: a folder, a read-only file, a file another program holds
+/// open as Excel holds a .csv (asked again for about a second, as the write tries again).
 fn blocked(dest: &Path) -> Option<Error> {
-    let refused =
-        |code: i32, path: &Path| Some(Error::Io(worded(Call::Windows, path)(io::Error::from_raw_os_error(code))));
-    if dest.is_dir() {
-        // (ERROR_ACCESS_DENIED: the rename onto a folder)
-        return refused(5, dest);
-    }
+    let refused = |e: io::Error, path: &Path| Some(Error::Io(worded(Call::Windows, path)(e)));
     let folder = dest.parent()?;
-    match dest.ancestors().skip(1).find(|a| a.exists()) {
+    let there = dest.ancestors().skip(1).find(|a| a.exists())?;
+    if !there.is_dir() {
         // (ERROR_ALREADY_EXISTS: the file's folders made)
-        Some(there) if !there.is_dir() => refused(183, folder),
-        _ => None,
+        return refused(io::Error::from_raw_os_error(183), folder);
     }
+    if there != folder {
+        // (its folders are made in `there` first; the file then goes in a folder of the restore's own)
+        return files::may_add(there, Add::Folder).err().and_then(|e| refused(e, folder));
+    }
+    let asked = files::may_add(folder, Add::File).and_then(|()| files::replaceable(dest));
+    asked.err().and_then(|e| refused(e, dest))
 }
 
 /// A backup put in place (backup.restore), after keeping how things are now: in `keep_dir` (data\backups unless
-/// another is given). Nothing is written before every file is read and checked, and its place on this PC with it.
+/// another is given). Nothing is written before every file is read and checked, and its place on this PC with it (see
+/// the top of this file).
 pub fn restore(src: &Path, yours: &Yours, keep_dir: Option<&Path>, clock: &dyn Clock) -> Result<Restored, Error> {
     let info = read(src)?;
     let contents = checked(src, &info.names)?;

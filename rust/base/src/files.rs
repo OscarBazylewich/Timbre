@@ -5,7 +5,8 @@
 //! whole or not at all, and so the tests' write guard (guard.rs) sees each one before it happens. A save is a
 //! temporary file "<file>.<process>-<thread>.tmp" beside the file, put on the disk (fsync), then renamed over it: a
 //! crash or a power cut leaves the old file or the new one. Windows refuses the rename while another program reads
-//! the file, so it is tried again for about a second (40 tries, 25 ms apart).
+//! the file, so it is tried again for about a second (40 tries, 25 ms apart). Whether a save could be done can be
+//! asked before it, without writing anything (replaceable, may_add): Load a backup asks it of every file first.
 //!
 //! A read-only file is never removed or replaced, as Windows refused 1.7.17's Python (os.remove, os.replace onto
 //! it), with Python 3.14's words: "[WinError 5] Access is denied: '<file>'" ("'<from>' -> '<to>'" for a rename onto
@@ -487,6 +488,86 @@ pub fn replace(src: &Path, dst: &Path) -> io::Result<()> {
     guard::check(src, "rename")?;
     guard::check(dst, "rename")?;
     rename_onto(src, dst, &[src, dst])
+}
+
+/// Whether a save (write_atomic, copy_atomic) could put its file in place of what is at `path` now, asked of Windows
+/// without changing anything, in the words the save ends with. A read-only file is refused as the save refuses it. A
+/// file another program holds open without letting others delete it (Excel holds a .csv so) is asked again as the
+/// save tries again, for about a second, then refused with Windows' answer to the save's rename, "Access is denied"
+/// (error 5: this question gets error 32 there; measured with Rust 1.100.1, 2026-12-21). A folder is refused at once,
+/// as its rename is. Ok when nothing is there.
+pub fn replaceable(path: &Path) -> io::Result<()> {
+    if path.is_dir() {
+        return Err(io::Error::from_raw_os_error(5));
+    }
+    if read_only(path) {
+        return Err(read_only_refusal(&[path]));
+    }
+    let mut opts = OpenOptions::new();
+    // (DELETE, which the rename onto the file needs, with every sharing: only another program's hold refuses it)
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        opts.access_mode(0x0001_0000).share_mode(0x7);
+    }
+    #[cfg(not(windows))]
+    opts.read(true);
+    let ask = || match opts.open(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    for _ in 0..RETRIES {
+        match ask() {
+            Err(e) if refused(&e) => std::thread::sleep(RETRY_WAIT),
+            asked => return asked,
+        }
+    }
+    ask().map_err(|e| if refused(&e) { io::Error::from_raw_os_error(5) } else { e })
+}
+
+/// What a save adds to a folder: its file (its temporary file first), or a folder (make_folder's first new one).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Add {
+    File,
+    Folder,
+}
+
+/// Whether this Windows user may add a file or a folder to the folder `dir` now, asked of Windows without adding one,
+/// in the words the save ends with. Refused when the folder's permissions don't let this user add one, "Access is
+/// denied" (error 5: Equalizer APO's folder, when its installer didn't let every user write in it). A file is also
+/// refused while another program holds the folder open without letting others write in it, as the save's rename
+/// into the folder is (error 32), after asking again for about a second as the save tries again; a folder can still
+/// be made then (measured with Rust 1.100.1, 2026-12-21). Ok when the folder isn't there.
+pub fn may_add(dir: &Path, what: Add) -> io::Result<()> {
+    let mut opts = OpenOptions::new();
+    // (FILE_ADD_FILE or FILE_ADD_SUBDIRECTORY, with every sharing; FILE_FLAG_BACKUP_SEMANTICS: Windows opens a folder
+    // only with it)
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        let access = match what {
+            Add::File => 0x2,
+            Add::Folder => 0x4,
+        };
+        opts.access_mode(access).share_mode(0x7).custom_flags(0x0200_0000);
+    }
+    #[cfg(not(windows))]
+    opts.read(true);
+    let ask = || match opts.open(dir) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    };
+    let held = |e: &io::Error| e.raw_os_error() == Some(32);
+    if what == Add::Folder {
+        return ask().or_else(|e| if held(&e) { Ok(()) } else { Err(e) });
+    }
+    for _ in 0..RETRIES {
+        match ask() {
+            Err(e) if held(&e) => std::thread::sleep(RETRY_WAIT),
+            asked => return asked,
+        }
+    }
+    ask()
 }
 
 /// A folder made with the folders above it; nothing when it is there already (os.makedirs(..., exist_ok=True)).

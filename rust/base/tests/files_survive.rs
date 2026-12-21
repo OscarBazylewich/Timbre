@@ -1,9 +1,10 @@
 //! The app's files through a crash or a power cut in the middle of a save (tests\app\test_files_survive.py's file
 //! parts, ported): a process killed while it saves leaves the old file or the new one, whole; copies and moves whole
 //! or not at all; the data on the disk before its rename; a copy keeps its read-only mark and its time; a file in use
-//! is never left twice or half; and the app's log (set aside past 1 MB, or added to while another program holds
-//! it). Everything in the test's own folder (testkit's power cut: a save made to fail just before its rename).
-//! Backups, the first start and your files' moves are the backup crate's.
+//! is never left twice or half; whether a save could be done, asked before it (a read-only file, one in use, a folder
+//! this user may not add to), as Load a backup asks it of every file; and the app's log (set aside past 1 MB, or added
+//! to while another program holds it). Everything in the test's own folder (testkit's power cut: a save made to fail
+//! just before its rename). Backups, the first start and your files' moves are the backup crate's.
 
 use std::fs::OpenOptions;
 use std::os::windows::fs::OpenOptionsExt;
@@ -243,6 +244,147 @@ fn a_copy_onto_a_file_in_use_gives_up_at_once_when_asked() {
         "files: a copy onto a file in use, with no retries, gives up at once and leaves it as it was",
         said.is_err() && took < seconds(0.3) && std::fs::read(&dst).unwrap() == b"old" && left == 0,
         &(said, took),
+    );
+}
+
+/// This user's right to add files and folders to `folder` taken away (as a folder of Program Files has it for a user
+/// who isn't an administrator), or given back, by Windows' own icacls, inside the test's session folder only.
+fn may_not_add_to(folder: &Path, taken: bool) {
+    assert!(files::inside(folder, &session().root), "permissions changed only inside the session's folder");
+    let mut icacls = Command::new("icacls");
+    icacls.arg(folder);
+    // (*S-1-1-0: everyone, this user too; WD and AD: adding a file, adding a folder)
+    if taken {
+        icacls.args(["/deny", "*S-1-1-0:(WD,AD)"]);
+    } else {
+        icacls.args(["/remove:d", "*S-1-1-0"]);
+    }
+    let done = icacls.creation_flags(0x0800_0000).output().is_ok_and(|o| o.status.success());
+    assert!(done, "icacls on {}", folder.display());
+}
+
+/// An answer as (Windows' error number, its words), to compare a question's with its save's.
+fn said(r: &std::io::Result<()>) -> Option<(Option<i32>, String)> {
+    r.as_ref().err().map(|e| (e.raw_os_error(), e.to_string()))
+}
+
+#[test]
+fn whether_a_save_could_replace_a_file_is_asked_before_it() {
+    let mut c = checks();
+    // (Load a backup asks it of every file before its first write: a file found only as it was written left the
+    // restore half done)
+    let folder = session().folder("asked before a save");
+    let file = |name: &str| {
+        let p = folder.join(name);
+        files::write_atomic(&p, b"old").unwrap();
+        p
+    };
+    let (free, ro, held, shared) = (file("free.txt"), file("read-only.txt"), file("held.csv"), file("shared.txt"));
+    let (missing, a_folder) = (folder.join("missing.txt"), folder.join("a folder"));
+    files::make_folder(&a_folder).unwrap();
+    files::set_read_only(&ro, true).unwrap();
+    // (as Excel holds a .csv: others may only read it; and as a program that lets others delete its file)
+    let holds = [
+        OpenOptions::new().read(true).share_mode(0x1).open(&held).unwrap(),
+        OpenOptions::new().read(true).share_mode(0x7).open(&shared).unwrap(),
+    ];
+    // (nothing to wait for: a read-only file or a folder stays so)
+    let started = Instant::now();
+    let at_once = [&ro, &a_folder].map(|p| files::replaceable(p).is_err());
+    let took = started.elapsed();
+    // (the questions, and beside them the saves that can't be done: each tries for about a second)
+    let (asked, refused) = std::thread::scope(|s| {
+        let saves = [&ro, &held, &a_folder].map(|p| s.spawn(move || files::write_atomic(p, b"new")));
+        let asked = [&ro, &held, &a_folder, &free, &shared, &missing].map(|p| files::replaceable(p));
+        (asked, saves.map(|save| save.join().unwrap()))
+    });
+    let done = [&free, &shared, &missing].map(|p| files::write_atomic(p, b"new"));
+    drop(holds);
+    files::set_read_only(&ro, false).unwrap();
+    let same_words = (0..3).all(|i| said(&asked[i]).is_some() && said(&asked[i]) == said(&refused[i]));
+    c.check(
+        "files: whether a save could replace what is at its place is asked before it, in the save's own words: a \
+         read-only file, one another program holds open letting others only read it (as Excel holds a .csv) and a \
+         folder are refused as the save is (the read-only file and the folder at once); a free file, one held by a \
+         program that lets others delete it, and no file at all are not",
+        same_words
+            && at_once == [true, true]
+            && took < seconds(0.3)
+            && asked[3..].iter().all(Result::is_ok)
+            && done.iter().all(Result::is_ok),
+        &(
+            asked.iter().map(said).collect::<Vec<_>>(),
+            refused.iter().map(said).collect::<Vec<_>>(),
+            done.map(|d| said(&d)),
+            took,
+        ),
+    );
+}
+
+#[test]
+fn a_hold_let_go_of_within_the_saves_tries_is_not_refused() {
+    let mut c = checks();
+    // (a program that holds a file or a folder for a moment, as a virus scanner reads it: the save tries again for
+    // about a second and then goes through, so the question waits as long)
+    let folder = session().folder("let go");
+    let (file, sub) = (folder.join("briefly held.csv"), folder.join("briefly held folder"));
+    files::write_atomic(&file, b"old").unwrap();
+    files::make_folder(&sub).unwrap();
+    let held_a_moment = |p: &Path, flags: u32| {
+        let held = OpenOptions::new().read(true).share_mode(0x1).custom_flags(flags).open(p).unwrap();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(held);
+        })
+    };
+    let let_go = held_a_moment(&file, 0);
+    let replaced = files::replaceable(&file);
+    let_go.join().unwrap();
+    let let_go = held_a_moment(&sub, 0x0200_0000);
+    let added = files::may_add(&sub, files::Add::File);
+    let_go.join().unwrap();
+    c.check(
+        "files: a file or a folder another program holds for a moment (as a virus scanner reads it) is not refused by \
+         the question before a save: it asks again as the save tries again",
+        replaced.is_ok() && added.is_ok(),
+        &(said(&replaced), said(&added)),
+    );
+}
+
+#[test]
+fn whether_this_user_may_add_to_a_folder_is_asked_before_a_save() {
+    let mut c = checks();
+    // (a folder of Program Files, as Equalizer APO's when its installer didn't let every user write there: Load a
+    // backup's first profile was refused only after everything else was written)
+    let top = session().folder("may add");
+    let (denied, held, free) = (top.join("denied"), top.join("held"), top.join("free"));
+    for f in [&denied, &held, &free] {
+        files::make_folder(f).unwrap();
+    }
+    may_not_add_to(&denied, true);
+    // (another program holding the folder open, letting others only read it: a save's rename into it is refused, a
+    // folder can still be made in it)
+    let hold = OpenOptions::new().read(true).share_mode(0x1).custom_flags(0x0200_0000).open(&held).unwrap();
+    let add = |f: &Path| [files::may_add(f, files::Add::File), files::may_add(f, files::Add::Folder)];
+    let save = |f: &Path| [files::write_atomic(&f.join("new.txt"), b"new"), files::make_folder(&f.join("new"))];
+    // (the save into the held folder, beside the questions: each tries for about a second)
+    let (asked, saved) = std::thread::scope(|s| {
+        let in_held = s.spawn(|| save(&held));
+        let asked = [add(&denied), add(&held), add(&free)];
+        let in_held = in_held.join().unwrap();
+        (asked, [save(&denied), in_held, save(&free)])
+    });
+    drop(hold);
+    may_not_add_to(&denied, false);
+    let codes: Vec<Option<i32>> =
+        asked.iter().flatten().map(|a| a.as_ref().err().and_then(|e| e.raw_os_error())).collect();
+    c.check(
+        "files: whether this user may add a file or a folder to a folder is asked before a save, in the save's own \
+         words: both refused where the folder's permissions don't let this user add one; a file refused, a folder not, \
+         where another program holds the folder open letting others only read it; neither in a free folder",
+        asked.iter().flatten().zip(saved.iter().flatten()).all(|(a, s)| said(a) == said(s))
+            && codes == [Some(5), Some(5), Some(32), None, None, None],
+        &(asked.iter().flatten().map(said).collect::<Vec<_>>(), saved.iter().flatten().map(said).collect::<Vec<_>>()),
     );
 }
 

@@ -4,9 +4,10 @@
 //! - `make`: Save a backup: everything of yours in one .zip (format 1), written as "<file>.part", put on the disk, then
 //!   renamed, so a power cut leaves the old file or the new one.
 //! - `restore`: Load a backup: a backup's manifest read and checked, then every file of it read and checked before
-//!   the first write (the limits refuse a zip bomb), how things are now kept first as another backup, and the files
-//!   put in place under names that can't reach outside your folders; your files' folder stays this PC's and the
-//!   profiles lose the file they were made from.
+//!   the first write (the limits refuse a zip bomb), and its place on this PC with it (a read-only file there, one
+//!   another program holds open, a folder you may not add to: refused, nothing written), how things are now kept first
+//!   as another backup, and the files put in place under names Windows takes that can't reach outside your folders;
+//!   your files' folder stays this PC's and the profiles lose the file they were made from.
 //! - `userfiles`: your targets, measurements and saved EQs moved from where older copies kept them, or to a folder
 //!   you choose: a move never replaces a file, the same file is never removed by another path, the records of where
 //!   files came from are merged (ours first); and why a folder can't hold your files.
@@ -29,9 +30,14 @@
 //! - when the merged record of where your files came from can't be saved, the older copy's record stays for the next
 //!   start (1.7.17 removed it anyway, and the records were lost);
 //! - a backup holding a file and a folder whose names differ only in capitals ("x" and "X/y.txt": one name to
-//!   Windows) is refused as damaged, and one whose file goes where this PC has a folder (or whose folder goes where it
-//!   has a file) is refused with the words its write gives; nothing is written in either case (1.7.17 wrote the files
-//!   before it, then stopped with an error).
+//!   Windows) is refused as damaged; one whose file can't be written at its place on this PC is refused with the words
+//!   its write gives: a folder there, a file where its folder goes, a read-only file, a file another program holds
+//!   open (as Excel holds a .csv), a folder this Windows user may not add to (Equalizer APO's, when its installer
+//!   didn't let every user write there). Nothing is written in any of these cases (1.7.17 wrote the copy kept before
+//!   the restore, settings.json and the files before it, then stopped with an error);
+//! - a backup's names holding < > " | ? *, or a part longer than Windows takes (255 characters), are left out, as
+//!   Windows' device names always were (1.7.17 wrote the copy kept first, settings.json and the files before such a
+//!   name, then stopped with an error).
 //!
 //! And one this app can't do the same: a backup packed another way than deflate (bzip2, LZMA; made by another
 //! program: 1.7.17's own never are) is refused, as no backup when its manifest is packed so, else as damaged. The .zip

@@ -3,9 +3,11 @@
 //! version's trial file) and back again, keeping how things were first and this PC's folder for your files; a
 //! backup's odd names never written outside its parts, and a file that isn't a backup, or one from a newer AutoEQ
 //! Studio, said plainly. Backups made by hand or by another program: nothing written before every file is read and
-//! checked (no restore half done), a zip bomb refused by its size, Windows' device names and names that are a file
-//! and a folder refused, a profile's file must be an EQ file as one imported in Profiles. And a backup made and one
-//! restored through a power cut: each file whole, no temporary file left.
+//! checked, and its place on this PC (no restore half done: a read-only file there, one another program holds open, a
+//! folder you may not add to), a zip bomb refused by its size, names that are a file and a folder refused, names
+//! Windows refuses or changes left out (its device names, < > " | ? *), a profile's file must be an EQ file as one
+//! imported in Profiles. And a backup made and one restored through a power cut: each file whole, no temporary file
+//! left.
 //!
 //! Each test has its own place (the app's folders in a folder of the test's own, as the Python tests pointed them
 //! there); test_backup.py's three tests ran as a chain on one place, and run so here, in one test.
@@ -13,11 +15,13 @@
 mod common;
 
 use std::collections::BTreeSet;
+use std::fs::OpenOptions;
+use std::os::windows::fs::OpenOptionsExt;
 
-use backup::restore::{DAMAGED, NOT_A_BACKUP};
+use backup::restore::{DAMAGED, NOT_A_BACKUP, restorable};
 use backup::{Error, MAX_FILE};
 use base::files;
-use common::{Place, names, put, tree, zip_of};
+use common::{Place, may_not_add_to, names, put, tree, zip_of};
 use testkit::{checks, saved_under_cut, session};
 
 const MANIFEST: &[u8] = br#"{"app": "AutoEQ Studio", "format": 1}"#;
@@ -231,6 +235,150 @@ fn a_file_and_a_folder_of_one_name_to_windows() {
             ]
             && unchanged,
         &(&said[2..], unchanged),
+    );
+}
+
+#[test]
+fn a_file_here_that_cant_be_replaced() {
+    let mut c = checks();
+    // (found only as it was written: the restore wrote the copy kept before it, settings.json and the files before it,
+    // then stopped, as 1.7.17's did, and the running app kept the settings it had)
+    let clock = testkit::clock_at(2026, 12, 19, 12, 0, 0);
+    let zips = session().folder("cant be replaced, the backups");
+    let repr = |q: &std::path::Path| base::words::repr(&q.to_string_lossy());
+    let mut seen = Vec::new();
+    for case in ["read-only", "in use"] {
+        let p = Place::new(&format!("cant be replaced, {case}"));
+        files::make_folder(&p.prof).unwrap();
+        put(&p.top, "data/settings.json", br#"{"before": 1}"#, None);
+        let target = put(&p.top, "Targets/T.csv", b"20 1\n", None);
+        let before = tree(&p.top, &["prog"]);
+        let members: Members = vec![
+            ("backup.json", MANIFEST),
+            ("data/settings.json", br#"{"x": 1}"#),
+            ("data/eq/history.json", b"[]"),
+            ("inputs/target/A.txt", b"20 2\n"),
+            ("inputs/target/T.csv", b"20 3\n"),
+        ];
+        let z = zip_of(&zips.join(format!("{case}.zip")), &members, false);
+        let said = if case == "read-only" {
+            files::set_read_only(&target, true).unwrap();
+            let said = words(backup::restore(&z, &p.yours(true), None, &*clock));
+            files::set_read_only(&target, false).unwrap();
+            said
+        } else {
+            // (others may only read it, as Excel holds a .csv it has open)
+            let held = OpenOptions::new().read(true).share_mode(0x1).open(&target).unwrap();
+            let said = words(backup::restore(&z, &p.yours(true), None, &*clock));
+            drop(held);
+            said
+        };
+        let unchanged = tree(&p.top, &["prog"]) == before && !p.path("data/backups").exists();
+        seen.push((said == format!("[WinError 5] Access is denied: {}", repr(&target)) && unchanged, said, unchanged));
+    }
+    c.check(
+        "backup: a backup holding a file that is read-only on this PC is refused before anything is written (no copy \
+         kept first, settings.json as it was), in the words its write gave (1.7.17 wrote the copy, settings.json and \
+         the files before it, then stopped)",
+        seen[0].0,
+        &seen[0],
+    );
+    c.check(
+        "backup: a backup holding a file that another program holds open on this PC, letting others only read it as \
+         Excel holds a .csv, is refused before anything is written, in the words its write gave (1.7.17 wrote the \
+         copy, settings.json and the files before it, then stopped)",
+        seen[1].0,
+        &seen[1],
+    );
+}
+
+#[test]
+fn a_folder_this_user_may_not_add_to() {
+    let mut c = checks();
+    // (Equalizer APO's profiles folder, when its installer didn't let every user write there: the restore wrote the copy
+    // kept before it, settings.json and your files, then stopped at the first profile; so with a folder of yours)
+    let clock = testkit::clock_at(2026, 12, 19, 12, 0, 0);
+    let zips = session().folder("may not add to, the backups");
+    let repr = |q: &std::path::Path| base::words::repr(&q.to_string_lossy());
+    let mut seen = Vec::new();
+    for case in ["a file", "a folder"] {
+        let p = Place::new(&format!("may not add {case}"));
+        files::make_folder(&p.prof).unwrap();
+        files::make_folder(&p.places.targets).unwrap();
+        put(&p.top, "data/settings.json", br#"{"before": 1}"#, None);
+        let before = tree(&p.top, &["prog"]);
+        let (denied, member, refused_at) = if case == "a file" {
+            (p.prof.clone(), "apo-profiles/P.txt", p.prof.join("P.txt"))
+        } else {
+            (p.places.targets.clone(), "inputs/target/Sub/T.txt", p.places.targets.join("Sub"))
+        };
+        let members: Members = vec![
+            ("backup.json", MANIFEST),
+            ("data/settings.json", br#"{"x": 1}"#),
+            ("output/My EQ.txt", b"Preamp: -1 dB\n"),
+            (member, b"Preamp: -2 dB\n"),
+        ];
+        let z = zip_of(&zips.join(format!("{case}.zip")), &members, false);
+        may_not_add_to(&denied, true);
+        let said = words(backup::restore(&z, &p.yours(true), None, &*clock));
+        may_not_add_to(&denied, false);
+        let unchanged = tree(&p.top, &["prog"]) == before && !p.path("data/backups").exists();
+        seen.push((
+            said == format!("[WinError 5] Access is denied: {}", repr(&refused_at)) && unchanged,
+            said,
+            unchanged,
+        ));
+    }
+    c.check(
+        "backup: a backup whose files go into a folder this Windows user may not add a file or a folder to (as \
+         Equalizer APO's in Program Files, when its installer didn't let every user write there) is refused before \
+         anything is written, in the words its write gave (1.7.17 wrote the copy, settings.json and the files before \
+         it, then stopped)",
+        seen.iter().all(|s| s.0),
+        &seen,
+    );
+}
+
+#[test]
+fn names_windows_refuses_are_left_out() {
+    let mut c = checks();
+    // (a backup made by hand or by another program, whose names hold a character Windows refuses: the restore wrote the
+    // copy kept before it, settings.json and the files before such a name, then stopped, as 1.7.17's did)
+    let p = Place::new("names windows refuses");
+    files::make_folder(&p.prof).unwrap();
+    put(&p.top, "data/settings.json", br#"{"before": 1}"#, None);
+    let mut refused: Vec<String> = ["?", "*", "<", ">", "|", "\""]
+        .iter()
+        .flat_map(|ch| [format!("inputs/target/a{ch}b.txt"), format!("output/x{ch}y/z.txt")])
+        .collect();
+    // (Windows takes a name of 255 UTF-16 units at most: a face is two)
+    let (longest, too_long) = (format!("{}a.txt", "\u{1F600}".repeat(125)), format!("{}.txt", "\u{1F600}".repeat(126)));
+    refused.extend([format!("inputs/target/{too_long}"), format!("output/{}/z.txt", "b".repeat(256))]);
+    let mut members: Members = vec![
+        ("backup.json", MANIFEST),
+        ("data/settings.json", br#"{"x": 1}"#),
+        ("inputs/target/A.txt", b"20 1\n"),
+        ("apo-profiles/P|Q.txt", b"Preamp: -1 dB\n"),
+    ];
+    members.extend(refused.iter().map(|n| (n.as_str(), &b"20 2\n"[..])));
+    members.push(("inputs/target/Z.txt", b"20 3\n"));
+    let z = zip_of(&p.path("refused names.zip"), &members, false);
+    let listed = backup::read(&z).map(|m| m.names).map_err(|e| e.to_string());
+    let got = backup::restore(&z, &p.yours(true), None, &*testkit::clock_at(2026, 12, 19, 12, 0, 0))
+        .map(|r| (r.files, r.profiles, r.skipped))
+        .map_err(|e| e.to_string());
+    let written = names(&tree(&p.top, &["prog", "data/backups", "refused names.zip"]).0);
+    let at_the_limit = [format!("inputs/target/{longest}"), format!("output/{}/z.txt", "b".repeat(255))];
+    c.check(
+        "backup: names that hold a character Windows refuses (? * < > | \"), or a part longer than Windows takes (255 \
+         UTF-16 units), are left out, as Windows' device names are, and the rest of the backup is restored: nothing is \
+         written by those names (1.7.17 wrote the files before one, then stopped)",
+        listed == Ok(["data/settings.json", "inputs/target/A.txt", "inputs/target/Z.txt"].map(str::to_owned).to_vec())
+            && got == Ok((3, 0, Vec::new()))
+            && written == ["Targets/A.txt", "Targets/Z.txt", "data/settings.json"]
+            && files::read(&p.path("data/settings.json")).is_ok_and(|s| s.contains("\"x\": 1"))
+            && at_the_limit.iter().all(|n| restorable(n)),
+        &(&listed, &got, &written),
     );
 }
 

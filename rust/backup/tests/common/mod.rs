@@ -1,6 +1,7 @@
 //! What the backup crate's test files share: a test's own place (the app's folders pointed at a folder of the test,
 //! as the Python tests pointed them with AUTOEQSTUDIO_ROOT and AUTOEQSTUDIO_DATA), files put and read back, .zip files
-//! made by hand, the recorded fixtures, and a folder link made the way Windows makes one.
+//! made by hand, the recorded fixtures, a folder link made the way Windows makes one, and a folder this user may not
+//! add to.
 // (each test file uses its own part of these)
 #![allow(dead_code)]
 
@@ -166,6 +167,26 @@ pub fn junction(to: &Path, link: &Path) -> bool {
         .creation_flags(0x0800_0000) // (CREATE_NO_WINDOW)
         .output()
         .is_ok_and(|o| o.status.success())
+}
+
+/// This user's right to add files and folders to `folder` taken away (as Equalizer APO's folder in Program Files has
+/// it, when its installer didn't let every user write there), or given back, by Windows' own icacls, inside the test
+/// session's folder only.
+pub fn may_not_add_to(folder: &Path, taken: bool) {
+    let root = &testkit::session().root;
+    if !files::inside(folder, root) {
+        panic!("permissions changed only inside the test session's folder: {}", folder.display());
+    }
+    let mut icacls = Command::new("icacls");
+    icacls.arg(folder);
+    // (*S-1-1-0: everyone, this user too; WD and AD: adding a file, adding a folder)
+    if taken {
+        icacls.args(["/deny", "*S-1-1-0:(WD,AD)"]);
+    } else {
+        icacls.args(["/remove:d", "*S-1-1-0"]);
+    }
+    let done = icacls.creation_flags(0x0800_0000).output().is_ok_and(|o| o.status.success()); // (CREATE_NO_WINDOW)
+    assert!(done, "icacls on {}", folder.display());
 }
 
 // ---------------------------------------------------------------- the recorded fixtures
