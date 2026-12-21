@@ -195,6 +195,45 @@ fn the_search_of_this_pc_follows_no_link() {
 }
 
 #[test]
+fn a_file_time_before_1970_as_python_gives_it() {
+    let mut c = checks();
+    let root = session().folder("times before 1970");
+    // (os.scandir's st_mtime on Windows, CPython's FILE_TIME_to_time_t_nsec and fill_time: the whole seconds rounded
+    // down, plus the fraction (never negative) times 1e-9, added as floats; so -0.3 s is -1 + 0.7)
+    let cases: [(&str, i64, f64); 5] = [
+        ("a.txt", -300_000_000, -0.29999999999999993),
+        ("b.txt", -1_250_000_000, -1.25),
+        ("c.txt", -2_000_000_000, -2.0),
+        ("d.txt", -100, -9.999999994736442e-8),
+        ("e.txt", 300_000_000, 0.30000000000000004),
+    ];
+    for (name, ns, _) in cases {
+        let path = root.join(name);
+        write(&path, &curve());
+        let when = if ns < 0 {
+            std::time::UNIX_EPOCH - std::time::Duration::from_nanos(ns.unsigned_abs())
+        } else {
+            std::time::UNIX_EPOCH + std::time::Duration::from_nanos(ns as u64)
+        };
+        files::set_times(&path, when, when).expect("its time");
+    }
+    let mut got = Vec::new();
+    walk(&root.to_string_lossy(), &Default::default(), &mut |w| {
+        if let Walked::File(f) = w {
+            got.push((Path::new(&f.path).file_name().unwrap().to_string_lossy().into_owned(), f.mtime));
+        }
+    });
+    got.sort_by(|a, b| a.0.cmp(&b.0));
+    let want: Vec<(String, f64)> = cases.iter().map(|(n, _, t)| ((*n).to_owned(), *t)).collect();
+    c.check(
+        "library: a file's time before 1970 is the one Python's os.scandir gives (the whole seconds rounded down plus \
+         the fraction), bit for bit",
+        got.len() == want.len() && got.iter().zip(&want).all(|(g, w)| g.0 == w.0 && g.1.to_bits() == w.1.to_bits()),
+        &(got, want),
+    );
+}
+
+#[test]
 fn the_searchs_cache_of_another_form() {
     // (AutoEQ Local's cache, or one written by another program: every search ended in an error, never rewritten)
     let mut c = checks();
