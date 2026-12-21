@@ -104,7 +104,8 @@ written and compiled, and waits for the owner's yes.
   (5-minute files made by `record_files.py --long DIR`, which also times 1.7.17). The fastest of 3 runs, release build.
 
 Commands: PY is the main folder's `.venv\Scripts\python.exe -X utf8`; `PY spikes\S3-audio\record_files.py` records
-again (9 s).
+again (9 s). Since R19 (2026-12-21) the recorder is `rust\tools\record_audio_files_fixtures.py` and the files and
+the record are in `rust\audio\tests\fixtures\`, so this folder's tests and commands name places that are gone.
 
 ## The answers
 
@@ -441,5 +442,5 @@ plan 6.2 keeps files unlimited in size, as today.
 - `tests\against_python.rs`, `tests\resample.rs`, `tests\memory.rs`, `tests\device.rs`, `tests\common\mod.rs` (the
   record and the measures, as the recorder measures) and `tests\common\capped.rs` (the capped allocator).
 - `examples\compare.rs`, `examples\response.rs`, `examples\time_long.rs`: the numbers above.
-- `record_files.py`: the files and the record (`--raw`, `--long`: scratch folders, never committed).
-- `files\` (78 files, 1.59 MB) and `python\read_file.json` (239 KB).
+- `record_files.py`, `files\` (78 files, 1.59 MB) and `python\read_file.json` (239 KB): moved by R19 to
+  `rust\tools\record_audio_files_fixtures.py` and `rust\audio\tests\fixtures\` (with a 9-channel Opus file added).

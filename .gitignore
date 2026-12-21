@@ -36,3 +36,6 @@ node_modules/
 # (pictures the page tests' scripts write when no folder is given)
 /web/pictures/
 /web/dist/
+# the tracer's test pictures kept on this PC only (the owner's choice: only the core ones in git); their
+# checks skip where the folder is missing
+/rust/tracer/tests/fixtures/local/

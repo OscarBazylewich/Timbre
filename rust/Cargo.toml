@@ -72,6 +72,8 @@ library = { path = "library" }
 find = { path = "find" }
 winsys = { path = "winsys" }
 studio = { path = "studio" }
+autoset = { path = "autoset" }
+compare = { path = "compare" }
 
 # Every crate the plan names is listed before the crates that use it exist: not a fault to warn of. (Each crate's
 # Cargo.toml says [lints] workspace = true, or cargo warns that it doesn't take these.)

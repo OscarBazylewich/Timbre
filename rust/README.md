@@ -10,7 +10,7 @@ is pinned in `rust-toolchain.toml`.
   one-step file writes that survive a power cut, files set aside as `.bad`, safe names, JSON written and read as the
   Python app does, the log, the clock, and the write guard that keeps tests inside their own folders.
 - `testkit\`: for tests only: each test binary gets its own stand-in folders (Equalizer APO's files byte for byte,
-  the sample curves, small database lists), plain-words checks and a fixed clock.
+  the sample curves, small database lists) with Windows' Fonts folder, plain-words checks and a fixed clock.
 - `rules\`: the project's rules as tests: no JavaScript engine and none of squig.link's code anywhere, files written
   only through `base`, web access only in `net`, Windows' registry and shell only in `winsys`, no remote content in
   the page, and the text rules.
@@ -27,6 +27,8 @@ is pinned in `rust-toolchain.toml`.
   minutes on 8 threads, is a bench test, run on demand). The December trial's fast method is kept behind a switch.
   The run as Calculate makes it: which counts to make, the early stop at the audible pick, the progress lines,
   Cancel and the pick, with 1.7.17's refusals word for word.
+- `autoset\`: Best fit's automatic settings: the analysis of the loaded curves (SciPy's peak finding ported), the
+  values with their reasons, Settings to try's words and the time estimate (`cache\timing.json`, as 1.7.17 keeps it).
 - `store\`: Make an EQ's own files: Targets, Measurements, History, Listen's EQs, where an added file came from,
   and the bring-over from AutoEQ Local, each written in 1.7.17's exact bytes.
 - `switcher\`: the device switcher: settings.json, profiles, devices, switcher.txt and Equalizer APO's config.txt,
@@ -41,12 +43,14 @@ is pinned in `rust-toolchain.toml`.
 - `rigs\`: which rig a curve comes from and how that is known, the rig map, and a target converted to the
   measurement's rig (the rig data embedded from `rigs\data\`).
 - `audio\`: Listen's sound: the test sounds, each version through its own filters, the crossfades, Same level,
-  the volume's glide and the marker frequency, without waiting on a lock on the sound card's thread (the sound
-  card and audio files come later).
+  the volume's glide and the marker frequency, without waiting on a lock on the sound card's thread; your audio
+  files read as the audio trial decided (symphonia, and libopus for Opus) and brought to the card's rate; Windows'
+  default output device, with a silent stand-in in every test.
 - `tracer\`: Trace a graph image: a picture read as 1.7.17 reads it (Qt's limits, white under transparent parts,
   the 16 MP scale), the grid, frame and calibration, the axis labels through a text reader, the default values and
-  their marks, the arrow keys' steps, Click curve and Trace automatically, the curve tools, and the points and files
-  to save.
+  their marks, the arrow keys' steps, Click curve and Trace automatically, the curve tools, the points and files
+  to save, and the automatic read's first part (the graph's grid, its labels, numbers drawn with fontdue where the
+  reader can't read them, and the axes checks).
 - `backup\`: Make a backup and Load a backup as 1.7.17 does (the .zip and its manifest, size limits against zip
   bombs, every file and its place on this PC checked before the first write), the moves of your files' folder,
   and the first start's bring-over.
@@ -54,6 +58,8 @@ is pinned in `rust-toolchain.toml`.
   online-only files), grouped by device and kept in `cache\library.json` as 1.7.17 writes it.
 - `find\`: Find…'s rows: the tabs and their counts, the typed words, the filters, the notes and each row's words
   and tooltip, over the app's files, This PC and the online lists.
+- `compare\`: Other measurements of this model: every measurement of a model in the databases and on this PC,
+  downloaded 6 at a time, levelled and compared on its rig, ranked for the target, and their average saved.
 - `winsys\`: the app's calls to Windows: the registry (through one wrapper, with a stand-in for tests), the playback
   devices, the known folders, one running copy, the hotkeys, Start with Windows, opening files and web pages,
   Equalizer APO's tools and the restart.
@@ -73,12 +79,16 @@ is pinned in `rust-toolchain.toml`.
   `record_audio_fixtures.py`, `record_run_fixtures.py`, `record_downloads_fixtures.py` (TEMP's path must stay under
   about 50 characters), `record_tracer_pictures.py`, `record_tracer_fixtures.py` (it needs Windows' text
   reader), `record_trace_fixtures.py`, `record_backup_fixtures.py`, `record_fit_best_fixtures.py` (from the fit
-  study's results), `record_library_fixtures.py`, `record_winsys_fixtures.py` and `record_icons.py` (the app's
-  icons, recorded once). `make_char_tables.py` and `make_loudness_tables.py` write two
+  study's results), `record_library_fixtures.py`, `record_winsys_fixtures.py`, `record_icons.py` (the app's
+  icons, recorded once), `record_audio_files_fixtures.py` (`--only <file>` records just that file into the record),
+  `record_auto_fixtures.py` (it needs Windows' text reader and tracer's example `drawn_numbers`, built first with
+  `cargo build -p tracer --release --example drawn_numbers`), `record_autoset_fixtures.py` and
+  `record_compare_fixtures.py`. `make_char_tables.py` and `make_loudness_tables.py` write two
   generated tables of `curves\src`; `make_printable_table.py` writes `base\src\printable.rs` (which characters
   Python prints as they are) from the project's Python.
 
-Commands (from this folder; Rust from https://rustup.rs):
+Commands (from this folder; Rust from https://rustup.rs; building also needs cmake and Visual Studio's C compiler,
+which build libopus):
 
     cargo run -p check --release --             every check of the new app in one run (about 15 seconds now)
     cargo run -p check --release -- --since main --quick

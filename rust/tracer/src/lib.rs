@@ -9,6 +9,8 @@
 //! - `trace`: Click curve and Trace automatically, with their retries and messages.
 //! - `curves`: the curve rows and tools: add, select, rename, remove, Undo and Redo, Smooth, Draw, Erase, Clear.
 //! - `save`: the points and the file text, the files to save, a target added back, and 3 Save's words.
+//! - `auto`: the automatic read's first part: the graph's grid, its labels (numbers drawn with fontdue where the
+//!   reader can't read them) and the axes checks with their words.
 
 pub mod auto;
 pub mod core_axes;
