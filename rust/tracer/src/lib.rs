@@ -8,8 +8,11 @@
 //! - `values`: the values of the boxes, the app's own values for each picture ("default") and the user's ("custom").
 
 pub mod core_axes;
+pub mod curves;
 pub mod labels;
 pub mod picture;
+pub mod save;
+pub mod trace;
 pub mod values;
 
 pub use core_axes::{
