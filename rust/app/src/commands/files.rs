@@ -1,41 +1,42 @@
-//! The page's commands of this part (plan section 2), each a thin wrapper over studio's function of the same name
-//! once R25 (W4 for the page) builds it; until then each answers "not built yet".
+//! Your files in Make an EQ (plan 2.5), each a thin wrapper over studio's function of the same name
+//! (rust\studio\src\files.rs).
 
 use studio::contract::{CmdError, Stub};
+use tauri::AppHandle;
 
-use super::stub;
+use super::studio;
 
 #[tauri::command]
-pub async fn files_add(args: Stub) -> Result<Stub, CmdError> {
-    stub("files_add", args)
+pub async fn files_add(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "files_add", args).await
 }
 
 #[tauri::command]
-pub async fn files_remove(args: Stub) -> Result<Stub, CmdError> {
-    stub("files_remove", args)
+pub async fn files_remove(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "files_remove", args).await
 }
 
 #[tauri::command]
-pub async fn files_move(args: Stub) -> Result<Stub, CmdError> {
-    stub("files_move", args)
+pub async fn files_move(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "files_move", args).await
 }
 
 #[tauri::command]
-pub async fn files_use(args: Stub) -> Result<Stub, CmdError> {
-    stub("files_use", args)
+pub async fn files_use(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "files_use", args).await
 }
 
 #[tauri::command]
-pub async fn target_save(args: Stub) -> Result<Stub, CmdError> {
-    stub("target_save", args)
+pub async fn target_save(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "target_save", args).await
 }
 
 #[tauri::command]
-pub async fn files_old_places(args: Stub) -> Result<Stub, CmdError> {
-    stub("files_old_places", args)
+pub async fn files_old_places(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "files_old_places", args).await
 }
 
 #[tauri::command]
-pub async fn files_move_old(args: Stub) -> Result<Stub, CmdError> {
-    stub("files_move_old", args)
+pub async fn files_move_old(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "files_move_old", args).await
 }
