@@ -38,5 +38,11 @@ pub async fn files_old_places(app: AppHandle, args: Stub) -> Result<Stub, CmdErr
 
 #[tauri::command]
 pub async fn files_move_old(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
-    studio(&app, "files_move_old", args).await
+    // (the folder that you chose for them is your files' folder already: only a restart uses it)
+    let chosen = args["folder"].as_str().is_some_and(|f| !f.is_empty());
+    let done = studio(&app, "files_move_old", args).await;
+    if chosen {
+        super::settings::starts_again(&app);
+    }
+    done
 }

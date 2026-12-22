@@ -537,4 +537,25 @@ saved, and the app starts again by itself, in the tray",
     endChecks(c, await run.stop(again.ended));
     c.done();
   });
+
+  it("an older copy's files moved into a folder you chose, with the main window gone, start the app again", async () => {
+    const c = new Checks("settings: an older copy's files moved into a folder you chose, with the main window gone, start the app again");
+    await start(saved, CONFIG, { AUTOEQSTUDIO_WEBVIEW_LIFE_MS: String(LIFE_MS) });
+    await run.invoke(main, "win_open", { args: { label: "tracer" } });
+    const tracer = await run.window("tracer");
+    await run.invoke(tracer, "post_close", { label: "main" });
+    await poll(() => run.wins(), (w) => !w.windows.main, LIFE_MS + 5_000 * TIME_FACTOR);
+    const folder = at("chosen folder");
+    await run.invoke(tracer, "files_folder_change", { args: { folder, move: false } });
+    await run.fire(tracer, "files_move_old", { args: { choice: "move", folder } });
+    const again = await againInTheTray();
+    c.check(
+      "EW-Y03, EW-Y04: the page that would ask for the restart is gone: the app starts again by itself once they have \
+moved, in the tray, with the folder you chose",
+      inTheTray(again) && settings().files_folder === folder,
+      { again, folder: settings().files_folder },
+    );
+    endChecks(c, await run.stop(again.ended));
+    c.done();
+  });
 });

@@ -144,6 +144,17 @@ test("graph: Files shows only with Channels ticked and more than one file; its m
   w.eq.chooseDevice("IE 900");
   await waitFor(() => expect(w.guide("graph-channels")).toBeNull());
   expect([w.guide("graph-files"), lines()]).toEqual([null, 0]);
+  // (a tick cleared is for the measurement shown only: back on it, each file is in the graph)
+  w.eq.chooseDevice("HD 600");
+  await waitFor(() => expect(lines()).toBe(2));
+});
+
+test("graph: a click on a curve's name while a demo of the Guide shows its own views saves none of them", async () => {
+  also(new Studio().handlers());
+  const w = await openEq();
+  w.eq.staged = { hidden: ["meas"] };
+  w.eq.toggleCurve("target");
+  await waitFor(() => expect(argsOf("app_set_ui")).toEqual([{ key: "graph", value: { hidden: ["target"] } }]));
 });
 
 test("review: a curve shown from Find… can be hidden from the graph (Hide previews)", async () => {

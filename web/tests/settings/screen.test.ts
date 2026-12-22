@@ -8,7 +8,7 @@ import { cleanup, fireEvent, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { f1Keys, helpOf } from "../../src/lib/help";
 import { bubbleLayer, closeBubble } from "../../src/lib/ui";
-import { KEYS, eqSettings } from "../../src/screens/main/settings/features.svelte";
+import { KEYS } from "../../src/screens/main/settings/features.svelte";
 import { boxes } from "../../src/screens/main/boxes.svelte";
 import { also, called, cmdError, conventionProblems, dialogs, useKit } from "../kit";
 import { BANNERS, fromRust } from "../main/fixture";
@@ -445,14 +445,10 @@ describe("Features", () => {
   });
 
   test("the window on Simple, on Custom and on Advanced", async () => {
-    // (Make an EQ's settings: what a hidden feature's value becomes)
-    let mine: Record<string, unknown> = { mine: 5 };
-    onTestFinished(eqSettings({ now: () => mine, show: (s) => (mine = s) }));
     const w = await settings();
     await pick(w.ctl("features"), "Simple");
     await settled("simple");
-    await waitFor(() => expect(mine.mine).toBe(0));
-    expect(mine.mine, "settings: on Simple a hidden setting is its default").toBe(0);
+    expect(rust.mine, "settings: on Simple a hidden setting is its default").toBe(0);
     expect(w.ctl("features-box-defaults"), "settings: the tick box for hidden features is not in Settings (Select features…'s window has it)").toBeNull();
     await fireEvent.click(w.ctl("features-select"));
     await tick();
@@ -493,25 +489,25 @@ describe("Features", () => {
     await settled("simple");
     expect(defaults.disabled, "select features: Simple selected again in the window: the last row's box can be used at once").toBe(false);
     await fireEvent.click(defaults);
-    await waitFor(() => expect(mine.mine).toBe(5));
+    await waitFor(() => expect(rust.mine).toBe(5));
     expect(
-      [rust.state.features.mode, rust.state.features.defaults, mine.mine],
+      [rust.state.features.mode, rust.state.features.defaults, rust.mine],
       `select features: "Hidden features use their default values" cleared on Simple is kept, Simple stays, and your hidden setting comes back`,
     ).toEqual(["simple", false, 5]);
     await pick(list, "Custom");
     await settled("custom");
-    expect([defaults.checked, mine.mine], "select features: Custom has the same tick: not ticked, your setting in use").toEqual([false, 5]);
+    expect([defaults.checked, rust.mine], "select features: Custom has the same tick: not ticked, your setting in use").toEqual([false, 5]);
     await fireEvent.click(defaults);
-    await waitFor(() => expect(mine.mine).toBe(0));
+    await waitFor(() => expect(rust.mine).toBe(0));
     expect(rust.state.features.defaults, "select features: the box ticked on Custom is kept, and a hidden setting is its default").toBe(true);
 
     await fireEvent.click(w.ctl("features-box-close"));
     await waitFor(() => expect(w.dialog()).toBeUndefined());
     await pick(w.ctl("features"), "Simple");
     await settled("simple");
-    expect([mine.mine, rust.aside], "settings: Simple again: a hidden feature's value is its default, and yours aside").toEqual([0, 5]);
+    expect([rust.mine, rust.aside], "settings: Simple again: a hidden feature's value is its default, and yours aside").toEqual([0, 5]);
     await pick(w.ctl("features"), "Advanced");
-    await waitFor(() => expect(mine.mine).toBe(5));
+    await waitFor(() => expect(rust.mine).toBe(5));
     expect(rust.aside, "settings: Advanced brings your value back").toBeNull();
   });
 

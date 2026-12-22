@@ -59,23 +59,6 @@ export const COLUMNS: readonly (readonly { part: string; features: readonly (rea
 
 export const KEYS: readonly string[] = COLUMNS.flat().flatMap((p) => p.features.map(([key]) => key));
 
-/** Make an EQ's side: the settings it shows now, which a hidden feature's values are put aside from, and what they are
- * after it. */
-export interface EqSettings {
-  now: () => Record<string, unknown>;
-  show: (settings: Record<string, unknown>) => void;
-}
-
-let eq: EqSettings | null = null;
-
-/** Make an EQ gives its side here once it has loaded. Returns what takes it out. */
-export function eqSettings(side: EqSettings): () => void {
-  eq = side;
-  return () => {
-    if (eq === side) eq = null;
-  };
-}
-
 const pending = new Pending<Features>();
 
 export function featuresOf(shell: Shell): Features {
@@ -88,8 +71,8 @@ function change(shell: Shell, next: Features): void {
     try {
       await savesDone();
       const { mode, on, defaults } = next;
-      const done = await call("features_set", { mode, on, defaults, ...(eq ? { settings: eq.now() } : {}) });
-      if (done.settings) eq?.show(done.settings);
+      // (Make an EQ's saved settings change with it, and it reads them again)
+      await call("features_set", { mode, on, defaults });
     } catch (e) {
       shell.say(wordsOf(e));
     }

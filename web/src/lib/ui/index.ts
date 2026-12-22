@@ -12,6 +12,7 @@ export { default as Fold } from "./Fold.svelte";
 export { default as Footer } from "./Footer.svelte";
 export { default as Icon } from "./Icon.svelte";
 export { default as InfoMark } from "./InfoMark.svelte";
+export { default as LongSelect } from "./LongSelect.svelte";
 export { default as Menu } from "./Menu.svelte";
 export { default as MessageLine } from "./MessageLine.svelte";
 export { default as NameDialog } from "./NameDialog.svelte";

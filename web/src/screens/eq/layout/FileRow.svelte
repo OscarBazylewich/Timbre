@@ -2,7 +2,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { Button, type SelectItem } from "../../../lib/ui";
-  import LongSelect from "../../tracer/steps/LongSelect.svelte";
+  import LongSelect from "../../../lib/ui/LongSelect.svelte";
   import { addFiles } from "./add";
   import type { MakeEq } from "./eq.svelte";
 

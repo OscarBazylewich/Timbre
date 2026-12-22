@@ -7,12 +7,14 @@
   import { anyPopupOpen, Segmented } from "../../../lib/ui";
   import { onFileDrop } from "../../tracer/drops";
   import type { ScreenProps } from "../../main/screens";
+  import { offerMove } from "../../main/settings/folder";
+  import { savesWait } from "../../main/settings/saves";
   import Choose from "./Choose.svelte";
   import { MakeEq } from "./eq.svelte";
   import GraphColumn from "./GraphColumn.svelte";
   import { keyDown } from "./keys";
-  import { offerMove } from "./old-files";
   import { dropped } from "./pictures";
+  import { savesDone } from "./saves";
   import Slot from "./Slot.svelte";
   import { loadParts, type PartLoaders, type Parts } from "./slots";
 
@@ -25,10 +27,20 @@
     { value: "result" as const, text: "Your result" },
   ];
 
+  /** An older copy's files offered first, so the page opens with them. False: the app starts again. */
+  async function moved(): Promise<boolean> {
+    try {
+      return await offerMove(shell.app.documents);
+    } catch (e) {
+      fault("Couldn't look for an older copy's files", e);
+      return true;
+    }
+  }
+
   async function open(): Promise<void> {
     const loading = loadParts(from);
     // (a page made again after its web view went: asked when the app started)
-    if (!shell.kept("eq")) await offerMove(shell);
+    if (!shell.kept("eq") && !(await moved())) return;
     await eq.start();
     parts = await loading;
     await tick();
@@ -44,14 +56,16 @@
       if (shown) keyDown(eq, e);
     };
     const back = () => void eq.historyAgain();
-    const drops = onFileDrop("main", (path) => {
-      if (eq.ready && shown && !anyPopupOpen()) void dropped(eq, path);
+    const drops = onFileDrop("main", (paths) => {
+      if (eq.ready && shown && !anyPopupOpen()) void dropped(eq, paths);
     });
+    const waits = savesWait(savesDone);
     window.addEventListener("keydown", keys);
     window.addEventListener("focus", back);
     return () => {
       live = false;
       drops();
+      waits();
       window.removeEventListener("keydown", keys);
       window.removeEventListener("focus", back);
       eq.end();
@@ -65,6 +79,13 @@
 
   $effect(() => {
     if (eq.ready && shown) untrack(() => eq.seen());
+  });
+
+  // (Profiles' Edit in Make an EQ)
+  $effect(() => {
+    if (!eq.ready || shell.goal?.screen !== "eq") return;
+    const profile = untrack(() => shell.takeGoal("eq"))?.profile;
+    if (profile) untrack(() => eq.editProfile(profile));
   });
 
   // (This PC is searched once the page has been seen: a frame after it is drawn)

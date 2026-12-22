@@ -9,6 +9,7 @@ import { beforeEach, expect, test } from "vitest";
 import { bubbleWords, closeBubble } from "../../src/lib/ui/bubbles.svelte";
 import { NO_PICTURE } from "../../src/screens/eq/layout/pictures";
 import { boxes } from "../../src/screens/main/boxes.svelte";
+import { savesDone } from "../../src/screens/main/settings/saves";
 import { fromRust, LOG } from "../main/fixture";
 import { also, cmdError, conventionProblems, dialogs } from "../kit";
 import { argsOf, box, count, frame, held, key, names, openEq, press, Studio, told } from "./fixture";
@@ -177,7 +178,8 @@ test("review: “/” opens Find…; a picture pasted on Make an EQ opens the tr
   key("v", { ctrlKey: true });
   await waitFor(() => expect(count("trace_load")).toBe(2));
   await emit("tauri://drag-drop", { paths: ["C:\\curve.txt"] });
-  await emit("tauri://drag-drop", { paths: ["C:\\graph.TIFF"] });
+  // (of several files dropped at once, the first picture)
+  await emit("tauri://drag-drop", { paths: ["C:\\curve.txt", "C:\\graph.TIFF", "C:\\b.png"] });
   await waitFor(() => expect(argsOf("trace_load")[2]).toEqual({ from: "drop", path: "C:\\graph.TIFF", away: true }));
   await waitFor(() => expect(count("win_open")).toBe(3));
   // (typed in a box, "/" and Ctrl+V are the box's; on another screen they are not this page's)
@@ -221,7 +223,7 @@ test("your files: an older copy's files are offered before Make an EQ opens; mov
   expect(document.querySelector("dialog[open]")).toBeNull();
 });
 
-test("your files: not now opens the page as it is; a different folder is checked, takes the files, and the app starts again with it", async () => {
+test("your files: not now opens the page as it is; a different folder is checked, gets the files, and the app starts again with it, nothing loaded meanwhile", async () => {
   const studio = new Studio();
   const title = "Your AutoEQ Studio files";
   also(studio.handlers());
@@ -233,13 +235,14 @@ test("your files: not now opens the page as it is; a different folder is checked
       throw cmdError("words", "a file is open");
     },
     files_folder_change: { moved: { moved: 0, renamed: 0, highest: 0 }, folder: "D:\\Mine", restart: true },
+    app_restart: null,
   });
   dialogs.answer("folder", "D:\\Mine");
   const later = await openEq({ waits: false });
   await waitFor(() => expect(box(title)).not.toBeNull());
   box(title)!.dispatchEvent(new Event("cancel", { cancelable: true }));
   await waitFor(() => expect(later.shell.eq).toBe("ready"));
-  expect(count("files_move_old")).toBe(0);
+  expect([count("files_move_old"), count("eq_open")]).toEqual([0, 1]);
   later.unmount();
 
   const w = await openEq({ waits: false });
@@ -248,11 +251,79 @@ test("your files: not now opens the page as it is; a different folder is checked
   await waitFor(() => expect(box(title)?.textContent).toContain("That folder can't be used"));
   press(box(title)!, "OK");
   await waitFor(() => expect(box(title)?.textContent).toContain("Couldn't move all files (a file is open). You'll be prompted"));
-  expect(argsOf("files_move_old")).toEqual([{ choice: "move", folder: "D:\\Mine" }]);
-  expect(count("files_folder_change")).toBe(0);
+  // (the folder is yours first: a move that stops halfway has left its files where the app looks)
+  const order = names().filter((n) => n === "files_folder_change" || n === "files_move_old");
+  expect([order, argsOf("files_folder_change"), argsOf("files_move_old")]).toEqual([
+    ["files_folder_change", "files_move_old"],
+    [{ folder: "D:\\Mine", move: false }],
+    [{ choice: "move", folder: "D:\\Mine" }],
+  ]);
   press(box(title)!, "OK");
+  await waitFor(() => expect(count("app_restart")).toBe(1));
+  await frame();
+  expect([w.shell.eq === "ready", count("eq_open")]).toEqual([false, 1]);
+});
+
+test("your files: an older copy's folders that can't be looked at keep nothing from opening", async () => {
+  also(new Studio().handlers());
+  also({
+    files_old_places: () => {
+      throw cmdError("words", "no access");
+    },
+  });
+  expect((await openEq()).title()).toBe("HD 600 → Harman 2018");
+});
+
+test("profiles: Edit in Make an EQ hands its profile over once, when the page is ready and the part that opens it is there; the newest of two", async () => {
+  also(new Studio().handlers());
+  const w = await openEq();
+  w.shell.show("devices");
+  w.shell.show("eq", { profile: "p1" });
+  await tick();
+  w.shell.show("eq", { profile: "p2" });
+  await tick();
+  const given: string[] = [];
+  const off = w.eq.onProfile((id) => given.push(id));
+  expect([w.shell.goal, given]).toEqual([null, ["p2"]]);
+  w.shell.show("eq", { profile: "p3" });
+  await tick();
+  off();
+  expect(given).toEqual(["p2", "p3"]);
+});
+
+test("profiles: Edit in Make an EQ while the page opens waits until it is ready", async () => {
+  const curves = held<void>();
+  const studio = new Studio();
+  also(studio.handlers());
+  also({ eq_curves: async (a) => (await curves.answer, studio.curves(a.settings ?? {}, a.seq ?? null)) });
+  const w = await openEq({ waits: false });
+  await waitFor(() => expect(names()).toContain("eq_curves"));
+  w.shell.show("eq", { profile: "p1" });
+  await tick();
+  const early = w.shell.goal?.profile;
+  curves.give();
   await waitFor(() => expect(w.shell.eq).toBe("ready"));
-  expect(argsOf("files_folder_change")).toEqual([{ folder: "D:\\Mine", move: false }]);
+  await tick();
+  const given: string[] = [];
+  w.eq.onProfile((id) => given.push(id));
+  expect([early, w.shell.goal, given]).toEqual(["p1", null, ["p1"]]);
+});
+
+test("a restore, a move of your files and Settings' Features wait for what Make an EQ still saves", async () => {
+  const studio = new Studio();
+  const saved = held<void>();
+  const save = studio.handlers().eq_save_settings as (a: never) => unknown;
+  also(studio.handlers());
+  also({ eq_save_settings: (async (a: never) => (await saved.answer, save(a))) as never });
+  const w = await openEq();
+  w.eq.set({ "scoring.band_hz": [30, 9000] });
+  let done = false;
+  const all = savesDone().then(() => (done = true));
+  await frame();
+  const early = done;
+  saved.give();
+  await all;
+  expect([early, done]).toEqual([false, true]);
 });
 
 test("the page made again shows the tab and the previews it had, and doesn't offer the move again", async () => {

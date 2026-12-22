@@ -27,7 +27,7 @@
 
   onMount(() => {
     void tracer.start();
-    const stop = onFileDrop(windowLabel(), (path) => {
+    const stop = onFileDrop(windowLabel(), ([path]) => {
       // (a box or a question first, as with any click)
       if (!anyPopupOpen()) void tracer.go("trace_load", { from: "drop", path });
     });

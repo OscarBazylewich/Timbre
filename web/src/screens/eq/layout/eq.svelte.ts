@@ -11,6 +11,8 @@
 // - eq.say(words, { ms, undo }): the main window's message, kept until the page is first seen. eq.pane: "choose" or
 //   "result", the panel's tab in front.
 // - eq.on("ShowResult", fn): a message from another window (plan 2.10); one that came before `fn` is given to it.
+// - eq.onProfile(fn): the profile that Profiles' Edit in Make an EQ opens here, for the part that makes it the EQ
+//   shown (W6's, with eq_read_profile); one that came before `fn` is given to it.
 // - eq.open("history", args): a window of the app, once what the page saves is saved.
 // - eq.shell.keep("eq-<part>", ...) and kept: what a part keeps while the page's web view is gone (shell.svelte.ts).
 //
@@ -28,7 +30,7 @@
 //   (the ✕ of such a name on the graph, by its name: give each a name of its own), eq.marker (the frequency playing, Hz); it listens to ListenChanged.
 // W9, W10 (the windows): what they are opened with is in open's callers below; they answer with win_tell's messages.
 // W14 (the Guide): eq.guide = { start, shows }; eq.staged: views of the graph for a demo, not saved.
-// W3: await savesDone() (saves.ts) before the app restarts.
+// Before the app restarts, or its files are put back, what the page saves is waited for (saves.ts, given to savesWait).
 
 import { untrack } from "svelte";
 import { call, on } from "../../../lib/api";
@@ -121,7 +123,7 @@ export class MakeEq {
   views = $state.raw<GraphViews>({ view: "abs", y: "auto", channels: false, hidden: [] });
   /** Views that a demo of the Guide shows, never saved. */
   staged = $state.raw<Partial<GraphViews> | null>(null);
-  /** The measurement's files that Files took out of Channels, until the page goes. */
+  /** The files of the measurement shown that Files took out of Channels. */
   filesOff = $state.raw<ReadonlySet<string>>(new Set());
   graphSeen = $state(1);
   /** The scales while a handle is held. */
@@ -463,6 +465,9 @@ export class MakeEq {
     if (this.#ended || mine !== this.#seq) return;
     this.curves = curves;
     this.note = note;
+    // (a file's tick is for the measurement shown only)
+    const files = new Set(curves?.channel_names);
+    if ([...this.filesOff].some((f) => !files.has(f))) this.filesOff = new Set([...this.filesOff].filter((f) => files.has(f)));
     if (asked > this.#answered && shown?.id === this.shown?.id) {
       this.#answered = asked;
       this.numbers = numbers;
@@ -596,7 +601,8 @@ export class MakeEq {
   /** A click on a curve's name: out of the graph, or in it again. The key of a curve that is gone goes. */
   toggleCurve(key: string): void {
     const there = new Set<string>([...this.drawing.curves.map((c) => c.key), ...FIXED]);
-    const hidden = new Set(this.view.hidden.filter((k) => there.has(k)));
+    // (the views kept, not a demo's)
+    const hidden = new Set(this.views.hidden.filter((k) => there.has(k)));
     if (!hidden.delete(key)) hidden.add(key);
     this.setView({ hidden: [...hidden].sort() });
   }
@@ -632,6 +638,23 @@ export class MakeEq {
     return () => {
       if (this.#listeners.get(type) === (fn as (m: never) => void)) this.#listeners.delete(type);
     };
+  }
+
+  /** `fn` with the profile to edit here. Returns what ends it. */
+  onProfile(fn: (id: string) => void): () => void {
+    this.#opensProfile = fn;
+    if (this.ready && this.#profile !== null) this.editProfile(this.#profile);
+    return () => {
+      if (this.#opensProfile === fn) this.#opensProfile = null;
+    };
+  }
+  #opensProfile: ((id: string) => void) | null = null;
+  #profile: string | null = null;
+
+  /** Profiles' Edit in Make an EQ: the newest one asked for waits for the part that opens it. */
+  editProfile(id: string): void {
+    this.#profile = this.#opensProfile ? null : id;
+    this.#opensProfile?.(id);
   }
 
   told(m: Message): void {

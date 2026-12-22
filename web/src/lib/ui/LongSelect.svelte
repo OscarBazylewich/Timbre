@@ -1,8 +1,8 @@
 <!-- A drop-down list whose choices can be longer than its box: a choice that ends in "…" there is whole in the box's
      tooltip (and in the open list). -->
 <script lang="ts">
-  import Select from "../../../lib/ui/Select.svelte";
-  import type { DataAttributes } from "../../../lib/ui/attrs";
+  import Select from "./Select.svelte";
+  import type { DataAttributes } from "./attrs";
 
   interface Props extends DataAttributes {
     choices: { key: string; words: string }[];

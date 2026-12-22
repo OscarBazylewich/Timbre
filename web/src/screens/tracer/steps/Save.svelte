@@ -5,7 +5,7 @@
   import Select from "../../../lib/ui/Select.svelte";
   import { newId } from "../../../lib/ui/dom";
   import type { Tracer } from "../tracer.svelte";
-  import LongSelect from "./LongSelect.svelte";
+  import LongSelect from "../../../lib/ui/LongSelect.svelte";
   import Tag from "./Tag.svelte";
   import TypedBox from "./TypedBox.svelte";
   import { addTargetLine, saveTxt } from "./save";

@@ -1,7 +1,8 @@
 // What Make an EQ saves goes to Rust in the moment it changes, one call at a time and the newest last: 1.7.17 waited
 // 0.4 s, and here a quit (Quit in the tray's menu, a restart) doesn't ask the page first, so a change that still waited
 // would be lost. Only while the page asks for what another window saved do they wait for that answer (eq.svelte.ts'
-// reload): sent before it, the page's older settings would go over the other window's. While a save is on its way the changes after it go together in the next one.
+// reload): sent before it, the page's older settings would go over the other window's. While a save is on its way the
+// changes after it go together in the next one.
 
 const busy = new Set<Promise<unknown>>();
 

@@ -24,7 +24,8 @@ async function load(eq: MakeEq, args: TraceLoadArgs): Promise<void> {
 /** Ctrl+V: the picture, or the picture file, on the clipboard; with none, nothing happens. */
 export const pasted = (eq: MakeEq): Promise<void> => load(eq, { from: "files" });
 
-/** A file dropped on the page; one that is no picture is left alone. */
-export async function dropped(eq: MakeEq, path: string): Promise<void> {
-  if (PICTURE.test(path)) await load(eq, { from: "drop", path });
+/** Files dropped on the page: the first picture; with none they are left alone. */
+export async function dropped(eq: MakeEq, paths: readonly string[]): Promise<void> {
+  const path = paths.find((p) => PICTURE.test(p));
+  if (path) await load(eq, { from: "drop", path });
 }

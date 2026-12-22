@@ -96,11 +96,11 @@ says the version, from its folder, and APO's config folder",
 
   it("a command not built yet says so", async () => {
     const c = new Checks("shell: a command not built yet says so");
-    const got = await run.attempt(main, "eq_open", { args: {} });
+    const got = await run.attempt(main, "cmp_query", { args: {} });
     c.check(
       "contract: a command of a part not built yet answers an internal error \"<command>: not built yet\", never a call \
 that hangs",
-      JSON.stringify(got) === JSON.stringify({ error: { kind: "internal", words: "eq_open: not built yet" } }),
+      JSON.stringify(got) === JSON.stringify({ error: { kind: "internal", words: "cmp_query: not built yet" } }),
       got,
     );
     c.done();
