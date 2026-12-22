@@ -12,8 +12,9 @@
 //! }
 //! ```
 //!
-//! The test build's own commands (test.rs) come last in the list; each refuses unless the program is the test build
-//! on a desktop of its own.
+//! The test build's own commands (test.rs) come last in the list, in a debug build only: a release exe doesn't hold
+//! them (rust\check reads the built file before it makes an installer). Each refuses unless the program is the test
+//! build on a desktop of its own.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -36,6 +37,7 @@ mod profiles;
 mod result;
 mod run;
 mod settings;
+#[cfg(debug_assertions)]
 mod test;
 mod tracer;
 mod wait;
@@ -223,35 +225,65 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         wait::wait_start,
         wait::wait_paste,
         wait::wait_cancel,
+        #[cfg(debug_assertions)]
         test::wins,
+        #[cfg(debug_assertions)]
         test::log,
+        #[cfg(debug_assertions)]
         test::places,
+        #[cfg(debug_assertions)]
         test::post_key,
+        #[cfg(debug_assertions)]
         test::post_text,
+        #[cfg(debug_assertions)]
         test::post_close,
+        #[cfg(debug_assertions)]
         test::post_message,
+        #[cfg(debug_assertions)]
         test::menus,
+        #[cfg(debug_assertions)]
         test::post_key_to_menu,
+        #[cfg(debug_assertions)]
         test::set_state,
+        #[cfg(debug_assertions)]
         test::activate,
+        #[cfg(debug_assertions)]
         test::win_resize,
+        #[cfg(debug_assertions)]
         test::place,
+        #[cfg(debug_assertions)]
         test::stand_in,
+        #[cfg(debug_assertions)]
         test::stand_in_pointer,
+        #[cfg(debug_assertions)]
         test::hit_test,
+        #[cfg(debug_assertions)]
         test::show_main,
+        #[cfg(debug_assertions)]
         test::quit,
+        #[cfg(debug_assertions)]
         test::restart,
+        #[cfg(debug_assertions)]
         test::play,
+        #[cfg(debug_assertions)]
         test::stand_ins,
+        #[cfg(debug_assertions)]
         test::stand_in_devices,
+        #[cfg(debug_assertions)]
         test::stand_in_idle,
+        #[cfg(debug_assertions)]
         test::poll_now,
+        #[cfg(debug_assertions)]
         test::tray,
+        #[cfg(debug_assertions)]
         test::hotkey,
+        #[cfg(debug_assertions)]
         test::lists_kept,
+        #[cfg(debug_assertions)]
         test::copy,
+        #[cfg(debug_assertions)]
         test::wait_now,
+        #[cfg(debug_assertions)]
         test::hold,
     ]
 }

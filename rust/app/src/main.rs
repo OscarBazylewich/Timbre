@@ -5,6 +5,8 @@
 //! process (process.rs).
 // (no console window: the app's lines go to its log)
 #![windows_subsystem = "windows"]
+// (a release build leaves the test build's commands out, and with them the only use of some of what they read)
+#![cfg_attr(not(debug_assertions), allow(dead_code))]
 
 mod commands;
 mod events;

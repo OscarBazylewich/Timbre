@@ -37,7 +37,10 @@ fn db_entry() {
     c.check(
         "service: /api/db/entry with an id that is not there gives a plain error",
         bad.as_ref().is_err_and(|w| {
-            w.contains("Entry not found in the database lists") && *w == part("db_entry")["missing"]["error"]
+            // (1.7.17's words, less its "…" after a control's name)
+            let today = part("db_entry")["missing"]["error"].as_str().unwrap_or_default().to_owned();
+            w.contains("Entry not found in the database lists")
+                && *w == today.replace("Find… › Sources…", "Find › Sources")
         }),
         &bad,
     );

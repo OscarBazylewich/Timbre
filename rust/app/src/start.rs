@@ -94,6 +94,16 @@ pub fn failed_start_words(error: &str, log: &std::path::Path) -> String {
     format!("{} couldn't start:\n\n{error}\n\nCheck {} for details.", names::NAME, log.display())
 }
 
+/// What the failed-start box says on a PC without WebView2 (Windows 11 has it, and an up-to-date Windows 10: the
+/// installer brings none).
+pub const NO_WEBVIEW: &str = "Microsoft Edge WebView2 Runtime isn't installed. Download it from Microsoft's website, \
+                              then start AutoEQ Studio again.";
+
+/// Why the main window can't be made here (None: it can): the version of WebView2 that Windows has, or none.
+fn no_webview<E>(version: Result<String, E>) -> Option<&'static str> {
+    version.map_or(true, |v| v.trim().is_empty()).then_some(NO_WEBVIEW)
+}
+
 /// Whether the start is under way: a panic then is said in the failed-start box.
 static STARTING: AtomicBool = AtomicBool::new(true);
 
@@ -253,6 +263,10 @@ fn run_app(
     if places.test_build && std::env::var_os("AUTOEQSTUDIO_FAIL_AT_START").is_some_and(|v| v == "1") {
         panic!("a fault at the start, asked for by the test build's AUTOEQSTUDIO_FAIL_AT_START");
     }
+    // (a start with no window goes on: the tray, the hotkeys and Equalizer APO need no WebView2)
+    if window && let Some(why) = no_webview(tauri::webview_version()) {
+        failed(why, &log_path);
+    }
     let test_build = places.test_build;
     let webview = names::webview_folder(&places);
     let ready_limit = test_ms(test_build, "AUTOEQSTUDIO_READY_LIMIT_MS", Duration::from_secs(5));
@@ -348,6 +362,19 @@ mod tests {
             first(read(&["--uninstall"])) == First::QuitRunning { uninstall: true }
                 && first(read(&["--restarted", "--tray"])) == First::Start { wait_old: true, window: false },
             &(read(&["--uninstall"]), read(&["--restarted", "--tray"])),
+        );
+    }
+
+    #[test]
+    fn a_pc_without_webview2_is_told_what_to_install() {
+        let mut c = testkit::checks();
+        let none = no_webview(Err::<String, _>("not found"));
+        let empty = no_webview(Ok::<_, ()>(String::new()));
+        let there = no_webview(Ok::<_, ()>("148.0.3650.1".to_owned()));
+        c.check(
+            "start: on a PC without WebView2 the failed-start box says what to install, not Windows' error code",
+            none == Some(NO_WEBVIEW) && empty == Some(NO_WEBVIEW) && there.is_none(),
+            &(none, empty, there),
         );
     }
 

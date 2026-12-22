@@ -25,8 +25,7 @@ use crate::walk::{Walked, walk};
 pub const RESCAN_AFTER: f64 = 60.0;
 
 /// The words when a row of This PC is no longer in the list.
-pub const NOT_IN_LIST: &str =
-    "File not in the This PC list. Run Search again in Find… › Sources… › This PC, then retry.";
+pub const NOT_IN_LIST: &str = "File not in the This PC list. Run Search again in Find › Sources › This PC, then retry.";
 
 /// Progress is told at most this often while a search runs.
 const TELL_EVERY: Duration = Duration::from_millis(200);

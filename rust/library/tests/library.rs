@@ -100,8 +100,17 @@ fn downloads_folders_not_searched() {
     ] {
         write(&folder.join(name), &text);
     }
+    // (the new app run from its folder: its exe beside its downloads)
+    let copy = top.join("mine").join("A copy of the new app");
+    write(&copy.join("AutoEQ Studio.exe"), "");
+    write(&copy.join("downloads").join("Site").join("New Copy.txt"), &curve());
     s.lib.scan(&[top.to_string_lossy().into_owned()]);
     let found = s.names();
+    c.check(
+        "This PC: the downloads folder beside another copy of the new app isn't searched",
+        !found.iter().any(|n| n == "New Copy"),
+        &found,
+    );
     c.check(
         "This PC: the downloads folders of this app (and another copy) aren't searched (they're the online entries), \
          your folders are",

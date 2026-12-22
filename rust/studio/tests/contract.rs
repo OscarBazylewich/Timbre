@@ -225,7 +225,8 @@ fn handler_list() -> (Vec<String>, Vec<String>) {
     let text = std::fs::read_to_string(project().join("rust").join("app").join("src").join("commands").join("mod.rs"))
         .unwrap_or_default();
     let Some(start) = text.find("generate_handler![") else { return (Vec::new(), Vec::new()) };
-    let body = &text[start + "generate_handler![".len()..];
+    // (the test build's commands are in debug builds only)
+    let body = text[start + "generate_handler![".len()..].replace("#[cfg(debug_assertions)]", "");
     let body = &body[..body.find(']').unwrap_or(0)];
     let (mut contract, mut test) = (Vec::new(), Vec::new());
     for item in body.split(',').map(str::trim).filter(|i| !i.is_empty()) {

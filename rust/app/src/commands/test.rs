@@ -26,6 +26,8 @@ const VK_F1: u16 = 0x70;
 
 fn refused(app: &AppHandle) -> Result<(), String> {
     if !shell(app).test_build {
+        // (words that no other part of the program has: an exe that holds them holds these commands, and rust\check
+        // makes no installer of it: installer\exe.rs has them too)
         return Err("refused: not the test build".into());
     }
     if !win::on_own_desktop() {

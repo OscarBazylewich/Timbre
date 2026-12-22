@@ -54,9 +54,9 @@ const LONGEST: usize = 110;
 
 /// An entry the lists no longer have (they were made again since Find… listed it).
 pub const NOT_FOUND: &str =
-    "Entry not found in the database lists. Click Update the lists in Find… › Sources…, then try again.";
+    "Entry not found in the database lists. Click Update the lists in Find › Sources, then try again.";
 /// A database whose lists hold no settings of its graph tool.
-pub const NO_DATA: &str = "Database data is missing. Click Update the lists in Find… › Sources….";
+pub const NO_DATA: &str = "Database data is missing. Click Update the lists in Find › Sources.";
 
 /// Find…'s words for Use or Preview on an entry of a list-only database (1.7.17's name Use: its rows have Trace now, the
 /// owner's decision of 2026-12-18).

@@ -6,7 +6,7 @@ use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use base::words;
+use base::{places, words};
 use store::inputs::EXTS;
 
 /// Folders deeper than this under a searched folder aren't gone into.
@@ -87,12 +87,19 @@ fn py_time(t: SystemTime) -> f64 {
 }
 
 /// A downloads folder of another copy of AutoEQ Studio (a test copy, an unzipped one) or of AutoEQ Local: online
-/// databases' entries, not your own curves (beside it, app\eq\databases.py or app\databases.py).
+/// databases' entries, not your own curves (beside it, 1.7.17's app\eq\databases.py, AutoEQ Local's
+/// app\databases.py, or the new app's exe, by its own name or as cargo builds it: run from its folder, a copy keeps
+/// its downloads beside the exe).
 fn app_downloads(parent: &Path, name: &str) -> bool {
     words::lower(name) == "downloads"
-        && [parent.join("app").join("eq").join("databases.py"), parent.join("app").join("databases.py")]
-            .iter()
-            .any(|p| p.is_file())
+        && [
+            parent.join("app").join("eq").join("databases.py"),
+            parent.join("app").join("databases.py"),
+            parent.join(format!("{}.exe", places::NAME)),
+            parent.join("autoeq-studio.exe"),
+        ]
+        .iter()
+        .any(|p| p.is_file())
 }
 
 fn is_curve_name(name: &str) -> bool {
