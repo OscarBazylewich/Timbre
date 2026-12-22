@@ -9,7 +9,7 @@ import type { TraceState } from "../../src/lib/api/types/TraceState.gen";
 import type { Step } from "../../src/screens/tracer/tracer.svelte";
 import states from "./states.json";
 
-export const STATES = states as unknown as Record<"empty" | "opened" | "traced", TraceState>;
+export const STATES = states as unknown as Record<"empty" | "opened" | "traced" | "website", TraceState>;
 
 type Change = Partial<TraceState>;
 type Says = Partial<Omit<TraceAnswer, "state">>;

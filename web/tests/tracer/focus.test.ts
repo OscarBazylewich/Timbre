@@ -30,7 +30,7 @@ async function change(stand: Stand, to: Parameters<Stand["change"]>[0]): Promise
   await waitFor(() => {
     expect(document.querySelector("h1")?.getAttribute("aria-label")).toBe(s.name);
     expect(button("Guide").disabled).toBe(Boolean(s.busy));
-    expect(document.querySelector("[role='status']")?.textContent).toBe(s.status);
+    expect(document.querySelector(".side > .status")?.textContent).toBe(s.status);
   });
   // (the focus is placed after the page is drawn)
   await new Promise((r) => setTimeout(r));
@@ -114,7 +114,7 @@ test("tracer: Ctrl+V with the same picture during the read changes nothing, and 
   await goTo(button("Open image…"));
   stand.on("trace_load", () => ({ status: "Image loaded · Analyzing graph…" }));
   await key("v", { ctrlKey: true });
-  await waitFor(() => expect(document.querySelector("[role='status']")?.textContent).toContain("Image loaded"));
+  await waitFor(() => expect(document.querySelector(".side > .status")?.textContent).toContain("Image loaded"));
   const during = has();
   await change(stand, { busy: "", status: "" });
   expect([during, has()]).toEqual(["Open image…", "Open image…"]);
@@ -292,7 +292,7 @@ test("website flow: a load that does not change the picture keeps the focus on O
       await goTo(button(name));
       stand.on("trace_load", () => (large ? LOAD : { status: "Image loaded" }));
       await key("v", { ctrlKey: true });
-      await waitFor(() => expect(document.querySelector("[role='status']")?.textContent).toBe(stand.state.status));
+      await waitFor(() => expect(document.querySelector(".side > .status")?.textContent).toBe(stand.state.status));
       if (large) await change(stand, { busy: "", status: "Image loaded" });
       await new Promise((r) => setTimeout(r));
       seen.push(has());
@@ -322,5 +322,5 @@ test("tracer: Remove image, then No: Remove image keeps the focus that it had, a
   const still = has();
   await change(stand, LOAD);
   await press();
-  expect([still, has(), document.querySelector("[role='status']")?.textContent]).toEqual(["Remove image", "Remove image", ""]);
+  expect([still, has(), document.querySelector(".side > .status")?.textContent]).toEqual(["Remove image", "Remove image", ""]);
 });

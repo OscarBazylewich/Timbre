@@ -1,0 +1,473 @@
+// The tracer's three steps: what each shows, when its controls are on, and what they send to Rust. Ported from
+// tests\tracer\test_trace_window.py, test_trace_look.py, test_trace_save_row.py, test_trace_graph_type.py and
+// tests\eq_screen\test_picture_wait.py. Renamed where demo J's look or the plan changed what they check:
+//   "tracer: 1 Axes has two rows, …" (Undo and Redo are symbols, Revert to defaults is under each step)
+//   "tracer: Windows 11's symbols beside the main actions' and the tools' words (…)" (demo J's symbols)
+//   "tracer: “Target of the graph” shows the gray placeholder “Select target…” …" (its words are Rust's)
+// What only Edge can show (what fits, real Tab keys) is in tests\layout\tracer\steps.test.ts.
+
+import { emit } from "@tauri-apps/api/event";
+import { fireEvent, waitFor } from "@testing-library/svelte";
+import { beforeEach, expect, test } from "vitest";
+import { conventionProblems, dialogs } from "../kit";
+import { helpKeyOf } from "../../src/lib/api/conventions";
+import { helpOf } from "../../src/lib/help";
+import type { TraceState } from "../../src/lib/api/types/TraceState.gen";
+import { STATES, sent } from "./stand";
+import { button, open, stageSize } from "./page";
+
+beforeEach(stageSize);
+
+const side = () => document.querySelector(".step") as HTMLElement;
+const box = (name: string) => {
+  const el = side().querySelector<HTMLInputElement>(`[aria-label="${name}"]`);
+  if (!el) throw new Error(`no box "${name}"`);
+  return el;
+};
+const guide = (name: string) => side().querySelector<HTMLElement>(`[data-guide='${name}']`);
+const says = (el: Element | null) => el?.getAttribute("aria-description");
+const off = (name: string) => button(name).disabled;
+const type = (el: HTMLInputElement, value: string) => fireEvent.input(el, { target: { value } });
+/** The tracer as `state` with these changes, at this step. */
+const at = (state: keyof typeof STATES, tab: 0 | 1 | 2, more: Partial<TraceState> = {}) => open({ ...STATES[state], tab, ...more });
+const saving = (more: Partial<TraceState["save"]>) => ({ save: { ...STATES.traced.save, ...more } });
+/** What a closed list shows. */
+const chosen = (list: string) => box(list).querySelector(".shown")?.textContent;
+const choose = async (list: string, choice: string) => {
+  await fireEvent.click(box(list));
+  await fireEvent.click([...document.querySelectorAll("[role='option']")].find((o) => o.textContent?.trim() === choice) as Element);
+};
+
+test("tracer: each control of the three steps has its name for the Guide and its Help entry", async () => {
+  const seen = [];
+  for (const tab of [0, 1, 2] as const) {
+    const from = tab === 2 ? "website" : "traced";
+    const { close } = await at(from, tab, tab === 2 ? { save: { ...STATES.website.save, from_target: true } } : {});
+    seen.push(conventionProblems(document.body));
+    close();
+  }
+  expect(seen).toEqual([[], [], []]);
+});
+
+test("tracer: 1 Axes has two rows, Red lines (dB) with Top and Bottom, Blue lines (Hz) with Left and Right (the boxes' full names for a screen reader); 2 Trace has Trace automatically first, then Curves with the curves and Add a curve, then Trace manually with its tools and the edit row, Clear set apart, then Line settings with its gray line, Color tolerance and Dashed or dotted line; Revert to defaults is under each", async () => {
+  const words = () => side().innerText ?? side().textContent;
+  const names = () =>
+    [...side().querySelectorAll("button, input, [role='tab']")].map((e) => e.getAttribute("aria-label") ?? (e.closest("label") ?? e).textContent?.trim());
+  const first = await at("opened", 0);
+  const axes = [side().querySelector(".t-grid")?.textContent?.replace(/\s+/g, " ").trim(), names()];
+  first.close();
+  await at("traced", 1);
+  expect(axes).toEqual([
+    "Red lines (dB) Top Bottom Blue lines (Hz) Left Right",
+    ["Top red line (dB)", "Bottom red line (dB)", "Left blue line (Hz)", "Right blue line (Hz)", "Align with grid lines", "Follow all grid lines", "Find axes again", "Read labels", "Revert to defaults"],
+  ]);
+  expect(names()).toEqual(["Trace automatically", "Select curve L", "Curve 1's name", "Remove curve L", "Add a curve", "Click curve", "Draw", "Erase", "Move", "Smooth", "Undo (Ctrl+Z)", "Redo (Ctrl+Shift+Z)", "Clear", "Color tolerance", "Dashed or dotted line", "Revert to defaults"]);
+  expect([...side().querySelectorAll("h2")].map((h) => h.textContent)).toEqual(["Curves", "Trace manually", "Line settings"]);
+  expect(words()).toContain("For Trace automatically and Click curve");
+});
+
+test("tracer: with no picture, Find axes again is off, as Read labels beside it; with a picture, both are on", async () => {
+  const both = () => [off("Find axes again"), off("Read labels")];
+  const first = await at("empty", 0);
+  const none = [both(), box("Top red line (dB)").placeholder];
+  first.close();
+  const { stand } = await at("opened", 0);
+  const one = both();
+  await fireEvent.click(button("Find axes again"));
+  stand.change({ reading_labels: true });
+  window.dispatchEvent(new Event("focus"));
+  await waitFor(() => expect(off("Read labels")).toBe(true));
+  expect([none, one, both(), sent()]).toEqual([[[true, true], ""], [false, false], [false, true], [["trace_detect", {}]]]);
+});
+
+test("tracer: with no picture, no control of 2 Trace and 3 Save that needs one is on", async () => {
+  const first = await at("empty", 1);
+  const trace = ["Trace automatically", "Add a curve", "Smooth", "Undo (Ctrl+Z)", "Redo (Ctrl+Shift+Z)", "Clear", "Revert to defaults"].map(off);
+  first.close();
+  await at("empty", 2);
+  expect([trace, ["Add as measurement", "Save .txt"].map(off)]).toEqual([Array(7).fill(true), [true, true]]);
+});
+
+test("tracer: a value box shows “Enter a number” for a bad value, and its own tooltip again when it is emptied or has a good value; a screen reader reads the tooltip each time", async () => {
+  const { stand } = await at("opened", 0);
+  stand.on("trace_set", ({ value }, s) => (value === "abc" ? { says: { bad: "Enter a number" } } : { values: { ...s.values, d1: String(value) } }));
+  const top = box("Top red line (dB)");
+  const seen = [[says(top), top.classList.contains("bad")]];
+  for (const text of ["abc", "", "abc", "85"]) {
+    await type(top, text);
+    await waitFor(() => expect(top.classList.contains("bad")).toBe(text === "abc"));
+    seen.push([says(top), top.classList.contains("bad"), top.getAttribute("aria-invalid")] as never);
+  }
+  const allowed = "Allowed: -194 to 194 dB";
+  expect(seen).toEqual([[allowed, false], ["Enter a number", true, "true"], [allowed, false, null], ["Enter a number", true, "true"], [allowed, false, null]]);
+});
+
+test("tracer: a value box keeps your words while you type; left, a value past its limits shows the limit, a word stays red until the tracer changes", async () => {
+  const { stand } = await at("opened", 0);
+  stand.on("trace_set", ({ value, left }, s) => {
+    if (value === "abc") return { rev: s.rev, says: { bad: "Enter a number" } };
+    return left ? { values: { ...s.values, d1: "194" }, status: "Adjusted to 194 dB" } : {};
+  });
+  const top = box("Top red line (dB)");
+  top.focus();
+  await type(top, "500");
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  const typed = top.value;
+  top.blur();
+  await waitFor(() => expect(top.value).toBe("194"));
+  expect([typed, sent()]).toEqual(["500", [["trace_set", { what: "d1", value: "500" }], ["trace_set", { what: "d1", value: "500", left: true }]]]);
+  top.focus();
+  await type(top, "abc");
+  await waitFor(() => expect(top.classList.contains("bad")).toBe(true));
+  top.blur();
+  await waitFor(() => expect(sent()).toHaveLength(4));
+  const stays = [top.value, top.classList.contains("bad")];
+  stand.on("trace_set", () => ({ status: "" }));
+  await fireEvent.click(side().querySelector("input[type='checkbox']") as Element);
+  await waitFor(() => expect(top.value).toBe("194"));
+  expect([stays, top.classList.contains("bad")]).toEqual([["abc", true], false]);
+});
+
+test("tracer: a box you only go through sends nothing; fast typing sends the last words, and no letter comes back late", async () => {
+  const { stand } = await at("opened", 2);
+  const name = box("Name");
+  name.focus();
+  name.blur();
+  expect(sent()).toEqual([]);
+  let go = () => {};
+  stand.hold = new Promise((done) => (go = done));
+  stand.on("trace_set", ({ value }, s) => ({ values: { ...s.values, name: String(value) } }));
+  name.focus();
+  for (const text of ["G", "Ga", "Gat", "Gate"]) await type(name, text);
+  stand.hold = null;
+  go();
+  await waitFor(() => expect(stand.state.values.name).toBe("Gate"));
+  name.blur();
+  await waitFor(() => expect(name.value).toBe("Gate"));
+  expect(sent().map((s) => s[1].value)).toEqual(["G", "Gate"]);
+});
+
+test("tracer: the two boxes of Save from … to have one tooltip", async () => {
+  await at("opened", 2);
+  const [from, to] = [says(box("Save from (Hz)")), says(box("Save to (Hz)"))];
+  expect([from, to]).toEqual(["Allowed: 20 to 20000 Hz", "Allowed: 20 to 20000 Hz"]);
+});
+
+test("tracer: Save from (Hz) has one tag, after the range, while both values are default, and a tag for each box once a value is custom", async () => {
+  const { stand } = await at("opened", 2);
+  const tags = () => [...side().querySelectorAll(".range .default-tag, .range .custom-tag")].map((t) => [t.textContent, says(t)]);
+  const one = tags();
+  const after = (side().querySelector(".range")?.lastElementChild as Element).querySelector(".default-tag") !== null;
+  const t = stand.state.tags;
+  stand.on("trace_set", () => ({ revert: true, tags: { ...t, fmin: { ...t.fmin, shown: true }, fmax: { yours: true, shown: true, tip: "Click to revert to default" } } }));
+  await type(box("Save to (Hz)"), "15000");
+  await waitFor(() => expect(tags()).toHaveLength(2));
+  const how = "Save 20 Hz–20 kHz: audible range (covered by graph)";
+  expect([one, after, tags()]).toEqual([[["default", how]], true, [["default", how], ["custom ↺", "Click to revert to default"]]]);
+  await fireEvent.click(button("custom ↺"));
+  await fireEvent.click(button("Revert to defaults"));
+  await waitFor(() => expect(sent()).toHaveLength(3));
+  expect(sent().slice(1)).toEqual([["trace_set", { what: "default", value: "fmax" }], ["trace_set", { what: "default", value: "all" }]]);
+});
+
+test("tracer: Color tolerance, Dashed or dotted line and Points per octave send your value, and each has its tag", async () => {
+  const { stand, close } = await at("traced", 1);
+  const slider = box("Color tolerance");
+  const range = [slider.min, slider.max, slider.value, says(slider)];
+  await fireEvent.input(slider, { target: { value: "90" } });
+  await fireEvent.click(side().querySelector("[data-guide='trace-dashed']") as Element);
+  await waitFor(() => expect(sent()).toHaveLength(2));
+  const first = sent();
+  const tags = [guide("trace-tag:tol")?.textContent, guide("trace-tag:dashed")?.textContent];
+  close();
+  void stand;
+  await at("traced", 2);
+  await choose("Points per octave", "24");
+  await waitFor(() => expect(sent()).toHaveLength(3));
+  expect([range, first, tags, guide("trace-tag:ppo")?.textContent, sent()[2]]).toEqual([
+    ["8", "128", "45", "Higher = matches noisier or softer curve edges"],
+    [["trace_set", { what: "tol", value: 90 }], ["trace_set", { what: "dashed", value: false }]],
+    ["default", "default"],
+    "default",
+    ["trace_set", { what: "ppo", value: 24 }],
+  ]);
+});
+
+test("tracer: the traced colour's swatch has its words before it (“Traced color”), both shown only with a traced curve", async () => {
+  const first = await at("opened", 1);
+  const none = guide("trace-colour");
+  first.close();
+  await at("traced", 1);
+  const swatch = guide("trace-colour")?.querySelector<HTMLElement>(".swatch");
+  expect([none, guide("trace-colour")?.textContent?.trim(), swatch?.style.background]).toEqual([null, "Traced color", "rgb(232, 116, 59)"]);
+});
+
+const TWO = { curves: [STATES.traced.curves[0], { name: "R", count: "empty", colour: null, traced: false, target: false }], traces: [STATES.traced.traces?.[0] ?? [], []] };
+
+test("review: the tracer: a curve's name box is selected without rebuilding the rows; values it sets show", async () => {
+  const { stand } = await at("traced", 1, TWO);
+  stand.on("trace_curve", ({ action, index, name }, s) =>
+    action === "rename" ? { curves: s.curves.map((c, i) => (i === index ? { ...c, name: String(name) } : c)) } : { cur: Number(index) },
+  );
+  const rows = [...side().querySelectorAll(".c-row")];
+  const second = box("Curve 2's name");
+  second.focus();
+  await waitFor(() => expect(rows[1].classList.contains("selected")).toBe(true));
+  await type(second, "Right");
+  await waitFor(() => expect(stand.state.curves[1].name).toBe("Right"));
+  second.blur();
+  expect([[...side().querySelectorAll(".c-row")].every((r, i) => r === rows[i]), rows[0].classList.contains("selected"), second.value, second.maxLength]).toEqual([true, false, "Right", 12]);
+  expect(sent()).toEqual([
+    ["trace_curve", { action: "select", index: 1, typing: true }],
+    ["trace_curve", { action: "rename", index: 1, name: "Right" }],
+  ]);
+});
+
+test("tracer: each curve's dot and ✕ are named with the curve's name for a screen reader (“Select curve L”, “Remove curve L”), again when it's renamed; with no name, its number", async () => {
+  const { stand } = await at("traced", 1, TWO);
+  const names = () => [...side().querySelectorAll(".c-row button")].map((b) => [b.getAttribute("aria-label"), says(b)]);
+  const first = names();
+  stand.on("trace_curve", (_, s) => ({ curves: [{ ...s.curves[0], name: "" }, { ...s.curves[1], name: "Right" }] }));
+  await fireEvent.click(button("Select curve R"));
+  await waitFor(() => button("Select curve Right"));
+  await fireEvent.click(button("Remove curve Right"));
+  const [pick, x] = ["Select this curve for tracing", "Remove curve"];
+  expect([first, names().map((n) => n[0]), sent()]).toEqual([
+    [["Select curve L", pick], ["Remove curve L", x], ["Select curve R", pick], ["Remove curve R", x]],
+    ["Select curve 1", "Remove curve 1", "Select curve Right", "Remove curve Right"],
+    [["trace_curve", { action: "select", index: 1 }], ["trace_curve", { action: "remove", index: 1 }]],
+  ]);
+});
+
+test("tracer: no tooltip on Click curve, Draw, Erase and Revert to defaults; the tooltips of the others in the owner's words", async () => {
+  const { close } = await at("traced", 1);
+  const tips = (names: string[]) => names.map((n) => says(button(n)));
+  const none = tips(["Click curve", "Draw", "Erase", "Revert to defaults", "Add a curve"]);
+  const trace = tips(["Move", "Trace automatically", "Smooth", "Clear"]);
+  close();
+  await at("opened", 0);
+  const every = side().querySelector("[data-guide='trace-every']")?.closest("label") as Element;
+  expect([none, trace, tips(["Find axes again", "Read labels"]), says(every)]).toEqual([
+    Array(5).fill(null),
+    ["Pan image: drag, Space+drag, or right-drag (H)", "Auto-detect and trace a curve; click again for the next one (A)", "Smooth the selected curve (S)", "Clear the selected curve (Delete)"],
+    ["Move the red and blue lines to the grid again", "Fill the 4 values from the axis labels"],
+    "For axes with uneven spacing",
+  ]);
+});
+
+test("tracer: symbols beside the main actions' words (Trace automatically, Add a curve, the add button, Save .txt), Undo and Redo as symbols alone, named for a screen reader; Smooth and Clear with none", async () => {
+  const { close } = await at("traced", 1);
+  const look = (names: string[]) => names.map((n) => [Boolean(button(n).querySelector("svg")), button(n).textContent?.trim()]);
+  const trace = look(["Trace automatically", "Add a curve", "Undo (Ctrl+Z)", "Redo (Ctrl+Shift+Z)", "Smooth", "Clear"]);
+  close();
+  await at("traced", 2);
+  expect([trace, look(["Add as measurement", "Save .txt"])]).toEqual([
+    [[true, "Trace automatically"], [true, "Add a curve"], [true, ""], [true, ""], [false, "Smooth"], [false, "Clear"]],
+    [[true, "Add as measurement"], [true, "Save .txt"]],
+  ]);
+});
+
+test("tracer: a note with nothing to say takes no room (no empty row at a card's foot)", async () => {
+  const seen = [];
+  for (const [tab, name] of [[0, "trace-axis-note"], [1, "trace-curves-note"], [2, "trace-note"]] as const) {
+    const first = await at("opened", tab, { axis_note: "", curves_note: "", ...saving({ note: "" }) });
+    const none = guide(name);
+    first.close();
+    const { close } = await at("opened", tab, { axis_note: "Words", curves_note: "Words", ...saving({ note: "Words" }) });
+    seen.push([none, guide(name)?.textContent]);
+    close();
+  }
+  expect(seen).toEqual(Array(3).fill([null, "Words"]));
+});
+
+test("tracer: the tools, Smooth, Undo, Redo, Clear, Trace automatically and Add a curve are each a step of Rust's", async () => {
+  await at("traced", 1, { redo: true });
+  for (const name of ["Trace automatically", "Draw", "Smooth", "Undo (Ctrl+Z)", "Redo (Ctrl+Shift+Z)", "Clear", "Add a curve"]) await fireEvent.click(button(name));
+  await waitFor(() => expect(sent()).toHaveLength(7));
+  expect(sent()).toEqual([
+    ["trace_auto", {}],
+    ["trace_tool", { tool: "draw" }],
+    ["trace_edit", { action: "smooth" }],
+    ["trace_edit", { action: "undo" }],
+    ["trace_edit", { action: "redo" }],
+    ["trace_edit", { action: "clear" }],
+    ["trace_curve", { action: "add" }],
+  ]);
+});
+
+test("tracer: “Target of the graph” (its label and its list) shows only for the 2 types with a difference from a target, between “The graph shows” and the buttons", async () => {
+  const { stand } = await at("traced", 2);
+  const labels = () => [...side().querySelectorAll(".t-form > .ink2")].map((l) => l.textContent);
+  const usual = [labels(), Boolean(side().querySelector("[aria-label='Target of the graph']"))];
+  stand.on("trace_set", () => saving({ shows: "difference", from_target: true }));
+  await choose("The graph shows", "A measurement as the difference from a target");
+  await waitFor(() => box("Target of the graph"));
+  const rows = ["Name", "Points per octave", "The graph shows"];
+  expect([usual, labels(), sent()]).toEqual([
+    [[...rows, "Save from (Hz)"], false],
+    [...rows, "Target of the graph", "Save from (Hz)"],
+    [["trace_set", { what: "shows", value: "difference" }]],
+  ]);
+});
+
+test("tracer: each control of 3 Save has a name for a screen reader, and F1 has an entry for each of the two lists", async () => {
+  await at("traced", 2, saving({ from_target: true }));
+  const names = ["Name", "Points per octave", "The graph shows", "Target of the graph", "Save from (Hz)", "Save to (Hz)"];
+  const keys = ["The graph shows", "Target of the graph"].map((n) => helpKeyOf(box(n)));
+  expect([names.map((n) => Boolean(box(n))), keys, keys.map((k) => helpOf(k as string).name !== "")]).toEqual([Array(6).fill(true), ["#tr-shows", "#tr-comp"], [true, true]]);
+});
+
+test("tracer: “Target of the graph” shows the gray placeholder “Select target…” with no target selected, and its list has only the targets of the app (no row without a target)", async () => {
+  const { stand } = await at("traced", 2, saving({ from_target: true }));
+  const list = box("Target of the graph");
+  const gray = [chosen("Target of the graph"), list.classList.contains("placeholder")];
+  await fireEvent.click(list);
+  const rows = [...document.querySelectorAll("[role='option']")].map((o) => o.textContent?.trim());
+  const [target] = STATES.traced.save.targets;
+  stand.on("trace_set", ({ value }) => saving({ from_target: true, comp: String(value) }));
+  await fireEvent.click(document.querySelector("[role='option']") as Element);
+  await waitFor(() => expect(list.classList.contains("placeholder")).toBe(false));
+  expect([gray, rows, chosen("Target of the graph"), sent()]).toEqual([["Select target…", true], [target.words], target.words, [["trace_set", { what: "comp", value: target.key }]]]);
+});
+
+test("tracer: a target selected replaces the placeholder; a picture from a website selects no target again (the placeholder shows)", async () => {
+  const [target] = STATES.traced.save.targets;
+  const { stand } = await at("traced", 2, saving({ from_target: true, comp: target.key }));
+  const seen = chosen("Target of the graph");
+  stand.change(saving({ from_target: true, comp: null }));
+  window.dispatchEvent(new Event("focus"));
+  await waitFor(() => expect(chosen("Target of the graph")).toBe("Select target…"));
+  expect(seen).toBe(target.words);
+});
+
+test("tracer: Make an EQ shows the same targets again while “Target of the graph” is open: the list stays open with the row that the arrow keys marked", async () => {
+  const targets = ["a", "b", "c"].map((k) => ({ key: k, words: `Target ${k}` }));
+  const { stand } = await at("traced", 2, saving({ from_target: true, targets }));
+  await fireEvent.click(box("Target of the graph"));
+  const list = await waitFor(() => document.querySelector("[role='listbox']") as HTMLElement);
+  for (let i = 0; i < 2; i++) await fireEvent.keyDown(list, { key: "ArrowDown" });
+  const marked = () => document.querySelector("[role='option'].active")?.textContent?.trim();
+  const before = marked();
+  stand.change({ ...saving({ from_target: true, targets: targets.map((t) => ({ ...t })) }), status: "Again" });
+  window.dispatchEvent(new Event("focus"));
+  await waitFor(() => expect(document.querySelector(".side > .status")?.textContent).toBe("Again"));
+  expect([before, marked()]).toEqual(["Target b", "Target b"]);
+});
+
+test("tracer: Target of the graph is off with no target in the app, and says where to add one", async () => {
+  await at("traced", 2, saving({ from_target: true, targets: [], no_target: "No targets" }));
+  const list = box("Target of the graph");
+  expect([list.getAttribute("aria-disabled"), chosen("Target of the graph")]).toEqual(["true", "No targets"]);
+});
+
+test("tracer: the add button has the words of what the graph shows, the accent and a line that says what it does (read with it)", async () => {
+  await at("traced", 2, saving({ add: "Add as target", what: "Saves the curve as a target" }));
+  const add = button("Add as target");
+  const line = document.getElementById(add.getAttribute("aria-describedby") ?? "");
+  await fireEvent.click(add);
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  expect([add.classList.contains("accent"), button("Save .txt").classList.contains("accent"), line?.textContent, sent()]).toEqual([true, false, "Saves the curve as a target", [["trace_add", {}]]]);
+});
+
+const files = (names: string[]) => ({ says: { files: { names, start: "C:\\Users\\you\\Downloads" } } });
+
+test("tracer: Save .txt of one curve asks where, in Downloads with its name; cancelled, nothing is saved", async () => {
+  const { stand } = await at("traced", 2);
+  stand.on("trace_save_txt", ({ path }) => (path ? {} : files(["Sample IEM.txt"])));
+  await fireEvent.click(button("Save .txt"));
+  await waitFor(() => expect(dialogs.asked).toEqual([["save", "Save the traced curve"]]));
+  await waitFor(() => expect(sent()).toEqual([["trace_save_txt", {}]]));
+  dialogs.answer("save", "D:\\Curves\\Gate.txt");
+  await fireEvent.click(button("Save .txt"));
+  await waitFor(() => expect(sent()).toHaveLength(3));
+  expect(sent()[2]).toEqual(["trace_save_txt", { path: "D:\\Curves\\Gate.txt" }]);
+});
+
+test("tracer: Save .txt of more curves asks for a folder, then whether to replace the files that are there (No is the safe default)", async () => {
+  const { stand } = await at("traced", 2);
+  dialogs.answer("folder", "D:\\Curves");
+  const ask = { title: "Save .txt", words: "These files already exist in this folder: Gate L.txt. Replace them?" };
+  stand.on("trace_save_txt", ({ folder, replace }) => (replace ? {} : folder ? { says: { ask } } : files(["Gate L.txt", "Gate R.txt"])));
+  const question = async (answer: string) => {
+    await fireEvent.click(button("Save .txt"));
+    await waitFor(() => button(answer));
+    const words = document.querySelector("dialog[open]")?.textContent;
+    const safe = document.activeElement?.textContent;
+    await fireEvent.click(button(answer));
+    return [words?.includes(ask.words), safe];
+  };
+  const no = await question("No");
+  const after = sent().length;
+  const yes = await question("Yes");
+  await waitFor(() => expect(sent()).toHaveLength(5));
+  expect([no, after, yes, sent().slice(2), dialogs.asked[0]]).toEqual([
+    [true, "No"],
+    2,
+    [true, "No"],
+    [["trace_save_txt", {}], ["trace_save_txt", { folder: "D:\\Curves" }], ["trace_save_txt", { folder: "D:\\Curves", replace: true }]],
+    ["folder", "A folder for the traced curves"],
+  ]);
+});
+
+test("tracer: Add the target line as target shows only with a website's target line beside a curve, and asks its name (the line's own name first); an empty name or Cancel adds nothing", async () => {
+  const first = await at("traced", 2);
+  const none = guide("trace-target-line");
+  first.close();
+  await at("website", 2);
+  const asks = async (name: string | null, press: string) => {
+    await fireEvent.click(button("Add the target line as target"));
+    const dialog = await waitFor(() => document.querySelector("dialog[open]") as HTMLElement);
+    const input = dialog.querySelector("input") as HTMLInputElement;
+    const seen = [dialog.getAttribute("aria-label"), input.getAttribute("aria-label"), input.value];
+    if (name !== null) await fireEvent.input(input, { target: { value: name } });
+    await fireEvent.click([...dialog.querySelectorAll("button")].find((b) => b.textContent === press) as Element);
+    await waitFor(() => expect(document.querySelector("dialog[open]")).toBeNull());
+    return seen;
+  };
+  const words = await asks(null, "Cancel");
+  await asks("  ", "Add");
+  const nothing = sent();
+  await asks(" My target ", "Add");
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  expect([none, words, nothing, sent()]).toEqual([
+    null,
+    ["Add the target line as target", "Name of the target", "Target from Truthear Gate (Hangout 5128)"],
+    [],
+    [["trace_add", { line: "My target" }]],
+  ]);
+});
+
+test("website flow: all checks OK, 3 Save shows with the read's note; a check that failed shows its step with the reason in the status line, 1 Axes' in its note too", async () => {
+  const first = await open(STATES.website);
+  const ok = [document.querySelector("[role='tab'][aria-selected='true']")?.textContent, guide("trace-note")?.textContent, document.querySelector(".side > .status")?.textContent];
+  first.close();
+  const why = "Couldn't auto-trace this image. No graph grid found.\nFix this step, then go to 3 Save.";
+  await open({ ...STATES.website, tab: 0, status: why, axis_note: why });
+  expect(ok).toEqual(["3Save", STATES.website.save.note, ""]);
+  expect([guide("trace-axis-note")?.textContent, document.querySelector(".side > .status")?.textContent]).toEqual([why, why]);
+});
+
+test("website flow: the tracer's top row and the note of 3 Save show the entry's words as plain text", async () => {
+  const note = "Traced graph for “<b>Gate</b> <img src=x>” from “<i>a site</i>”.";
+  await at("website", 2, { name: "<b>Gate</b>", save: { ...STATES.website.save, note } });
+  expect([guide("trace-note")?.textContent, guide("trace-note")?.children.length, document.querySelector("h1")?.textContent?.trim()]).toEqual([note, 0, "<b>Gate</b>"]);
+});
+
+test("website flow: a website's picture shows in a tracer that is open behind another window, and none of your steps waits for it", async () => {
+  const { stand } = await open();
+  await emit("wait", { got: "picture", from: "find", name: "Truthear Gate" });
+  await fireEvent.click(document.querySelectorAll("[role='tab']")[2]);
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  stand.change({ ...STATES.website });
+  await waitFor(() => expect(document.querySelector("h1")?.ariaLabel).toBe("Truthear Gate (Hangout 5128)"));
+});
+
+test("tracer: a box you typed in is left as its step goes: its value goes to its limit", async () => {
+  const { stand } = await at("opened", 0);
+  await type(box("Right blue line (Hz)"), "999999");
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  stand.change({ tab: 1 });
+  window.dispatchEvent(new Event("focus"));
+  await waitFor(() => expect(sent()).toHaveLength(2));
+  expect(sent()[1]).toEqual(["trace_set", { what: "f2", value: "999999", left: true }]);
+});
