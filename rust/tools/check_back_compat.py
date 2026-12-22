@@ -8,6 +8,12 @@ nothing. Run by the take-over's test (web/tests/e2e/takeover/) on its session fo
 held.json (what the new app showed). 1.7.17 is the tag python-final, taken from git into <session>\\1.7.17; it never
 goes online, never writes the registry and shows nothing. A line for each check; the exit code is 1 when one is wrong.
 
+    <installed>\\runtime\\python.exe -X utf8 -B rust\\tools\\check_back_compat.py <folder> --installed <installed> [--fill | --left]
+
+The same for 1.7.17's installed test build, by its own Python, in the trial of both installers (check's installer
+--try-back): its data is where an installed app has it, in the folder's own AppData. --fill first makes everything that
+1.7.17 can leave, with its savers (record_takeover_fixtures.py's full setup); --left writes left.json, what 1.7.17 shows.
+
 A saver that writes the time now (the EQs to compare, the databases that refuse downloads) is given the file's own time.
 """
 import argparse
@@ -45,18 +51,20 @@ def differences(a, b, at="", out=None):
     return out
 
 
-def old_app(session):
-    """1.7.17's modules from the tag python-final, their folders the session's."""
-    top = os.path.join(session, "1.7.17")
+def old_app(session, installed=None):
+    """1.7.17's modules, their folders the session's: from the tag python-final, or the installed test build's."""
+    top = installed or os.path.join(session, "1.7.17")
     if not os.path.isdir(top):
         with tarfile.open(fileobj=io.BytesIO(kit._git("archive", "--format=tar", kit.TAG, "app"))) as tar:
             tar.extractall(top, filter="data")
-    use(session)
+    use(session, installed)
     kit.guard()
     sys.path.insert(0, os.path.join(top, "app"))
     import net
     net.set_offline(True)
     a = takeover.App(kit.Copy(session, top, top), session)
+    if installed:
+        return a  # (no playback device is there: the new app's installed test build is given none either)
     # (the stand-in playback devices that the new app had: 1.7.17 forgets a removed device that Windows no longer has)
     with open(os.path.join(session, "program", "review-devices.json"), encoding="utf-8") as fh:
         there = json.load(fh)
@@ -66,10 +74,26 @@ def old_app(session):
     return a
 
 
-def use(session):
-    takeover.make_folders(session)
-    kit._set_env({**kit.stand_ins(session), **takeover.places(session), "TEMP": os.path.join(session, "tmp"),
+def use(session, installed=None):
+    places = takeover.places(session)
+    if installed:  # (it works these two out from APPDATA and Documents)
+        places.update(AUTOEQSTUDIO_ROOT=None, AUTOEQSTUDIO_DATA=None)
+    else:
+        takeover.make_folders(session)
+    kit._set_env({**kit.stand_ins(session), **places, "TEMP": os.path.join(session, "tmp"),
                   "TMP": os.path.join(session, "tmp")})
+
+
+def fill(a):
+    """Everything that 1.7.17 can leave, made by the installed 1.7.17. With no hotkeys: it registers those it is given,
+    and yours belong to your own AutoEQ Studio."""
+    for name in ("databases.json", "squigsites.json"):
+        takeover.put(os.path.join(a.paths.CACHE, name), kit._git("show", f"{kit.TAG}:tests/fixtures/db/{name}"))
+    a.files_folder = a.paths.DEFAULT_FILES
+    takeover.make_everything(a)
+    sw = a.switcher()
+    for key in ("hotkey", "onoff_hotkey"):
+        sw.set(key, "")
 
 
 def shown(a):
@@ -96,7 +120,6 @@ def shown(a):
 
 def saved_again(a, held):
     """Each file saved once more by 1.7.17's own saver of it: {what: (its path, the saver)}."""
-    data = lambda *p: os.path.join(a.paths.DATA, *p)
     text = a.textfile
 
     def listen():
@@ -126,7 +149,7 @@ def saved_again(a, held):
         "the databases that refuse downloads": (a.databases.LIST_ONLY_PATH, list_only),
         "the run times": (a.autoset.TIMING_PATH, lambda: text.write_json(a.autoset.TIMING_PATH,
                                                                         a.autoset._timing_factors())),
-        "This PC's search": (data("eq", "cache", "library.json"), lambda: a.library._scan(
+        "This PC's search": (a.library.CACHE_PATH, lambda: a.library._scan(
             [os.path.expandvars(f) for f in held["eq_settings"]["library"]["folders"]])),
     }
 
@@ -134,9 +157,10 @@ def saved_again(a, held):
 def every_file(session):
     """The bytes of every file of the app's places, by its path (not the web view's folder, whose files it may hold)."""
     out = {}
-    for top in ("studio", "apo", os.path.join("home", "Documents"), os.path.join("home", "Downloads")):
+    for top in ("studio", "apo", "home"):
         for d, subs, names in os.walk(os.path.join(session, top)):
             subs[:] = [s for s in subs if s != "WebView2"]
+            names = [n for n in names if n != "app.log"]
             out.update({os.path.relpath(os.path.join(d, n), session): bytes_of(os.path.join(d, n)) for n in names})
     return out
 
@@ -157,12 +181,15 @@ def check_files(a, session, held):
     changed = [p for p, v in every_file(session).items() if was.get(p) != v]
     check("1.7.17 reads every file: none is damaged for it, none set aside, and none written over by being read",
           not changed and not all_["problem"], changed or all_["problem"])
-    for part, words in (("devices", "the devices, your names for them, their EQs and the one in use"),
-                        ("profiles", "the profiles: name, filters, pre-amp, devices and source"),
-                        ("settings", "Settings, and what the screens keep"), ("features", "Features"),
-                        ("linked", "Equalizer APO's line"), ("eq_settings", "Make an EQ's settings"),
-                        ("inputs", "your targets and measurements, and those in use"), ("rigs", "each file's rig"),
-                        ("history", "History"), ("listen", "the EQs to compare"), ("lists", "the online lists")):
+    parts = [("devices", "the devices, your names for them, their EQs and the one in use"),
+             ("profiles", "the profiles: name, filters, pre-amp, devices and source"),
+             ("settings", "Settings, and what the screens keep"), ("features", "Features"),
+             ("linked", "Equalizer APO's line"), ("eq_settings", "Make an EQ's settings"),
+             ("inputs", "your targets and measurements, and those in use"), ("rigs", "each file's rig"),
+             ("history", "History"), ("listen", "the EQs to compare"), ("lists", "the online lists")]
+    for part, words in parts:
+        if part not in held:  # (the online lists: only the e2e tests' build says them)
+            continue
         found = differences(here[part], held[part])
         check(f"1.7.17 shows what the new app shows: {words}", not found, "; ".join(found[:6]))
     # (a profile's counts, as 1.7.17 counts them in its file)
@@ -182,6 +209,12 @@ def check_files(a, session, held):
     wrong = [n for n in {*saved, *there} if saved.get(n) != there.get(n)]
     check(f"the EQ saved by the new app ({len(there)} files) is what 1.7.17 writes of the same filters",
           there and not wrong, wrong)
+
+    from ui import winsys
+    program = os.path.dirname(os.path.dirname(winsys.START))
+    run = f'"{program}\\runtime\\AutoEQ Studio.exe" "{program}\\app\\start.py" --tray'  # (rust\\winsys: autostart::command)
+    check("the new app's Start with Windows is on for 1.7.17 too, and another folder's isn't",
+          winsys.autostart_on(run) and not winsys.autostart_on(run.replace("app\\start", "other\\start")), run)
 
     for what, (path, save) in saved_again(a, held).items():
         was = bytes_of(path)
@@ -221,17 +254,32 @@ def main():
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("session")
     p.add_argument("--backup")
+    p.add_argument("--installed")
+    p.add_argument("--fill", action="store_true")
+    p.add_argument("--left", action="store_true")
     args = p.parse_args()
     session = os.path.abspath(args.session)
-    if not os.path.basename(session).startswith("aeq-") or not os.path.isdir(os.path.join(session, "studio", "data")):
+    installed = args.installed and os.path.abspath(args.installed)
+    ours = os.path.isdir(os.path.join(session, "studio", "data")) if not installed else \
+        kit._inside(installed, session) and os.path.isfile(os.path.join(installed, "app", "test-build.txt"))
+    if not os.path.basename(session).startswith(("aeq-", "aeqs-")) or not ours:
         raise SystemExit(f"{session} is no test's session folder: nothing read")
+    if args.fill or args.left:
+        a = old_app(session, installed)
+        if args.fill:
+            fill(a)
+        else:
+            with open(os.path.join(session, "left.json"), "w", encoding="utf-8") as fh:
+                json.dump(shown(a)[0], fh)
+        return 0
     with open(os.path.join(session, "held.json"), encoding="utf-8") as fh:
         held = json.load(fh)
-    a = old_app(session)
+    a = old_app(session, installed)
     check_files(a, session, held)
     if args.backup:
         check_backup(a, session, os.path.abspath(args.backup))
-    for why in kit.faults(kit.Copy(session, os.path.join(session, "1.7.17"), os.path.join(session, "1.7.17"))):
+    top = installed or os.path.join(session, "1.7.17")
+    for why in kit.faults(kit.Copy(session, top, top)):
         check("only 1.7.17's own files were used, and nothing outside the session was asked for", False, why)
     print(f"{len(FAULTS)} wrong" if FAULTS else "Nothing is lost going back to 1.7.17")
     return 1 if FAULTS else 0

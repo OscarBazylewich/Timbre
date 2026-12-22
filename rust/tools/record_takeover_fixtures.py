@@ -22,7 +22,6 @@ recorder stops when one is left. Files dated now by their reader's rules (list_o
 FIXED_TIME, which the test replaces.
 """
 import base64
-import copy
 import gzip
 import json
 import os
@@ -143,9 +142,14 @@ class App:
         self.__dict__.update(paths=paths, backup=backup, start=start, textfile=textfile, autoset=autoset,
                              databases=databases, exports=exports, history=history, inputs=inputs, library=library,
                              listening=listening, rigs=rigs, settings=settings, service=service, core=core, devices=devices,
-                             features=features, session=session, endpoints=[], playing=None)
+                             features=features, session=session, endpoints=[], playing=None,
+                             files_folder="D:\\Meine \u201cDateien\u201d")
         if not history.PATH.startswith(session) or not paths.apo_folders()[1].startswith(session):
             raise SystemExit("the copy's folders are not the session's: nothing recorded")
+        self.any_filter = {"rig": "", "form": "", "site": "", "sure": False, "dl": False}  # (ui\picker.py's ANY)
+        with open(os.path.join(app.top, "app", "ui", "picker.py"), encoding="utf-8") as fh:
+            if f"ANY = {json.dumps(self.any_filter).replace('false', 'False')}" not in fh.read():
+                raise SystemExit("ui\\picker.py's ANY isn't the one here: nothing recorded")
 
     def at(self, *rel):
         return os.path.join(self.session, *rel)
@@ -235,7 +239,7 @@ def make_switcher(a):
     sw.add_to_apo()
     for key, value in {
         "notify": False, "hotkey": "Meta+Shift+9", "onoff_hotkey": "Media Next", "autostart": True, "offline": True,
-        "told_tray": True, "page": "eq", "files_folder": "D:\\Meine \u201cDateien\u201d",
+        "told_tray": True, "page": "eq", "files_folder": a.files_folder,
         "graph": {"view": "rel", "y": "40", "channels": True, "hidden": ["target", "pin:Forum \u201cEQ\u201d"]},
         "listen": {"src": "tone", "vol": -33, "lm": False, "tone_from": 100, "tone_to": 9000, "tone": 0.25},
         "picker": {"target": dict(a.any_filter), "measurement": dict(a.any_filter, rig="5128", form="iem", dl=True)},
@@ -404,7 +408,8 @@ def make_log(a):
         print("Couldn't write D:\\APO\\\u00e9\\switcher.txt: [Errno 13]", file=log)
 
 
-def full(a):
+def make_everything(a):
+    """The full setup made by 1.7.17's savers; what 1.7.17 then shows of it."""
     # (backup, history's and the log's times all fixed)
     with fixed_clock():
         sw, _ids = make_switcher(a)
@@ -429,6 +434,11 @@ def full(a):
         if read_all(a) != left:
             changed = [k for k, v in read_all(a).items() if left.get(k) != v]
             raise SystemExit(f"1.7.17's own next start changes {changed}: nothing recorded")
+    return holds_now
+
+
+def full(a):
+    holds_now = make_everything(a)
     return {"files": snapshot(a.session), "holds": holds_now, "devices": [
         {"guid": e.guid, "name": e.name, "conn": e.conn, "connected": e.state == a.devices.ACTIVE} for e in a.endpoints],
         "playing": a.playing}
@@ -436,10 +446,11 @@ def full(a):
 
 def read_all(a):
     out = {}
-    for d, _subs, names in os.walk(a.session):
-        for n in names:
-            with open(os.path.join(d, n), "rb") as fh:
-                out[os.path.relpath(os.path.join(d, n), a.session)] = fh.read()
+    for top in ("studio", "home", "apo"):
+        for d, _subs, names in os.walk(a.at(top)):
+            for n in names:
+                with open(os.path.join(d, n), "rb") as fh:
+                    out[os.path.relpath(os.path.join(d, n), a.session)] = fh.read()
     return out
 
 
@@ -572,10 +583,6 @@ def main():
                 put(os.path.join(cache, name), fh.read())
         a = App(app, session)
         from ui import eq_page_history  # noqa: F401 (checked with the rest: from the copy)
-        a.any_filter = {"rig": "", "form": "", "site": "", "sure": False, "dl": False}  # (ui\picker.py's ANY)
-        with open(os.path.join(app.top, "app", "ui", "picker.py"), encoding="utf-8") as fh:
-            if f"ANY = {json.dumps(a.any_filter).replace('false', 'False')}" not in fh.read():
-                raise SystemExit("ui\\picker.py's ANY isn't the one here: nothing recorded")
         data = {"version": a.paths.VERSION, "now": FIXED_TIME, "full": full(a)}
         os.rename(session, session + "-1")
         make_folders(session)
