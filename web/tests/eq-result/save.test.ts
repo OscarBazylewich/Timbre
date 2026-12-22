@@ -5,6 +5,7 @@
 import { beforeEach, expect, test } from "vitest";
 import type { EqFilter } from "../../src/lib/api/types/EqFilter.gen";
 import Compare from "../../src/screens/eq/listen/Compare.svelte";
+import { listenOf } from "../../src/screens/eq/listen/listen.svelte";
 import { savesDone } from "../../src/screens/main/settings/saves";
 import { inSight } from "../eq-method/sight";
 import { also, cmdError } from "../kit";
@@ -70,6 +71,33 @@ test("a quit, a restore or a move of your files waits for a file being saved and
   expect(box("Save filters")).not.toBeNull();
   await savesDone();
   press(box("Save filters")!, "Cancel");
+});
+
+test("Save filters: History's entry says what the EQ was made for at the click, also when that changes before the file is written or at the question", async () => {
+  const w = await openResult();
+  const wrote = held<null>();
+  const now = w.studio.handlersNow().eq_export as (a: unknown) => unknown;
+  also({ eq_export: (a) => wrote.answer.then(() => now(a)) as never });
+  const range = (from: number, to: number) => {
+    const { settings } = w.eq;
+    w.eq.replace({ ...settings, scoring: { ...(settings.scoring as object), band_hz: [from, to] } }, false);
+  };
+  range(20, 10000);
+  w.guide("save-filters")!.click();
+  await settle();
+  range(100, 5000);
+  wrote.give(null);
+  await savesDone();
+  await settle();
+  expect(w.eq.history.map((e) => (e as unknown as { band: number[] }).band)).toEqual([[20, 10000]]);
+  // (at the question: the measurement goes away)
+  await w.click("save-filters");
+  await w.measure();
+  expect(w.eq.curves).toBeNull();
+  press(box("Save filters")!, "Replace");
+  await settle();
+  await savesDone();
+  expect(count("hist_add")).toBe(2);
 });
 
 test("review: Save with no file ticked says so (no “Saved”, nothing in History)", async () => {
@@ -256,6 +284,23 @@ test("Keep to compare adds the EQ to the list of the measurement in use at the c
   await settle();
   await settle();
   expect([line(), w.studio.lists["HD 600"].length]).toEqual(["Already in EQs to compare", 1]);
+});
+
+test("Keep to compare twice, then another measurement before either is answered: both EQs are in the list", async () => {
+  const w = await openResult({ runs: [], hand: { filters: [peak(100, 3)] }, parts: compare });
+  const [first, list] = [held<null>(), listenOf(w.eq).compared];
+  const now = w.studio.handlersNow().eq_numbers as (a: unknown) => unknown;
+  let [asked, hold] = [0, true];
+  also({ eq_numbers: ((a: unknown) => (hold ? (asked++, first.answer.then(() => now(a))) : now(a))) as never });
+  const one = list.addSelected();
+  w.eq.edit([peak(2000, -4)]);
+  const two = list.addSelected();
+  hold = false;
+  expect(asked).toBeGreaterThanOrEqual(2);
+  await w.measure("IE 900.txt");
+  first.give(null);
+  await Promise.all([one, two]);
+  expect(w.studio.lists["HD 600"].map((e) => (e.filters as EqFilter[])[0].freq)).toEqual([100, 2000]);
 });
 
 test("Keep to compare with no measurement in use any more says to select one, and adds nothing to the last one's list", async () => {

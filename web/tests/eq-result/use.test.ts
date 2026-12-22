@@ -197,6 +197,52 @@ test("an EQ that comes back before its first live edit is answered, also by way 
   }
 });
 
+test("an EQ with live edits that comes back after another EQ's took over: Undo changes goes back to it as it came back", async () => {
+  const w = await openResult({ runs: [RUN, RUN], parts: filtersPart });
+  await w.pick("Headset");
+  const { id } = w.eq.shown!;
+  await w.edit(louder);
+  const answer = held<null>();
+  const now = w.studio.handlersNow().eq_edit as (a: unknown) => unknown;
+  also({ eq_edit: (a) => answer.answer.then(() => now(a)) as never });
+  await w.edit(louder);
+  const left = w.eq.shown!.filters;
+  await choose(w, 1);
+  const other = w.eq.shown!.id;
+  w.studio.applied = { id: other, pid: "beta" };
+  await w.edit(louder);
+  await choose(w, 2);
+  answer.give(null);
+  await settle();
+  await settle();
+  w.studio.applied = { id, pid: "new" };
+  await w.edit(louder);
+  await w.click("undo-changes");
+  expect(w.eq.shown!.filters).toEqual(left);
+});
+
+test("Use on device answered after its EQ has left: Undo changes goes back to the filters that were put on the device", async () => {
+  const w = await openResult({ runs: [RUN, RUN], parts: filtersPart });
+  const answer = held<null>();
+  const { eq_edit, eq_use_on_device: use } = w.studio.handlersNow() as Record<string, (a: unknown) => unknown>;
+  await w.edit(louder);
+  const used = w.eq.shown!.filters;
+  also({
+    eq_edit: (a) => answer.answer.then(() => eq_edit(a)) as never,
+    eq_use_on_device: (a) => answer.answer.then(() => use(a)) as never,
+  });
+  await w.pick("Headset");
+  await w.edit(louder);
+  await choose(w, 1);
+  answer.give(null);
+  await settle();
+  await settle();
+  await choose(w, 2);
+  await w.edit(louder);
+  await w.click("undo-changes");
+  expect(w.eq.shown!.filters).toEqual(used);
+});
+
 test("an EQ by hand begun from a profile, removed before its live edit is answered and put back: an Update of that profile keeps its Undo changes", async () => {
   const studio = new ResultStudio();
   studio.menu = { ...MENU, own: profile("beta", "Beta", [], { text: "Update “Beta”" }) };

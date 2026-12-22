@@ -32,19 +32,22 @@ export async function fingerprint(filters: readonly EqFilter[]): Promise<string>
 /** The filters that a file and History take: each has a frequency and a Q. */
 export const usable = (filters: readonly EqFilter[]): EqFilter[] => filters.filter((f) => f.freq && f.q);
 
-/** The entry of an EQ on the page. session: this session's name, in the key of an EQ made in it. */
+/** The entry of an EQ on the page, as the page is at the call: its numbers may come later. session: this session's
+ * name, in the key of an EQ made in it. */
 export async function entryOf(
   eq: Pick<MakeEq, "curves" | "inputs" | "settings" | "setting">,
   look: Look,
   filters: readonly EqFilter[],
-  numbers: Numbers,
+  answer: Numbers | Promise<Numbers>,
   { session, saved }: { session: string; saved: boolean },
 ): Promise<Record<string, unknown>> {
   const { curves, inputs, settings } = eq;
+  const [rigConvert, band] = [eq.setting("rig_convert.enabled"), eq.setting("scoring.band_hz")];
   const { run, result, edited, layouts } = look;
   const kept = usable(filters);
   const base = run.history || `${session}-${run.n}-${result.id}`;
   const { filters: _filters, start: _start, ...about } = result;
+  const numbers = await answer;
   return {
     key: `${base}-${await fingerprint(kept)}`,
     base,
@@ -61,7 +64,7 @@ export async function entryOf(
     rms: numbers.rms,
     preamp: numbers.preamp_raw,
     n_filters: numbers.n,
-    rig_convert: eq.setting("rig_convert.enabled"),
-    band: eq.setting("scoring.band_hz"),
+    rig_convert: rigConvert,
+    band,
   };
 }

@@ -214,10 +214,15 @@ export class YourResult {
     return call("eq_numbers", { filters: [...filters], preamp, settings: this.eq.settings });
   }
 
-  /** Its entry in History; none without curves (what it was made for is not known). */
-  async #entry(shot: Shot, numbers: Numbers, saved: boolean): Promise<Record<string, unknown> | null> {
-    if (!this.eq.curves) return null;
-    return entryOf(this.eq, shot.look, shot.filters, numbers, { session: this.#session, saved });
+  /** Its numbers, and its entry in History as the page is at the call; none without curves (what it was made for is not
+   * known). */
+  #made(shot: Shot, saved: boolean): Promise<[Numbers, Record<string, unknown> | null]> {
+    const numbers = this.#numbers(shot);
+    const { eq } = this;
+    const entry = eq.curves
+      ? entryOf(eq, shot.look, shot.filters, numbers, { session: this.#session, saved })
+      : Promise.resolve(null);
+    return Promise.all([numbers, entry]);
   }
 
   // ---------------------------------------------------------------- History
@@ -246,7 +251,8 @@ export class YourResult {
     const shot = this.#shot();
     if (!shot || shot.look.run.history || this.eq.setting("history.keep") !== "all") return;
     const add = async () => {
-      const failed = await this.#add(await this.#entry(shot, await this.#numbers(shot), false));
+      const [, entry] = await this.#made(shot, false);
+      const failed = await this.#add(entry);
       if (failed) this.eq.say(failed, { ms: 8000 });
     };
     const adding = add().catch((e: unknown) => this.eq.say(`Couldn't add EQ to History: ${words(e)}`, { ms: 8000 }));
@@ -341,24 +347,25 @@ export class YourResult {
         return tell(at, "No file type selected. Choose an EQ app, or pick formats in Settings › Saved files.");
       }
       const { settings } = eq;
+      const made = this.#made(shot, true);
       /** Written, and in History: one save, which a quit waits for. The names of the files there already, if any. */
-      const write = async (numbers: Numbers, replace: boolean): Promise<readonly string[] | null> => {
+      const write = async (replace: boolean): Promise<readonly string[] | null> => {
+        const [numbers, entry] = await made;
         // (the filters switched off go too: a file of Equalizer APO keeps them as OFF lines)
         const file = { settings, filters: usable(shot.filters), preamp: numbers.preamp_raw, name: shot.name };
         const answer = await call("eq_export", { ...file, ...(replace && { replace }) });
         if ("exists" in answer) return answer.exists;
         const files = Object.values(answer.written);
         if (!files.length) return null;
-        const failed = await this.#add(await this.#entry(shot, numbers, true));
+        const failed = await this.#add(entry);
         eq.say(w.sentences([w.savedLine(files, answer.notes), failed]), { ms: 10000 });
         return null;
       };
-      const numbers = this.#numbers(shot);
-      const first = numbers.then((n) => write(n, false));
+      const first = write(false);
       saving(first);
       const there = await first;
       if (!there || !(await this.#replace(there))) return;
-      const again = write(await numbers, true);
+      const again = write(true);
       saving(again);
       await again;
     });
@@ -379,8 +386,7 @@ export class YourResult {
   copy(): Promise<void> {
     return this.#with("Copy", async (shot) => {
       const { settings } = this.eq;
-      const numbers = await this.#numbers(shot);
-      const entry = await this.#entry(shot, numbers, true);
+      const [numbers, entry] = await this.#made(shot, true);
       const copying = call("eq_copy", {
         settings,
         filters: shot.filters.filter(isOn),
@@ -476,18 +482,20 @@ export class YourResult {
   #follows({ id, filters }: Shot, pid: string): void {
     this.#applied = { id: eqOf(id), pid };
     if (this.eq.shown?.id === id) this.#calm = filters;
+    else if (this.#left.has(id)) this.#left.set(id, filters);
   }
 
   #shownId: string | undefined;
   /** What the #calm of each EQ that left the page was, while an edit of it isn't answered: Rust writes an EQ's first
-   * live edit in that answer, and Undo changes goes back to these filters. */
+   * live edit in that answer, and Undo changes goes back to these filters. None for the EQ that has live edits: its
+   * filters from before them are in `live`. */
   #left = new Map<string, readonly EqFilter[]>();
   /** Another EQ is shown: its filters now are what its first live edit changes. */
   shownNow(): void {
     const { shown } = this.eq;
     if (shown?.id === this.#shownId) return;
     if (this.#shownId) this.#left.set(this.#shownId, this.#calm);
-    for (const id of this.#left.keys()) if (!this.eq.unanswered(id)) this.#left.delete(id);
+    for (const id of this.#left.keys()) if (!this.eq.unanswered(id) || this.live?.id === id) this.#left.delete(id);
     this.#shownId = shown?.id;
     this.#calm = (shown && this.#left.get(shown.id)) ?? shown?.filters ?? [];
   }

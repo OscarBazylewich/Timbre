@@ -164,15 +164,19 @@ export class Compared {
     return saved;
   }
 
-  /** The list of another measurement than the one shown. Whether it was saved. */
-  #keepOther(device: string, eqs: readonly Kept[]): Promise<boolean> {
-    const saved = this.#inTurn(() => call("listen_save", { device, eqs: eqs as unknown as Raw[] })).then(
-      () => true,
-      (e: unknown) => {
+  /** The list of another measurement than the one shown, read and saved in one turn, so that no other change comes
+   * between. Whether it was saved. */
+  #keepOther(device: string, change: (list: Kept[]) => Kept[] | null): Promise<boolean> {
+    const saved = this.#inTurn(async () => {
+      try {
+        const next = change(asKept((await call("listen_list", { device })).eqs));
+        if (next) await call("listen_save", { device, eqs: next as unknown as Raw[] });
+        return next !== null;
+      } catch (e) {
         boxes.say(words(e), BOX);
         return false;
-      },
-    );
+      }
+    });
     saving(saved);
     // (shown again meanwhile: read as it then is)
     return saved.finally(() => this.changed(device));
@@ -240,41 +244,40 @@ export class Compared {
     { engine, at = null, say, quiet = false, device: asked }: Adding & { quiet?: boolean } = {},
   ): Promise<boolean> {
     await this.#last; // (the list of the measurement shown is in by then)
-    const here = this.device === null || (asked ?? this.device) === this.device;
-    const device = here ? this.device : asked!;
     const refused = (why: string) => {
       // (Undo has no button of its own to point at: its answer takes its message's place)
       if (quiet) this.eq.say(why);
       else tell(at, why);
       return false;
     };
-    if (device === null) return refused(NO_DEVICE);
-    let list = this.#now;
-    if (!here) {
-      try {
-        list = asKept((await this.#inTurn(() => call("listen_list", { device }))).eqs);
-      } catch (e) {
-        boxes.say(words(e), BOX);
-        return false;
-      }
-    }
+    if (this.device === null) return refused(NO_DEVICE);
+    const device = asked ?? this.device;
     const own = heard(filters);
     if (!own.length) return refused("This EQ has no filters to compare");
-    if (twin(list, own)) {
-      (say ?? ((said: string) => this.eq.say(said)))("Already in EQs to compare");
-      return false;
-    }
-    if (list.length >= this.max) return refused(`EQs to compare is full (max ${this.max}). Remove one first.`);
-    const added: Kept = {
-      key: newKey(),
-      name: recorded(name),
-      filters: own,
-      note,
-      shown: true,
-      color: newColour(list),
-      ...(engine === "graphic" && { engine }),
+    /** The list with the EQ in it; null: refused, and said why. */
+    const joined = (list: readonly Kept[]): Kept[] | null => {
+      if (twin(list, own)) {
+        (say ?? ((said: string) => this.eq.say(said)))("Already in EQs to compare");
+        return null;
+      }
+      if (list.length >= this.max) {
+        refused(`EQs to compare is full (max ${this.max}). Remove one first.`);
+        return null;
+      }
+      const added: Kept = {
+        key: newKey(),
+        name: recorded(name),
+        filters: own,
+        note,
+        shown: true,
+        color: newColour(list),
+        ...(engine === "graphic" && { engine }),
+      };
+      return [...list, added];
     };
-    if (!(await (here ? this.#keep([...list, added]) : this.#keepOther(device, [...list, added])))) return false;
+    const here = device === this.device;
+    const next = here ? joined(this.#now) : null;
+    if (!(await (here ? next && this.#keep(next) : this.#keepOther(device, joined)))) return false;
     if (!quiet && !say) this.eq.say(`Added “${name}” to EQs to compare for ${device}`);
     return true;
   }
