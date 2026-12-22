@@ -528,11 +528,12 @@ fn ended(t: &Test, s: f64) -> Option<J> {
 }
 
 #[derive(Default)]
-struct Notices(Mutex<Vec<(String, String)>>);
+struct Notices(Mutex<Vec<(String, String)>>, Condvar);
 
 impl Captured for Notices {
     fn captured(&self, title: &str, message: &str) {
         self.0.lock().unwrap().push((title.to_owned(), message.to_owned()));
+        self.1.notify_all();
     }
 }
 
@@ -584,8 +585,9 @@ fn use_opens_the_link_and_waits() {
             && !wait::waiting(&t.studio),
         &(listed, &news, got.map(|g| (g.entry, g.jpeg))),
     );
-    // (its own statement: a lock in the check's condition and in its detail would wait for itself)
-    let told = notices.0.lock().unwrap().clone();
+    // (told just after the windows' event: waited for)
+    let told = notices.0.lock().unwrap();
+    let told = notices.1.wait_timeout_while(told, testkit::seconds(5.0), |t| t.is_empty()).unwrap().0.clone();
     c.check(
         "wait: when the picture comes, the app is told the tray's words: \"Graph screenshot captured\" and \
          \"“<name>” is ready in the tracer\"",
