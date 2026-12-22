@@ -16,7 +16,7 @@
       class="custom-tag"
       data-guide={guideName("trace-tag", of)}
       use:tip={tag.tip}
-      onclick={() => tracer.go("trace_set", { what: "default", value: of })}>custom ↺</button
+      onclick={() => tracer.toDefault(of)}>custom ↺</button
     >
   {:else}
     <span class="default-tag" data-guide={guideName("trace-tag", of)} use:tip={tag.tip}>default</span>
