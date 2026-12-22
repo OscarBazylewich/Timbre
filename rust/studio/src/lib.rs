@@ -31,5 +31,6 @@ pub mod shell;
 pub mod tracer;
 pub mod tracer_session;
 pub mod tracer_state;
+pub mod tracer_wait;
 pub mod wait;
 pub mod windows;

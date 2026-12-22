@@ -78,6 +78,8 @@ pub enum Reads {
     Good { target: bool },
     /// The target line alone, OK.
     TargetOnly,
+    /// Two target lines and no measurement curve: not OK.
+    TwoTargets,
     /// This check not OK, with this reason.
     Poor(&'static str, &'static str),
     /// The code's own fault.
@@ -253,7 +255,7 @@ fn stand_in(reads: Reads, rgb: &Rgb, jpeg: bool, name: &str, want: Want) -> Auto
     };
     match reads {
         Reads::Good { target: true } => {}
-        Reads::TargetOnly => {
+        Reads::TargetOnly | Reads::TwoTargets => {
             keep(&mut r, target);
             (r.curve, r.target, r.target_only) = (Some(0), None, true);
         }
@@ -262,7 +264,12 @@ fn stand_in(reads: Reads, rgb: &Rgb, jpeg: bool, name: &str, want: Want) -> Auto
             (r.curve, r.target) = (Some(0), None);
         }
     }
-    if let Reads::Poor(check, why) = reads {
+    let poor = match reads {
+        Reads::Poor(check, why) => Some((check, why)),
+        Reads::TwoTargets => Some(("trace_single", tracer::auto::target::MORE_TARGETS)),
+        _ => None,
+    };
+    if let Some((check, why)) = poor {
         r.ok = false;
         r.checks.retain(|c| c.name == "axes_plot" && c.name != check);
         r.checks.push(tracer::auto::labels::Check { name: check, ok: false, reason: why.to_owned() });
