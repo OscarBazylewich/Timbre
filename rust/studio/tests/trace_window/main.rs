@@ -10,4 +10,5 @@ mod loads;
 mod page_states;
 mod requests;
 mod save;
+mod wait;
 mod website;

@@ -7,19 +7,13 @@
 //    and no control of the window has a style of its own"
 // The window's own size on the screen is Rust's (rust\app\src\rules.rs).
 
-import { render } from "@testing-library/svelte";
 import { afterEach, expect, test, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
-import type { TraceState } from "../../../src/lib/api/types/TraceState.gen";
-import { standIn, standInOff } from "../../../src/lib/api/mock";
+import { standInOff } from "../../../src/lib/api/mock";
 import { bubbleWords, closeBubble } from "../../../src/lib/ui/bubbles.svelte";
-import Window from "../../../src/screens/tracer/Window.svelte";
-import { STATES, Stand, sent } from "../../tracer/stand";
+import { STATES, sent } from "../../tracer/stand";
 import { computed, nextFrame } from "../drawn";
-
-const USUAL = [1300, 820];
-/** (the smallest that the window is made for: 1.7.17's was 1,040 px wide with its wider side) */
-const SMALL = [860, 520];
+import { SMALL, USUAL, open, rect, tenth } from "./open";
 
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -29,51 +23,15 @@ afterEach(async () => {
   await page.viewport(1040, 760);
 });
 
-async function open(state: TraceState, [width, height] = USUAL, pixels?: number[]) {
-  standIn({});
-  const stand = new Stand(state);
-  if (pixels) stand.pixels = () => pixels;
-  else stand.pixels = () => Array(state.width * state.height * 4).fill(255);
-  stand.install();
-  await page.viewport(width, height);
-  const host = document.createElement("div");
-  host.style.cssText = `width: ${width}px; height: ${height}px; position: fixed; left: 0; top: 0; overflow: hidden`;
-  document.body.append(host);
-  render(Window, { target: host });
-  const part = state.picture ? ".stage" : ".drop";
-  for (let i = 0; i < 100 && !host.querySelector(part); i++) await nextFrame();
-  await nextFrame();
-  await nextFrame();
-  const q = <T extends Element = HTMLElement>(s: string) => host.querySelector<T>(s) as T;
-  const guide = (name: string) => q(`[data-guide='${name}']`);
-  return { stand, host, q, guide };
-}
-
-/** A state of the sample graph as a picture a tenth as large (a test's pixels go through JSON). */
-function tenth(state: TraceState, change: Partial<TraceState> = {}): TraceState {
-  const { y1, y2, x1, x2 } = state.lines;
-  const line = (l: typeof y1) => ({ ...l, at: l.at / 10 });
-  const small = (a: [number, number][]): [number, number][] => a.map(([p, v]) => [p / 10, v]);
-  return {
-    ...state,
-    width: 120,
-    height: 72,
-    lines: { y1: line(y1), y2: line(y2), x1: line(x1), x2: line(x2) },
-    axes: state.axes && { ...state.axes, x: small(state.axes.x), y: small(state.axes.y), top: 7.7, left: 9.7 },
-    traces: state.traces && state.traces.map((ys) => ys.filter((_, i) => i % 10 === 0).map((y) => y && y / 10)),
-    ...change,
-  };
-}
-
-const rect = (el: Element) => el.getBoundingClientRect();
-
 /** What shows of the window that is cut or goes out of it: words wider than their part, a part past the edges. */
 function cut(host: HTMLElement): string[] {
   const win = rect(host);
   return [...host.querySelectorAll<HTMLElement>("button, p, span, h1")].flatMap((el) => {
     const r = rect(el);
     if (!r.width || el.classList.contains("head")) return [];
-    const out = r.right > win.right + 0.5 || r.bottom > win.bottom + 0.5 || r.left < win.left - 0.5;
+    // (a step that is higher than its part scrolls there)
+    const low = r.bottom > win.bottom + 0.5 && !el.closest(".scroll-area");
+    const out = r.right > win.right + 0.5 || low || r.left < win.left - 0.5;
     const inside = el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 0;
     return out || inside ? [`${el.textContent?.trim()} ${Math.round(r.left)}-${Math.round(r.right)} of ${el.scrollWidth}`] : [];
   });
@@ -113,7 +71,7 @@ test("trace: the tracer's messages show on every tab (1 Axes, 2 Trace, 3 Save), 
   for (const size of [USUAL, SMALL]) {
     for (const tab of [0, 1, 2] as const) {
       const w = await open(tenth(STATES.opened, { tab, status: words }), size);
-      const [line, side] = [w.q("[role='status']"), rect(w.q(".side"))];
+      const [line, side] = [w.q(".side > .status"), rect(w.q(".side"))];
       const r = rect(line);
       seen.push(line.innerText === words && r.top > rect(w.q(".tabs")).bottom && r.bottom <= side.bottom + 0.5 && r.right <= side.right + 0.5 && line.scrollHeight <= line.clientHeight + 1);
       w.host.remove();
@@ -128,7 +86,7 @@ test("tracer: the status line shows all of its words at the usual and the smalle
   const seen = [];
   for (const size of [USUAL, SMALL]) {
     const w = await open(tenth(STATES.opened, { tab: 1, status: words }), size);
-    const line = w.q("[role='status']");
+    const line = w.q(".side > .status");
     seen.push([line.innerText === words, line.scrollHeight <= line.clientHeight + 1, rect(line).bottom <= size[1]]);
     w.host.remove();
   }
@@ -205,12 +163,12 @@ test("tracer: the picture's part is drawn in the theme's fill and the line round
 test("tracer: real Tab keys go to no button, tab or tick box of the side, and to no zoom button on the picture", async () => {
   const w = await open(tenth(STATES.opened));
   const seen: (string | null | undefined)[] = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 9; i++) {
     await userEvent.tab();
     seen.push(document.activeElement?.getAttribute("data-guide"));
   }
   // (the picture had the focus: from it Tab goes on to what follows, then round the window)
-  const order = ["trace-remove", "trace-open", "trace-guide"];
+  const order = ["trace-d1", "trace-d2", "trace-f1", "trace-f2", "trace-remove", "trace-open", "trace-guide"];
   expect([...new Set(seen.filter((n) => n))].sort()).toEqual([...order].sort());
   expect(w.host.querySelectorAll(".side button:not([tabindex='-1']), .zoom button:not([tabindex='-1'])").length).toBe(0);
 });

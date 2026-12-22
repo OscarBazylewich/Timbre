@@ -406,6 +406,12 @@ impl Inner {
 
     // ------------------------------------------------------------ after a change
 
+    /// A curve whose name box you went to is the selected one; "Added …" stays, as nothing of the curves changed.
+    pub fn select_curve(&mut self, i: usize) {
+        self.t.select_curve(i);
+        self.traces += 1;
+    }
+
     /// After a trace or an edit: the notes and the picture follow the curves.
     fn changed(&mut self) {
         self.saved = None;

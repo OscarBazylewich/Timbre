@@ -31,7 +31,8 @@ async function pixels(address: string): Promise<ArrayBuffer> {
 
 page.show = async (state, change = {}) => {
   standIn({});
-  new Stand({ ...STATES[state], ...change }).install();
+  const stand = new Stand({ ...STATES[state], ...change }).install();
+  stand.on("trace_set", ({ value }) => (value === "abc" ? { says: { bad: "Enter a number" } } : undefined));
   // (the stand-in's answers go through JSON; the picture's bytes come as Rust sends them)
   const { invoke } = page.__TAURI_INTERNALS__;
   page.__TAURI_INTERNALS__.invoke = (cmd, args) => (cmd === "trace_picture" ? pixels(page.sample) : invoke(cmd, args));

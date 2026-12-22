@@ -182,6 +182,10 @@ pub struct TraceCurveArgs {
     #[serde(default)]
     #[ts(optional, type = "string")]
     pub name: Option<Value>,
+    /// Selected by going to its name box: 3 Save's "Added …" stays.
+    #[serde(default)]
+    #[ts(optional, type = "boolean")]
+    pub typing: Option<Value>,
     #[serde(default)]
     #[ts(optional, type = "number")]
     pub have: Have,
@@ -608,6 +612,7 @@ pub fn trace_curve(studio: &Studio, a: TraceCurveArgs) -> Result<TraceAnswer, Cm
     let i = number(a.index.as_ref()).ok_or_else(|| missing("index"))? as usize;
     match action {
         "remove" => session.step(|s| s.curve_step(|t| t.remove_curve(i))),
+        "select" if args::on(a.typing.as_ref()) => session.step(|s| s.select_curve(i)),
         "select" => session.step(|s| {
             s.curve_step(|t| {
                 t.select_curve(i);

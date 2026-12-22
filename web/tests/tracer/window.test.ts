@@ -44,7 +44,7 @@ test("tracer: Open image… shows once: in the drop zone with no picture, in the
 test("tracer: the top shows No image, then the picture's name (a heading) with its size; the side has the tabs 1 Axes, 2 Trace and 3 Save, and the tab of the state is on", async () => {
   const { close } = await open();
   const heading = () => document.querySelector("h1")?.ariaLabel;
-  const tabs = () => [...document.querySelectorAll("[role='tab']")].map((t) => `${t.textContent?.trim()}${t.ariaSelected === "true" ? " on" : ""}`);
+  const tabs = () => [...document.querySelectorAll("[data-guide^='trace-tab-']")].map((t) => `${t.textContent?.trim()}${t.ariaSelected === "true" ? " on" : ""}`);
   const empty = [heading(), document.querySelector(".size")];
   close();
   await open(STATES.traced);
@@ -213,7 +213,7 @@ test("tracer: a tool key while a large picture loads over a picture changes noth
 
 test("website flow: while the automatic read runs, the Guide button does not accept input (and accepts it after)", async () => {
   const { stand } = await open({ ...STATES.opened, busy: "read", status: "Analyzing graph…" });
-  const off = () => [(button("Guide") as HTMLButtonElement).disabled, document.querySelector<HTMLElement>(".steps")?.inert, document.querySelector("[role='status']")?.textContent];
+  const off = () => [(button("Guide") as HTMLButtonElement).disabled, document.querySelector<HTMLElement>(".steps")?.inert, document.querySelector(".side > .status")?.textContent];
   const during = off();
   stand.change({ busy: "", status: "" });
   await waitFor(() => expect(off()[0]).toBe(false));
@@ -223,7 +223,7 @@ test("website flow: while the automatic read runs, the Guide button does not acc
 test("tracer: while labels are read, the page asks for the next change and shows it", async () => {
   const { stand } = await open({ ...STATES.opened, reading_labels: true });
   stand.change({ reading_labels: false, status: "Axis values read" });
-  await waitFor(() => expect(document.querySelector("[role='status']")?.textContent).toBe("Axis values read"));
+  await waitFor(() => expect(document.querySelector(".side > .status")?.textContent).toBe("Axis values read"));
   const asks = called().filter((c) => c.name === "trace_state");
   expect(asks.at(-1)?.args).toEqual({ wait: STATES.opened.rev, have: STATES.opened.traces_rev });
 });
