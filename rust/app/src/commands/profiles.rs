@@ -1,26 +1,26 @@
-//! The page's commands of this part (plan section 2), each a thin wrapper over studio's function of the same name
-//! once R26b (W2 for the page) builds it; until then each answers "not built yet".
+//! Profiles' commands (plan 2.7): the table, Import EQ files, Rename and Delete (rust\studio's profiles.rs).
 
 use studio::contract::{CmdError, Stub};
+use tauri::AppHandle;
 
-use super::stub;
+use super::studio;
 
 #[tauri::command]
-pub async fn sw_profiles(args: Stub) -> Result<Stub, CmdError> {
-    stub("sw_profiles", args)
+pub async fn sw_profiles(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "sw_profiles", args).await
 }
 
 #[tauri::command]
-pub async fn sw_import_profiles(args: Stub) -> Result<Stub, CmdError> {
-    stub("sw_import_profiles", args)
+pub async fn sw_import_profiles(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "sw_import_profiles", args).await
 }
 
 #[tauri::command]
-pub async fn sw_rename_profile(args: Stub) -> Result<Stub, CmdError> {
-    stub("sw_rename_profile", args)
+pub async fn sw_rename_profile(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "sw_rename_profile", args).await
 }
 
 #[tauri::command]
-pub async fn sw_delete_profile(args: Stub) -> Result<Stub, CmdError> {
-    stub("sw_delete_profile", args)
+pub async fn sw_delete_profile(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "sw_delete_profile", args).await
 }
