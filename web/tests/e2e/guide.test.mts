@@ -4,7 +4,7 @@
 // changes by it. Each step's place and each demo's end are tested over a stand-in (tests\layout\guide\eq-*.test.ts).
 
 import { createHash } from "node:crypto";
-import { readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { Locator, Page } from "playwright";
@@ -33,7 +33,9 @@ before(async () => {
   await run.call("poll_now");
   main = await run.window("main");
   await by("guide").waitFor();
-  await main.locator("[data-guide='eq-method'], [data-guide='settings-to-try']").first().waitFor();
+  await by("settings-to-try").waitFor();
+  // (the search of your folders, which begins with the app, keeps what it found)
+  await poll(() => existsSync(join(run.session, "studio", "data", "eq", "cache", "library.json")), Boolean, 20_000 * TIME_FACTOR);
 }, LIMIT);
 after(async () => {
   await run?.stop();
@@ -52,8 +54,8 @@ async function poll<T>(get: () => T | Promise<T>, ok: (v: T) => boolean, ms = 5_
   }
 }
 
-/** Every file of the stand-in folders with its content's print. (The web view's own files, Playwright's, locks and the app's log
- * are written all the time.) */
+/** Every file of the stand-in folders with its content's print. (The web view's own files, Playwright's, locks and the
+ * app's log are written all the time.) */
 function files(): Record<string, string> {
   const out: Record<string, string> = {};
   for (const path of readdirSync(run.session, { recursive: true }) as string[]) {
