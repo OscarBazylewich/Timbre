@@ -83,6 +83,7 @@ pub struct Parts {
 pub struct StandIns {
     pub devices: switcher::devices::StandIn,
     pub programs: Arc<Recorder>,
+    pub clipboard: Arc<winsys::clipboard::StandIn>,
     pub tray: Arc<StandInTray>,
 }
 
@@ -114,6 +115,7 @@ impl Parts {
         let stand_ins = Arc::new(StandIns {
             devices: switcher::devices::StandIn::default(),
             programs: Arc::new(Recorder::new()),
+            clipboard: Arc::new(winsys::clipboard::StandIn::new()),
             tray: Arc::new(StandInTray::default()),
         });
         let registry = winsys::registry::StandIn::new();
@@ -124,7 +126,7 @@ impl Parts {
             registry: Arc::new(registry),
             system: Arc::new(stand_in_system(env)),
             programs: stand_ins.programs.clone(),
-            clipboard: Arc::new(winsys::clipboard::StandIn::new()),
+            clipboard: stand_ins.clipboard.clone(),
             tray: stand_ins.tray.clone(),
             keys: Arc::new(Mutex::new(Hotkeys::new(NoKeys))),
             old_switcher: Arc::new(NoOldSwitcher),

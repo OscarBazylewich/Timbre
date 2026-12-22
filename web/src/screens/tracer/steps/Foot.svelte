@@ -28,7 +28,7 @@
       disabled={!s.revert}
       data-guide="trace-defaults"
       data-help="#tr-auto-on"
-      onclick={() => tracer.go("trace_set", { what: "default", value: "all" })}>Revert to defaults</Button
+      onclick={() => tracer.toDefault("all")}>Revert to defaults</Button
     >
   </div>
 {/if}

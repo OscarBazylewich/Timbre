@@ -1,7 +1,7 @@
 // What Make an EQ's graph shows (eq_page_graph.py's draw): the curves with their names, colours and line styles, in
 // the order they are drawn, the scale, the shaded ends and the values under the pointer. All of it from what Rust
-// worked out: nothing here works out a curve but the difference from the target. Graph.svelte draws it; the graph and
-// its floating copy draw the same.
+// worked out: nothing here works out a curve but the difference from the target. Graph.svelte draws it; the floating
+// copy has its target, measurement and With the EQ.
 
 import { autoRange, EMPTY_DB, fixedRange, HIGH, LOW, middleOf, nearest, type Range, type Values } from "./scales";
 

@@ -19,6 +19,8 @@
   const s = $derived(tracer.state);
   const NAMES = ["Axes", "Trace", "Save"];
   const Step = $derived(STEPS[s?.tab ?? 0]);
+  /** 1 Axes' own note says it already: the line is then a screen reader's only, which hears its changes. */
+  const above = $derived(Boolean(s?.status) && s?.tab === 0 && s.axis_note === s.status);
 </script>
 
 <aside class="side">
@@ -43,7 +45,7 @@
       </div>
     </ScrollArea>
   </div>
-  <p class="status small muted" role="status">{s?.status ?? ""}</p>
+  <p class={["status small muted", above && "said-above"]} role="status">{s?.status ?? ""}</p>
 </aside>
 
 <style>
@@ -84,5 +86,12 @@
   }
   .status:empty {
     display: none;
+  }
+  .said-above {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 </style>

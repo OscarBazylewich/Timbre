@@ -111,6 +111,17 @@ test("tracer: no control of 3 Save goes past the side's right edge, at the usual
   expect(await everySize(states, past)).toEqual(each(states, 0));
 });
 
+test("tracer: the reason of a failed read is seen once on 1 Axes, and the side's room is not kept for it at the bottom", async () => {
+  const why = "Couldn't auto-trace this image. No graph grid found.\nFix this step, then go to 3 Save.";
+  const seen = [];
+  for (const tab of [0, 1] as const) {
+    const w = await open({ ...STATES.website, tab, status: why, axis_note: why });
+    const line = rect(w.q(".side > .status"));
+    seen.push([line.width > 1 && line.height > 1, rect(w.q(".steps")).bottom >= rect(w.q(".side")).bottom - 1]);
+  }
+  expect(seen).toEqual([[false, true], [true, false]]);
+});
+
 test("tracer: the content of 1 Axes starts and ends where the tabs do; Revert to defaults is under each step", async () => {
   const w = await open(tenth({ ...STATES.opened, tab: 0 }));
   const [tabs, grid] = [rect(w.q(".tabs")), rect(w.q(".step > *"))];

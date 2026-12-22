@@ -1,0 +1,12 @@
+// Made-up e2e tests that say what ran beside them (as turns.rs.txt does), and whether their test build was built.
+const { appendFileSync, existsSync, readdirSync } = require("node:fs");
+const { join } = require("node:path");
+
+const out = process.env.AUTOEQSTUDIO_TEST_OUT;
+const beside = () => readdirSync(out).filter((n) => n.endsWith(".now"));
+const seen = beside();
+setTimeout(() => {
+  seen.push(...beside());
+  const built = existsSync("built.txt") ? "yes" : "no";
+  appendFileSync(join(out, "turns.txt"), `e2e: beside ${seen.join(" ") || "nothing"}, test build ${built}\n`);
+}, 100);

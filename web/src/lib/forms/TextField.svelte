@@ -2,7 +2,7 @@
      is the value in use, never written over what you are typing; Rust checks what you type (a wrong value: the box red,
      its reason as its tooltip and said while you type, not used), moves a value past a limit to the limit as you leave
      the box ("Adjusted to …", said), and steps a number box at ↑ ↓, the wheel (only while the box has the focus) and
-     its two small arrows. -->
+     its two small arrows. A click that puts the value back to its default (`back`) wins over what you typed. -->
 <script lang="ts">
   import { untrack } from "svelte";
   import Field from "../ui/Field.svelte";
@@ -26,6 +26,8 @@
     tooltip?: string;
     steps?: boolean;
     arrows?: boolean;
+    /** Another number: a click put the value back to its default, and your words go, also while you type. */
+    back?: number;
     rules: BoxRules;
     onchange: (path: string, value: unknown) => void;
     say: (words: string) => void;
@@ -42,6 +44,7 @@
     tooltip = "",
     steps = false,
     arrows = false,
+    back = 0,
     rules,
     onchange,
     say,
@@ -100,11 +103,28 @@
     });
   });
 
+  let seen = untrack(() => back);
+  $effect(() => {
+    if (back === seen) return;
+    seen = back;
+    untrack(() => {
+      if (editing()) fromTag = true;
+      show(text, true);
+    });
+  });
+
+  /** Rust's answer to your words, in its turn; null when they went meanwhile (`back`). */
+  async function answer<T>(asked: number, ask: () => Promise<T>): Promise<T | null> {
+    const a = await ask();
+    return asked === back ? a : null;
+  }
+
   function typed(): void {
     fromTag = false;
-    const t = el?.value ?? "";
+    const [t, asked] = [el?.value ?? "", back];
     void inTurn(async () => {
-      const a = await rules.typed(path, kind, t);
+      const a = await answer(asked, () => rules.typed(path, kind, t));
+      if (!a) return;
       if (a.do === "bad") return mark(a.words);
       mark("");
       onchange(path, a.value);
@@ -112,9 +132,10 @@
   }
 
   function leave(): void {
-    const t = el?.value ?? "";
+    const [t, asked] = [el?.value ?? "", back];
     void inTurn(async () => {
-      const a = await rules.left(path, kind, t);
+      const a = await answer(asked, () => rules.left(path, kind, t));
+      if (!a) return;
       if (a.value !== null && a.value !== undefined) onchange(path, a.value);
       if (a.show !== null) show(a.show);
       // (a value that came while you typed, or yours as Rust writes it: shown now that the caret is elsewhere. A wrong
@@ -125,10 +146,10 @@
   }
 
   function step(n: 1 | -1): void {
-    const t = el?.value ?? "";
+    const [t, asked] = [el?.value ?? "", back];
     void inTurn(async () => {
-      const a = await rules.step(path, t, n);
-      if (a.do === "nothing" || !el) return;
+      const a = await answer(asked, () => rules.step(path, t, n));
+      if (!a || a.do === "nothing" || !el) return;
       if (a.do === "show_in_use") return show(a.text, true);
       el.value = a.text;
       mark("");
@@ -160,7 +181,11 @@
     "data-help": path,
     oninput: typed,
     onkeydown: keydown,
-    onblur: leave,
+    onblur: () => {
+      // (a click in the box later is no focus from its tag; another window in front leaves the focus in the box)
+      if (!editing()) fromTag = false;
+      leave();
+    },
     onwheel: wheel,
   });
 </script>

@@ -41,6 +41,8 @@
     help?: (path: string) => string;
     /** a box's limits in words ("Allowed: 20 to 20000 Hz"), or "" */
     allowed?: (path: string) => string;
+    /** a box's count of clicks that put it back to its default: they win over what you typed */
+    backs?: (path: string) => number;
     rules: BoxRules;
     /** a value you set (a valid one) */
     onchange: (path: string, value: unknown) => void;
@@ -57,6 +59,7 @@
     why = {},
     help = () => "",
     allowed = () => "",
+    backs = () => 0,
     rules,
     onchange,
     onmakeauto,
@@ -201,6 +204,7 @@
                     tooltip={tooltipOf(spec.path)}
                     steps={spec.steps}
                     arrows={spec.arrows}
+                    back={backs(spec.path)}
                     {rules}
                     {onchange}
                     {say}

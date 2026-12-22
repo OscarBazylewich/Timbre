@@ -26,6 +26,7 @@
         rev={s.rev}
         typed={(text) => set(tracer, key, text)}
         left={(text) => leave(tracer, key, text)}
+        back={tracer.backs(key)}
         {name}
         width={64}
         tooltip={rangeTip("#tr-fmin", s.values.allowed_save)}

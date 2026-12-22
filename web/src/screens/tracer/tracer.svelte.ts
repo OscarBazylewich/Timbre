@@ -14,6 +14,7 @@ import type { Answer, Args } from "../../lib/api/maps";
 import type { TraceAnswer } from "../../lib/api/types/TraceAnswer.gen";
 import type { TraceBox } from "../../lib/api/types/TraceBox.gen";
 import type { TraceState } from "../../lib/api/types/TraceState.gen";
+import type { TraceTags } from "../../lib/api/types/TraceTags.gen";
 import { tell } from "../../lib/ui/bubbles.svelte";
 import { isShown } from "../../lib/ui/dom";
 import type { LineKey } from "./draw";
@@ -143,6 +144,19 @@ export class Tracer {
   /** What changed while another window was in front: a picture from Make an EQ or a website, the targets. */
   refresh(): void {
     if (this.state) void this.go("trace_state", {});
+  }
+
+  /** How often each setting was put back to its default by a click ("all": Revert to defaults): what was typed in its
+   * box goes then (TypedBox's `back`). */
+  #backs = $state.raw<Partial<Record<keyof TraceTags | "all", number>>>({});
+
+  backs(of: keyof TraceTags): number {
+    return (this.#backs[of] ?? 0) + (this.#backs.all ?? 0);
+  }
+
+  toDefault(of: keyof TraceTags | "all"): void {
+    this.#backs = { ...this.#backs, [of]: (this.#backs[of] ?? 0) + 1 };
+    void this.go("trace_set", { what: "default", value: of });
   }
 
   // ---------------------------------------------------------------- the steps

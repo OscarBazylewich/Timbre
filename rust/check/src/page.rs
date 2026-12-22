@@ -4,7 +4,8 @@
 //!   --changed <ref>, so that Vitest runs only the tests that the changed files touch (it follows the imports);
 //! - layout ("test:layout"): the layout tests in Edge (Vitest's browser group), the same way; slow;
 //! - e2e ("e2e"): the end-to-end tests of the app (S1's driver, G5's script); slow. The program the e2e tests start
-//!   is the e2e script's to find or build.
+//!   is the e2e script's to find or build; the runner runs its build first by itself (tests\e2e\build.mts), so that
+//!   the tests then find it built and run with nothing beside them.
 //!
 //! The page and e2e scripts get AUTOEQSTUDIO_CHECK_LOG, so tests that log plain-words checks (as testkit does) have
 //! them counted and named.
@@ -66,6 +67,19 @@ pub fn npm_command(page: &Page, part: &str, extra: &[String]) -> Command {
     if !extra.is_empty() {
         c.arg("--").args(extra);
     }
+    c
+}
+
+/// The script that builds the test build for the e2e tests.
+const E2E_BUILD: &str = "tests/e2e/build.mts";
+
+pub fn has_e2e_build(page: &Page) -> bool {
+    page.dir.join(E2E_BUILD).is_file()
+}
+
+pub fn e2e_build_command(page: &Page) -> Command {
+    let mut c = Command::new("node");
+    c.arg(E2E_BUILD).current_dir(&page.dir).env_remove("RUSTC_BOOTSTRAP");
     c
 }
 

@@ -522,10 +522,21 @@ fn a_waiting_edit_that_fails_is_said() {
     let k = kit("live fails late");
     let pid = profile(&k, "Mine", true);
     let id = open(&k, &pid, 1);
-    edit(&k, Some(&id), 1000.0, 4.0);
-    base::files::set_read_only(&k.file(&pid), true).unwrap();
-    // (within 200 ms of the first one: it waits for its turn, and its write fails with no edit after it)
-    let waits = edit(&k, Some(&id), 1000.0, 7.0)["live"].clone();
+    // (an edit within 200 ms of the last write waits for its turn, and its write then fails with no edit after it. On a
+    // busy PC this test can come later than that: the edit is then tried at once and its own answer says that it
+    // failed, so nothing waited yet, and it goes again)
+    let mut waits = J::Null;
+    for n in 1..=20 {
+        let gain = format!("{:.1}", 4.0 + f64::from(n) / 10.0);
+        edit(&k, Some(&id), 1000.0, gain.parse().unwrap());
+        until(5.0, || has(&k, &pid, &format!("Gain {gain} dB")));
+        base::files::set_read_only(&k.file(&pid), true).unwrap();
+        waits = edit(&k, Some(&id), 1000.0, 7.0)["live"].clone();
+        if waits["say"].is_null() {
+            break;
+        }
+        base::files::set_read_only(&k.file(&pid), false).unwrap();
+    }
     until(5.0, || !k.events.of("live-edit").is_empty());
     let said = k.events.of("live-edit");
     base::files::set_read_only(&k.file(&pid), false).unwrap();

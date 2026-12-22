@@ -539,7 +539,91 @@ test("website flow: all checks OK, 3 Save shows with the read's note; a check th
   const why = "Couldn't auto-trace this image. No graph grid found.\nFix this step, then go to 3 Save.";
   await open({ ...STATES.website, tab: 0, status: why, axis_note: why });
   expect(ok).toEqual(["3Save", STATES.website.save.note, ""]);
-  expect([guide("trace-axis-note")?.textContent, document.querySelector(".side > .status")?.textContent]).toEqual([why, why]);
+  const line = () => document.querySelector(".side > .status") as HTMLElement;
+  expect([guide("trace-axis-note")?.textContent, line().textContent]).toEqual([why, why]);
+});
+
+test("tracer: the reason of a failed read shows once: the status line leaves it to 1 Axes' note, and only a screen reader still hears it there; it shows on the other steps, and other words on 1 Axes too", async () => {
+  const why = "Couldn't auto-trace this image. No graph grid found.\nFix this step, then go to 3 Save.";
+  const { stand } = await open({ ...STATES.website, tab: 0, status: why, axis_note: why });
+  const line = () => document.querySelector(".side > .status") as HTMLElement;
+  const seen = async (change: Partial<TraceState>) => {
+    stand.change(change);
+    window.dispatchEvent(new Event("focus"));
+    await waitFor(() => expect(document.querySelector("[role='tab'][aria-selected='true'] i")?.textContent).toBe(String((change.tab ?? 0) + 1)));
+    await waitFor(() => expect(line().textContent).toBe(stand.state.status));
+    return line().classList.contains("said-above");
+  };
+  expect([line().classList.contains("said-above"), line().role]).toEqual([true, "status"]);
+  expect([await seen({ tab: 1 }), await seen({ tab: 2 }), await seen({ tab: 0 }), await seen({ tab: 0, status: "Adjusted to 194 dB" }), await seen({ tab: 0, status: "", axis_note: "" })]).toEqual([false, false, true, false, false]);
+});
+
+/** Save from and to as Rust keeps them: typed, then put back by a tag's click or Revert to defaults. */
+async function saveRange() {
+  const page = await at("opened", 2);
+  const first = page.stand.state;
+  const mine = { yours: true, shown: true, tip: "Click to revert to default" };
+  page.stand.on("trace_set", ({ what, value }, s) => {
+    if (value === "abc") return { says: { bad: "Enter a number" } };
+    if (what === "default") {
+      const keys = value === "all" ? (["fmin", "fmax"] as const) : [value as "fmin" | "fmax"];
+      const back = <T extends object>(now: T, was: T) => ({ ...now, ...Object.fromEntries(keys.map((k) => [k, was[k as keyof T]])) });
+      return { values: back(s.values, first.values), tags: back(s.tags, first.tags), revert: value !== "all" };
+    }
+    return { values: { ...s.values, [what]: String(value) }, tags: { ...s.tags, [what]: mine }, revert: true };
+  });
+  const [from, to] = [box("Save from (Hz)"), box("Save to (Hz)")];
+  return { ...page, from, to, was: [from.value, to.value] };
+}
+
+for (const press of ["custom ↺", "Revert to defaults"]) {
+  test(`tracer: a click on “${press}” wins over what you typed: the box shows the default at once, though it keeps the focus, and nothing typed is sent when you leave it`, async () => {
+    const { from, was } = await saveRange();
+    from.focus();
+    await type(from, "300");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    await waitFor(() => expect(button("Revert to defaults").disabled).toBe(false));
+    await fireEvent.click(button(press));
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    await waitFor(() => expect(from.value).toBe(was[0]));
+    const focus = document.activeElement === from;
+    from.blur();
+    await new Promise((r) => setTimeout(r));
+    expect([focus, from.value, sent().slice(1)]).toEqual([true, was[0], [["trace_set", { what: "default", value: press === "custom ↺" ? "fmin" : "all" }]]]);
+  });
+}
+
+test("tracer: Revert to defaults wins while Rust still answers what you typed, also with Enter pressed, and takes a word that isn't used and its red line with it; you can type again at once", async () => {
+  const { stand, from, to, was } = await saveRange();
+  await type(to, "9000");
+  await waitFor(() => expect(button("Revert to defaults").disabled).toBe(false));
+  let go = () => {};
+  stand.hold = new Promise((done) => (go = done));
+  from.focus();
+  await type(from, "abc");
+  await fireEvent.keyDown(from, { key: "Enter" });
+  await fireEvent.click(button("Revert to defaults"));
+  stand.hold = null;
+  go();
+  await waitFor(() => expect(sent().at(-1)).toEqual(["trace_set", { what: "default", value: "all" }]));
+  await waitFor(() => expect([from.value, to.value]).toEqual(was));
+  await new Promise((r) => setTimeout(r));
+  const after = [from.classList.contains("bad"), sent().length];
+  await type(from, "250");
+  await waitFor(() => expect(stand.state.values.fmin).toBe("250"));
+  expect([after, from.value]).toEqual([[false, 3], "250"]);
+});
+
+test("tracer: a click on one box's “custom ↺” leaves what you typed in the other", async () => {
+  const { from, to, was } = await saveRange();
+  await type(from, "300");
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  await waitFor(() => expect(button("custom ↺")).toBeTruthy());
+  await type(to, "abc");
+  await waitFor(() => expect(to.classList.contains("bad")).toBe(true));
+  await fireEvent.click(button("custom ↺"));
+  await waitFor(() => expect(from.value).toBe(was[0]));
+  expect([to.value, to.classList.contains("bad")]).toEqual(["abc", true]);
 });
 
 test("website flow: the tracer's top row and the note of 3 Save show the entry's words as plain text", async () => {
