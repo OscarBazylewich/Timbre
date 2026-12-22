@@ -31,7 +31,7 @@ use winsys::instance::{Asked, Channel, Heard, MutexName, Word, ask_running, chan
 use crate::names::{self, Identity};
 use crate::parts::{self, Parts};
 use crate::windows::Shell;
-use crate::{commands, faults, life, process, running, titlebar, windows};
+use crate::{commands, faults, life, process, running, titlebar, try_it, windows};
 
 /// The start options (start.py reads sys.argv itself).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -181,7 +181,7 @@ pub fn run(args: impl IntoIterator<Item = String>) -> i32 {
     let options = Options::read(args.into_iter().skip(1));
     let exe = std::env::current_exe().unwrap_or_default();
     let (marks, program) = names::folders_of(&exe);
-    let env = Env::from_process();
+    let env = if try_it::ON { try_it::env(Env::from_process(), &exe) } else { Env::from_process() };
     let system = parts::system(&env);
     let places = Places::locate(&env, &marks, &program, &*system);
     panic_hook(places.log.clone());

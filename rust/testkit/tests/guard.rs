@@ -2,8 +2,9 @@
 //! blocked before it happens and reported with the test that tried, however TEMP is spelled; a test whose blocked
 //! write was swallowed still fails at its end, and so does one whose refused write came from a thread it started; a
 //! test without checks fails too, there and then; a refusal no test said fails the test binary at its end; a write
-//! before the test kit set the guard up is refused and fails its test; a test copy of the app guards itself; writes
-//! inside the session pass, and so do nowhere (nul) and a pipe's name, but not a pipe's name that climbs out. Each
+//! before the test kit set the guard up is refused and fails its test; a test copy of the app guards itself; the app's
+//! try-out writes in its own folder only; writes inside the session pass, and so do nowhere (nul) and a pipe's name,
+//! but not a pipe's name that climbs out. Each
 //! attempt is made so that, even if the guard didn't stop it, nothing would reach your PC but a probe file in TEMP or
 //! in this session. The inner tests run in a process of their own (this test binary started again, its TEMP in this
 //! session), so what they set up never reaches this run. (The internet's block is net's, the registry's and Windows'
@@ -438,6 +439,43 @@ fn a_refused_attempt_of_another_kind_fails_its_test() {
             ))
             && out.contains("1 failed"),
         &(said, error, short(&out)),
+    );
+}
+
+#[test]
+#[ignore = "run by the_app_s_try_out_writes_in_its_own_folder_only"]
+fn inner_the_try_out_s_guard() {
+    let Some(beside) = std::env::var_os(PROBE).map(PathBuf::from) else {
+        return;
+    };
+    let s = session();
+    let own = s.folder("copies");
+    let earlier = s.folder("allowed before");
+    files::write_atomic(&earlier.join("a.txt"), b"x").unwrap();
+    guard::keep_files_in(&own);
+    let words = "This try-out version saves only in its own folder";
+    let refused = |p: &Path| files::write_atomic(p, b"x").is_err_and(|e| e.to_string() == words) && !p.exists();
+    assert!(!guard::is_on(), "the guard keeps nothing but files from the try-out");
+    files::make_folder(&own.join("new")).unwrap();
+    files::write_atomic(&own.join("new").join("a.txt"), b"x").unwrap();
+    let ways_out = [beside.join("b.txt"), earlier.join("b.txt"), own.join("..").join("allowed before").join("c.txt")];
+    assert!(ways_out.iter().all(|p| refused(p)), "a write outside its folder went through, or said something else");
+    assert!(files::remove_file(&earlier.join("a.txt")).is_err() && earlier.join("a.txt").is_file());
+    assert_eq!(guard::refusals(), 0, "no test's refusal");
+    // (the whole session again, for its cleanup)
+    guard::keep_files_in(&s.root);
+}
+
+#[test]
+fn the_app_s_try_out_writes_in_its_own_folder_only() {
+    let mut c = checks();
+    let folder = session().folder("try-out");
+    let (passed, out) = run_inner("inner_the_try_out_s_guard", true, &folder, &[(PROBE, &folder)]);
+    c.check(
+        "guard: the app's try-out writes in its own folder, and nowhere that was allowed before; a refused write or \
+         removal changes nothing and says why; nothing but files is kept from it",
+        passed && out.contains("1 passed"),
+        &short(&out),
     );
 }
 

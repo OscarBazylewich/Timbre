@@ -835,7 +835,7 @@ pub fn folder_variables(text: &str) -> Vec<(usize, String)> {
 /// another name): (line, what). Only the test kit sets it up, and a program's start turns it off; a test that did
 /// either could write anywhere.
 pub fn guard_setups(text: &str) -> Vec<(usize, String)> {
-    const CALLS: &[&str] = &["start", "install", "allow", "allowed_while"];
+    const CALLS: &[&str] = &["start", "install", "allow", "allowed_while", "keep_files_in"];
     let mut out = Vec::new();
     for (n, line) in code_lines(text) {
         for call in CALLS {

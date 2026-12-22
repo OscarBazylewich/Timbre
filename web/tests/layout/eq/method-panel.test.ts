@@ -405,22 +405,29 @@ test("eq page: while a run goes on, Tab on Cancel gives the focus to the next co
   expect(seen, "while a run goes on, the Tab sequence goes down the page, stops at every control of the Tab order that shows, and Shift+Tab goes the opposite way").toEqual([]);
 });
 
-test("eq page: with a result, the Tab sequence goes down the page, stops at every control of the Tab order that shows, and Shift+Tab goes the opposite way: the filters on the sliders, 20 filters, the EQs to compare, and a blind test (before and after a pick)", async () => {
+test("eq page: with a result, the Tab sequence goes down the page, stops at every control of the Tab order that shows, and Shift+Tab goes the opposite way: the filters on the sliders, and 20 filters", async () => {
   const w = await eqWindow("result", { size: [1200, 900] });
   await userEvent.click(titleOf(w, "filters-fold"));
   const seen = [await wrong(w)];
   const { shown } = w.eq;
   w.eq.edit(Array.from({ length: 20 }, (_, i) => ({ ...shown!.filters[0], freq: 40 * (i + 1) })));
   seen.push(await wrong(w));
-  w.eq.edit(shown!.filters.slice(0, 2));
+  await allBack();
+  expect(seen).toEqual([[], []]);
+});
+
+test("eq page: with a result, the Tab sequence goes down the page, stops at every control of the Tab order that shows, and Shift+Tab goes the opposite way: the EQs to compare, and a blind test (before and after a pick)", async () => {
+  const w = await eqWindow("result", { size: [1200, 900] });
+  await userEvent.click(titleOf(w, "filters-fold"));
+  w.eq.edit(w.eq.shown!.filters.slice(0, 2));
   await way("Your result");
-  seen.push(await wrong(w));
+  const seen = [await wrong(w)];
   await userEvent.click(w.guide("listen-blind")!);
   seen.push(await wrong(w));
   await userEvent.click(w.guide("listen-blind-best")!);
   seen.push(await wrong(w));
   await allBack();
-  expect(seen).toEqual([[], [], [], [], []]);
+  expect(seen).toEqual([[], [], []]);
 });
 
 test("eq page: with an EQ by hand, the Tab sequence goes down the page, stops at every control of the Tab order that shows, and Shift+Tab goes the opposite way: its filters, a filter added, and a filter removed", async () => {

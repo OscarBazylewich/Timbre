@@ -22,6 +22,7 @@ use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 const UNSET: u8 = 0;
 const OFF: u8 = 1;
 const ON: u8 = 2;
+const FILES: u8 = 3;
 
 static STATE: AtomicU8 = AtomicU8::new(UNSET);
 static ROOTS: Mutex<Vec<String>> = Mutex::new(Vec::new());
@@ -74,6 +75,14 @@ pub fn start() -> bool {
         }
     }
     is_on()
+}
+
+/// The app's try-out (app\src\try_it.rs): writes only under this folder, whatever the variables say, for as long as the
+/// program runs. Nothing else is refused (`is_on` is false): the owner uses it, and no test reads its refusals.
+pub fn keep_files_in(root: &Path) {
+    let r = long_form(root);
+    *ROOTS.lock().unwrap_or_else(|e| e.into_inner()) = vec![r];
+    STATE.store(FILES, Ordering::SeqCst);
 }
 
 /// Writes under this folder allowed too.
@@ -229,6 +238,12 @@ pub(crate) fn check(path: &Path, what: &str) -> io::Result<()> {
     }
     if allowed(&long_form(path)) {
         return Ok(());
+    }
+    if STATE.load(Ordering::SeqCst) == FILES {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "This try-out version saves only in its own folder",
+        ));
     }
     Err(refuse(&format!("a write outside the test folders ({what}: {})", path.display())))
 }

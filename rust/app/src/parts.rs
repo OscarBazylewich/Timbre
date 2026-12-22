@@ -10,6 +10,8 @@
 //! The UI review tool's copy is a test build on the owner's own desktop, where the test commands refuse to work, and
 //! Devices would show no device. So a debug build that is the test build plugs in the devices named in
 //! review-devices.json beside its exe (`review_devices`); a release build has no code that reads it.
+//!
+//! The try-out (try_it.rs) has some of the real ones: `Parts::to_try`.
 
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -71,6 +73,8 @@ pub struct Parts {
     /// Whether these are the real parts.
     pub real: bool,
     pub registry: Arc<dyn Registry>,
+    /// Where the playback devices are read (never written); the stand-in devices need none.
+    hardware: Arc<dyn Registry>,
     /// What Windows says for the places (Documents, Downloads, Equalizer APO's registry keys).
     pub system: Arc<dyn System + Send + Sync>,
     pub programs: Arc<dyn Shell>,
@@ -94,13 +98,23 @@ pub struct StandIns {
 impl Parts {
     /// This copy's parts; what happens in the tray and at a hotkey goes to `events`.
     pub fn of(places: &Places, env: &Env, events: Sender<Event>) -> Parts {
-        if Copy::of(places).real() { Parts::of_this_pc(env, events) } else { Parts::stand_ins(places, env) }
+        if crate::try_it::ON {
+            Parts::to_try(
+                env,
+                Arc::new(RealTray::start(crate::try_it::NAME, events)),
+                Arc::new(winsys::registry::Windows),
+            )
+        } else if Copy::of(places).real() {
+            Parts::of_this_pc(env, events)
+        } else {
+            Parts::stand_ins(places, env)
+        }
     }
 
     /// The real ones: the released app's.
     fn of_this_pc(env: &Env, events: Sender<Event>) -> Parts {
         let registry: Arc<dyn Registry> = Arc::new(winsys::registry::Windows);
-        let tray = Arc::new(RealTray::start(events));
+        let tray = Arc::new(RealTray::start(names::NAME, events));
         Parts {
             real: true,
             system: Arc::new(WindowsSystem::new(env, registry.clone())),
@@ -110,7 +124,27 @@ impl Parts {
             tray,
             old_switcher: Arc::new(WindowsOldSwitcher),
             net: Net::with_windows_proxy(names::VERSION, winsys::proxy::windows_proxy(&*registry)),
+            hardware: registry.clone(),
             registry,
+            stand_ins: None,
+        }
+    }
+
+    /// The try-out's: the real tray, sound card, clipboard, programs and internet, and the devices and the proxy read
+    /// from `hardware`. Its hotkeys, its registry and Windows' word on Equalizer APO are stand-ins, and EQ Switcher
+    /// never runs for it: those are the installed app's.
+    fn to_try(env: &Env, tray: Arc<dyn AppTray>, hardware: Arc<dyn Registry>) -> Parts {
+        Parts {
+            real: false,
+            registry: Arc::new(stand_in_registry()),
+            system: Arc::new(stand_in_system(env)),
+            programs: Arc::new(winsys::programs::Windows),
+            clipboard: Arc::new(winsys::clipboard::Windows),
+            tray,
+            keys: Arc::new(Mutex::new(Hotkeys::new(NoKeys))),
+            old_switcher: Arc::new(NoOldSwitcher),
+            net: Net::with_windows_proxy(names::VERSION, winsys::proxy::windows_proxy(&*hardware)),
+            hardware,
             stand_ins: None,
         }
     }
@@ -122,12 +156,11 @@ impl Parts {
             clipboard: Arc::new(winsys::clipboard::StandIn::new()),
             tray: Arc::new(StandInTray::default()),
         });
-        let registry = winsys::registry::StandIn::new();
-        // (Windows always has this key: without it Start with Windows couldn't be switched on)
-        registry.make_key(winsys::registry::Hive::CurrentUser, winsys::autostart::RUN_KEY);
+        let registry: Arc<dyn Registry> = Arc::new(stand_in_registry());
         Parts {
             real: false,
-            registry: Arc::new(registry),
+            hardware: registry.clone(),
+            registry,
             system: Arc::new(stand_in_system(env)),
             programs: stand_ins.programs.clone(),
             clipboard: stand_ins.clipboard.clone(),
@@ -155,13 +188,13 @@ impl Parts {
     pub fn devices(&self) -> Box<dyn DeviceReader> {
         match &self.stand_ins {
             Some(s) => Box::new(s.devices.clone()),
-            None => Box::new(winsys::devices::WindowsDevices::new(self.registry.clone())),
+            None => Box::new(winsys::devices::WindowsDevices::new(self.hardware.clone())),
         }
     }
 
     /// Listen's way to the sound card; none for the silent stand-in.
     pub fn sound(&self) -> Option<Output> {
-        self.real.then(Output::device)
+        self.stand_ins.is_none().then(Output::device)
     }
 }
 
@@ -210,7 +243,7 @@ mod review_devices {
 /// What Windows says for the places before the copy's marks are read. A debug build and a test copy are told nothing
 /// but the stand-in variables.
 pub fn system(env: &Env) -> Box<dyn System> {
-    if cfg!(debug_assertions) || base::guard::is_on() {
+    if cfg!(debug_assertions) || base::guard::is_on() || crate::try_it::ON {
         Box::new(stand_in_system(env))
     } else {
         Box::new(WindowsSystem::new(env, Arc::new(winsys::registry::Windows)))
@@ -219,6 +252,13 @@ pub fn system(env: &Env) -> Box<dyn System> {
 
 fn stand_in_system(env: &Env) -> WindowsSystem {
     WindowsSystem::with_asker(env, Arc::new(winsys::registry::StandIn::new()), |_| None)
+}
+
+fn stand_in_registry() -> winsys::registry::StandIn {
+    let registry = winsys::registry::StandIn::new();
+    // (Windows always has this key: without it Start with Windows couldn't be switched on)
+    registry.make_key(winsys::registry::Hive::CurrentUser, winsys::autostart::RUN_KEY);
+    registry
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -252,6 +292,8 @@ fn assets() -> Assets {
 
 /// The real tray, and the two hotkeys, which live on its thread.
 struct RealTray {
+    /// The app's name in it.
+    name: &'static str,
     /// The running tray (none: it couldn't start, or it was stopped). Held only to be read or changed, never while
     /// its thread is asked something.
     tray: Mutex<Option<Arc<Tray>>>,
@@ -261,10 +303,10 @@ struct RealTray {
 }
 
 impl RealTray {
-    fn start(events: Sender<Event>) -> RealTray {
+    fn start(name: &'static str, events: Sender<Event>) -> RealTray {
         // (nothing known yet: the shell's start gives the switcher's state)
         let state = Mutex::new(TrayState { playing: None, onoff_hotkey: String::new(), notify: false });
-        let tray = RealTray { tray: Mutex::new(None), state, events };
+        let tray = RealTray { name, tray: Mutex::new(None), state, events };
         tray.again();
         tray
     }
@@ -280,7 +322,7 @@ impl AppTray for RealTray {
     }
 
     fn again(&self) -> bool {
-        let config = Config { app_name: names::NAME.to_owned(), mode: None, assets: Arc::new(assets()), desktop: None };
+        let config = Config { app_name: self.name.to_owned(), mode: None, assets: Arc::new(assets()), desktop: None };
         let state = lock(&self.state).clone();
         match Tray::start(config, state, self.events.clone()) {
             Ok(tray) => {
@@ -467,6 +509,34 @@ mod tests {
                 s.programs.asked().len() == 1 && s.tray.balloons() == [("A title".to_owned(), "Some words".to_owned())]
             }) && parts.keys.note(Which::Next).is_empty(),
             &s.map(|s| (s.programs.asked(), s.tray.balloons())),
+        );
+    }
+
+    #[test]
+    fn the_try_out_s_registry_and_equalizer_apo_are_not_the_installed_app_s() {
+        let mut c = testkit::checks();
+        let hardware = Arc::new(winsys::registry::StandIn::new());
+        let run_key = winsys::autostart::RUN_KEY;
+        hardware.make_key(Hive::CurrentUser, run_key);
+        let parts =
+            Parts::to_try(&Env::from_pairs([("HOME", "x")]), Arc::new(StandInTray::default()), hardware.clone());
+        let written = parts.registry.set_text(Hive::CurrentUser, run_key, "AutoEQ Studio", "x");
+        parts.keys.start(Which::Next, "F13");
+        c.check(
+            "parts: the try-out writes to a stand-in registry, never to the one its devices are read from",
+            written.is_ok()
+                && parts.registry.value(Hive::CurrentUser, run_key, "AutoEQ Studio").is_some()
+                && hardware.value(Hive::CurrentUser, run_key, "AutoEQ Studio").is_none(),
+            &written,
+        );
+        c.check(
+            "parts: the try-out doesn't ask Windows where Equalizer APO is, never sees EQ Switcher run, has no note on \
+             its hotkeys, and has none of the stand-ins that take the place of the sound card and the devices",
+            parts.keys.note(Which::Next).is_empty()
+                && parts.system.apo_keys().is_none()
+                && !parts.old_switcher.running()
+                && parts.stand_ins.is_none(),
+            &parts.keys.note(Which::Next),
         );
     }
 
