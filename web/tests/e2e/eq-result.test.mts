@@ -1,6 +1,6 @@
 // Your result on the test build (W7): the page over the one Studio, on two small files. An EQ calculated, saved,
-// copied, used on a stand-in device and edited live there, its changes undone, and the EQ found in History after the app
-// started again. Two starts of the test build: what it does to Equalizer APO is in the session's own folder.
+// copied, used on a stand-in device and edited live there, its changes undone (one of an earlier calculation too), and
+// the EQ found in History after the app started again. Two starts of the test build: what it does to Equalizer APO is in the session's own folder.
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -147,6 +147,61 @@ that profile's file while you edit",
       "EQ-LIVE-03: Undo changes puts the profile's file back byte for byte, and the filters here as they were",
       after_ === before && back === "Restored previous EQ for “My test EQ”" && now[0] === was && !`${now[1]}`.endsWith("edited") && now[2] === 0,
       { before, after_, back, now, was },
+    );
+    c.done();
+  });
+
+  it("Undo changes puts back an EQ of an earlier calculation too", async () => {
+    const c = new Checks("Your result: Undo changes puts back an EQ of an earlier calculation too");
+    // (another calculation, with other results: Rust then has no filters of the first one's to compare with)
+    const { settings } = await run.invoke<{ settings: Record<string, object> }>(main, "eq_state", { args: {} });
+    const best_fit = { ...settings.best_fit, filter_counts: [3] };
+    await run.invoke(main, "eq_save_settings", { args: { settings: { ...settings, best_fit } } });
+    await run.invoke(main, "win_tell", { args: { to: "main", message: { type: "SettingsChanged" } } });
+    await main.getByRole("tab", { name: "Choose" }).click();
+    await by("calculate").click();
+    await by("made-eqs").waitFor(LONG);
+    const choose = async (list: string, words: RegExp) => {
+      await by(list).click();
+      await main.getByRole("option", { name: words }).click();
+    };
+    const gain = main.locator("[data-guide='filter-gain:1']");
+    const type = async (value: string) => {
+      await gain.fill(value);
+      await gain.press("Enter");
+    };
+    const file = "My test EQ.txt";
+    const has = (value: string) => poll(() => profile(file), (t) => t.includes(` Gain ${value} dB`));
+
+    // The first EQ is still in the profile. Edited there, then shown again without its edits: the profile keeps them.
+    await choose("made-eqs", /^#1 /);
+    const was = await gain.inputValue();
+    await type("1.5");
+    const kept = await has("1.5");
+    await choose("filter-count", /^1 filter\b/);
+    await choose("filter-count", /^2 filters\b/);
+    const error = await by("result-error").innerText();
+    const again = [await gain.inputValue(), await by("undo-changes").count(), profile(file) === kept];
+    await type("2.5");
+    const edited = await has("2.5");
+    await by("undo-changes").click();
+    const back = await said("Restored previous EQ");
+    // (the page's last question to Rust is answered once the error is the shown EQ's again)
+    const errorNow = await poll(() => by("result-error").innerText(), (e) => e === error);
+    const [after_, now, title] = [profile(file), await gain.inputValue(), await by("result-title").innerText()];
+    c.check(
+      "EQ-LIVE-03, 04: an EQ of an earlier calculation, shown again and edited: Undo changes puts the profile's file \
+back byte for byte as it was before those edits, and the filters here as they were shown",
+      / Gain 1\.5 dB/.test(kept) &&
+        `${again}` === `${[was, 0, true]}` &&
+        / Gain 2\.5 dB/.test(edited) &&
+        after_ === kept &&
+        back === "Restored previous EQ for “My test EQ”" &&
+        now === was &&
+        errorNow === error &&
+        !title.endsWith("edited") &&
+        (await by("undo-changes").count()) === 0,
+      { was, kept, again, edited, after_, back, now, error, errorNow, title },
     );
     history = readFileSync(join(run.session, HISTORY), "utf8");
     endChecks(c, await run.stop());

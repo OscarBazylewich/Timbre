@@ -122,9 +122,30 @@ test("the first edit after Use on device is followed on the device: the message 
   // (every edit goes to Rust, which writes at most as often as its own pace says; the page writes nothing itself)
   expect(count("eq_edit")).toBeGreaterThanOrEqual(3);
   expect(w.guide("undo-changes")).not.toBeNull();
+  const edits = count("eq_edit");
   await w.click("undo-changes");
   expect(argsOf("eq_live_undo")).toEqual([{ shown: w.eq.shown!.id }]);
   expect([w.eq.shown!.filters, line(), w.guide("undo-changes")]).toEqual([used, "Restored previous EQ for “Daily”", null]);
+  // (sent as an edit, the filters put back would be written into the profile again)
+  expect([count("eq_edit"), argsOf("eq_numbers").at(-1)!.filters]).toEqual([edits, used]);
+});
+
+test("an edit still on its way when you click Undo changes doesn't stay in the profile", async () => {
+  const w = await openResult({ parts: filtersPart });
+  await w.pick("Headset");
+  const used = w.eq.shown!.filters;
+  await w.edit(louder);
+  // (two at once: the second one waits for its turn, and reaches Rust after the Undo)
+  w.eq.edit(louder(w.eq.shown!.filters));
+  w.eq.edit(louder(w.eq.shown!.filters));
+  const late = w.eq.shown!.filters;
+  const edits = count("eq_edit");
+  await w.click("undo-changes");
+  await vi.waitFor(() => expect(argsOf("eq_edit").at(-1)!.filters).toEqual(late));
+  expect(count("eq_edit")).toBeGreaterThan(edits);
+  await settle();
+  expect([count("eq_live_undo"), w.studio.live, w.guide("undo-changes"), w.eq.shown!.filters]).toEqual([2, null, null, used]);
+  expect([line(), argsOf("eq_numbers").at(-1)!.filters]).toEqual(["Restored previous EQ for “Daily”", used]);
 });
 
 test("Undo changes shows only for the EQ that has changes in a profile; another EQ shown has none, and an Undo that Rust refuses leaves the filters as they are", async () => {

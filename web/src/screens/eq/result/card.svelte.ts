@@ -497,6 +497,9 @@ export class YourResult {
     this.#calm = shown?.filters ?? [];
   }
 
+  /** The filters that Undo changes put back last. */
+  #undone: readonly EqFilter[] | null = null;
+
   /** What an edit of the EQ `id` did in its profile. */
   #wrote({ say, undo }: LiveWrite, id: string | undefined): void {
     const mine = this.live?.id === id;
@@ -504,6 +507,8 @@ export class YourResult {
     if (first && id && id === this.eq.shown?.id) {
       const pid = this.#applied?.id === eqOf(id) ? this.#applied.pid : (this.runs.run?.profile ?? null);
       this.live = { id, pid, start: this.#calm };
+      // (an edit made before Undo changes that reached Rust after it: out of the profile again)
+      if (this.eq.shown.filters === this.#undone) return void this.undoLive();
     } else if (!undo && mine) this.live = null;
     if (say) this.eq.say(say, { ms: first ? 10000 : 6000 });
   }
@@ -516,8 +521,10 @@ export class YourResult {
       const { words: said, done } = await call("eq_live_undo", { shown: id });
       this.live = null;
       if (done && eq.shown?.id === id) {
-        this.#calm = live.start;
-        eq.edit(live.start);
+        this.#calm = this.#undone = live.start;
+        // (shown, not edited: an edit would be written into the profile again. Rust knows the filters of the last
+        // calculation's results only, so it takes those of an earlier EQ for a new edit)
+        eq.showEq({ id, filters: live.start });
       }
       if (said) eq.say(said);
     });
