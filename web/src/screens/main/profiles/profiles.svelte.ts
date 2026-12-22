@@ -37,8 +37,8 @@ export class Profiles {
 
   start(): () => void {
     this.chosen =
-      this.#shell.takeGoal("profiles")?.profile ?? (this.#shell.kept("profiles") as string | null | undefined) ?? null;
-    const forget = this.#shell.keep("profiles", () => this.chosen);
+      this.#shell.takeGoal("profiles")?.profile ?? (this.#shell.kept("profiles") as string | undefined) ?? null;
+    const forget = this.#shell.keep("profiles", () => this.chosen ?? undefined);
     const follow = redraws(() => void this.refresh());
     void this.refresh();
     return () => {
