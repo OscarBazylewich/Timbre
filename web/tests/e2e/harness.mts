@@ -65,8 +65,11 @@ export interface Ended {
   exit_code: number | null;
   ms_to_exit: number | null;
   ms_all_gone: number | null;
-  /** The programs that outlasted the test build past the launcher's limit (ms_all_gone null). */
+  /** The programs that outlasted the test build past the launcher's limit (ms_all_gone null): each with what it is for
+   * (its command line's --type), what started it and its age. */
   left: string[];
+  /** The programs that ended after the end was asked for, and how many ms after. */
+  went: [string, number][];
   test_build_gone: boolean;
   processes: number;
   polls: number;
@@ -84,6 +87,8 @@ export interface Ended {
 export interface Measure {
   event: "measure";
   processes: number;
+  /** Those processes, each with what it is for (its --type), what started it and its age. */
+  programs: string[];
   /** The run's windows shown on its desktop now, each its class and size ("Class 1200x760"). */
   shown: string[];
   private: number | null;
@@ -564,14 +569,20 @@ export class Checks {
 }
 
 /** The checks of a run's end (S1's): the test build ended by itself when asked, every process of the run went, and
- * nothing of it ever reached the owner's screen or focus. */
+ * nothing of it ever reached the owner's screen or focus.
+ *
+ * The web view's processes go by themselves within about 0.2 s of the app. They have threads of a low priority, which
+ * get no time while other programs keep every processor busy: they then stay for many seconds (measured 2026-12-21: up
+ * to 18 s, whether or not the app closes its web views first). So rust\check runs the e2e tests with nothing beside
+ * them. */
 export function endChecks(c: Checks, end: Ended, byItself = true): void {
   if (byItself) {
     c.check(
       "e2e: the test build ends by itself when the app's own quit is asked for (exit code 0), and its web view's \
 processes go with it",
       end.ended_by_itself && end.exit_code === 0 && end.ms_all_gone !== null && end.test_build_gone,
-      end,
+      // (what is left first: a check's detail is cut after 300 characters)
+      { left: end.left, exit_code: end.exit_code, ms_to_exit: end.ms_to_exit, went: end.went, by_itself: end.ended_by_itself },
     );
   }
   c.check(
