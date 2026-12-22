@@ -221,6 +221,30 @@ test("knobs: dragged 50 px up, a Q is a sixth of its turn higher (in ratio); the
   expect(w.at("q-knob", 1).classList.contains("held")).toBe(false);
 });
 
+test("the mouse wheel over a slider, a knob or a handle while you type in its box: the box shows the new value and keeps the focus, and what you type next is used", async () => {
+  const w = await laidOut(1200, 760, { filters: THREE });
+  const cases = [
+    { name: "gain", n: 1, turner: w.at("slider", 1), typed: ["5", "8"], then: ["+5.3", 8, "+8.0"] },
+    { name: "freq", n: 3, turner: w.at("freq-knob", 3), typed: ["2000", "3000"], then: ["2070", 3000, "3000"] },
+    { name: "q", n: 3, turner: w.handles()[2], typed: ["2", "4"], then: ["2.2", 4, "4"] },
+  ] as const;
+  for (const { name, n, turner, typed, then } of cases) {
+    const box = w.at(name, n);
+    await userEvent.click(box);
+    await userEvent.keyboard(`{Control>}a{/Control}${typed[0]}`);
+    await expect.poll(() => w.filters()[n - 1][name]).toBe(Number(typed[0]));
+    await userEvent.wheel(turner, { delta: { y: -100 } });
+    await expect.poll(() => box.value).toBe(then[0]);
+    expect([w.filters()[n - 1][name], focused()]).toEqual([Number(then[0]), `filter-${name}:${n}`]);
+    await userEvent.keyboard(`{Control>}a{/Control}${typed[1]}`);
+    await expect.poll(() => w.filters()[n - 1][name]).toBe(then[1]);
+    expect(box.value).toBe(typed[1]);
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => box.value).toBe(then[2]);
+    expect(w.filters()[n - 1][name]).toBe(then[1]);
+  }
+});
+
 test("filters: the test of the sliders leaves no mouse button down for the tests after it", async () => {
   const w = await laidOut(1200, 760, { filters: THREE });
   await w.scrolled({ filters: 40 });

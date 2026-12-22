@@ -6,6 +6,7 @@ import { fireEvent, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import { helpOf } from "../../src/lib/help/data";
+import { settled } from "../../src/lib/forms/turns";
 import { closeBubble } from "../../src/lib/ui/bubbles.svelte";
 import { marksOf, numberText, scaleTop } from "../../src/screens/eq/filters/values";
 import { boxes } from "../../src/screens/main/boxes.svelte";
@@ -86,6 +87,49 @@ test("gain box: the box shows the slider's gain while it is dragged or moved by 
   await waitFor(() => expect([w.filters()[0].gain, box.value, bad(box)]).toEqual([-5.5, "-5.5", false]));
   await key(w.at("slider", 1), "ArrowUp");
   expect([w.filters()[0].gain, box.value, w.editing.made, w.at("gain", 1) === box]).toEqual([-5.4, "-5.4", made, true]);
+});
+
+test("a box you type in shows the value at once when the mouse wheel turns its slider, knob or handle, red no more, and what you type next is used", async () => {
+  const w = await three();
+  const turners: [string, number, HTMLElement][] = [
+    ["gain", 1, w.at("slider", 1)],
+    ["freq", 3, w.at("freq-knob", 3)],
+    ["q", 1, w.at("q-knob", 1)],
+    ["q", 3, w.handles()[2]],
+  ];
+  for (const [name, n, turner] of turners) {
+    const box = w.at(name, n);
+    const value = () => w.filters()[n - 1][name as "gain" | "freq" | "q"];
+    for (const words of ["5", "x"]) {
+      const typed = name === "freq" && words === "5" ? "5000" : words;
+      await w.type(name, n, typed);
+      const before = value();
+      await fireEvent.wheel(turner, { deltaY: -100 });
+      expect([name, value() > before, bad(box), focused()]).toEqual([name, true, false, `filter-${name}:${n}`]);
+      expect(box.value).toBe(name === "gain" ? `+${value().toFixed(1)}` : String(value()));
+    }
+    const next = name === "freq" ? 3000 : 8;
+    await w.type(name, n, String(next));
+    expect([name, value(), box.value]).toEqual([name, next, String(next)]);
+    await w.type(name, n, "y");
+    expect([name, bad(box)]).toEqual([name, true]);
+    await w.enter(name, n);
+    expect([name, value(), Number(box.value), bad(box)]).toEqual([name, next, next, false]);
+  }
+});
+
+test("a value typed and not answered yet when the mouse wheel turns the same value is not used after it", async () => {
+  const w = await three();
+  const box = w.at("gain", 1);
+  box.focus();
+  void fireEvent.input(box, { target: { value: "9" } });
+  await fireEvent.wheel(w.at("slider", 1), { deltaY: -100 });
+  // (typed on at once: the first words' answer comes after these began)
+  const { gain } = w.filters()[0];
+  void fireEvent.input(box, { target: { value: "x" } });
+  await settled();
+  await tick();
+  expect([gain, w.filters()[0].gain, box.value, bad(box)]).toEqual([3.8, 3.8, "x", true]);
 });
 
 test("gain box: a gain out of the limits (-40 dB) is red, with the limits as its tooltip, and isn't used", async () => {
@@ -241,6 +285,21 @@ test("filters: the type, the tick box and the ✕ of a slider column have no too
   const parts = [w.at("type", 1), w.at("on", 1), w.at("remove", 1)];
   expect(parts.map((el) => el.ariaDescription ?? "")).toEqual(["", "", ""]);
   expect(parts.map((el) => el.getAttribute("aria-label"))).toEqual(["Filter 1 type", "Filter 1 on", "Remove filter 1"]);
+});
+
+test("knobs: each filter of the Sliders view has a knob for its frequency and one for its Q, named for a screen reader, with what to do as its tooltip; a switched-off filter's can't be turned; the view has no scroll bar up and down", async () => {
+  // (the scroll bar: "the filters fit every window size" in tests\layout\eq\filters-editor.test.ts)
+  const w = await three();
+  const knobs = [1, 2, 3].flatMap((n) => [w.at("freq-knob", n), w.at("q-knob", n)]);
+  const names = [1, 2, 3].flatMap((n) => [`Filter ${n} frequency`, `Filter ${n} Q`]);
+  expect(knobs.map((k) => k.getAttribute("aria-label"))).toEqual(names.map((name) => `${name} knob`));
+  expect(knobs.map((k) => k.ariaDescription)).toEqual(names.map((name) => `${name} · drag up or down · arrow keys: 1 step`));
+  expect(knobs.map(now)).toEqual([105, 0.7, 1000, 1.4, 8000, 0.7]);
+  for (const knob of knobs.slice(2, 4)) {
+    await key(knob, "ArrowUp");
+    await fireEvent.wheel(knob, { deltaY: -100 });
+  }
+  expect(w.filters()).toEqual(THREE);
 });
 
 test("knobs: an arrow key turns a frequency one step (about 1.2 %): the filter, its box and the page follow", async () => {

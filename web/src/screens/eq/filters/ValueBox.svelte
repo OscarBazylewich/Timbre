@@ -1,6 +1,7 @@
 <!-- A box for a filter's gain, frequency or Q. Rust checks what you type (form "editor"): a wrong value turns the box
      red, its problem the tooltip, and isn't used. The box keeps your words while you type; Enter or leaving it shows
-     the value in use, one past a limit moved to the limit and said. -->
+     the value in use, one past a limit moved to the limit and said. A slider, knob or handle that changes the value
+     meanwhile shows its value in the box at once. -->
 <script lang="ts">
   import { untrack } from "svelte";
   import { call } from "../../../lib/api";
@@ -27,16 +28,21 @@
   /** Your words; null: the value in use shows. */
   let own = $state<string | null>(null);
   let bad = $state("");
-  /** The value these words gave last: another one is a change from elsewhere, which stays. */
-  let given = 0;
+  /** The typing that your words belong to, and the value they gave last. It ends when the value changes from
+   * elsewhere or the columns hold other filters: an answer to words from before is not used. */
+  let typing: { made: number; given: number } | null = null;
   const inTurn = turns((e) => editing.eq.say(words(e)));
+  const goesOn = (t: typeof typing) => t !== null && t === typing && t.made === editing.made && t.given === value;
 
   $effect(() => {
-    void editing.made;
-    untrack(clear);
+    void [editing.made, value];
+    untrack(() => {
+      if (typing && !goesOn(typing)) clear();
+    });
   });
 
   function clear(): void {
+    typing = null;
     own = null;
     bad = "";
   }
@@ -44,22 +50,22 @@
   const ask = (text: string): FormArgs => ({ form: "editor", path: `edit.${of}`, kind: "num", text });
 
   function use(v: number): void {
-    given = v;
+    if (typing) typing.given = v;
     editing.change(i, { [of]: v });
   }
 
   // (the box tells its words before its input event)
   function keep(text: string): void {
-    if (own === null) given = value;
+    if (!goesOn(typing)) typing = { made: editing.made, given: value };
     own = text;
   }
 
   function typed(text: string): void {
     keep(text);
-    const { made } = editing;
+    const now = typing;
     void inTurn(async () => {
       const answer = await call("form_typed", ask(text));
-      if (editing.made !== made || value !== given) return;
+      if (!goesOn(now)) return;
       bad = answer.do === "bad" ? answer.words : "";
       if (answer.do === "use") use(answer.value as number);
     });
@@ -68,15 +74,16 @@
   function leave(): void {
     const text = own;
     if (text === null) return;
-    const { made } = editing;
+    const now = typing;
     void inTurn(async () => {
       const answer = await call("form_left", ask(text));
-      if (editing.made !== made) return;
-      if (value === given && typeof answer.value === "number") {
-        use(answer.value);
-        if (answer.say) editing.eq.say(answer.say);
+      if (goesOn(now)) {
+        if (typeof answer.value === "number") {
+          use(answer.value);
+          if (answer.say) editing.eq.say(answer.say);
+        }
+        if (own === text) clear();
       }
-      if (own === text) clear();
       if (of === "gain") editing.fit();
     });
   }
