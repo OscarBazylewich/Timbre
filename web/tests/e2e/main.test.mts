@@ -96,6 +96,33 @@ registry, sound and web pages are never the real ones",
     c.done();
   });
 
+  it("another device that plays is seen by itself", async () => {
+    const c = new Checks("main: another device that plays is seen by itself");
+    const main = await run.window("main");
+    await tab(main, "Devices").click();
+    // (no poll_now here: the app's own timer, every 1.5 s, is what is tested)
+    const said = async (ok: (s: StandIns) => boolean) => {
+      const s = await poll(standIns, ok, 15_000 * TIME_FACTOR);
+      return { icon: s.icon_on, tooltip: s.tooltip, heading: s.menu[2]?.text };
+    };
+    const was = await said(() => true);
+    await run.call("stand_in_devices", { devices: [["{5}", "Headset", "EarPods"], ["{6}", "Speakers", "Dock"]], playing: "{6}" });
+    const plugged = await said((s) => s.tooltip.includes("Speakers"));
+    const card = main.locator(".screens").getByText("Speakers", { exact: false }).first();
+    const inTheWindow = await card.waitFor().then(() => true, () => false);
+    await run.call("stand_in_devices", { devices: [["{5}", "Headset", "EarPods"]], playing: "{5}" });
+    const back = await said((s) => s.tooltip.includes("Headset"));
+    c.check(
+      "SH-TR-17: a device plugged in that plays now is in the tray's icon, tooltip and menu and in the window with \
+nothing asked for (looked at every 1.5 s), and the one before once it plays again",
+      was.icon && !plugged.icon && plugged.tooltip.includes("Speakers") && !!plugged.heading?.includes("Speakers") && inTheWindow && JSON.stringify(back) === JSON.stringify(was),
+      { was, plugged, inTheWindow, back },
+    );
+    await tab(main, "Profiles").click();
+    await poll(async () => settings().page, (p) => p === "profiles");
+    c.done();
+  });
+
   it("a tab's click saves the screen", async () => {
     const c = new Checks("main: a tab's click saves the screen");
     const main = await run.window("main");

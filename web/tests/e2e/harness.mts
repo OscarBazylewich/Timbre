@@ -1,10 +1,12 @@
 // The e2e tests' harness (spikes\S1-e2e\DECISION.md, "Rules for G5's harness"): each test file starts one test build
 // of the app through rust\app's launcher (cargo build --example e2e_launch): a copy of the app with test-build.txt in a
 // session folder of its own in TEMP, every folder the app uses inside it, on a Windows desktop of its own (never the
-// owner's screen), in a job object (nothing outlives the run), with WebView2's debugging port on 127.0.0.1. Playwright
-// connects to that port and finds each window's page by its label (html[data-window], set by the app's ready script);
-// the app's own commands and the test build's are called from a page as the page calls them. Plain-words checks go
-// to the runner's check log (AUTOEQSTUDIO_CHECK_LOG) as testkit's do, so rust\check counts and names them.
+// owner's screen), in a job object (nothing outlives the run), with WebView2's debugging port on 127.0.0.1. Files share
+// nothing, and the tests of one file share its copy: nothing is reset between them, so each goes on from what the one
+// before left (TS-B29). A test that needs the app as new starts a Run of its own. Playwright connects to that port and
+// finds each window's page by its label (html[data-window], set by the app's ready script); the app's own commands and
+// the test build's are called from a page as the page calls them. Plain-words checks go to the runner's check log
+// (AUTOEQSTUDIO_CHECK_LOG) as testkit's do, so rust\check counts and names them.
 //
 // Node runs this TypeScript as it is (types stripped): no syntax that needs compiling. The test build and the
 // launcher are built by build.mts before the tests (npm run e2e).
