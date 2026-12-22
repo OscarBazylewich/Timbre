@@ -101,7 +101,8 @@ pub const SWEEP_FROM: f64 = 20.0;
 pub const SWEEP_TO: f64 = 20000.0;
 
 /// Where the sweep ends on a card of this rate: 20 kHz, or the card's top when that is lower (the tone's rule). Above
-/// half the rate a card plays another, lower frequency: 1.7.17's sweep came back down there while its marker went on up.
+/// half the rate a card plays another, lower frequency: 1.7.17's sweep came back down there while its marker went on
+/// up.
 fn sweep_to(rate: f64) -> f64 {
     tone::range(SWEEP_FROM, SWEEP_TO, rate).1
 }

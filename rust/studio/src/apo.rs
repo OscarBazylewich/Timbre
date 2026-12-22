@@ -126,20 +126,33 @@ fn offered(sw: &Switcher) -> Vec<PathBuf> {
 #[derive(Default)]
 struct Offered(Mutex<Option<Vec<String>>>);
 
-/// Why an EQ file that is there can't be read now (another program holds it): None when it can be, or is no EQ file.
-fn cant_read(file: &Path) -> Option<std::io::Error> {
-    if !file.is_file() {
-        return None;
-    }
-    match switcher::profiles::read_eq(file) {
-        Err(switcher::profiles::Error::Io(e)) => Some(e),
-        _ => None,
+/// Whether no EQ is lost when the line of an enabled file that can't be a profile goes off: it has no EQ, or it is EQ
+/// Switcher's own, which AutoEQ Studio replaces (the dialog's note says so).
+fn nothing_lost(apo: &Apo, file: &Path, why: &switcher::profiles::Error) -> bool {
+    let switchers = || {
+        let own = apo.config.clone().unwrap_or_default().join("EQ Switcher").join("switcher.txt");
+        base::words::normcase(&own.to_string_lossy()) == base::words::normcase(&file.to_string_lossy())
+    };
+    match why {
+        // (the words for a file without an EQ are those for an empty one)
+        switcher::profiles::Error::NotAnEqFile(why) => {
+            eqtext::summary("").is_err_and(|none| none.0 == why.0) || switchers()
+        }
+        switcher::profiles::Error::Io(_) => false,
     }
 }
 
+/// Whether an enabled file's EQ would be lost with its line: the file is there, is no profile yet and can't be made one
+/// (another program holds it, or a profile can't hold it: an "Include:" or "Device:" line, say, or over 2 MB).
+fn cant_keep(sw: &Switcher, file: &Path) -> bool {
+    file.is_file()
+        && profile_like(sw, file).is_none()
+        && switcher::profiles::read_eq(file).is_err_and(|why| !nothing_lost(sw.apo(), file, &why))
+}
+
 /// The set-up dialog's parts (SH-SU-01 to 05, SW-026 to 028), read as it opens. An enabled EQ file that another program
-/// holds then isn't among the files, and nothing says that it becomes the device's EQ (1.7.17 said so as soon as another
-/// file was offered): Add to APO either keeps it or says why it can't.
+/// holds then, or that a profile can't hold, isn't among the files, and nothing says that an enabled file becomes the
+/// device's EQ (1.7.17 said so as soon as any file was offered, also one that is off): Add to APO stops and says why.
 pub fn apo_setup_info(s: &Studio) -> Result<SetupInfo, CmdError> {
     let part = shell(s)?;
     let autostart = winsys::autostart::eq_switcher_on(&*part.registry);
@@ -159,13 +172,16 @@ pub fn apo_setup_info(s: &Studio) -> Result<SetupInfo, CmdError> {
         *lock(&s.part(|_| Offered::default()).0) = Some(files.iter().map(|f| f.path.clone()).collect());
         let on = on_now(sw.apo(), &others);
         // (an enabled file that is a profile already isn't offered, but goes onto the device all the same)
-        let known = || on.iter().any(|f| sw.has_profile_like(Path::new(f)));
-        let held = || on.iter().map(Path::new).any(|f| profile_like(sw, f).is_none() && cant_read(f).is_some());
+        let same = |a: &str, b: &str| base::words::normcase(a) == base::words::normcase(b);
+        let becomes = |f: &String| {
+            let file = Path::new(f);
+            files.iter().any(|o| same(&o.path, f)) || sw.has_profile_like(file) || profile_like(sw, file).is_some()
+        };
         let playing_note = match sw.playing() {
             (Some(_), Some(rec))
                 if !rec.get("profiles").is_some_and(switcher::py::truthy)
-                    && (!files.is_empty() || known())
-                    && !held() =>
+                    && on.iter().any(becomes)
+                    && !on.iter().any(|f| cant_keep(sw, Path::new(f))) =>
             {
                 Some(format!("The enabled EQ file becomes the active EQ for {}", switcher::shown(Some(rec))))
             }
@@ -236,7 +252,8 @@ struct Candidate {
 }
 
 /// The EQ files Set up looks at: those config.txt names, then the ones ticked, or on in config.txt, that can't be read
-/// now (another program holds them). Each one's profile is looked up before any is made.
+/// as an EQ now (another program holds them, or a profile can't hold them). Each one's profile is looked up before any
+/// is made.
 fn candidates(sw: &Switcher, ticked: &[String], offered: Option<&[String]>, on: &[String]) -> Vec<Candidate> {
     let folder = sw.apo().config.clone().unwrap_or_default();
     let mut paths: Vec<(PathBuf, bool)> =
@@ -270,10 +287,13 @@ fn candidates(sw: &Switcher, ticked: &[String], offered: Option<&[String]>, on: 
 /// config.txt first, and a device's EQ that couldn't be saved then went off with no word). An error before that, or
 /// config.txt's own, is the box's words, with config.txt and the device as they were: the dialog stays open, to try
 /// again. The enabled files that the dialog didn't offer count too when their lines are turned off: one that is a
-/// profile already goes onto the device, and one that another program held when the dialog opened counts as ticked, so
-/// while it still can't be read this stops and says why (1.7.17 turned its line off, with nothing in its place and no
-/// word). What goes off with nothing in its place is what you were shown: a file you unticked, the lines that name no
-/// EQ file, and every line when the playing device has profiles of its own or nothing plays.
+/// profile already goes onto the device, and one that another program held when the dialog opened, or that a profile
+/// can't hold, counts as ticked, so while it can't be made a profile this stops and says why (1.7.17 turned its line
+/// off, with nothing in its place and no word); with "Disable them" unticked it goes on.
+///
+/// What goes off with nothing in its place: a file you unticked, EQ Switcher's switcher.txt, and every line that isn't
+/// an Include of an EQ file in APO's folder (a filter in config.txt itself, a file elsewhere), all of them among the
+/// lines the dialog shows; and every line when the playing device has profiles of its own or nothing plays.
 pub fn apo_add(s: &Studio, a: SetupArgs) -> Result<SetupDone, CmdError> {
     let part = shell(s)?;
     let turn_off = a.turn_off.unwrap_or(true);
@@ -316,7 +336,7 @@ fn add_to_apo(
     let (mut known, mut stop) = (false, false);
     for f in candidates(sw, ticked, offered, &on) {
         let goes_off = f.on && turn_off;
-        // (another program held it when the dialog opened, or still does: each file offered was ticked at first)
+        // (it couldn't be read as an EQ when the dialog opened: each file offered was ticked at first)
         let missed = goes_off && !f.ticked && !f.offered && f.profile.is_none() && !sw.has_profile_like(&f.path);
         let made = match f.profile {
             Some(id) if f.ticked || goes_off => {
@@ -327,11 +347,13 @@ fn add_to_apo(
             None if f.named && (f.ticked || missed || goes_off && device.is_some() && sw.has_profile_like(&f.path)) => {
                 sw.import_profile(&f.path, None)
             }
-            None if missed && f.path.is_file() => match sw.import_profile(&f.path, None) {
-                // (it can be read by now, and is no EQ: EQ Switcher's switcher.txt, say)
-                Err(switcher::profiles::Error::NotAnEqFile(_)) => continue,
-                made => made,
-            },
+            // (also one whose profile has lost its own file: it plays nothing)
+            None if goes_off && !f.named && !f.ticked && !f.offered && f.path.is_file() => {
+                match sw.import_profile(&f.path, None) {
+                    Err(why) if nothing_lost(sw.apo(), &f.path, &why) => continue,
+                    made => made,
+                }
+            }
             // (why it can't be read; a file config.txt doesn't name is never made a profile this way)
             None if f.ticked => match switcher::profiles::read_eq(&f.path) {
                 Err(e) => Err(e),

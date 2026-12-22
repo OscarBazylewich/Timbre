@@ -306,6 +306,95 @@ fn set_up_opened_while_another_program_holds_the_enabled_eq_file() {
 }
 
 #[test]
+fn an_enabled_eq_file_that_a_profile_cant_hold() {
+    let mut c = testkit::checks();
+    let setup = || Setup { linked: false, ..Setup::default() };
+    let with = |first: &str| [first.as_bytes(), testkit::apo::EARPODS].concat();
+    // (EarPods.txt with these bytes, on in config.txt; Samson.txt is offered beside it)
+    let fresh = |name: &str, eq: &[u8], setup: Setup| {
+        let k = kit_with(name, setup);
+        write(&k.conf.join("EarPods.txt"), eq);
+        k
+    };
+    let config = |k: &Kit| std::fs::read(k.conf.join("config.txt")).unwrap();
+    let all = |i: &J| json!({ "files": files(i), "turn_off": true });
+
+    let mut seen = Vec::new();
+    for (name, eq, why) in [
+        ("setup include", with("Include: more.txt\r\n"), "Line 1 uses \"Include:\", which isn't supported. "),
+        ("setup device", with("Device: Speakers\r\n"), "Line 1 uses \"Device:\". Remove it; "),
+        ("setup convolution", with("Convolution: a.wav\r\n"), "Line 1 uses a relative convolution path. "),
+        ("setup over 2 mb", with(&"# a note\r\n".repeat(200_001)), "File exceeds the 2 MB limit"),
+    ] {
+        let k = fresh(name, &eq, setup());
+        let was = config(&k);
+        let i = info(&k);
+        let refused = k.ask("apo_add", all(&i));
+        let (_, here, on, line) = now(&k);
+        let kept = config(&k) == was && here.is_empty() && on.is_none() && line;
+        // (its lines stay on: Set up goes on)
+        let stays = k.ask("apo_add", json!({ "files": files(&i), "turn_off": false }));
+        let ok = i["files"].as_array().is_some_and(|f| f.len() == 1 && f[0]["name"] == "Samson.txt")
+            && i["playing_note"].is_null()
+            && refused.as_ref().is_err_and(|w| w.starts_with(&format!("EarPods.txt: {why}")))
+            && kept
+            && stays == Ok(json!({ "problems": [], "words": null }))
+            && now(&k) == (texts(&["Samson"]), Vec::new(), None, true);
+        seen.push((name, ok, i["playing_note"].clone(), refused, kept, stays));
+    }
+    c.check(
+        "set up: an enabled EQ file that a profile can't hold isn't said to become the device's EQ, and Add to APO says \
+         why and stops, with config.txt and the device's EQ as they were; with “Disable them” unticked it goes on",
+        seen.iter().all(|s| s.1),
+        &seen,
+    );
+
+    // (made a profile once, whose own file is gone since: it plays nothing)
+    let k = kit_with("setup include file gone", setup());
+    let ids =
+        k.must("sw_import_profiles", json!({ "paths": [k.conf.join("EarPods.txt").to_string_lossy()] }))["ids"].clone();
+    base::files::remove_file(&k.file(ids[0].as_str().unwrap())).unwrap();
+    write(&k.conf.join("EarPods.txt"), &with("Include: more.txt\r\n"));
+    let i = info(&k);
+    let refused = k.ask("apo_add", all(&i));
+    c.check(
+        "set up: the same for such a file whose profile has lost its own file",
+        i["playing_note"].is_null() && refused.is_err() && k.active(KEY).is_none() && now(&k).3,
+        &(&i, &refused, now(&k)),
+    );
+
+    let k = fresh("setup include nothing playing", &with("Include: more.txt\r\n"), Setup { playing: None, ..setup() });
+    let answer = k.must("apo_add", all(&info(&k)));
+    c.check(
+        "set up: with no device playing, why the enabled file can't be a profile is said at the end, the rest done",
+        answer["problems"].as_array().is_some_and(|p| {
+            p.len() == 1 && p[0].as_str().is_some_and(|w| w.starts_with("EarPods.txt: Line 1 uses \"Include:\""))
+        }) && now(&k) == (texts(&["Samson"]), Vec::new(), None, false),
+        &(&answer, now(&k)),
+    );
+
+    // (no EQ is lost with these: a file without one, and EQ Switcher's own, which AutoEQ Studio replaces)
+    let k = fresh("setup enabled notes", b"# only a note\r\n", setup());
+    write(&k.conf.join("EQ Switcher").join("switcher.txt"), b"Device: Headset\r\nInclude: profiles\\a.txt\r\n");
+    write(
+        &k.conf.join("config.txt"),
+        b"Include: EarPods.txt\r\nInclude: EQ Switcher\\switcher.txt\r\n# Include: Samson.txt\r\n",
+    );
+    let i = info(&k);
+    let answer = k.must("apo_add", all(&i));
+    c.check(
+        "set up: an enabled file without an EQ, and EQ Switcher's own, go off without a word, and no EQ is promised when \
+         none of the files offered is enabled",
+        i["playing_note"].is_null()
+            && files(&i).len() == 1
+            && answer["problems"] == json!([])
+            && now(&k) == (texts(&["Samson"]), Vec::new(), None, false),
+        &(&i, &answer, now(&k)),
+    );
+    c.done();
+}
+
+#[test]
 fn set_up_tried_again_with_two_files_the_same_and_nothing_playing() {
     let mut c = testkit::checks();
     let folder = testkit::session().folder("setup twins");
