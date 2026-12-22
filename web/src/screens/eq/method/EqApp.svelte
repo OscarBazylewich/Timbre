@@ -8,7 +8,7 @@
 
   let { eq }: { eq: MakeEq } = $props();
 
-  const app = $derived(appOf(eq.state, eq.settings));
+  const app = $derived(eq.state.eq_apps.find((a) => a.key === eq.guided?.app) ?? appOf(eq.state, eq.settings));
 
   async function choose(key: string): Promise<void> {
     const next = eq.state.eq_apps.find((a) => a.key === key);

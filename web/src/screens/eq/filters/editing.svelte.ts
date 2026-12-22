@@ -55,6 +55,17 @@ export class Editing {
   readonly filters = $derived.by((): readonly EqFilter[] => this.eq.shown?.filters ?? []);
   readonly edited = $derived(filtersKey(this.filters) !== filtersKey(this.began));
 
+  /** The filters, the sliders' top and "edited" as the page draws them: a demo of the Guide's in place of yours. */
+  readonly seen = $derived.by((): readonly EqFilter[] => this.eq.onPage.shown?.filters ?? []);
+  readonly seenTop = $derived.by(() => {
+    const { guided, shown } = this.eq;
+    return guided?.eq ? Math.max(scaleTop(this.seen, this.limit("gain")), shown ? this.top : 0) : this.top;
+  });
+  readonly seenEdited = $derived.by(() => {
+    const { guided } = this.eq;
+    return guided?.eq ? filtersKey(this.seen) !== filtersKey(guided.run?.result.filters ?? this.began) : this.edited;
+  });
+
   #id: string | undefined;
   #filters: readonly EqFilter[] | undefined;
   /** Each filter's own number: it stays with it through edits and Sort. */

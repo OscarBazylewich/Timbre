@@ -77,7 +77,7 @@
 <div class="versions" role="radiogroup" aria-label="Versions" bind:this={el}>
   {#each versions.row as v, i (v.key)}
     {@const name = versions.name(v, i)}
-    {@const on = v.key === versions.active}
+    {@const on = v.key === versions.seen.active}
     <button
       type="button"
       role="radio"

@@ -25,7 +25,7 @@
   let drag = $state.raw<{ edges: string; x: number; y: number; from: Box; page: Box } | null>(null);
   let cursor = $state("");
 
-  const wanted = $derived(editing.live && eq.curves !== null && (eq.shown !== null || editing.adjust !== null));
+  const wanted = $derived(editing.live && eq.curves !== null && (eq.onPage.shown !== null || editing.adjust !== null));
   /** The target, the measurement and With the EQ, on the page graph's scale: no previews, EQs to compare or channels. */
   const MAIN: readonly string[] = ["target", "meas", "with"];
   const drawing = $derived({
@@ -35,7 +35,7 @@
     spread: null,
   });
   const numbers = $derived.by(() => {
-    const n = eq.shown ? eq.numbers : null;
+    const n = eq.onPage.shown ? eq.onPage.numbers : null;
     return n && n.rms !== null ? `Error ${n.rms.toFixed(2)} dB  ·  Pre-amp ${n.preamp.toFixed(1)} dB` : "";
   });
 
@@ -112,7 +112,7 @@
     return () => follow.disconnect();
   });
   $effect(() => {
-    void [wanted, eq.shown, eq.curves, eq.graphSeen, editing.place, editing.editor, editing.cancel, editing.adjust];
+    void [wanted, eq.onPage, eq.curves, eq.graphSeen, editing.place, editing.editor, editing.cancel, editing.adjust];
     untrack(soon);
   });
 

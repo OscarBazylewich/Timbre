@@ -24,7 +24,7 @@
     untrack(() => editing.follow());
   });
 
-  const filters = $derived(eq.shows("handles") ? editing.filters : []);
+  const filters = $derived(eq.shows("handles") ? editing.seen : []);
   let width = $state(0);
   let height = $state(0);
   function measured(el: HTMLElement): (() => void) | void {

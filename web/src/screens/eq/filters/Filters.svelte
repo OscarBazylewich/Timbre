@@ -18,9 +18,9 @@
     untrack(() => editing.follow());
   });
 
-  const top = $derived(editing.top);
+  const top = $derived(editing.seenTop);
   const marks = $derived(marksOf(top));
-  const preamp = $derived((eq.numbers?.preamp ?? 0).toFixed(1));
+  const preamp = $derived((eq.onPage.numbers?.preamp ?? 0).toFixed(1));
   const place = (db: number) => down(db, top) * 156;
 
   let strip: HTMLElement;
@@ -46,7 +46,7 @@
     >
     <Button
       bind:el={undoAll}
-      disabled={!editing.edited}
+      disabled={!editing.seenEdited}
       onclick={() => {
         if (undoAll) moveFocusOff(undoAll);
         editing.undoAll();
@@ -104,7 +104,7 @@
           <span class="fill" style:top="78px" style:height={`${Math.max(0, place(Number(preamp)) - 78)}px`}></span>
         </div>
       </div>
-      {#each editing.filters as filter, i (i)}
+      {#each editing.seen as filter, i (i)}
         <Column {editing} {filter} {i} />
       {:else}
         <p class="none">No filters. Click Add filter.</p>

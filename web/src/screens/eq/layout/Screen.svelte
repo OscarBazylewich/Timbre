@@ -107,10 +107,10 @@
   <GraphColumn {eq} {parts} />
   <aside class="panel" aria-label="EQ">
     <div class="tabs-row">
-      <Segmented wide items={TABS} bind:value={eq.pane} name="Make an EQ" data-guide="pane" />
+      <Segmented wide items={TABS} bind:value={() => eq.front, (pane) => (eq.pane = pane)} name="Make an EQ" data-guide="pane" />
     </div>
-    <div hidden={eq.pane !== "choose"}><Choose {eq} {parts} /></div>
-    <div hidden={eq.pane !== "result"} data-guide="your-result">
+    <div hidden={eq.front !== "choose"}><Choose {eq} {parts} /></div>
+    <div hidden={eq.front !== "result"} data-guide="your-result">
       <Slot {eq} part={parts?.result} title="Your result" />
       <Slot {eq} part={parts?.compare} title="Your EQs to compare" />
     </div>

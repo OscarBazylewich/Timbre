@@ -20,7 +20,7 @@ import { deviceOf } from "../layout/files";
 import type { HistoryEntry } from "../layout/history";
 import { filesOf, withValue } from "../layout/settings";
 import { listenOf } from "../listen/listen.svelte";
-import { runsOf, type Result, type Run, type Runs } from "../method/runs.svelte";
+import { filtersKey, runsOf, type Result, type Run, type Runs } from "../method/runs.svelte";
 import { FORMAT_NAMES } from "../method/words";
 import { entryOf, usable } from "./entry";
 import { menuItems, menuWidth } from "./use-menu";
@@ -74,9 +74,26 @@ export class YourResult {
   readonly auto = $derived.by(() =>
     this.look ? w.autoName(this.look, this.eq.shown?.filters.filter(isOn).length ?? 0) : "",
   );
+  /** What the card draws: an EQ of the Guide's in place of yours. The buttons go on with `look`. */
+  readonly seen = $derived.by((): w.Look | null => {
+    const { runs, eq } = this;
+    if (!eq.guided?.eq) return this.look;
+    const { run, result } = eq.guided.run ?? runs;
+    if (!run || !result) return null;
+    const { filters } = eq.guided.eq.shown;
+    const now = run.mode === "manual" ? { ...result, n_filters: filters.filter(isOn).length } : result;
+    const orig = eq.guided.run ? result.filters : runs.orig;
+    return { run, result: now, edited: filtersKey(filters) !== filtersKey(orig), layouts: eq.state.layouts };
+  });
   /** File name emptied: it stays empty while you are in it, then the app's own name is back. */
   #emptied = $state(false);
   readonly name = $derived.by(() => this.runs.ownName || (this.#emptied ? "" : this.auto));
+  readonly seenName = $derived.by(() => {
+    const { eq, runs, seen } = this;
+    if (!eq.guided?.eq || !seen) return this.name;
+    const own = eq.guided.run ? "" : runs.ownName;
+    return own || w.autoName(seen, eq.guided.eq.shown.filters.filter(isOn).length);
+  });
 
   /** Save filters asks before it writes over files of these names. */
   question = $state.raw<{ names: readonly string[]; answer: (replace: boolean) => void } | null>(null);

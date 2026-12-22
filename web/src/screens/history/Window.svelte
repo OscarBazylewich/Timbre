@@ -2,7 +2,7 @@
      its EQ back in Make an EQ; its ⋯ copies it, keeps it to compare or takes it out. Its title bar is Windows' (its X
      closes it, as Esc does); what was done is said in its own last row, with Undo. -->
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { guideName } from "../../lib/api/conventions";
   import { helpOf } from "../../lib/help";
   import { anyPopupOpen, Button, Check, EmptyText, enterPresses, Field, Footer, Menu, Select } from "../../lib/ui";
@@ -13,17 +13,22 @@
   import { History, KEEPS } from "./history.svelte";
   import * as rows from "./rows";
 
+  /** `shown`: what a demo of the Guide shows of it, in the page: the window is only looked at then. It reads, saves and
+   * hears nothing, and takes no focus. */
+  let { shown }: { shown?: History } = $props();
+
   let foot = $state<Footer>();
   let list = $state<HTMLElement>();
   let search = $state<HTMLInputElement>();
   let cancel = $state<HTMLButtonElement>();
   let menu = $state.raw<{ at: HTMLElement; entry: HistoryEntry } | null>(null);
 
-  const history = new History((words, ms, undo) => foot?.say(words, ms, undo));
+  const history = untrack(() => shown) ?? new History((words, ms, undo) => foot?.say(words, ms, undo));
   const count = $derived(history.entries.length);
   const first = $derived(history.shown[0]);
 
   onMount(() => {
+    if (shown) return;
     boxes.clear();
     void history.start();
     search?.focus();
@@ -66,7 +71,7 @@
   }
 
   function keydown(e: KeyboardEvent) {
-    if (e.key !== "Escape" || e.defaultPrevented || anyPopupOpen()) return;
+    if (shown || e.key !== "Escape" || e.defaultPrevented || anyPopupOpen()) return;
     e.preventDefault();
     void history.close();
   }
@@ -207,7 +212,7 @@
     {/snippet}
   </Frame>
 {/if}
-{#if boxes.shown}
+{#if boxes.shown && !shown}
   {#key boxes.shown}
     <MessageBox title={boxes.shown.title} words={boxes.shown.words} onok={() => boxes.closed()} beside={toSearch} />
   {/key}

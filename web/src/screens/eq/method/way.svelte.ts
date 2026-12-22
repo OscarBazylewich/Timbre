@@ -36,6 +36,10 @@ interface Kept {
   open: boolean;
 }
 
+const methods = new WeakMap<MakeEq, Method>();
+/** The page's EQ method (none until its part is made). */
+export const methodOf = (eq: MakeEq): Method | undefined => methods.get(eq);
+
 export class Method {
   readonly eq: MakeEq;
   readonly runs: Runs;
@@ -47,6 +51,13 @@ export class Method {
   readonly way = $derived.by<Way>(() => (this.eq.shows("manual") ? this.#way : "auto"));
 
   source = $state("empty");
+
+  /** The way, Start from and the calculation as the page draws them: a step of the Guide's in place of yours. */
+  readonly seen = $derived.by(() => {
+    const { guided } = this.eq;
+    const source = guided?.source ?? this.source;
+    return { way: guided?.way ?? this.way, source, pasting: guided?.pasting ?? source === "paste", job: guided?.job ?? this.job };
+  });
   profiles = $state.raw<readonly ProfileRow[]>([]);
   readonly sources = $derived(sources.sourceChoices(this.profiles));
   /** Pasted filters' two boxes. */
@@ -64,6 +75,7 @@ export class Method {
 
   constructor(eq: MakeEq) {
     this.eq = eq;
+    methods.set(eq, this);
     this.runs = runsOf(eq);
     this.auto = new Auto(eq);
     const kept = untrack(() => eq.shell.kept("eq-method")) as Partial<Kept> | undefined;

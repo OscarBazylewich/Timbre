@@ -2,7 +2,7 @@
      once in Make an EQ's graph beside it. A part's Hz and Q are gray while its value is 0: they change nothing then.
      Make an EQ keeps and saves the values (talk.ts). -->
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { call } from "../../lib/api";
   import { studioError } from "../../lib/api/errors";
   import { guideName } from "../../lib/api/conventions";
@@ -27,8 +27,12 @@
   const Q = "Shelf slope, or ear gain width";
   const SAVE = "Save as a target";
 
-  let app = $state.raw<EqState | null>(null);
-  let values = $state.raw<Values>({});
+  /** `shown`: a demo of the Guide shows the window with this state and these values, in the page: it is only looked at
+   * then. It asks and hears nothing. */
+  let { shown }: { shown?: { app: EqState; values: Values } } = $props();
+
+  let app = $state.raw<EqState | null>(untrack(() => shown?.app) ?? null);
+  let values = $state.raw<Values>(untrack(() => shown?.values) ?? {});
   let line = $state<MessageLine>();
   /** Why the window has no values, or why the target wasn't saved. */
   let error = $state<{ title: string; words: string } | null>(null);
@@ -82,12 +86,13 @@
 
   const close = () => void call("win_close", {}).catch(() => {});
   function keydown(e: KeyboardEvent): void {
-    if (e.key !== "Escape" || e.defaultPrevented || anyPopupOpen()) return;
+    if (shown || e.key !== "Escape" || e.defaultPrevented || anyPopupOpen()) return;
     e.preventDefault();
     close();
   }
 
   onMount(() => {
+    if (shown) return;
     const off = onNews((news) => {
       if (news.values) values = news.values;
       if (news.error) error = { title: SAVE, words: news.error };

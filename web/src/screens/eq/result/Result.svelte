@@ -15,16 +15,17 @@
   const { runs } = card;
   onMount(() => () => card.end());
 
-  const look = $derived(card.look);
-  const line = $derived(look ? w.lineOf(look.run, look.result, look.layouts) : "");
-  const elsewhere = $derived(!!look && w.madeForOther(look.run, eq.curves?.name, eq.inputs.active_target));
-  const numbers = $derived(eq.numbers);
-  const note = $derived(look ? w.noteOf(look, eq.shown?.filters ?? [], numbers?.ear ?? null) : { words: "", asked: false });
+  const look = $derived(card.seen);
+  const example = $derived(eq.guided?.run);
+  const line = $derived(example?.line ?? (look ? w.lineOf(look.run, look.result, look.layouts) : ""));
+  const elsewhere = $derived(!!look && !example && w.madeForOther(look.run, eq.curves?.name, eq.inputs.active_target));
+  const numbers = $derived(eq.onPage.numbers);
+  const note = $derived(look ? w.noteOf(look, eq.onPage.shown?.filters ?? [], numbers?.ear ?? null) : { words: "", asked: false });
   const db = (v: number | null | undefined, places: number, sign = "") =>
     typeof v === "number" ? `${sign}${w.fixed(v, places)} dB` : "–";
 
   const made = $derived(
-    [...runs.list].reverse().map((run) => ({ key: run.key, words: w.runRow(run) })),
+    (example ? [] : [...runs.list]).reverse().map((run) => ({ key: run.key, words: w.runRow(run) })),
   );
   const counts = $derived(look ? w.counts(look.run, look.result.id) : []);
   const formats = $derived(w.willSave((eq.setting("export") ?? {}) as Record<string, unknown>));
@@ -83,7 +84,7 @@
       </p>
       {#if look.run.mode === "manual"}<Close onclose={() => void leaving(() => runs.close())} />{/if}
     </div>
-    {#if elsewhere}<p class="line" data-guide="result-line">{line}</p>{/if}
+    {#if elsewhere || example?.line}<p class="line" data-guide="result-line">{line}</p>{/if}
 
     <p
       class="error"
@@ -154,7 +155,7 @@
       <span class="label">File name</span>
       <Field
         bind:el={name}
-        bind:value={() => card.name, (text) => card.typed(text)}
+        bind:value={() => card.seenName, (text) => card.typed(text)}
         placeholder="Auto-generated name"
         name="File name"
         onblur={left}
