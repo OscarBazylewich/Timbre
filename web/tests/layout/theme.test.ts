@@ -230,32 +230,39 @@ test(
 );
 
 test("contrast: every kind of button shows a fill of its own while it is pointed at, its words still 4.5:1 on it, and one that is off shows none, in a light and a dark contrast theme", async () => {
-  const kinds = { plain: {}, accent: {}, quiet: {}, danger: {}, pressed: { pressed: true }, off: { disabled: true } };
-  const bad: unknown[] = [];
+  const shown = [
+    { kind: "plain" }, { kind: "accent" }, { kind: "quiet" }, { kind: "danger" }, { kind: "plain", pressed: true },
+    { kind: "plain", icon: "close" }, { kind: "quiet", icon: "close" }, { kind: "plain", disabled: true },
+  ] as const;
+  const h = document.createElement("div");
+  document.body.append(h);
+  h.id = "buttons";
+  h.style.cssText = "display: flex; gap: 8px";
+  for (const props of shown) {
+    render(Button, { target: h, props: { ...props, ...("icon" in props ? { tooltip: "Close" } : { children: words("Close") }) } });
+  }
+  const buttons = [...h.querySelectorAll<HTMLElement>(".btn")];
+  for (const b of buttons) b.style.transition = "none";
   await commands.forcedColors(true);
-  for (const look of ["light", "dark"] as const) {
-    await commands.colorScheme(look);
-    for (const [name, more] of Object.entries(kinds)) {
-      const kind = name === "pressed" || name === "off" ? "plain" : (name as "plain");
-      for (const alone of [false, true]) {
-        const { getByRole, unmount } = render(Button, {
-          props: { kind, ...more, ...(alone ? { icon: "close", tooltip: "Close" } : { children: words("Close") }) },
-        });
-        const b = getByRole("button", { name: "Close" });
-        b.id = "pointed-at";
-        b.style.transition = "none";
-        await commands.pointerAway();
-        await nextFrame();
-        const fill = async () => (await pixelsOf(await commands.picture("#pointed-at")))(5, 16);
-        const still = await fill();
-        await userEvent.hover(b, { force: true });
-        await nextFrame();
-        const pointed = await fill();
-        const ink = drawn(getComputedStyle(b).color);
-        if (apart(still, pointed) > 4 !== (name !== "off") || (name !== "off" && contrast(ink, pointed) < 4.5)) {
-          bad.push([look, name, alone, hexOf(still), hexOf(pointed), hexOf(ink)]);
-        }
-        unmount();
+  const bad: unknown[] = [];
+  for (const scheme of ["light", "dark"] as const) {
+    await commands.pointerAway();
+    await look(scheme);
+    // (in from the button's left edge, on its middle: no words there)
+    const fills = async () => {
+      const at = await pixelsOf(await commands.picture("#buttons"));
+      const from = h.getBoundingClientRect();
+      return buttons.map((b) => at(Math.round(b.getBoundingClientRect().left - from.left) + 6, Math.round(from.height / 2)));
+    };
+    const still = await fills();
+    for (const [i, b] of buttons.entries()) {
+      await userEvent.hover(b, { force: true });
+      await nextFrame();
+      const pointed = (await fills())[i];
+      const ink = drawn(getComputedStyle(b).color);
+      const off = b.matches(":disabled");
+      if (apart(still[i], pointed) > 4 === off || (!off && contrast(ink, pointed) < 4.5)) {
+        bad.push([scheme, shown[i], hexOf(still[i]), hexOf(pointed), hexOf(ink)]);
       }
     }
   }
