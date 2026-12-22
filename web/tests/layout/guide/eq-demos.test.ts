@@ -3,9 +3,11 @@
 // Ported from tests\eq_screen\test_guide.py, test_guide_eq_demos.py and test_guide_manual_step.py (names kept).
 
 import { flushSync } from "svelte";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { call } from "../../../src/lib/api";
 import type { Guide } from "../../../src/lib/guide";
+import { Player } from "../../../src/lib/guide/demo";
+import { one } from "../../../src/lib/guide/staging";
 import { linesOf } from "../../../src/lib/guide/steps/eq/words";
 import type { Finder } from "../../../src/screens/find/find.svelte";
 import { listenOf } from "../../../src/screens/eq/listen/listen.svelte";
@@ -495,3 +497,420 @@ for (const key of ["empty", "paste"] as const) {
     expect([guide.errors, now()]).toEqual([[], before]);
   });
 }
+
+// ---------------------------------------------------------------- what each demo lights, points at, clicks and shows
+
+/** A control by its name for the Guide: its own, or its words (a tab, a list's row), or what it is a part of. */
+function nameOf(el: Element): string {
+  const own = (el as HTMLElement).dataset.guide;
+  if (own) return own.replace(/:db.*|:app.*/, "");
+  if (el.matches("[role='tab']")) return `the tab ${text(el)}`;
+  if (el.matches("[data-row]")) return `the row “${text(el.querySelector(".grow"))}”`;
+  const inner = el.querySelector<HTMLElement>("[data-guide]");
+  return inner ? `the part of ${inner.dataset.guide}` : `${text(el)}, in ${nameOf(el.parentElement!.closest("[data-guide]")!)}`;
+}
+
+/** A demo's curve by its name, and the page's own curve that it lies on now. */
+function curveOf(curve: SVGElement): string {
+  const own = [...document.querySelectorAll<SVGElement>("[data-guide='graph'] .plot [data-curve]")];
+  const on = own.find((o) => o.getAttribute("d") === curve.getAttribute("d"));
+  return `${curve.dataset.demoCurve}${curve.hasAttribute("stroke-dasharray") ? ", dashed" : ""}${on ? `, on ${on.dataset.curve}` : ""}`;
+}
+
+/** A demo played whole, told in its order: its words, what is lit, what the pointer goes to and clicks, what is typed
+ * and shown over the page, the curve it draws, and what `page` tells of the page meanwhile, each as it changes. */
+async function told(kind: Kind, title: string, page?: () => unknown): Promise<string[]> {
+  const story: string[] = [];
+  const now = new Map<string, string>();
+  const tell = (what: string, words: string) => {
+    const was = now.get(what) ?? "";
+    now.set(what, words);
+    if (was === words) return;
+    // (letter by letter: the whole word is told)
+    if (what === "types" && was && words.startsWith(was)) story[story.length - 1] = `${what} ${words}`;
+    else if (words) story.push(`${what} ${words}`);
+  };
+  let to: string[] = [];
+  const { point, ripple } = Player.prototype;
+  const spies = [
+    vi.spyOn(Player.prototype, "point").mockImplementation(function (this: Player, on, ...at) {
+      const el = one(on);
+      if (el) to.push(`goes to ${nameOf(el)}`);
+      return point.call(this, on, ...at);
+    }),
+    vi.spyOn(Player.prototype, "ripple").mockImplementation(function (this: Player) {
+      const last = story.findLastIndex((s) => s.startsWith("goes to "));
+      story[last] = story[last].replace("goes to", "clicks");
+      return ripple.call(this);
+    }),
+  ];
+  onTestFinished(() => spies.forEach((spy) => spy.mockRestore()));
+  await watch(kind, title, (guide) => {
+    tell("says", guide.said);
+    tell("lights", guide.spots.map(nameOf).join(", "));
+    const shown = guide.things.map(({ what }) => (what.kind === "window" ? `the window ${what.title}` : "text" in what ? `the ${what.kind} “${what.text}”` : `the ${what.kind}`));
+    tell("shows", shown.join(", "));
+    tell("draws", [...document.querySelectorAll<SVGElement>("path[data-demo-curve]")].map(curveOf).join("; "));
+    const [typed] = guide.typed.slice(-1);
+    tell("types", typed ? `in ${nameOf(typed.el)}: ${typed.text}` : "");
+    if (page) tell("the page:", JSON.stringify(page()));
+    // (a list's rows on the way to one)
+    for (const place of to) {
+      if (place.includes("the row “") && story.at(-1)?.startsWith("goes to the row “")) story.pop();
+      story.push(place);
+    }
+    to = [];
+  });
+  for (const spy of spies) spy.mockRestore();
+  return story;
+}
+
+const words = (name: string) => () => text(named(name));
+const drawnCurves = () => [...document.querySelectorAll<SVGElement>("[data-guide='graph'] .plot [data-curve]")];
+/** How much of the graph is under the card, 0 to 1. */
+const onGraph = () => shared(rect(card()), rect(named("graph")!)) / shared(rect(named("graph")!), rect(named("graph")!));
+const SHOWN: { title: string; kind: Kind; page?: () => unknown; shown: string }[] = [
+  {
+    title: "Select a target",
+    kind: "result",
+    page: words("target-list"),
+    shown: `
+      says Click Find on the Target row
+      lights the part of target-list
+      the page: "Harman 2018"
+      clicks target-find
+      says Type a part of a name
+      shows the window Find a target
+      clicks find-search
+      types in find-search: diffuse field
+      says Click the target that you want. The graph shows it
+      goes to Diffuse field 5128 saved, in find-list
+      clicks find-use
+      lights target-list
+      the page: "Diffuse field 5128"
+      goes to target-list
+      lights target-list, graph
+      draws Diffuse field 5128 (demo), dashed, on target
+      shows the note “Diffuse field 5128: on the graph (dashed)”
+      draws Diffuse field 5128 (demo), dashed
+    `,
+  },
+  {
+    title: "Select your IEM or headphone",
+    kind: "result",
+    page: words("measurement-list"),
+    shown: `
+      says Click Find on the Measurement row (or press /)
+      lights the part of measurement-list
+      the page: "HD 600 (2 files)"
+      clicks measurement-find
+      says Type the name of the manufacturer or of the model
+      shows the window Find a measurement
+      clicks find-search
+      types in find-search: hd 600
+      says Click the measurement that you want. The graph shows it
+      goes to ✓ HD 600 2 files · all selected, in find-list
+      clicks find-use
+      lights measurement-list
+      the page: "HD 600"
+      goes to measurement-list
+      lights measurement-list, graph
+      draws HD 600 (demo), on meas
+      shows the note “HD 600: on the graph”
+    `,
+  },
+  {
+    title: "Select your IEM or headphone",
+    kind: "nothing",
+    page: words("measurement-list"),
+    shown: `
+      says Click Find on the Measurement row (or press /)
+      lights the part of measurement-list
+      the page: "No measurements: click Find or Add"
+      clicks measurement-find
+      says Type the name of the manufacturer or of the model
+      shows the window Find a measurement
+      clicks find-search
+      types in find-search: truthear gate
+      says Click the measurement that you want. The graph shows it
+      goes to Truthear Gate Super Review · in-ear · AutoEq (GitHub), in find-list
+      clicks find-use
+      lights measurement-list
+      the page: "Truthear Gate"
+      goes to measurement-list
+    `,
+  },
+  {
+    title: "More than one measurement of the same model?",
+    kind: "result",
+    page: words("others-status"),
+    shown: `
+      says Click “Other measurements of this model”
+      lights other-measurements
+      the page: null
+      clicks other-measurements
+      says All measurements of your model, sorted for your target. The window shows how it sorts them
+      shows the window Other measurements of this model
+      draws Target, dashed; Measurement
+      the page: "All measurements of “HD 600” in the online databases, this PC and the app, sorted for your target. (The Guide does not download them.)"
+      goes to others-model
+      says The rig, how much they agree, the bass seal and the seatings
+      goes to others-chart
+      says Search finds them. Use gives you one measurement, or the average of some measurements on one rig
+      clicks others-search
+    `,
+  },
+  {
+    title: "Automatic or manual",
+    kind: "result",
+    page: () => text(document.querySelector("[data-guide='make-way'] [aria-selected='true']")),
+    shown: `
+      says Each tab shows its steps
+      lights make-way
+      the page: "Automatic"
+      goes to make-way
+      says Manual: Start from, then Start
+      clicks the tab Manual
+      lights make-way, hand-source, hand-start
+      the page: "Manual"
+      goes to hand-start
+      says Automatic: Settings to try, then Calculate
+      clicks the tab Automatic
+      lights make-way, hand-source, hand-start, settings-to-try, calculate
+      the page: "Automatic"
+      goes to calculate
+    `,
+  },
+  {
+    title: "Your EQ app",
+    kind: "result",
+    page: () => [text(named("eq-app")), named("eq-app-about")?.getAttribute("aria-description")],
+    shown: `
+      says Click Your EQ app
+      lights eq-app
+      the page: ["Select your EQ app",null]
+      clicks eq-app
+      says Apps and devices by name, each with its systems
+      shows the list
+      clicks the row “Poweramp / Poweramp Equalizer · Android”
+      the page: ["Poweramp / Poweramp Equalizer · Android",null]
+      says The EQ stays in its limits, and Save filters saves the file that the app imports
+      lights eq-app, eq-app-about
+      the page: ["Poweramp / Poweramp Equalizer · Android","5–32 bands · ±15 dB · Q 0.1–12 Source"]
+      goes to eq-app-about
+      says The ⓘ after its label: its limits and their source
+      goes to eq-app-about
+      says Not in the list: an “Other” entry at the top, parametric or graphic
+      shows the list
+      clicks the row “Other graphic EQ · 10 bands”
+      the page: ["Other graphic EQ · 10 bands","5–32 bands · ±15 dB · Q 0.1–12 Source"]
+      says A graphic EQ: its bands
+      the page: ["Other graphic EQ · 10 bands","10 fixed bands (1-octave) · 31.25 Hz–16 kHz · Q 1.41"]
+      goes to eq-app-about
+    `,
+  },
+  {
+    title: "Custom values",
+    kind: "result",
+    page: () => [(named("eq-settings-revert") as HTMLButtonElement).disabled, ...[...document.querySelectorAll("[data-guide^='box-tag:']")].map(text).filter((t) => t?.startsWith("custom"))],
+    shown: `
+      says Type your value. Press Enter
+      lights eq-settings
+      the page: [false]
+      clicks box:best_fit.filter_counts
+      types in box:best_fit.filter_counts: 1-8
+      shows the key “Enter”
+      says It shows “custom ↺”. Click it to make it default again
+      the page: [false,"custom ↺"]
+      goes to box-tag:best_fit.filter_counts
+      says Or Revert to defaults for all your values
+      goes to eq-settings-revert
+    `,
+  },
+  {
+    title: "Calculate",
+    kind: "result",
+    page: () => [(named("calculate") as HTMLButtonElement).disabled, named("progress")?.getAttribute("aria-valuenow"), words("progress-line")()],
+    shown: `
+      says Click Calculate
+      lights calculate, settings-to-try
+      the page: [false,null,null]
+      clicks calculate
+      lights calculate, settings-to-try, cancel, progress, progress-line
+      the page: [true,"0","In progress…"]
+      says Cancel stops it
+      goes to cancel
+      says The bar and the line show how much is completed while the app calculates
+      says The graph shows your measurement with the EQ (purple)
+      lights calculate, settings-to-try, cancel, progress, progress-line, graph
+      the page: [true,"100","Best fit (adding filters): 5/5 · 4 s"]
+      draws With the EQ (demo), on meas
+      shows the note “With the EQ: near the target”
+      draws With the EQ (demo), on with
+    `,
+  },
+  {
+    title: "Check it on the graph",
+    kind: "result",
+    page: words("graph-values"),
+    shown: `
+      says With the EQ, your measurement (orange) changes to the purple curve, near the dashed target
+      lights graph
+      draws With the EQ (demo), on meas
+      the page: ""
+      draws With the EQ (demo), on with
+      says Move the mouse on the graph: its values show above it
+      goes to graph
+      lights graph, graph-values
+      the page: "118 Hz · Target 61.1 dB · Measurement 63.0 dB · With the EQ 57.6 dB"
+      says The dB of each curve at that frequency
+      goes to graph
+      the page: "2.58 kHz · Target 69.7 dB · Measurement 69.9 dB · With the EQ 71.0 dB"
+    `,
+  },
+  {
+    title: "Graph views",
+    kind: "result",
+    page: () => [text(named("graph-view")), text(named("graph-y-range")), drawnCurves().some((c) => c.dataset.curve === "meas"), (named("graph-channels") as HTMLInputElement).checked, onGraph() < 0.05],
+    shown: `
+      says Difference from target: the difference to correct
+      lights graph-view, graph-y-range, curve-names, the part of graph-channels
+      the page: ["Frequency response","Automatic",true,false,true]
+      clicks graph-view
+      shows the list
+      clicks the row “Difference from target”
+      the page: ["Difference from target","Automatic",true,false,true]
+      lights graph-view, graph-y-range, curve-names, the part of graph-channels, graph
+      says Y range: zoom in (for example, 30 dB)
+      clicks graph-y-range
+      shows the list
+      clicks the row “30 dB”
+      the page: ["Difference from target","30 dB",true,false,true]
+      says Click a name: its curve is hidden. Click again: it shows
+      clicks curve-names
+      the page: ["Difference from target","30 dB",false,false,true]
+      says Channels: the curve of each file and their average
+      clicks the part of graph-channels
+      the page: ["Difference from target","30 dB",false,true,true]
+    `,
+  },
+  {
+    title: "Your result",
+    kind: "curves",
+    page: words("filter-count"),
+    shown: `
+      says The difference from the target, in the fit range
+      lights result-title, result-line, result-error, result-preamp, result-gain, result-q, filter-count
+      the page: "6 filters · 2.87 dB ✓ recommended"
+      goes to result-error
+      says If the sound is the same as the target, as the ear hears it
+      goes to result-title
+      says Set this pre-amp in your EQ app
+      goes to result-preamp
+      says “Number of filters”: the best result for each number of filters
+      shows the list
+      clicks the row “4 filters · 3.04 dB”
+      the page: "4 filters · 3.04 dB"
+    `,
+  },
+  {
+    title: "Edit the filters",
+    kind: "result",
+    page: () => [named("filter-slider:1")?.getAttribute("aria-valuenow"), text(named("result-error")), named("live-graph") !== null],
+    shown: `
+      says Change a value: the numbers and the graph change with it
+      lights filters-editor, the part of live-graph-on
+      the page: ["-5","Error 2.01 dB",false]
+      goes to filter-gain:1
+      says Enter a gain: its slider, the numbers and the graph follow
+      the page: ["-5","Error 2.01 dB",true]
+      clicks filter-gain:1
+      types in filter-gain:1: -3.0
+      the page: ["-3","Error 2.01 dB",true]
+      says If you cannot see the graph, a copy of it shows on the page
+      lights filters-editor, the part of live-graph-on, live-graph
+      the page: ["-3","Error 1.80 dB",true]
+      goes to live-graph
+      says Its ✕ hides it, with Undo in the message
+      goes to live-graph-hide
+      says A slider for each filter: its gain, filled from 0 dB
+      says Under each slider, a knob for the frequency and a knob for the Q: drag one up or down
+      goes to filter-freq-knob:1
+      says ✕ removes a filter, with Undo in the message
+      goes to filter-remove:1
+    `,
+  },
+  {
+    title: "Listen",
+    kind: "result",
+    page: () => [text(named("listen-sound")), text(named("listen-play")), text(document.querySelector("[data-version][aria-checked='true']"))],
+    shown: `
+      says Select a sound, play it, and change the version
+      lights listen
+      the page: ["Music (short loop)","Play","2 Selected EQ (#1)"]
+      goes to listen-sound
+      says Music, noise, a sweep, a tone or your audio file
+      shows the list
+      clicks the row “Pink noise”
+      the page: ["Pink noise","Play","2 Selected EQ (#1)"]
+      says Play (the demo makes no sound)
+      clicks listen-play
+      the page: ["Pink noise","Stop","2 Selected EQ (#1)"]
+      says The volume: start at a low value
+      goes to listen-volume
+      says Change the version (keys 1-9)
+      clicks listen-version:sel
+      clicks listen-version:off
+      the page: ["Pink noise","Stop","1 EQ off"]
+    `,
+  },
+  {
+    title: "Compare by ear",
+    kind: "result",
+    page: () => text(document.querySelector("[data-version]"))?.replace(/=.*/, "= its name"),
+    shown: `
+      says Same level, and a blind test
+      lights listen
+      the page: "1 EQ off"
+      goes to listen-same-level
+      says Same level: the same loudness for each version
+      goes to listen-same-level
+      says Blind test: the versions show as A, B, C… in a random sequence
+      clicks listen-blind
+      the page: "1 A"
+      says Listen to each version. Then click “This one sounds best”
+      clicks listen-blind-best
+      the page: "1 A = its name"
+      shows the note “The names show, with the version that you picked. Try again mixes them again.”
+    `,
+  },
+  {
+    title: "History",
+    kind: "result",
+    shown: `
+      says History: your previous EQs
+      lights history
+      clicks history
+      shows the window History
+      says Your previous EQs, by date. Show opens one with its files. Its ⋯ has Copy, Keep to compare and Remove from History
+      goes to history-list
+      says Search by measurement, target or method
+      goes to history-search
+      says History keeps: saved or copied EQs, or the result of every run
+      goes to history-keeps
+      says Show “Previously EQ'd” below Measurement, when History has an EQ for it
+      goes to history-before
+      says Below Measurement: a message if History has an EQ for it. Show in History opens these EQs
+      lights history, show-in-history
+      goes to show-in-history
+    `,
+  },
+];
+
+test("the demo of each step lights, points at, clicks, types and shows what its lines say, in their order: the row, the name, the values and the curve are on the page while it plays", { timeout: 60_000 }, async () => {
+  for (const { title, kind, page, shown } of SHOWN) {
+    const lines = shown.trim().split("\n").map((l) => l.trim());
+    expect(await told(kind, title, page), `${title}, ${kind}`).toEqual(lines);
+    await allBack();
+  }
+});
