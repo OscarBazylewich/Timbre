@@ -14,6 +14,7 @@ import { isDeepStrictEqual } from "node:util";
 import { gunzipSync } from "node:zlib";
 import type { Page } from "playwright";
 import { Checks, Run, TIME_FACTOR, endChecks } from "../harness.mts";
+import { shownBy } from "./held.mts";
 import { type Holds, type Setup, changed, configs, everyFile, full, older, place } from "./left.mts";
 import * as python from "./python.mts";
 import type { Said } from "./python.mts";
@@ -154,39 +155,14 @@ const eqFile = (name: string) => {
   return existsSync(at(path)) ? JSON.parse(read(path)) : {};
 };
 
-/** What this app shows, in the form in which check_back_compat.py says what 1.7.17 shows. */
+const ask = <T,>(command: string, args: Record<string, unknown> = {}) => run.invoke<T>(main, command, { args });
+/** What this app shows, the names in each online list too. */
 async function held(): Promise<Record<string, unknown>> {
-  const ask = <T,>(command: string, args: Record<string, unknown> = {}) => run.invoke<T>(main, command, { args });
-  const { rows } = await ask<{ rows: { key: string; name: string; eq: string }[] }>("sw_devices");
-  const devices = [];
-  for (const { key, name, eq } of rows) {
-    const { card } = await ask<{ card: { profiles: { name: string }[] } }>("sw_devices", { key });
-    devices.push({ key, shown: name, eq, profiles: card.profiles.map((p) => p.name) });
-  }
-  const profiles = await ask<{ name: string; eq: string; used_by: string; from_path: string }[]>("sw_profiles");
-  const s = await ask<Record<string, unknown> & App & { ui: Record<string, unknown> }>("app_state", { probe: false });
-  const state = await ask<{ settings: unknown; inputs: Record<string, unknown> }>("eq_state");
-  const { rigs, ...inputs } = state.inputs;
-  const listen: Record<string, unknown> = {};
-  for (const device of Object.keys(eqFile("listen"))) listen[device] = (await ask<{ eqs: unknown }>("listen_list", { device })).eqs;
   const lists: Record<string, string[]> = {};
   for (const url of Object.keys(eqFile("cache\\databases"))) lists[url] = (await run.call<[string, string][]>("lists_kept", { url })).map(([, name]) => name);
-  const { mode, shown, defaults } = s.features;
-  const of = (...keys: string[]) => Object.fromEntries(keys.map((k) => [k, s[k]]));
-  return {
-    devices,
-    profiles: Object.fromEntries(profiles.map((p) => [p.name, [p.eq, p.used_by, p.from_path]])),
-    settings: { ...of("notify", "offline", "hotkey", "onoff_hotkey", "onoff_matched", "profiles_matched"), ...s.ui },
-    features: { mode, on: [...shown].sort(), defaults },
-    linked: s.apo.linked,
-    eq_settings: state.settings,
-    inputs,
-    rigs,
-    history: (await ask<{ entries: unknown }>("hist_list")).entries,
-    listen,
-    lists,
-  };
+  return { ...(await shownBy(ask, Object.keys(eqFile("listen")))), lists };
 }
+
 /** What 1.7.17 shows of a setup, in held()'s form. */
 function heldOf({ holds }: Setup): Record<string, unknown> {
   const count = (p: Holds["profiles"][0]) => (p.graphic ? "GraphicEQ" : `${p.filters} filter${p.filters === 1 ? "" : "s"}`);

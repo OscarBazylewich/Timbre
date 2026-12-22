@@ -112,6 +112,9 @@ export interface StartOptions {
   files?: Record<string, string>;
   /** Puts more in the session before the start: files of bytes, or with a time of their own (takeover\left.mts). */
   place?: (session: string) => void;
+  /** AutoEQ Studio 1.7.17 beside the test build, for old() and beginOld(): the Python that runs it, and the place of its
+   * start.py in the session (`place` puts it there). */
+  old?: { python: string; start: string };
 }
 
 /** How the app started once more in a run ended (null: it still ran after 30 s). */
@@ -274,6 +277,7 @@ export class Run {
     for (const [k, v] of Object.entries(o.env ?? {})) args.push("--env", `${k}=${v}`);
     for (const a of o.args ?? []) args.push("--arg", a);
     if (o.testCopy) args.push("--test-copy");
+    if (o.old) args.push("--old", o.old.python, join(session, o.old.start));
     if (o.noWebview2) args.push("--no-webview2");
     // (the launcher's own write guard follows AUTOEQSTUDIO_TEST_ROOTS: a run's session is its own)
     const env = { ...process.env };
@@ -439,20 +443,38 @@ export class Run {
   }
 
   /** The app started once more in this run's session, and how it ended: a second start, --quit, --uninstall. */
-  async again(...options: string[]): Promise<Ran> {
-    const line = await this.tell(["run", ...options].join(" "), 40_000);
+  again(...options: string[]): Promise<Ran> {
+    return this.ran("run", options);
+  }
+
+  /** 1.7.17 (StartOptions.old) started in this run's session, and how it ended: a second start, --quit. */
+  old(...options: string[]): Promise<Ran> {
+    return this.ran("run-old", options);
+  }
+
+  private async ran(how: string, options: string[]): Promise<Ran> {
+    const line = await this.tell([how, ...options].join(" "), 40_000);
     if (line.event !== "ran") throw new Error(`the launcher said ${JSON.stringify(line)}`);
     return line as unknown as Ran;
   }
 
   /** The app started once more in this run's session, to stay (--restarted): its process id. begun() says how it is. */
-  async begin(...options: string[]): Promise<number> {
-    const line = await this.tell(["begin", ...options].join(" "), 10_000);
+  begin(...options: string[]): Promise<number> {
+    return this.beganAs("begin", options);
+  }
+
+  /** 1.7.17 (StartOptions.old) started in this run's session, to stay: its process id. begun() says how it is. */
+  beginOld(...options: string[]): Promise<number> {
+    return this.beganAs("begin-old", options);
+  }
+
+  private async beganAs(how: string, options: string[]): Promise<number> {
+    const line = await this.tell([how, ...options].join(" "), 10_000);
     if (line.event !== "begun") throw new Error(`the launcher said ${JSON.stringify(line)}`);
     return line.pid as number;
   }
 
-  /** The exit code of the app started with begin(); null while it runs. */
+  /** The exit code of the app started with begin() or beginOld(); null while it runs. */
   async begun(): Promise<number | null> {
     return (await this.tell("begun", 10_000)).exit_code as number | null;
   }

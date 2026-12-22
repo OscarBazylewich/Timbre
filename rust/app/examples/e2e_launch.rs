@@ -9,6 +9,10 @@
 //! - With --installed the exe is one that the test build's installer put inside the session (rust\check's trial of the
 //!   installer): it starts where it is, with its own marks beside it (test-build.txt or no start), and keeps its data
 //!   where an installed app does, in the session's APPDATA and LOCALAPPDATA.
+//! - With --old <Python's exe> <start.py> the run also has AutoEQ Studio 1.7.17 (the take-over's tests): started beside
+//!   the test build by "run-old" and "begin-old" on stdin, or in its place with --old-first. Only a test build of it
+//!   whose start.py is inside the session, by the project's .venv or by its own "AutoEQ Studio.exe" there; and, as it
+//!   knows none of the test build's guards, only with settings.json there saying no hotkeys and Offline.
 //! - Every folder the app uses is inside the session (TS-B19): its data, your files, Documents, Downloads, APPDATA,
 //!   LOCALAPPDATA, TEMP, Equalizer APO's config folder (a stand-in, empty) and EQ Switcher's settings; the app's own
 //!   write guard is on for the session (AUTOEQSTUDIO_TEST_ROOTS); it registers no hotkey and shows no message box.
@@ -90,12 +94,69 @@ struct Args {
     /// The exe is the test build's as its installer put it in the session.
     installed: bool,
     no_webview2: bool,
+    old: Option<Old>,
+    /// The run is 1.7.17's: the test build isn't started.
+    old_first: bool,
+}
+
+/// AutoEQ Studio 1.7.17 in the run: the Python that runs it, and its start.py.
+#[derive(Clone, Debug, PartialEq)]
+struct Old {
+    exe: PathBuf,
+    start: PathBuf,
+}
+
+/// The project's Python for 1.7.17 from its folder: what its path ends with.
+const VENV_PYTHON: &str = r"\.venv\scripts\pythonw.exe";
+/// 1.7.17's own exe when it is installed (its Python, named and with the app's icon).
+const OLD_EXE: &str = "AutoEQ Studio.exe";
+
+impl Old {
+    /// Its two files when it may start: a test build of 1.7.17 inside the session, by a Python that is its own or the
+    /// project's.
+    fn checked(&self, session: &Path) -> Result<Old, String> {
+        let old = Old { exe: base::guard::long_path(&self.exe), start: base::guard::long_path(&self.start) };
+        if !is_inside(&old.start, session) || !old.start.ends_with(r"app\start.py") || !old.start.is_file() {
+            return Err(format!(
+                "1.7.17 starts only from an app\\start.py inside the session, not {}",
+                old.start.display()
+            ));
+        }
+        if !old.start.with_file_name(base::places::TEST_BUILD_MARK).is_file() {
+            return Err("1.7.17 starts only as a test build (no test-build.txt is beside its start.py)".to_owned());
+        }
+        let own = is_inside(&old.exe, session) && old.exe.ends_with(OLD_EXE);
+        if !(own || old.exe.display().to_string().to_lowercase().ends_with(VENV_PYTHON)) || !old.exe.is_file() {
+            return Err(format!(
+                "{} is neither 1.7.17's own exe in the session nor the project's Python",
+                old.exe.display()
+            ));
+        }
+        Ok(old)
+    }
+
+    /// Why it may not start with the settings in this data folder (None: it may). It would take its two usual hotkeys
+    /// from the owner's app, and go online for the lists, unless they say otherwise.
+    fn settings_problem(data: &Path) -> Option<String> {
+        let path = data.join("settings.json");
+        let Some(settings) = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else {
+            return Some(format!("1.7.17 isn't started without its settings ({})", path.display()));
+        };
+        let quiet = settings["hotkey"] == "" && settings["onoff_hotkey"] == "" && settings["offline"] == true;
+        (!quiet).then(|| "1.7.17 starts only with both hotkeys empty and Offline on in its settings.json".to_owned())
+    }
+
+    /// Its command line's first two parts.
+    fn command(&self) -> Vec<String> {
+        [&self.exe, &self.start].map(|p| format!("\"{}\"", p.display())).to_vec()
+    }
 }
 
 fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     let (mut app, mut session) = (None, None);
     let (mut env, mut app_args) = (Vec::new(), Vec::new());
     let (mut test_copy, mut installed, mut no_webview2) = (false, false, false);
+    let (mut old, mut old_first) = (None, false);
     while let Some(k) = it.next() {
         let mut v = || it.next().ok_or_else(|| format!("{k} needs a value"));
         match k.as_str() {
@@ -115,6 +176,8 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                     }
                 }
             }
+            "--old" => old = Some(Old { exe: PathBuf::from(v()?), start: PathBuf::from(v()?) }),
+            "--old-first" => old_first = true,
             "--test-copy" => test_copy = true,
             "--installed" => installed = true,
             "--no-webview2" => no_webview2 = true,
@@ -131,6 +194,9 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     if test_copy && installed {
         return Err("--test-copy and --installed: give one of them".to_owned());
     }
+    if old_first && old.is_none() {
+        return Err("--old-first needs --old".to_owned());
+    }
     Ok(Args {
         app: app.ok_or("--app is needed")?,
         session: session.ok_or("--session is needed")?,
@@ -139,6 +205,8 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
         test_copy,
         installed,
         no_webview2,
+        old,
+        old_first,
     })
 }
 
@@ -197,6 +265,12 @@ impl Folders {
             ("AUTOEQSTUDIO_NO_HOTKEYS".into(), "1".into()),
             ("AUTOEQSTUDIO_NO_MESSAGE_BOX".into(), "1".into()),
         ]
+    }
+
+    /// Where the app keeps its settings: its data folder, or the installed app's.
+    fn settings(&self, installed: bool) -> PathBuf {
+        let roaming = self.home.join("AppData").join("Roaming").join(base::places::TEST_NAME);
+        if installed { roaming } else { self.data.clone() }
     }
 
     /// Where the test build's browser writes its port: its web view folder (the app's names::webview_folder: in its
@@ -263,6 +337,7 @@ fn env_block(base: impl Iterator<Item = (OsString, OsString)>, set: &[(String, S
     let taken = |k: &OsStr| {
         let up = upper(k);
         up.starts_with("WEBVIEW2_")
+            || up.starts_with("PYTHON")
             || up.starts_with("AUTOEQSTUDIO_")
             || up.starts_with("ONEDRIVE")
             || matches!(up.as_str(), "HOMEDRIVE" | "HOMEPATH" | "TMPDIR")
@@ -678,6 +753,38 @@ fn again_options(line: &str) -> Result<Vec<&str>, String> {
     }
 }
 
+/// A program started suspended on the run's desktop, with this environment, in its exe's folder.
+fn start_suspended(
+    exe: &Path,
+    command: &[String],
+    block: &[u16],
+    desktop: &mut [u16],
+) -> Result<PROCESS_INFORMATION, String> {
+    let mut line: Vec<u16> = command.join(" ").encode_utf16().chain([0]).collect();
+    let si = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        lpDesktop: PWSTR(desktop.as_mut_ptr()),
+        ..Default::default()
+    };
+    let mut pi = PROCESS_INFORMATION::default();
+    unsafe {
+        CreateProcessW(
+            &HSTRING::from(exe.as_os_str()),
+            Some(PWSTR(line.as_mut_ptr())),
+            None,
+            None,
+            false,
+            CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
+            Some(block.as_ptr().cast()),
+            &HSTRING::from(exe.parent().unwrap_or(exe).as_os_str()),
+            &si,
+            &mut pi,
+        )
+    }
+    .map(|()| pi)
+    .map_err(|e| format!("{} didn't start: {}", exe.display(), e.message()))
+}
+
 /// The suspended test build put in the job that ends it, and every process it starts, with the run. When Windows
 /// refuses, the test build is ended there and then (it never ran a line), and its handles and the job's are closed:
 /// the refusal's words.
@@ -765,7 +872,11 @@ fn main() {
     if args.no_webview2 {
         set.push((BROWSER_FOLDER.into(), session.join("no WebView2 here").display().to_string()));
     }
-    let exe = prepare(&args, &f, &session).unwrap_or_else(|e| fail(e));
+    let old = args.old.as_ref().map(|o| o.checked(&session).unwrap_or_else(|e| fail(e)));
+    let exe = match &old {
+        Some(old) if args.old_first => old.exe.clone(),
+        _ => prepare(&args, &f, &session).unwrap_or_else(|e| fail(e)),
+    };
     // (held until the launcher ends, however it ends: the next e2e run's sweep never takes the session of a run whose
     // test build may still run, web\tests\e2e\sweep.mts)
     let _held =
@@ -798,38 +909,26 @@ fn main() {
     unsafe { SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX) };
     let since = SystemTime::now();
     let started = Instant::now();
-    // The test build started on the run's desktop with its environment, suspended.
-    let mut start = |options: &[&str]| {
-        let line = std::iter::once(format!("\"{}\"", exe.display()))
-            .chain(options.iter().map(|o| (*o).to_owned()))
-            .collect::<Vec<_>>()
-            .join(" ");
-        let mut command: Vec<u16> = line.encode_utf16().chain([0]).collect();
-        let si = STARTUPINFOW {
-            cb: size_of::<STARTUPINFOW>() as u32,
-            lpDesktop: PWSTR(desktop.as_mut_ptr()),
-            ..Default::default()
-        };
-        let mut pi = PROCESS_INFORMATION::default();
-        unsafe {
-            CreateProcessW(
-                &HSTRING::from(exe.as_os_str()),
-                Some(PWSTR(command.as_mut_ptr())),
-                None,
-                None,
-                false,
-                CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
-                Some(block.as_ptr().cast()),
-                &HSTRING::from(exe.parent().unwrap_or(&f.program).as_os_str()),
-                &si,
-                &mut pi,
-            )
+    // (1.7.17's: no worker processes started ahead, and no __pycache__ in its folder)
+    set.extend([("AUTOEQSTUDIO_PRELOAD".into(), "0".into()), ("PYTHONDONTWRITEBYTECODE".into(), "1".into())]);
+    let old_block = env_block(std::env::vars_os(), &set);
+    // The test build, or 1.7.17, started on the run's desktop with its environment, suspended.
+    let data = f.settings(args.installed);
+    let mut start = |old_app: bool, options: &[&str]| {
+        let options = options.iter().map(|o| (*o).to_owned());
+        if !old_app {
+            let command: Vec<String> = std::iter::once(format!("\"{}\"", exe.display())).chain(options).collect();
+            return start_suspended(&exe, &command, &block, &mut desktop);
         }
-        .map(|()| pi)
-        .map_err(|e| format!("the test build didn't start: {}", e.message()))
+        let old = old.as_ref().ok_or("this run has no 1.7.17 (--old)")?;
+        if let Some(why) = Old::settings_problem(&data) {
+            return Err(why);
+        }
+        let command: Vec<String> = old.command().into_iter().chain(options).collect();
+        start_suspended(&old.exe, &command, &old_block, &mut desktop)
     };
     let options: Vec<&str> = args.app_args.iter().map(String::as_str).collect();
-    let pi = start(&options).unwrap_or_else(|e| fail(e));
+    let pi = start(args.old_first, &options).unwrap_or_else(|e| fail(e));
     let job = unsafe { CreateJobObjectW(None, PCWSTR::null()) }.unwrap_or_else(|e| fail(e.message()));
     if let Err(why) = contain(job, &pi) {
         let _ = unsafe { CloseDesktop(desk) };
@@ -857,7 +956,7 @@ fn main() {
     // (no port comes with --tray, which makes no window, nor from a test copy, which takes WebView2's variables out of
     // its environment as the released app does: it is told started at once; --quit and --uninstall make no window
     // either, and end by themselves)
-    let no_port = args.app_args.iter().any(|a| a == "--tray") || args.test_copy;
+    let no_port = args.app_args.iter().any(|a| a == "--tray") || args.test_copy || args.old_first;
     let waits_for_port = !no_port && !args.app_args.iter().any(|a| a == "--quit" || a == "--uninstall");
     let found = wait_for(Duration::from_secs_f64(60.0 * tf), || {
         if no_port {
@@ -893,8 +992,10 @@ fn main() {
     // Until "stop" (the test asked the test build to quit: it gets time to end by itself) or "end" (it is ended with
     // the job at once), or the end of stdin (the test's process gone, or it closed its end). "measure" asks for the
     // run's processes and the test build's memory (the tray's budget, TS-A163).
+    // ("run" and "begin": the test build started once more; "run-old" and "begin-old": 1.7.17)
     let mut again = |line: &str| {
-        let pi = start(&again_options(line)?)?;
+        let old_app = line.split_whitespace().next().is_some_and(|w| w.ends_with("-old"));
+        let pi = start(old_app, &again_options(line)?)?;
         if let Err(e) = unsafe { AssignProcessToJobObject(job, pi.hProcess) } {
             let _ = unsafe { TerminateProcess(pi.hProcess, 1) };
             return Err(format!("the job object: {}", e.message()));
@@ -1021,6 +1122,8 @@ mod tests {
             args(&["--app"]),
             args(&["--quick"]),
             args(&["--app", "a", "--session", "s", "--test-copy", "--installed"]),
+            args(&["--app", "a", "--session", "s", "--old", "C:/x/pythonw.exe"]),
+            args(&["--app", "a", "--session", "s", "--old-first"]),
         ];
         c.check(
             "e2e launcher: its options are read, and a folder, an unknown setting or option is refused",
@@ -1089,6 +1192,64 @@ mod tests {
             got == [Ok(vec![]), Ok(vec!["--quit"]), Ok(vec!["--restarted", "--tray"])]
                 && refused.iter().all(Result::is_err),
             &(got, refused),
+        );
+    }
+
+    #[test]
+    fn only_a_quiet_test_build_of_1_7_17_inside_the_session_starts() {
+        let mut c = testkit::checks();
+        let session = testkit::session().folder("e2e old");
+        let elsewhere = testkit::session().folder("e2e old elsewhere");
+        let put = |path: PathBuf, text: &str| {
+            files::make_folder(path.parent().unwrap()).unwrap();
+            files::write_atomic(&path, text.as_bytes()).unwrap();
+            path
+        };
+        let venv = put(elsewhere.join(r".venv\Scripts\pythonw.exe"), "a stand-in");
+        let own = put(session.join(r"Programs\runtime\AutoEQ Studio.exe"), "a stand-in");
+        let start = put(session.join(r"1.7.17\app\start.py"), "");
+        let checked = |exe: &Path, start: &Path| {
+            Old { exe: exe.to_path_buf(), start: start.to_path_buf() }.checked(&session).is_ok()
+        };
+        let unmarked = checked(&venv, &start);
+        put(start.with_file_name("test-build.txt"), "a test build\r\n");
+        let good = [checked(&venv, &start), checked(&own, &start)];
+        let outside = put(elsewhere.join(r"app\start.py"), "");
+        put(outside.with_file_name("test-build.txt"), "a test build\r\n");
+        let other = put(session.join(r"1.7.17\app\other.py"), "");
+        let refused = [
+            unmarked,
+            checked(&venv, &outside),
+            checked(&venv, &other),
+            checked(&put(elsewhere.join("AutoEQ Studio.exe"), "the owner's"), &start),
+            checked(&put(session.join("python.exe"), "another"), &start),
+        ];
+        c.check(
+            "e2e launcher: 1.7.17 starts only as a test build inside the session, by its own exe there or the project's \
+             Python: never the owner's",
+            good == [true; 2] && refused == [false; 5],
+            &(good, refused),
+        );
+        let data = session.join("data");
+        let none = Old::settings_problem(&data).is_some();
+        let said: Vec<bool> = [
+            r#"{"hotkey": "", "onoff_hotkey": "", "offline": true}"#,
+            r#"{"offline": true}"#,
+            r#"{"hotkey": "", "onoff_hotkey": "Ctrl+Alt+Space", "offline": true}"#,
+            r#"{"hotkey": "", "onoff_hotkey": ""}"#,
+            "{",
+        ]
+        .iter()
+        .map(|text| {
+            put(data.join("settings.json"), text);
+            Old::settings_problem(&data).is_some()
+        })
+        .collect();
+        c.check(
+            "e2e launcher: 1.7.17 starts only with settings that take no hotkey (its two usual ones are the owner's) and \
+             never go online",
+            none && said == [false, true, true, true, true],
+            &(none, said),
         );
     }
 
@@ -1229,6 +1390,8 @@ mod tests {
             test_copy: false,
             installed: true,
             no_webview2: false,
+            old: None,
+            old_first: false,
         };
         let exe = session.join("Programs").join("runtime").join("AutoEQ Studio.exe");
         files::make_folder(exe.parent().unwrap()).unwrap();

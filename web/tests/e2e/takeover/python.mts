@@ -3,7 +3,7 @@
 // need them say that they were skipped.
 
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { RUST } from "../harness.mts";
 
@@ -24,6 +24,20 @@ export function missing(): string {
   if (!venv()) return "1.7.17's Python (.venv) isn't on this PC";
   const tag = spawnSync("git", ["-C", ROOT, "rev-parse", "--verify", "--quiet", `${TAG}^{commit}`], { windowsHide: true });
   return tag.status === 0 ? "" : `1.7.17's code (the git tag ${TAG}) isn't here`;
+}
+
+/** Where unpack() puts 1.7.17's start.py in a session. */
+export const START = "1.7.17\\app\\start.py";
+/** 1.7.17's app, as the tag python-final has it, in a session, marked as a test build. */
+export function unpack(session: string): void {
+  const to = join(session, "1.7.17");
+  mkdirSync(to);
+  const tar = join(to, "app.tar");
+  const git = spawnSync("git", ["-C", ROOT, "archive", "--format=tar", "-o", tar, TAG, "app"], { windowsHide: true, encoding: "utf8" });
+  const script = "import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter='data')";
+  const out = spawnSync(python(), ["-I", "-c", script, tar, to], { windowsHide: true, encoding: "utf8" });
+  if (git.status !== 0 || out.status !== 0) throw new Error(`1.7.17 couldn't be unpacked: ${git.stderr}${out.stderr}`);
+  writeFileSync(join(to, "app", "test-build.txt"), "The e2e tests' test build of 1.7.17\r\n");
 }
 
 export interface Said {
