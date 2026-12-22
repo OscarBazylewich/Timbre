@@ -182,7 +182,8 @@ export class Guide {
     guideShows(true);
     this.#offs.push(() => guideShows(false), popupOpened(this.root!));
     this.#listen();
-    void this.go(0);
+    if (steps.length) void this.go(0);
+    else void this.end();
   }
 
   // ---------------------------------------------------------------- the window under it
@@ -583,8 +584,12 @@ export class Guide {
   #put(t: Thing): void {
     const by = isShown(t.near) ? boxOf(t.near) : null;
     const size = t.el!.getBoundingClientRect();
-    if (t.what.kind === "note") t.at = this.#noteAt(size, by, t.beside.place ?? "under");
-    else t.at = placeShown(size, by, windowSize(), { side: t.side, gap: t.side ? 4 : (t.beside.gap ?? 3) });
+    if (t.what.kind === "note") {
+      const [at, win] = [this.#noteAt(size, by, t.beside.place ?? "under"), windowSize()];
+      // (its control may be out of sight in a window made smaller)
+      const held = (v: number, room: number) => Math.max(EDGE, Math.min(v, room - EDGE));
+      t.at = { x: held(at.x, win.width - size.width), y: held(at.y, win.height - size.height) };
+    } else t.at = placeShown(size, by, windowSize(), { side: t.side, gap: t.side ? 4 : (t.beside.gap ?? 3) });
     // (the card goes under it)
     if (t.most) t.at = { x: t.at.x, y: EDGE };
   }
@@ -592,12 +597,11 @@ export class Guide {
   #noteAt(size: { width: number; height: number }, near: Box | null, place: NotePlace): Point {
     const win = windowSize();
     if (!near) return { x: (win.width - size.width) / 2, y: win.height - size.height - 60 };
-    const left = Math.max(EDGE, Math.min(near.left, win.width - size.width - EDGE));
     // (inside: at the right, the names of a graph are at its left)
     if (place === "inside") return { x: near.right - size.width - 14, y: near.top + 12 };
     const under = near.bottom + EDGE;
-    if (place === "under" && under + size.height < win.height - EDGE) return { x: left, y: under };
-    return { x: left, y: Math.max(EDGE, near.top - EDGE - size.height) };
+    if (place === "under" && under + size.height < win.height - EDGE) return { x: near.left, y: under };
+    return { x: near.left, y: near.top - EDGE - size.height };
   }
 
   drop(shown: Shown): void {
@@ -802,7 +806,14 @@ export class Guide {
         out.push([boxOf(a), shown?.what.kind === "window" ? 8 : 1]);
       }
     }
-    if (this.#own) for (const el of shownOf(this.#own())) out.push([boxOf(el), 1]);
+    if (this.#own) {
+      try {
+        for (const el of shownOf(this.#own())) out.push([boxOf(el), 1]);
+      } catch (e) {
+        this.#own = undefined;
+        this.#failed(this.steps[this.i], e);
+      }
+    }
     if (out.length) out[out.length - 1][1] = 8;
     return out;
   }

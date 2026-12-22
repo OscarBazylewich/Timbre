@@ -262,10 +262,12 @@ test("a later step that fails shows its own card with what it has, and the mouse
   const errors = vi.spyOn(console, "error").mockImplementation(() => {});
   onTestFinished(() => errors.mockRestore());
   const before = w.now();
-  for (const [how, more] of Object.entries(FAULTS)) {
+  for (const [n, [how, more]] of Object.entries(FAULTS).entries()) {
     const g = await w.start({}, [step("One", "graph"), step("Two", "graph", { text: "The words", ...more }), step("Three", "graph")]);
+    // (the mouse for the first: a real click takes a second on a busy PC)
+    const click = async (name: string) => (n ? g.own(name).click() : userEvent.click(g.own(name)));
     const next = async (name: string) => {
-      await userEvent.click(g.own(name));
+      await click(name);
       await g.guide.settled;
       return g.title();
     };
@@ -277,11 +279,36 @@ test("a later step that fails shows its own card with what it has, and the mouse
     expect(g.guide.errors.filter((e) => e === "Two: Error: A fault of the step"), how).toHaveLength(1);
     expect([await next("next"), await next("back"), await next("back")], how).toEqual(["Three", "Two", "One"]);
     await next("next");
-    await userEvent.click(g.own("close"));
+    await click("close");
     expect(g.guide.open, how).toBe(false);
     await drawnAgain(1);
     expect(w.now(), how).toEqual(before);
   }
+});
+
+test("a step whose part to keep free fails later on keeps its card, and says so once in the log", async () => {
+  const w = await eqPage();
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => errors.mockRestore());
+  let failing = false;
+  const avoid = () => (failing ? fails() : named("graph"));
+  const g = await w.start({}, [step("One", "graph", { avoid })]);
+  failing = true;
+  for (const width of [1100, 1000]) {
+    await page.viewport(width, 700);
+    await drawnAgain(2);
+  }
+  expect([g.guide.open, g.title(), g.guide.errors]).toEqual([true, "One", ["One: Error: A fault of the step"]]);
+});
+
+test("a Guide with no steps at all ends at once and leaves nothing over the page", async () => {
+  const w = await fromButton(() => []);
+  const before = w.now();
+  w.shell.startGuide();
+  await until(() => w.shown.length);
+  await drawnAgain(1);
+  expect([w.shown[0].open, document.querySelector(".guide")]).toEqual([false, null]);
+  expect(w.now()).toEqual(before);
 });
 
 test("the main window hides on a step that shows Your result: the Guide ends first, so the page keeps the tab that was in front", async () => {

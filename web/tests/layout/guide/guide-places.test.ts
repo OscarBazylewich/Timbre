@@ -237,6 +237,23 @@ test("a window, a list and a message that a demo shows are fitted again when the
   }
 });
 
+test("a message over a control, or in its corner, stays inside the window when the window is resized, also when the control is out of sight then", { timeout: 60_000 }, async () => {
+  const w = await eqPage();
+  for (const [name, place] of [["filters-fold", "over"], ["filters-fold", "inside"], ["eq-graph", "over"], ["eq-graph", "inside"], ["eq-method", "inside"]] as const) {
+    for (const [from, to] of RESIZED) {
+      await page.viewport(from[0], from[1]);
+      const demo: Parameters<typeof one>[0] = [{ note: () => named(name), text: "Calculated in 3.4 s: 5 filters", place, hold: 60_000 }];
+      const g = await w.start({ still: true }, one(demo));
+      g.guide.play();
+      await until(() => g.q("[data-shown]"));
+      await page.viewport(to[0], to[1]);
+      await drawnAgain(4);
+      expect(inside(rect(g.q("[data-shown]")!), 7.5), `${place} ${name}, ${from.join(" × ")} to ${to.join(" × ")}`).toBe(true);
+      await g.guide.end();
+    }
+  }
+});
+
 test("in the smallest window with Windows' animation effects off the card is narrower and off the lit controls, also when it can't keep off every marker", async () => {
   const w = await eqPage(680, 420);
   const g = await w.start({ animations: false });
