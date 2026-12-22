@@ -23,6 +23,11 @@ afterEach(async () => {
 });
 
 const cell = (row: HTMLElement, i: number) => row.querySelectorAll("td")[i];
+const lines = (el: Element) => {
+  const words = document.createRange();
+  words.selectNodeContents(el);
+  return new Set([...words.getClientRects()].map((r) => Math.round(r.top))).size;
+};
 const isCut = (el: Element) => [el, ...el.querySelectorAll("*")].some((x) => x.scrollWidth > x.clientWidth + 1 && x.clientWidth > 0);
 
 test("profiles: with a profile used by many devices, “Used by” takes at most 30 % of the table, the Name column keeps 150 px or more at the window's smallest width, the table needs no sideways scroll bar, and the cell's tooltip has all the devices", async () => {
@@ -45,7 +50,8 @@ test("profiles: with a profile used by many devices, “Used by” takes at most
       used: rect(used).width <= table * 0.3 + 1,
       says: rect(used).width >= 72,
       name: rect(cell(row, 0)).width >= 150,
-      eq: w.all("td.eq").some(isCut),
+      // (one line, and "(file missing)" under it)
+      eq: w.all("td.eq").some((c) => isCut(c) || lines(c) > (c.textContent!.includes("missing") ? 2 : 1)),
       problems: problems(w.q(".profiles")),
     });
     cleanup();
