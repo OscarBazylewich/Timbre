@@ -55,8 +55,10 @@ test("help: the contents' groups, their entries and each entry's title and Relat
   expect(Object.fromEntries([...BY_ID].map(([id, e]) => [id, { title: e.title, see: [...e.see] }]))).toEqual(PY.by_id);
 });
 
-test("help: Help and the Guides name a control without “…” after it", () => {
-  expect(strings(DATA).filter((s) => named(s) !== s)).toEqual([]);
+test("help: Help and the Guides name a control without “…” after it; Help says where this app has it", () => {
+  const { guide, ...pages } = DATA;
+  expect(strings(pages).filter((s) => named(s) !== s)).toEqual([]);
+  expect(strings(guide).filter((s) => /blue curve|EQ \(blue\)/.test(s))).toEqual([]);
 });
 
 test("help: the key of a control and the entry F1 opens for it are 1.7.17's, for every key and the variants a settings box asks with", () => {
@@ -382,4 +384,32 @@ test("help: no text names the F1 key (every page of Help's window, README.md, RE
     ),
   ];
   expect(found).toEqual([]);
+});
+
+test("readme: README.txt has the facts of the On tick box, the message of Update, a graph from a website and Remove; its lines have 120 characters at most, with LF", () => {
+  const flatText = readmeTxt.split(/\s+/).join(" ");
+  const facts = [
+    "the On tick box under a slider disables a filter",
+    "(a maximum of 3 names for each group, and the number of other devices)",
+    "If Equalizer APO uses AutoEQ Studio, all other connected devices with Equalizer APO use the change immediately.",
+    "A device with its EQ off to compare uses the change when its EQ is on again.",
+    "For such an entry, Trace opens the website in your browser",
+    "1. Maximize your browser for better accuracy, and close any popups over the graph. If this entry isn't shown, " +
+      "select it from the site's list. For an entry of a target, show only the target on the graph of the website. " +
+      "2. Press Win+Shift+S and drag over the graph. Or click Screenshot on the site to save it to Downloads.",
+    "Site target adjustments (like tilt or bass) are captured in the screenshot.",
+    "the measurement does not include that part. The text on 3 Save gives the frequencies.",
+    "AutoEQ Studio keeps each device in its list after the first time, until you remove it.",
+    "Remove (after Rename) removes a device that is not connected from Devices.",
+  ];
+  expect(facts.filter((f) => !flatText.includes(f))).toEqual([]);
+  expect([count(flatText, "show only the target"), count(flatText, "click Add as target")]).toEqual([1, 1]);
+  expect(readmeTxt.split("\n").filter((l) => l.length > 120 || l.endsWith("\r"))).toEqual([]);
+});
+
+test("readme: both name a control without “…” after it, and nothing of the Python app", () => {
+  for (const text of [readmeMd, readmeTxt]) {
+    expect(named(text)).toBe(text);
+    expect(text.match(/\.venv|\bQt\b|numpy|\.bat\b|accent colou?r|Mica/g)).toBeNull();
+  }
 });

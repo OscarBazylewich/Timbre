@@ -64,8 +64,20 @@ const NAMES = [
   "Your audio file",
 ];
 const NAMED = new RegExp(`(?<![A-Za-z])(${NAMES.toSorted((a, b) => b.length - a.length).join("|").replaceAll(".", "\\.")})…`, "g");
-/** 1.7.17's words, as this app names its controls. */
-export const named = (words: string) => words.replace(NAMED, "$1");
+/** What has another place or colour in this app: 1.7.17's words, and this app's. */
+const MOVED: readonly (readonly [string, string])[] = [
+  ["Rig change (below the Target row)", "Rig change (below Measurement)"],
+  ["Rig change, below the Target row", "Rig change, below Measurement"],
+  ["and, in blue, your measurement with the EQ", "and, in purple, your measurement with the EQ"],
+  [
+    "It is at the top of the window, or at the bottom if the control is at the top.",
+    "It is in a corner of the page.",
+  ],
+  ["Each EQ is a version above the list (keys 1–9).", "Each EQ is a version in Listen (keys 1–9)."],
+];
+/** 1.7.17's words, as this app names its controls and says where they are. */
+export const named = (words: string) =>
+  MOVED.reduce((text, [was, now]) => text.replaceAll(was, now), words.replace(NAMED, "$1"));
 
 // (`ui`: the texts in the window's own boxes, which keep it: "Search Help…")
 export const PY: PythonHelp = { ...JSON.parse(named(text)), ui: JSON.parse(text).ui };

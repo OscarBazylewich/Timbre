@@ -9,4 +9,4 @@ export type Message = { "type": "FileUsed", answer: JsonValue, say: string, } | 
 /**
  * "graphic": the filters are a graphic EQ's bands
  */
-engine: string | null, } | { "type": "ListenChanged", device: string, } | { "type": "HistoryChanged" } | { "type": "SettingsChanged" } | { "type": "InputsChanged" };
+engine: string | null, } | { "type": "HistoryChanged" } | { "type": "SettingsChanged" } | { "type": "InputsChanged" };

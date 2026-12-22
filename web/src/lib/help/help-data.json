@@ -925,7 +925,7 @@
        "6-10 kHz: 3.7 → 2.7 dB."
       ],
       "Above 10 kHz, much of the difference stays. So, you must adjust the treble while you listen.",
-      "The app does not change the target for pairs of rigs without enough data. An example is IEMs between a 5128 and an HMS. The message tells you this. Rig change (below the Target row) disables it.",
+      "The app does not change the target for pairs of rigs without enough data. An example is IEMs between a 5128 and an HMS. The message tells you this. Rig change (below Measurement) disables it.",
       "Some pairs have few models, such as IEMs between a 711 and an HMS. A measurement file can also stop before 40 Hz or 15 kHz. Then the app adds an average difference: that of its database, or that of the two rigs."
      ],
      "see": [
@@ -1374,7 +1374,7 @@
    "id": "q-rigs",
    "q": "Your measurement and target come from different rigs.",
    "body": [
-    "A message below the graph tells you this. The app changes the target for the rig of the measurement (Rig change, below the Target row, disables it). This removes most of the difference between the rigs below 6 kHz, and less above 6 kHz. But a target for the rig of your measurement is best. A measurement from the rig of the target is best too."
+    "A message below the graph tells you this. The app changes the target for the rig of the measurement (Rig change, below Measurement, disables it). This removes most of the difference between the rigs below 6 kHz, and less above 6 kHz. But a target for the rig of your measurement is best. A measurement from the rig of the target is best too."
    ],
    "see": [
     "rig-conversion",
@@ -1536,7 +1536,7 @@
      "key": "rig_convert.enabled",
      "title": "Change the target for the measurement's rig",
      "body": [
-      "Rig change, below the Target row. Your measurement and target come from different rigs. Different rigs measure the same IEM or headphone differently (usually above 2 kHz). On: the app changes the target for the rig of the measurement. So, the EQ corrects the IEM or headphone, not the difference between the rigs. Off: the app uses the target as it is."
+      "Rig change, below Measurement. Your measurement and target come from different rigs. Different rigs measure the same IEM or headphone differently (usually above 2 kHz). On: the app changes the target for the rig of the measurement. So, the EQ corrects the IEM or headphone, not the difference between the rigs. Off: the app uses the target as it is."
      ]
     },
     {
@@ -1889,7 +1889,7 @@
      "title": "Show the graph while you edit",
      "body": [
       "This tick box is adjacent to the tools of the filters (on at the start). If you can see the filters but not the graph, the page shows a copy of the graph. No change of the filters is necessary.",
-      "The copy shows the target, your measurement and, in blue, your measurement with the EQ. It also shows the error and the pre-amp. It is not on the control that you change. It is at the top of the window, or at the bottom if the control is at the top. It follows each change. It closes when you scroll to the graph or to a part with no filters. Its ✕ (with Undo in the message) or this tick box disables it.",
+      "The copy shows the target, your measurement and, in purple, your measurement with the EQ. It also shows the error and the pre-amp. It is not on the control that you change. It is in a corner of the page. It follows each change. It closes when you scroll to the graph or to a part with no filters. Its ✕ (with Undo in the message) or this tick box disables it.",
       "Drag the copy to move it. Drag its edge or its corner to change its size. The app keeps this position and size. Double-click the title of the copy for the automatic position and size.",
       "The copy also shows while the Adjust the target window is open, if you cannot see the graph. Before you calculate an EQ, it shows the target and your measurement.",
       "While the app calculates, the copy does not show if it is on Cancel."
@@ -2108,7 +2108,7 @@
      "key": "snd_list",
      "title": "Your EQs to compare",
      "body": [
-      "EQs to compare on this IEM or headphone. Each EQ is a version above the list (keys 1–9). If Graph is on, it is also a curve on the graph.",
+      "EQs to compare on this IEM or headphone. Each EQ is a version in Listen (keys 1–9). If Graph is on, it is also a curve on the graph.",
       "You can add the EQ in Your result (Keep to compare, or “The selected EQ” below the list). You can also add an EQ from History (Keep to compare). You can also add an EQ file or pasted filters. The app reads an EQ file as the Manual tab does: Equalizer APO, Room EQ Wizard, Peace. To rename an EQ, edit its name. Each measurement has its list (up to 12 EQs), also after you close the app."
      ]
     }
@@ -2989,7 +2989,7 @@
       "says": [
        "Cancel stops it",
        "The bar and the line show how much is completed while the app calculates",
-       "The graph shows your measurement with the EQ (blue)"
+       "The graph shows your measurement with the EQ (purple)"
       ],
       "notes": [
        "With the EQ: near the target"
@@ -3050,14 +3050,14 @@
     "title": "Check it on the graph",
     "text": "Orange is your measurement, dashed the target, purple with the EQ, and pink below it the EQ itself. Move the mouse on the graph to see the value of each curve. The two ends of the graph (in another color) are outside the fit range.",
     "says": [
-     "With the EQ, your measurement changes to the blue curve, near the target",
+     "With the EQ, your measurement changes to the purple curve, near the target",
      "Move the mouse on the graph: its values show above it",
      "The dB of each curve at that frequency"
     ],
     "demo_words": {
      "graph_demo": {
       "says": [
-       "With the EQ, your measurement (orange) changes to the blue curve, near the dashed target"
+       "With the EQ, your measurement (orange) changes to the purple curve, near the dashed target"
       ],
       "curves": [
        "With the EQ (demo)"

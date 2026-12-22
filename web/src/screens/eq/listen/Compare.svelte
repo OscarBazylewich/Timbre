@@ -32,7 +32,6 @@
   onMount(() => {
     eq.onUnpin = (name) => compared.removeNamed(name);
     const offs = [
-      eq.on("ListenChanged", ({ device }) => compared.changed(device)),
       // (the box is told nothing when no other window takes the keyboard)
       on("window-hiding", () => names.forEach((n) => n?.keep())),
     ];

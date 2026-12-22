@@ -23,11 +23,12 @@ automatically, also when AutoEQ Studio does not operate.
 
 INSTALL IT (the usual procedure)
 --------------------------------
-"AutoEQ Studio Setup <version>.exe" (in releases\, from "Make installer.bat") installs AutoEQ Studio, the same as
-other Windows apps. It installs only for you, without an administrator password (Equalizer APO lets each person on
-the PC change its settings). It goes in AppData\Local\Programs\AutoEQ Studio, with its Python: you do not install or
-download other items. It adds a Start menu shortcut (and a desktop shortcut, if you select it). It also adds an item
-in Settings > Apps > Installed apps, with its version and Uninstall.
+"AutoEQ Studio Setup <version>.exe" installs AutoEQ Studio, the same as other Windows apps. It installs only for you,
+without an administrator password (Equalizer APO lets each person on the PC change its settings). It goes in
+AppData\Local\Programs\AutoEQ Studio. It adds a Start menu shortcut (and a desktop shortcut, if you select it). It also
+adds an item in Settings > Apps > Installed apps, with its version and Uninstall.
+The window uses Microsoft Edge WebView2 Runtime, which Windows 11 has. If it is missing, the app tells you where to
+download it.
 If Windows shows "Windows protected your PC" (the installer has no digital signature), click "More info". Then
 click "Run anyway".
 An installed copy keeps none of your files in the program folder (an update replaces that folder):
@@ -35,19 +36,17 @@ An installed copy keeps none of your files in the program folder (an update repl
   AppData\Roaming\AutoEQ Studio      settings, History, EQs to compare, the backups that Load a backup keeps, the log
   AppData\Local\AutoEQ Studio        downloaded curves and the database lists (the app downloads them again if they
                                      are missing)
-At the first start, the app puts the sample IEM and target in their folders. An installed copy starts with no data.
-To move all your data from a copy that you started from its folder:
-  1. In that copy, save a backup (Settings > Your files).
-  2. In the installed copy, load that backup.
+At the first start, the app puts the sample IEM and target in their folders. If you had version 1.7.17 or older, the
+new version uses the same files and settings.
+To move all your data from a different PC:
+  1. On that PC, save a backup (Settings > Your files).
+  2. On this PC, load that backup.
 Update: start a newer Setup. It closes AutoEQ Studio first (or tells you to close it), and keeps your files and
 settings.
 Uninstall (Installed apps > AutoEQ Studio > Uninstall): it removes AutoEQ Studio from Start with Windows. It takes
 AutoEQ Studio's line out of Equalizer APO's config.txt and turns back on the lines that it turned off. Then you select
 if it also deletes your settings, History and downloaded curves. Documents\AutoEQ Studio always stays.
-Only one AutoEQ Studio can operate at a time. Before you start the installed copy, stop the copy from its folder:
-  1. In the Settings of that copy, clear the Start with Windows tick box.
-  2. Right-click its tray icon.
-  3. Click Exit AutoEQ Studio.
+Only one AutoEQ Studio can operate at a time.
 
 YOUR FILES
 ----------
@@ -57,22 +56,21 @@ Each type of file has its folder:
   Targets         target curves                  Saved EQs     EQ files (Save filters)
   Measurements    curves of your headphones
                   and IEMs
-You can put curve files in Targets or Measurements (in Explorer), and Make an EQ shows them in its lists. Add… and
+You can put curve files in Targets or Measurements (in Explorer), and Make an EQ shows them in its lists. Add and
 Use also put files there.
-Settings > Your files shows the folder (Open the folder) and selects a different folder (Change…). Change… can move
+Settings > Your files shows the folder (Open the folder) and selects a different folder (Change). Change can move
 your files to that folder. It does not replace a file: if a different file has the same name, the moved file gets
 (2) after its name. Then the app starts again. Do not use a folder in the program folder of AutoEQ Studio, because
 an update or a new copy can delete your files.
-A previous version of AutoEQ Studio kept them in its folder (inputs\target, inputs\measurement, output\).
-The first time that Make an EQ opens, it can move them: Move them, Select a different folder…, or Not at this time.
+An old version of AutoEQ Studio kept them in its folder (inputs\target, inputs\measurement, output\).
+The first time that Make an EQ opens, it can move them: Move them, Select a different folder, or Not at this time.
 After Not at this time, the message shows again the next time. Backups from before and after this change use the
 same names. So, each version can load them.
 
-START IT FROM ITS FOLDER
-------------------------
-Double-click "AutoEQ Studio.bat". The first time, it installs its Python packages (Qt, numpy, scipy and others,
-about 150 MB). It must have 64-bit Python 3.10 or a newer version. Then it opens its window and puts an icon
-near the clock (the tray). If you cannot see the icon, click the ^ arrow near the clock.
+START IT
+--------
+Start AutoEQ Studio from the Start menu. It opens its window and puts an icon near the clock (the tray). If you cannot
+see the icon, click the ^ arrow near the clock.
 When you close the window, the app continues in the tray. Exit AutoEQ Studio is in the right-click menu of the icon.
 If you start the app again while it operates, it only shows its window.
 
@@ -80,19 +78,19 @@ The top bar is also the title bar of the window. It has the screens (Make an EQ,
 right side, it has Guide (on Make an EQ), Help, and the buttons Minimize, Maximize and Close. If the window has
 a small width, the screens and Guide show only their symbols (their names are in their tooltips).
 You can go to each control with Tab (in the top bar, go to the screens with the arrow keys). In the tracer, Tab goes
-only to the text boxes, the lists, the slider, and the buttons Open image…, Remove image and Guide. You operate the
+only to the text boxes, the lists, the slider, and the buttons Open image, Remove image and Guide. You operate the
 other controls of the tracer with the mouse, and some of its buttons also have keys (refer to TRACE A GRAPH). While you
 use the keyboard, a line around a control shows that the keys operate this control. After you click with the mouse, the
 line does not show. Each control has a name for a screen reader.
 
-Guide: the 31 steps to make an EQ on Make an EQ (select, the settings, calculate, check, save, listen and more),
-as in AutoEQ Local. Each step highlights a part of the screen, tells you about it and shows it in a short demo. In a
-demo, a pointer opens Find…, types a name, selects a row and shows it on the graph. It also opens a list and selects
-an item. Or it types the target adjustments while the target changes on the graph (the graph stays at the top while
-the page scrolls). A demo also shows how the app calculates, and the curve with the EQ.
+Guide: the 28 steps to make an EQ on Make an EQ (select, the settings, calculate, check, save, listen and more). With
+Simple features, it has 16 steps. Each step highlights a part of the screen, tells you about it and shows it in a
+short demo. In a demo, a pointer opens Find, types a name, selects a row and shows it on the graph. It also opens a
+list and selects an item. Or it types the target adjustments while the target changes on the graph. A demo also shows
+how the app calculates, and the curve with the EQ.
 Before you calculate, the steps of the result show an example result from your files.
 The card of the Guide has:
-  - "3 of 31" at the top: a list of all the steps (Go to a step). Below the list: "Play all steps" (all the Guide,
+  - "3 of 28" at the top: a list of all the steps (Go to a step). Below the list: "Play all steps" (all the Guide,
     automatically) and the speed of the demos.
   - ✕ at the top right: it closes the Guide (also Esc).
   - Play again (R), Pause (P) and Stop demo.
@@ -114,33 +112,34 @@ the internet, online and offline.
 
 MAKE AN EQ
 ----------
-One column, from the top to the bottom:
-- Target and Measurement (one card, a row for each): the files in the app, from A to Z. Numbers are in their
-  sequence ("IEM 2" before "IEM 10"). An empty list says so in its box ("No targets: click Find… or Add…"). A
-  measurement is a set: left and right, or more than one seating. Add… adds files from this PC. Find… (or the / key)
+The graph is at the left, with Filters below it. At the right are two tabs: Choose (the target, the measurement and the
+EQ method) and Your result. Listen is at the bottom of the window.
+- Target and Measurement (on Choose, a row for each): the files in the app, from A to Z. Numbers are in their
+  sequence ("IEM 2" before "IEM 10"). An empty list says so in its box ("No targets: click Find or Add"). A
+  measurement is a set: left and right, or more than one seating. Add adds files from this PC. Find (or the / key)
   searches the app, this PC and the online databases:
     - Preview shows a curve on the graph (dotted line). "Hide previews" removes the previews. The ✕ after a
       preview's name (above the graph) removes only that preview. An EQ that you keep to compare has a ✕ there
       too: it removes the EQ from "EQs to compare", with Undo.
     - Use selects the curve. Undo, at the bottom of the window, gives you the previous curve again.
-    - ⋯ (in the rows of the app) has the other commands: Show files, Move to Measurement and Delete….
+    - ⋯ (in the rows of the app) has the other commands: Show files, Move to Measurement and Delete.
     - The tabs above the results show the number of items in each source.
-    - Sources… selects where Find… looks, with a tab for each part. The parts are the folders of this PC (Add a
-      folder…), the online databases (on or off) and more squig.link databases. You add a squig.link database from a
+    - Sources selects where Find looks, with a tab for each part. The parts are the folders of this PC (Add a
+      folder), the online databases (on or off) and more squig.link databases. You add a squig.link database from a
       list or with its URL.
     - The results are from A to Z in each part. The Rig, Type and Source lists are from A to Z. They have a search
       box at the top: type a part of a name to find it.
-  "Other measurements of this model…" sorts all the measurements of your IEM for the target (Which measurement to
+  "Other measurements of this model" sorts all the measurements of your IEM for the target (Which measurement to
   use).
-  Adjust… (on the Target row) opens a window: tilt, bass, half-tilt, ear gain, treble and air, one row for each.
+  Adjust (on the Target row) opens a window: tilt, bass, half-tilt, ear gain, treble and air, one row for each.
   Value: the two arrows beside the box (or ↑ ↓ and the mouse wheel in the box), and the graph shows each change. If
   you cannot see the graph, a copy of it shows on the page. Then Hz and Q (gray while the value is 0). Below the
   Target row, the app shows the adjustments that you made.
-  "Clear adjustments" changes them to 0. "Save as a target…" saves the adjusted target as your target and uses
+  "Clear adjustments" changes them to 0. "Save as a target" saves the adjusted target as your target and uses
   it. The adjustments go to 0, because they are in the new target. Undo, at the bottom of the window, gives you all
   of this again.
 - The graph: your measurement (orange), the target (dashed line) and, after you calculate, the measurement with the
-  EQ (blue). Below it, the EQ graph shows the EQ (pink: above 0 it adds gain, below 0 it removes gain). "Error
+  EQ (purple). Below it, the EQ graph shows the EQ (pink: above 0 it adds gain, below 0 it removes gain). "Error
   without EQ": the difference between the measurement and the target with no EQ. Above the graph:
     - View: Frequency response, or Difference from target (the part that the EQ must correct: 0 dB is on the
       target).
@@ -152,15 +151,14 @@ One column, from the top to the bottom:
   When the pointer is on the graph, the graph shows its values at that position. The app does not calculate the
   error at the gray ends. If the app changed a target for a different rig, a band shows the possible error of that
   change.
-  History… (near the title of the graph) has the EQs that you saved or copied. Show opens one, and its ⋯ has Copy,
+  History (near the title of the graph) has the EQs that you saved or copied. Show opens one, and its ⋯ has Copy,
   Keep to compare and Remove from History.
 - EQ method: first Your EQ app, for the two tabs. The EQ stays in its limits (the ⓘ after its label shows them),
   and Save writes its file. An EQ that is not in the list: the "Other" entries at the top. "Other parametric EQ, or
   not sure" has no limits. "Other graphic EQ" has 10, 15 or 31 bands, or your own bands (Settings › Limits ›
   Band frequencies). These save an Equalizer APO file.
-  Then select how to make the EQ, on two tabs: Automatic or Manual (it opens on the
-  tab that you selected last). Below the tabs: Settings (click to open or close it), then
-  Calculate or Start.
+  Then select how to make the EQ, on two tabs: Automatic or Manual (it opens on the tab that you selected last).
+  Below the tabs: Settings (click to open or close it), then Calculate or Start.
   Automatic: Settings to try and Calculate. Settings to try shows the number of EQs that the app tries, and the time
   that is necessary on this PC. Its tooltip shows the settings.
   Best fit adds filters one at a time. It keeps the minimum number of filters for the same sound as the target. The
@@ -172,7 +170,7 @@ One column, from the top to the bottom:
   Manual: you make the EQ. Start from: an empty EQ, a copy of the selected EQ, an EQ file, pasted filters or a
   device's profile. An EQ file can be from Equalizer APO, AutoEq, squig.link, Room EQ Wizard ("Export filter settings
   as text") or Peace (a preset). An empty EQ: click Start, or Add filter (beside Start) for its first filter. An EQ
-  file: click Import an EQ file… and select the file. Pasted filters: paste the lines in the Filters box (below Start
+  file: click Import an EQ file and select the file. Pasted filters: paste the lines in the Filters box (below Start
   from), then click Start. A copy of the selected EQ or a device's profile starts when you select it. The manual EQ
   is in Your result, the same as a calculated EQ. So, all the parts of Your result work for it.
   A measurement and a target are optional (if you select them, the graph shows your IEM with the EQ, and its error).
@@ -194,7 +192,7 @@ One column, from the top to the bottom:
   "Revert to defaults" sets every setting of Settings back to its default (Your EQ app stays), and Undo gives you
   your settings again. In a number box that you clicked, ↑ ↓ or the mouse wheel change the value by one step.
   All lists are from A to Z (numbers in their sequence). A list with more than 15 items (Your EQ app, the Source
-  list of Find…, …) opens with a search box at the top. The "Other" entries of Your EQ app stay at its top.
+  list of Find, …) opens with a search box at the top. The "Other" entries of Your EQ app stay at its top.
   Settings › Computer › Sample rate: select the rate of the device that plays the EQ (48000 at first). It
   changes only the highest treble.
 - Your result:
@@ -204,14 +202,14 @@ One column, from the top to the bottom:
       EQ leaves Your result and the graph. Select the first measurement again, and it is back, with your changes.
       A manual EQ stays.
     - "Number of filters": the best result for each number of filters. For FxSound, the list has one result for
-      each band count ("10 bands"). "All results…" shows each result that the app tried, with a grid of the error
+      each band count ("10 bands"). "All results" shows each result that the app tried, with a grid of the error
       for each filter count and maximum Q (not for FxSound).
     - The filters, to edit, as a graphic EQ. Each slider shows the gain of its filter from 0 dB, on a dB scale: drag
       it, or type the gain in the box above it. Under each slider, a knob sets the frequency and a knob sets the Q:
       drag it up or down, or type the number in the box under it. It also has Undo all. ✕ removes a filter (Undo is
-      in the message). When the filters are on the screen and the graph is not, a copy of the graph is above the page.
-      The copy is not on the control that you change. If you clear "Show the graph while you edit", the copy does
-      not show. The ✕ of the copy clears it too (Undo is in the message). Drag the copy to move it, and drag its
+      in the message). When the filters are on the screen and the graph is not, a copy of the graph is in a corner of
+      the page. The copy is not on the control that you change. If you clear "Show the graph while you edit", the copy
+      does not show. The ✕ of the copy clears it too (Undo is in the message). Drag the copy to move it, and drag its
       edge to change its size. The app keeps this position and size. Double-click its title for the automatic
       position and size.
     - File name, then:
@@ -246,7 +244,7 @@ One column, from the top to the bottom:
   If the active device has its EQ on (Devices), you also hear that EQ: Listen tells you, with "Disable it".
 
 
-TRACE A GRAPH (Trace a graph image…, in the menu of Add…)
+TRACE A GRAPH (Trace a graph image, in the menu of Add)
 ----------------------------------------------------------
 If the measurement of an IEM or headphone is only an image, use the tracer. The image can be a data sheet, or a
 screenshot from a website. Open, drag or paste (Ctrl+V) the image, and it becomes a measurement or a target. If you
@@ -261,15 +259,15 @@ step at a time.
 3. Save: select the type of the graph in "The graph shows". The 4 types are a measurement, a target line, and each of
    them as the difference from a target ("compensated"). For a difference from a target, also select that target in
    "Target of the graph". The tracer then adds the target to the curves. The add button is Add as measurement (the
-   curves become the measurement that you use) or Add as target. Save .txt… makes a file for other apps.
+   curves become the measurement that you use) or Add as target. Save .txt makes a file for other apps.
 The app sets the default color tolerance, points per octave and range to save for the image.
 The tracer always reads the labels and follows the curves as accurately as possible (about 1 s). A value
 that you change shows "custom" (↺ makes it default again; "Revert to defaults" does this for all your values).
 Keys: T D E H the tools, A Trace automatically, S Smooth, F Show all, + and - zoom, Delete clears the curve,
 Ctrl+Z undo. The mouse wheel zooms, and the right button (or Space) moves the image. On a touch screen, two fingers
 zoom and move the image. With one finger, a tap traces and a finger that moves drags.
-A graph from a website: some databases do not let other programs download their files. Find… shows "trace from
-website ↗" for their entries (measurements and targets). For such an entry, Use opens the website in your browser,
+A graph from a website: some databases do not let other programs download their files. Find shows "trace from
+website ↗" for their entries (measurements and targets). For such an entry, Trace opens the website in your browser,
 and the app waits for a screenshot of the graph. If a website does not let the app download an entry, the app also
 uses images for the other entries of that database. After 7 days, the app tries to download again.
 Site target adjustments (like tilt or bass) are captured in the screenshot.
@@ -293,7 +291,7 @@ At its first start, AutoEQ Studio copies these items from EQ Switcher:
   - The profiles of each device, and the profile that is on.
   - The hotkey and the notification setting.
 Then:
-1. Click "Add AutoEQ Studio to APO…" (the bar at the top). This disables the EQ Switcher line in APO's config.txt
+1. Click "Add AutoEQ Studio to APO" (the bar at the top). This disables the EQ Switcher line in APO's config.txt
    and adds the AutoEQ Studio line. So, only one app changes the EQs. Add to APO can also disable "Start with
    Windows" in EQ Switcher, and close EQ Switcher if it is open. The two tick boxes are selected at first.
 2. If you want AutoEQ Studio to start when Windows starts, enable Start with Windows in its Settings.
@@ -309,7 +307,7 @@ ADD AUTOEQ STUDIO TO APO (one time)
    b. Restart Windows.
    AutoEQ Studio tells you when a device does not have APO (and opens the Configurator). Do this also for a device
    that you connect for the first time (for example, a new USB DAC).
-2. Click "Add AutoEQ Studio to APO…" (the bar at the top). It makes a copy of config.txt
+2. Click "Add AutoEQ Studio to APO" (the bar at the top). It makes a copy of config.txt
    (config.txt.autoeq-studio-backup). Then it adds one line to APO's config.txt, which gives each device the EQ that
    you selected for it.
    - The enabled lines in config.txt operate for all devices, together with the EQ of each device. An example is an
@@ -317,7 +315,7 @@ ADD AUTOEQ STUDIO TO APO (one time)
      not delete lines).
    - It can add the EQ files that config.txt uses as profiles (not the files that you have as profiles). The EQ file
      that is on becomes the EQ of the active device.
-   Settings > "Remove AutoEQ Studio from APO…" removes its line, and enables the lines that it disabled.
+   Settings > "Remove AutoEQ Studio from APO" removes its line, and enables the lines that it disabled.
 
 
 PROFILES AND DEVICES
@@ -330,26 +328,26 @@ A profile is a copy of an EQ file in the Equalizer APO format. The EQ file can b
   - A file that you saved in the Editor of APO.
 Use on device does this in one step, from the result of Make an EQ. The profiles are in APO's config folder ("AutoEQ
 Studio\profiles"). So, if you change the file that you imported, the profile does not change: import it again.
-The buttons of Profiles are above its table. Import EQ files… and Open the profiles folder are first. A line and the
-buttons for one profile follow them. These buttons are enabled when you select a profile.
-"Edit in Make an EQ" opens the selected profile there as a manual EQ. If a device has the profile on, each change of
+Import EQ files and Open the profiles folder are above the table of Profiles. The row of each profile has the buttons
+Edit in Make an EQ, Rename and Delete.
+"Edit in Make an EQ" opens the profile there as a manual EQ. If a device has the profile on, each change of
 its filters goes into the profile while you edit, and Undo changes puts back the EQ from before. If not, Use on
 device › Update puts it into the profile again, and its devices keep it. A device with its EQ off to compare uses
 the change when its EQ is on again. If Equalizer APO uses AutoEQ Studio, all other connected devices with Equalizer
 APO use the change immediately.
 "Update a profile" of Use on device puts the EQ of a result into a profile that you have.
-Rename… gives the selected profile a different name. Its file in the folder of Equalizer APO gets that name too,
-and so does the file in the From column, if it is still there. Delete… (the last button) deletes the file in the
+Rename gives the profile a different name. Its file in the folder of Equalizer APO gets that name too,
+and so does the file in the From column, if it is still there. Delete deletes the file in the
 folder of Equalizer APO, after a message.
 
 Devices: your playback devices, with their Windows names ("Headset (EarPods)"), connected devices first, from A to Z.
-A green dot: active. Your Windows accent color (blue at first): connected. Gray: not connected.
-Select a device to give it profiles ("Add a profile": a profile, Import EQ files… or Make an EQ). Then select the
+A green dot: active. Purple: connected. Gray: not connected.
+Select a device to give it profiles ("Add a profile": a profile, Import EQ files or Make an EQ). Then select the
 profile that is on, or Off. The ✕ of a profile removes it from the device (Undo is in the message near the ✕).
-The button before the ✕ gives the profile a different name, as Rename… in Profiles does.
-Rename… (in the card with the name of the device) gives the device your name for it ("Dongle – KZ"). All screens
+The button before the ✕ gives the profile a different name, as Rename in Profiles does.
+Rename (near the name of the device) gives the device your name for it ("Dongle – KZ"). All screens
 show this name.
-Remove (after Rename…) removes a device that is not connected from Devices. Its profiles stay in Profiles, and the
+Remove (after Rename) removes a device that is not connected from Devices. Its profiles stay in Profiles, and the
 message has Undo. A device in the Windows list shows again when you connect it, with no profiles and with its EQ off.
 The line below its EQ tells you if Equalizer APO uses the EQ (✓ in green). If APO does not use it, a warning bar
 shows the cause: AutoEQ Studio gets this information from Equalizer APO. Check again shows all that it found.
@@ -393,31 +391,27 @@ change. One profile with a large negative pre-amp decreases the volume of all th
 
 Features (Settings): how much of the app shows. Simple shows the usual steps: select the files, calculate, save or
 use the EQ, and listen. Advanced shows all the features. Custom shows the features that you tick in "Select
-features…". That window has the tick box "Hidden features use their default values", ticked at the start. Ticked, a
+features". That window has the tick box "Hidden features use their default values", ticked at the start. Ticked, a
 hidden feature works with its default values, and your values come back when the feature shows again or you clear
 the box. Not ticked, a hidden feature keeps its values. A new installation starts with Simple. An installation that
 you had before shows all the features.
 
 Start with Windows (Settings): the app starts in the tray when Windows starts. Startup apps in Task Manager shows it
-as "AutoEQ Studio" (a copy of pythonw.exe of Python with that name, in the .venv\Scripts folder). An item with the
-name "pythonw" there is from EQ Switcher, and Add to APO can disable it.
+as "AutoEQ Studio". An item with the name "pythonw" there is from EQ Switcher, and Add to APO can disable it.
 
-In the tray, the app uses a little of memory: it does not load Make an EQ there. After you use Make an EQ one
-time, the window prepares it when the window opens. It does this when you do not use the keyboard or the mouse for
-a short time. So, its tab opens quickly.
-The window then uses some hundreds of MB more. When you close the window to the tray, it releases that memory to
-Windows after 30 s. Then Task Manager shows some MB.
+In the tray, the app uses a little memory: its window is not loaded. When you close the window to the tray, the app
+releases the memory of the window after 30 s.
 
 
 BACKUP
 ------
-Settings > Your files: "Save a backup…" writes one .zip with all your data. It has the devices, their profiles and EQ
+Settings > Your files: "Save a backup" writes one .zip with all your data. It has the devices, their profiles and EQ
 files, the settings of Make an EQ, History and EQs to compare. It also has your targets, measurements and
 saved EQs. It does not keep the curves from the online databases: the app downloads them again when you use them.
 
-"Load a backup…" puts the data on this PC or on a new PC. First, it saves the data that is there at that time (in
-data\backups). Then it replaces the files that have the same names, it deletes no other files, and it starts AutoEQ
-Studio again.
+"Load a backup" puts the data on this PC or on a new PC. First, it saves the data that is there at that time (in
+AppData\Roaming\AutoEQ Studio\backups). Then it replaces the files that have the same names, it deletes no other
+files, and it starts AutoEQ Studio again.
 
 
 LIMITS
@@ -442,23 +436,13 @@ To do this manually for a device with the id {d3bfcd09-…}, use this command li
 
 FILES
 -----
-AutoEQ Studio.bat   starts the app
-Make installer.bat  makes "AutoEQ Studio Setup <version>.exe" in releases\ (refer to INSTALL IT). It must have Inno
-                    Setup 6: winget install JRSoftware.InnoSetup --scope user. The version is VERSION in app\paths.py
-app\                the program (Python and Qt)
-downloads\          curves from the online databases. app\tools\download_all.py downloads all of them, to use offline
-                    (some hours, some GB). Start it again to get new curves. Find… shows them in Online databases
-                    (Use uses the copy here), and not again in This PC
-samples\            example curves
-data\               your settings (settings.json) and their log (app.log, each line with its date): the errors, if
-                    there are errors. data\eq\ has the settings of Make an EQ, History (history.json) and EQs to
-                    compare (listen.json). It also has the source of each file (sources.json: its rig) and the
-                    database lists
+AppData\Roaming\AutoEQ Studio   your settings (settings.json) and the log (app.log, each line with its date): the
+                                errors, if there are errors. Its eq folder has the settings of Make an EQ, History
+                                (history.json) and EQs to compare (listen.json). It also has the source of each file
+                                (sources.json: its rig)
+AppData\Local\AutoEQ Studio     the curves from the online databases and the database lists. Find shows these curves in
+                                Online databases (Use uses the copy here), and not again in This PC
 (Your targets, measurements and saved EQs: Documents\AutoEQ Studio, refer to YOUR FILES.)
-.venv\              the Python packages (AutoEQ Studio.bat makes it). If this folder is in OneDrive or its path is
-                    long, they go in %LOCALAPPDATA%\AutoEQ Studio\venv (the black window tells you). If OneDrive
-                    copies thousands of package files, or a path has more than 260 characters, the packages can become
-                    damaged
 In APO's config folder (usually C:\Program Files\EqualizerAPO\config):
   AutoEQ Studio\switcher.txt   one "Device:" part for each device, with its EQ (AutoEQ Studio writes it again after each
                                change)
@@ -471,7 +455,3 @@ THE LOOK OF THE WINDOW
 The window is light or dark, the same as Windows (Settings > Personalization > Colors), and it changes when
 Windows changes. With a Windows contrast theme (Settings > Accessibility > Contrast themes), the window uses the
 colors of that theme.
-The window looks almost the same as the apps of Windows 11. The primary buttons, the tick boxes and the selected
-items have your Windows accent color (on the same Colors page). On Windows 11, the background of the window is Mica,
-with a color from your desktop picture. The background has no color when another window is active, or when
-Transparency effects are off.

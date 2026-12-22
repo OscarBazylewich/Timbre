@@ -12,14 +12,14 @@ const TEXTS: Readonly<Record<string, string>> = {
     "the demos' speed.",
   "Select a target":
     "The target is the sound that you want (e.g., Harman). Find searches the app, this PC and the online databases. " +
-    "Add adds a file. If a database blocks downloads, Use opens its website, and the tracer makes the target from its " +
+    "Add adds a file. If a database blocks downloads, Trace opens its website, and the tracer makes the target from its " +
     "graph.",
   "Adjust the target (optional)":
     "Adjust on the Target row opens a window with a tilt, bass, half-tilt, ear gain, treble and air. Most have a " +
     "frequency (Hz) and a width (Q). The graph shows each change. Save as a target keeps the adjusted target.",
   "Select your IEM or headphone":
     "Click Find and search by brand or model: Use downloads a measurement and averages its files. Add adds your own " +
-    "files. If a database blocks downloads, Use opens its website, and the tracer makes the measurement from its " +
+    "files. If a database blocks downloads, Trace opens its website, and the tracer makes the measurement from its " +
     "graph.",
   "Many results?":
     "The tag of each result shows the rig of the measurement; ⇄ means a rig change by its database. The lists above " +

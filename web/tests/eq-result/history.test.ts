@@ -205,7 +205,7 @@ test("an EQ kept from History while the page reads its list again, or saves a ch
   // (the list is on its way from Rust: a change of it, History's EQ, another change)
   const read = held<void>();
   also({ listen_list: ((a: unknown) => read.answer.then(() => (now.listen_list as (a: unknown) => unknown)(a))) as never });
-  w.eq.told({ type: "ListenChanged", device: "HD 600" });
+  compared.changed("HD 600");
   await settle();
   compared.show("k100", false);
   w.eq.told(keep(500));

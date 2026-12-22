@@ -200,10 +200,6 @@ pub enum Message {
         /// "graphic": the filters are a graphic EQ's bands
         engine: Option<String>,
     },
-    /// Another window saved the device's EQs to compare: Listen reads them again.
-    ListenChanged {
-        device: String,
-    },
     /// EQs went out of History, or are back in it: its line under Measurement.
     HistoryChanged,
     /// Sources, History's keeps, Adjust the target: the settings changed.

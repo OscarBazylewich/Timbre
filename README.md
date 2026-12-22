@@ -11,9 +11,9 @@ PC its EQ.
   speakers can have no EQ. This part operates through [Equalizer APO](https://sourceforge.net/projects/equalizerapo/),
   which applies the EQ to the sound.
 
-It is a Windows desktop app (Python and Qt), not a website. It also operates without the internet.
+It is a Windows desktop app (Rust, with its screens in Svelte), not a website. It also operates without the internet.
 
-![Make an EQ: a measurement and its target, Calculate, the result, and then the difference from the target](docs/demo.gif)
+![Make an EQ: the graph of a measurement, its target and the EQ, and the result with its error](docs/result.png)
 
 ## Functions
 
@@ -46,13 +46,12 @@ It is a Windows desktop app (Python and Qt), not a website. It also operates wit
   connected from Devices.
 - **Help in the app:** the Guide with demos, and Help for each setting and each name in the app. You can also use
   the app with a keyboard and with a screen reader.
-- **The colors, text and symbols of Windows 11:** light or dark, as in Windows, in your Windows accent color,
-  with Mica behind the window. On Windows 10, the app has the same colors, without Mica.
+- **Light or dark,** as in Windows. With a contrast theme of Windows, the app uses the colors of that theme.
 
 ## Screenshots
 
 <p>
-  <img src="docs/result.png" width="49%" alt="A result: its error, pre-amp and filters, with Save filters and Use on device">
+  <img src="docs/filters.png" width="49%" alt="The filters of a result: a slider for each filter, below the EQ graph with its handles">
   <img src="docs/devices.png" width="49%" alt="Devices: a USB dongle with two EQ profiles from the app, and one of them is on">
 </p>
 
@@ -61,33 +60,36 @@ It is a Windows desktop app (Python and Qt), not a website. It also operates wit
 - Windows 10 or 11, 64-bit
 - [Equalizer APO](https://sourceforge.net/projects/equalizerapo/) for the EQ of each device (Make an EQ operates
   without it)
-- To start the app from the source code: 64-bit [Python](https://www.python.org/downloads/) 3.10 or a newer version
+- Microsoft Edge WebView2 Runtime, which Windows 11 has. If it is missing, the app tells you where to download it.
 
 ## Install the app
 
 1. Download `AutoEQ Studio Setup <version>.exe` from [the newest version on GitHub](https://github.com/OscarBazylewich/AutoEQ-Studio/releases/latest).
 2. Start the file.
 
-The installer installs the app for your Windows account only (an administrator password is not necessary). The app
-contains its Python. Other items are not necessary. The installer does not have a digital signature.
-So, Windows can show "Windows protected your PC". If Windows shows this message, click **More info**. Then
-click **Run anyway**.
+The installer installs the app for your Windows account only (an administrator password is not necessary). The
+installer does not have a digital signature. So, Windows can show "Windows protected your PC". If Windows shows this
+message, click **More info**. Then click **Run anyway**.
 
 To update the app, start the Setup file of a newer version. The installer keeps your files and settings.
 
-## Start the app from the source code
+## Make the app from the source code
 
-1. Download this repository (**Code** > **Download ZIP**). Unzip the file. You can also clone the repository.
-2. Double-click `AutoEQ Studio.bat`. At the first start, the app installs its Python packages (Qt, numpy, scipy
-   and other packages, about 150 MB) in a `.venv` folder. After that, the app opens quickly.
-3. On Make an EQ, click **Guide** (at the top right) to start the Guide. **Help** has data about all settings.
+You must have:
 
-To use the EQ for each device, install Equalizer APO on your devices. Then click **Add AutoEQ Studio to APO…** in
-the app.
+- [Rust](https://rustup.rs) (rustup installs the version that `rust\rust-toolchain.toml` names)
+- The C++ build tools of [Visual Studio](https://visualstudio.microsoft.com/downloads/) and [CMake](https://cmake.org/download/)
+- [Node.js](https://nodejs.org) 26
+- [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup --scope user`)
 
-**Make an installer:** `Make installer.bat` makes `releases\AutoEQ Studio Setup <version>.exe`, a usual Windows
-installer that contains its Python. You must install [Inno Setup 6](https://jrsoftware.org/isinfo.php)
-(`winget install JRSoftware.InnoSetup --scope user`).
+Then, in the folder of the repository:
+
+1. `npm ci --prefix web`
+2. `cd rust`
+3. `cargo run -p check --release -- installer`
+
+This makes `releases\AutoEQ Studio Setup <version>.exe`. With `--test-build`, the command makes the installer of
+"AutoEQ Studio (test)", which has its own names and folders. So, it does not change an AutoEQ Studio that you installed.
 
 [README.txt](README.txt) has the full instructions for all screens and settings.
 
@@ -99,26 +101,23 @@ AppData if you installed the app. This repository does not contain your data.
 
 ## Tests and code
 
-- The tests are in `tests\` ([pytest](https://pytest.org)), with a folder for each part of the app. Each test uses
-  temporary folders, a test Equalizer APO folder and a temporary copy of the app. The tests do not change your files
-  and settings, Equalizer APO or the registry, and they do not connect to the internet. First, install the
-  test tools (pytest, and [Ruff](https://docs.astral.sh/ruff/), the linter that the tests use):
-  `.venv\Scripts\python.exe -m pip install -r app\requirements-dev.txt`
-- All tests, each part in a different process, with a short report: `.venv\Scripts\python.exe app\tools\selftest.py`
-  (some minutes). With `--quick`, it does not do the tests of Make an EQ's screen and the long Best fit tests.
-- Only the tests that are necessary for your changes: `.venv\Scripts\python.exe app\tools\relevant_tests.py --run --quick`.
-  One file: `.venv\Scripts\python.exe -m pytest tests\ui\test_theme.py`.
-- GitHub does the same tests on Windows for each push to `main` and each pull request (`.github\workflows\tests.yml`).
-- Each module starts with a text about its function.
+- `rust\` has the app and all its calculations, one folder for each part ([rust\README.md](rust/README.md)). `web\`
+  has the screens (Svelte and TypeScript).
+- One command does all the checks and tests, from the `rust` folder: `cargo run -p check --release`. With `--quick`, it
+  does not do the slow tests. With `--since main`, it does only the parts that your changes can affect.
+- The tests use temporary folders, a test Equalizer APO folder and replacements for the devices, the sound, the tray and
+  the registry. They do not change your files and settings or Equalizer APO, and they do not connect to the internet.
+- GitHub does the same checks on Windows for each push to `main` and each pull request.
 
 ## Code and data from other sources
 
-- [AutoEq](https://github.com/jaakkopasanen/AutoEq) by Jaakko Pasanen: the parametric EQ code in `app/eq/vendor/autoeq`
-  (MIT) and the targets in `samples`.
-- [squig.link](https://squig.link) and its graph tool: the curve code in `app/eq/vendor/squiglink` (0BSD) and the
-  measurement databases.
+- [AutoEq](https://github.com/jaakkopasanen/AutoEq) by Jaakko Pasanen (MIT): its measurements, and the targets in
+  `samples`.
+- [squig.link](https://squig.link): the measurement databases.
+- [Poppins](https://fonts.google.com/specimen/Poppins), the font of the app (`web/src/theme/fonts`, SIL Open Font
+  License).
 - [Equalizer APO](https://sourceforge.net/projects/equalizerapo/), which applies the EQ to each device.
 
 ## License
 
-[MIT](LICENSE). The files in `app/eq/vendor` have their licenses in the same folders.
+[MIT](LICENSE)

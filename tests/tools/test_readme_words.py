@@ -62,4 +62,4 @@ def test_readme_words_of_remove_for_a_device(check):
         text = " ".join(fh.read().split())
     check("readme: a device stays in the list of AutoEQ Studio until you remove it, and Remove removes it from Devices",
           "AutoEQ Studio keeps each device in its list after the first time, until you remove it." in text
-          and "Remove (after Rename…) removes a device that is not connected from Devices." in text, text[:0])
+          and "Remove (after Rename) removes a device that is not connected from Devices." in text, text[:0])

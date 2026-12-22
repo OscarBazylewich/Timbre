@@ -109,7 +109,7 @@ export class Compared {
     this.#again(device);
   }
 
-  /** Another window changed a list. */
+  /** A device's list was saved: read again when it is the one wanted now. */
   changed(device: string): void {
     if (device === this.#wanted) this.#again(device);
   }

@@ -214,15 +214,15 @@ test("a message for a part that isn't there yet waits for it, and so does one th
   await waitFor(() => expect(stand.eq).toBeNull());
   curves.give();
   await waitFor(() => expect(w.shell.eq).toBe("ready"));
-  const [result, listen] = [vi.fn(), vi.fn()];
+  const [result, entry] = [vi.fn(), vi.fn()];
   const off = stand.eq!.on("ShowResult", result);
-  stand.eq!.on("ListenChanged", listen);
+  stand.eq!.on("ShowHistoryEntry", entry);
   expect(result.mock.calls).toEqual([[{ type: "ShowResult", run: 1, id: 7 }]]);
-  await told({ type: "ListenChanged", device: "K 702" });
+  await told({ type: "ShowHistoryEntry", entry: {} as never });
   await told({ type: "ShowResult", run: 1, id: 8 });
   off();
   await told({ type: "ShowResult", run: 1, id: 9 });
-  expect([result.mock.calls.map(([m]) => m.id), listen.mock.calls.length]).toEqual([[7, 8], 1]);
+  expect([result.mock.calls.map(([m]) => m.id), entry.mock.calls.length]).toEqual([[7, 8], 1]);
 });
 
 test("a setting goes to Rust in the moment it changes (a quit doesn't wait), one save at a time and the newest last; a window opens once they are saved", async () => {

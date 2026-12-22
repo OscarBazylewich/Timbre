@@ -1,8 +1,8 @@
 # AutoEQ Studio's Rust code
 
-The app is moving to Rust, with its screens in Svelte and TypeScript (`..\web\`, when it exists). Each part here is a
-library with its own tests; the Python app keeps working as it is until the new app replaces it. The Rust version
-is pinned in `rust-toolchain.toml`.
+The app is in Rust, with its screens in Svelte and TypeScript (`..\web\`). Each part here is a library with its own
+tests. "1.7.17" and "the Python app" are the version before it (the tag `python-final`), whose results the tests
+compare with. The Rust version is pinned in `rust-toolchain.toml`.
 
 - `curves\`: measurement and target files read onto the app's frequency grid, levelled, smoothed and averaged, the
   target adjustments, the filter formulas and the GraphicEQ text. `curves\BEHAVIOUR.md` says what each step does.
@@ -15,7 +15,10 @@ is pinned in `rust-toolchain.toml`.
   only through `base`, web access only in `net`, Windows' registry and shell only in `winsys`, no remote content in
   the page, and the text rules.
 - `check\`: the runner of every check (formatting, clippy, the tests, the page's checks and tests, the end-to-end
-  tests): one line per part, a FAIL line per failed check, the slowest tests, exit 0, 1 or 2.
+  tests): one line per part, a FAIL line per failed check, the slowest tests, exit 0, 1 or 2. It also makes the
+  installer: `cargo run -p check --release -- installer`; `--test-build` makes "AutoEQ Studio (test)", which never
+  touches an installed AutoEQ Studio, and `--try` installs, starts, updates and uninstalls that one in a temporary
+  folder.
 - `eqset\`: Make an EQ's settings (defaults, limits, choices, loading and saving as 1.7.17 does), the EQ apps
   (`eqset\data\eq_apps.json`, the table from now on) and the layouts, and the rules of the settings boxes.
 - `eqtext\`: Equalizer APO's filter lines, EQ text from APO, REW and Peace, a profile file's summary, and the
@@ -56,7 +59,7 @@ is pinned in `rust-toolchain.toml`.
   and the first start's bring-over.
 - `library\`: This PC: the search of your folders for frequency-response files (never links, program folders or
   online-only files), grouped by device and kept in `cache\library.json` as 1.7.17 writes it.
-- `find\`: Find…'s rows: the tabs and their counts, the typed words, the filters, the notes and each row's words
+- `find\`: Find's rows: the tabs and their counts, the typed words, the filters, the notes and each row's words
   and tooltip, over the app's files, This PC and the online lists.
 - `compare\`: Other measurements of this model: every measurement of a model in the databases and on this PC,
   downloaded 6 at a time, levelled and compared on its rig, ranked for the target, and their average saved.
@@ -98,12 +101,12 @@ is pinned in `rust-toolchain.toml`.
 Commands (from this folder; Rust from https://rustup.rs; building also needs cmake and Visual Studio's C compiler,
 which build libopus):
 
-    cargo run -p check --release --             every check of the new app in one run (about 15 seconds now)
+    cargo run -p check --release --             every check of the app in one run (about 6 minutes)
     cargo run -p check --release -- --since main --quick
                                                 only what a branch's changes can affect
     cargo run -p check --release -- --bench     only the bench tests, measurements every other run leaves out (fit's
                                                 whole bench against Python: minutes), each with every processor
-    cargo test --workspace                      every Rust test, about 10 seconds once built
+    cargo test --workspace                      every Rust test
     cargo fmt --check                           the code's layout (rustfmt.toml: 120 columns)
     cargo clippy --workspace --all-targets -- -D warnings
     cargo run --release --example speed         times the curves library on the sample files

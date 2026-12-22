@@ -41,6 +41,21 @@ after(async () => {
 const at = (guide: string) => main.locator(`[data-guide='${guide}']`);
 const data = (...parts: string[]) => JSON.parse(readFileSync(join(run.session, "studio", "data", ...parts), "utf8"));
 const peak = { type: "PK", freq: 1000, gain: 3, q: 1, enabled: true };
+/** An EQ's version on the bar, by its name. */
+const version = (name: string) => main.locator("[data-guide^='listen-version:']", { hasText: name });
+
+/** One EQ to compare and no other: those there are removed, and History's window says this one (Keep to compare). */
+async function keepOnly(name: string, filters: object[]): Promise<void> {
+  await main.getByRole("tab", { name: "Your result" }).click();
+  const removes = main.locator("[data-guide^='compare-remove:']");
+  for (let left = await removes.count(); left; left--) {
+    await removes.first().click();
+    await main.waitForFunction((n) => document.querySelectorAll("[data-guide^='compare-remove:']").length < n, left);
+  }
+  const message = { type: "KeepToCompare", device: DEVICE, name, note: "pasted", filters, engine: null };
+  await run.invoke(main, "win_tell", { args: { to: "main", message } });
+  await version(name).waitFor();
+}
 
 describe("Listen", () => {
   it("plays through the stand-in and marks the graph", async () => {
@@ -127,11 +142,7 @@ tells each version's level, and Stop takes the mark away",
 
   it("stops as the window hides, and keeps the name being typed", async () => {
     const c = new Checks("Listen: stops as the window hides, and keeps the name being typed");
-    const eqs = [{ key: "typed", name: "Before", note: "pasted", filters: [{ ...peak, freq: 500 }], shown: true, color: 0 }];
-    await run.invoke(main, "listen_save", { args: { device: DEVICE, eqs } });
-    await run.invoke(main, "win_tell", { args: { to: "main", message: { type: "ListenChanged", device: DEVICE } } });
-    await at("listen-version:typed").waitFor();
-    await main.getByRole("tab", { name: "Your result" }).click();
+    await keepOnly("Before", [{ ...peak, freq: 500 }]);
     await at("listen-play").click();
     await at("listen-play").getByText("Stop").waitFor();
     await at("compare-name:1").click();
@@ -160,16 +171,11 @@ tells each version's level, and Stop takes the mark away",
 
   it("keeps the EQs to compare and the choices of the last moment", async () => {
     const c = new Checks("Listen: keeps the EQs to compare and the choices of the last moment");
-    // (as History's window adds one)
-    const eqs = [{ key: "one", name: "First", note: "pasted", filters: [peak], shown: true, color: 0 }];
-    await run.invoke(main, "listen_save", { args: { device: DEVICE, eqs } });
-    await run.invoke(main, "win_tell", { args: { to: "main", message: { type: "ListenChanged", device: DEVICE } } });
-    await at("listen-version:one").waitFor();
+    await keepOnly("First", [peak]);
     await main.locator("[data-curve='pin:First']").waitFor({ state: "attached" });
-    await main.getByRole("tab", { name: "Your result" }).click();
     await at("compare-name:1").fill("  Renamed   EQ ");
     await at("compare-name:1").press("Enter");
-    const shown = [await at("compare-name:1").inputValue(), await at("listen-version:one").innerText()];
+    const shown = [await at("compare-name:1").inputValue(), await version("Renamed EQ").innerText()];
     await at("listen-volume").press("ArrowRight");
     await at("listen-same-level").click();
     await run.fire(main, "quit");

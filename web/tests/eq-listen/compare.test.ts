@@ -11,7 +11,7 @@ import { bubbleWords, closeBubble } from "../../src/lib/ui/bubbles.svelte";
 import { countWords, graphNames, newColour, recorded } from "../../src/screens/eq/listen/pins";
 import { boxes } from "../../src/screens/main/boxes.svelte";
 import { savesDone } from "../../src/screens/main/settings/saves";
-import { argsOf, box, count, held, press, told } from "../eq/fixture";
+import { argsOf, box, count, held, press } from "../eq/fixture";
 import { also, cmdError, conventionProblems, dialogs } from "../kit";
 import { stubLayout } from "../ui/stub-layout";
 import { FILTERS, focused, HD600, openListen, pin, pins, Player, type Open, type Page } from "./fixture";
@@ -34,6 +34,11 @@ const names = (w: Page) => w.rows().map((r) => r.querySelector("input")!.value);
 const abouts = (w: Page) => w.rows().map((r) => r.querySelector(".about")!.textContent);
 const kept = (w: Page, device = HD600) => w.player.lists[device].map((p) => p.name);
 const said = () => bubbleWords("say");
+/** A device's list is read again. */
+const changed = async (w: Page, device: string) => {
+  w.listen.compared.changed(device);
+  await tick();
+};
 const says = (words: string) => waitFor(() => expect(said()).toContain(words));
 const undo = async (w: Page) => {
   await waitFor(() => expect(document.querySelector(".bubble .undo")).toBeTruthy());
@@ -117,7 +122,7 @@ describe("adding", () => {
     expect(w.texts().slice(2)).toEqual(list.map((p, i) => `${i + 3} ${p.name}`));
     // (read again they are the same, so the version chosen stays)
     w.version(6).click();
-    await told({ type: "ListenChanged", device: HD600 });
+    await changed(w, HD600);
     await w.done();
     expect([w.listen.compared.list.map((p) => p.key), w.active()]).toEqual([keys, keys[3]]);
     expect(count("listen_list")).toBe(2);
@@ -366,7 +371,7 @@ describe("the list of each IEM", () => {
     const w = await openRows({ player });
     await w.click("compare-remove:1");
     player.lists[HD600].push(pin("h", "From History"));
-    await told({ type: "ListenChanged", device: HD600 });
+    await changed(w, HD600);
     await waitFor(() => expect(names(w)).toHaveLength(3));
     (document.activeElement as HTMLElement).blur();
     await undo(w);
@@ -394,13 +399,13 @@ describe("the list of each IEM", () => {
     name.focus();
     name.setSelectionRange(2, 5);
     w.player.lists[HD600].push(pin("h", "From History", { color: 1 }));
-    await told({ type: "ListenChanged", device: HD600 });
+    await changed(w, HD600);
     await waitFor(() => expect(names(w)).toEqual(["Crinacle's EQ", "From History"]));
     expect(document.activeElement).toBe(name);
     expect([name.selectionStart, name.selectionEnd]).toEqual([2, 5]);
     // (another IEM's list is read when that IEM is chosen)
     const read = count("listen_list");
-    await told({ type: "ListenChanged", device: "IE 900" });
+    await changed(w, "IE 900");
     expect(count("listen_list")).toBe(read);
   });
 
@@ -441,7 +446,7 @@ describe("the list of each IEM", () => {
     });
     w.guide("compare-graph:1")!.click();
     const read = count("listen_list");
-    await told({ type: "ListenChanged", device: HD600 });
+    await changed(w, HD600);
     w.listen.compared.rename("c", "Third");
     await tick();
     first.give();
@@ -559,7 +564,7 @@ describe("the names", () => {
     const w = await openRows({ list: pins(1) });
     const name = await rename(w, 1, "First");
     await fireEvent.input(name, { target: { value: "First and" } });
-    await told({ type: "ListenChanged", device: HD600 });
+    await changed(w, HD600);
     await w.done();
     expect([name.value, kept(w)]).toEqual(["First and", ["First"]]);
   });

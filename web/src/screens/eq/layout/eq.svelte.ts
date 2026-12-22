@@ -27,7 +27,7 @@
 //   with, when another EQ shows before it went); it listens to ShowResult and ShowHistoryEntry; it sets
 //   eq.history after hist_add. It follows eq.curves (another measurement: another result).
 // W8 (screens\eq\listen): eq.pins (its EQs to compare, with their gains at eq.curves.f, from eq_numbers), eq.onUnpin
-//   (the ✕ of such a name on the graph, by its name: give each a name of its own), eq.marker (the frequency playing, Hz); it listens to ListenChanged.
+//   (the ✕ of such a name on the graph, by its name: give each a name of its own), eq.marker (the frequency playing, Hz).
 // W9, W10 (the windows): what they are opened with is in open's callers below; they answer with win_tell's messages.
 // W14, W15 (the Guide): eq.guide = { start, shows }; eq.staged: views of the graph for a demo, not saved; eq.guided: the
 //   rest that a step shows in place of yours. What draws the page reads eq.front and eq.onPage, which have it; what
@@ -658,9 +658,9 @@ export class MakeEq {
 
   // ---------------------------------------------------------------- the messages of the other windows
 
-  /** `fn` with each message of a type that isn't this unit's (ShowResult, ShowHistoryEntry, ListenChanged). Returns
+  /** `fn` with each message of a type that isn't this unit's (ShowResult, ShowHistoryEntry, KeepToCompare). Returns
    * what ends it. */
-  on<T extends "ShowResult" | "ShowHistoryEntry" | "KeepToCompare" | "ListenChanged">(type: T, fn: (m: Told<T>) => void): () => void {
+  on<T extends "ShowResult" | "ShowHistoryEntry" | "KeepToCompare">(type: T, fn: (m: Told<T>) => void): () => void {
     this.#listeners.set(type, fn as (m: never) => void);
     const mine = this.#waiting.filter((m) => m.type === type);
     if (this.ready && mine.length) {
