@@ -12,7 +12,7 @@ import { KEYS } from "../../src/screens/main/settings/features.svelte";
 import { boxes } from "../../src/screens/main/boxes.svelte";
 import { also, called, cmdError, conventionProblems, dialogs, useKit } from "../kit";
 import { BANNERS, fromRust } from "../main/fixture";
-import { REFUSED, Rust, apoState, settings } from "./fixture";
+import { FILES, REFUSED, Rust, apoState, settings } from "./fixture";
 
 useKit();
 bubbleLayer();
@@ -126,6 +126,51 @@ describe("AutoEQ Studio", () => {
     await fireEvent.click(w.box("offline"));
     await waitFor(() => expect(w.shell.app.offline).toBe(false));
     expect([calls("app_set_offline"), bubble(), dialogs.asked]).toEqual([[{ on: true }, { on: false }], "", []]);
+  });
+});
+
+describe("AutoEQ Studio's version, Your files and Backup", () => {
+  const card = (c: Element, title: string) => c.querySelector(`[aria-labelledby='${title}']`) as HTMLElement;
+  const lines = (c: Element, title: string) => [...card(c, title).querySelectorAll("p")].map((p) => p.textContent);
+
+  test("settings: the version shows at the end of the AutoEQ Studio card, installed or portable with its folder", async () => {
+    const seen: unknown[] = [];
+    for (const version of ["Version 2.0.0 · installed", "Version 2.0.0 · portable (C:\\AutoEQ Studio)"]) {
+      rust.put({ version });
+      const w = await settings();
+      seen.push([lines(w.c, "set-app"), card(w.c, "set-app").lastElementChild?.textContent]);
+      cleanup();
+    }
+    expect(seen).toEqual([
+      [["Version 2.0.0 · installed"], "Version 2.0.0 · installed"],
+      [["Version 2.0.0 · portable (C:\\AutoEQ Studio)"], "Version 2.0.0 · portable (C:\\AutoEQ Studio)"],
+    ]);
+  });
+
+  test("settings: Your files says its folder and whether it is the default one or your own; Backup says what it keeps, and both its buttons' tooltip that loading one restarts AutoEQ Studio", async () => {
+    const seen: unknown[] = [];
+    for (const files_custom of [false, true]) {
+      rust.put({ files_custom });
+      const w = await settings();
+      seen.push(lines(w.c, "set-files"));
+      cleanup();
+    }
+    const [stored, backs] = [
+      "Targets, measurements, and saved EQs are stored in:",
+      "Back up your devices, profiles, settings, History, and files to a single .zip",
+    ];
+    expect(seen).toEqual([
+      [stored, `${FILES}   (default)`, backs],
+      [stored, `${FILES}   (custom)`, backs],
+    ]);
+    const w = await settings();
+    const tip = (name: string) => [words(w.ctl(name)), w.ctl(name).getAttribute("aria-description")];
+    expect(["files-open", "files-change", "backup-save", "backup-load"].map(tip)).toEqual([
+      ["Open the folder", null],
+      ["Change", null],
+      ["Save a backup", "Loading a backup restarts AutoEQ Studio"],
+      ["Load a backup", "Loading a backup restarts AutoEQ Studio"],
+    ]);
   });
 });
 
@@ -357,8 +402,18 @@ describe("Equalizer APO", () => {
   test("settings: Remove AutoEQ Studio from APO asks first; after No nothing changes and the button keeps the focus; after Yes Add AutoEQ Studio to APO has it", async () => {
     const w = await settings();
     w.ctl("apo-remove").focus();
-    dialogs.answer("dialog", "No");
     await fireEvent.click(w.ctl("apo-remove"));
+    await waitFor(() => expect(w.dialog()).toBeDefined());
+    const said = (part: string) => [...w.dialog()!.querySelectorAll(part)].map(words);
+    expect([said(".win-title"), said(".win-body p"), said(".win-foot button")]).toEqual([
+      ["Remove AutoEQ Studio from APO"],
+      [
+        "Remove AutoEQ Studio from Equalizer APO?",
+        "This removes its line from config.txt and re-enables any lines it disabled. Your profiles are kept.",
+      ],
+      ["No", "Yes"],
+    ]);
+    await fireEvent.click(w.ctl("talk-no"));
     await waitFor(() => expect(w.dialog()).toBeUndefined());
     const no = [calls("apo_remove").length, w.ctl("apo-remove") !== null];
     dialogs.answer("dialog", "Yes");

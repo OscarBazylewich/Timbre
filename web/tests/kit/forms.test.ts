@@ -187,10 +187,11 @@ test("settings boxes: a screen reader says a tick box's own words (never the set
           { label: "", boxes: [{ path: "export.apo", kind: "check", text: "Equalizer APO / squig.link filters (.txt)" }] },
           { label: "Shelf", boxes: [{ path: "best_fit.low_shelf", kind: "check", text: "Low shelf" }] },
           { label: "Around (Hz)", boxes: [{ path: "site.norm_hz", kind: "num" }] },
+          { label: "Frequency from", boxes: [{ path: "site.freq_low", kind: "num" }, { path: "site.freq_high", kind: "num" }] },
         ],
       },
     ],
-    { "export.apo": true, "best_fit.low_shelf": false, "site.norm_hz": 500 },
+    { "export.apo": true, "best_fit.low_shelf": false, "site.norm_hz": 500, "site.freq_low": 20, "site.freq_high": 10000 },
   );
   const names = [...p.r.container.querySelectorAll("input")].map((el) => [
     el.dataset.help,
@@ -200,6 +201,9 @@ test("settings boxes: a screen reader says a tick box's own words (never the set
     ["export.apo", "Equalizer APO / squig.link filters (.txt)"],
     ["best_fit.low_shelf", "Low shelf"],
     ["site.norm_hz", "Around (Hz)"],
+    // (a pair: its second box says that it is the "to" one)
+    ["site.freq_low", "Frequency from"],
+    ["site.freq_high", "Frequency from (to)"],
   ]);
 });
 

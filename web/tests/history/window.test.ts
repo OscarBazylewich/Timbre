@@ -132,6 +132,7 @@ test("search: every word in the IEM, the target, the method or its label; This m
     ],
   });
   expect([names().length, guide<HTMLInputElement>("history-only").checked]).toEqual([2, true]);
+  expect(guide<HTMLInputElement>("history-search").placeholder).toBe("Search measurements, targets and methods…");
   await fireEvent.click(guide("history-only"));
   await settled();
   expect(names()).toHaveLength(3);

@@ -631,6 +631,37 @@ describe("what is kept and said", () => {
     expect(undone).toHaveBeenCalledTimes(2);
   });
 
+  test("GH-B02: a message stays at least 6 s, 20 s with Undo, and longer when it has many words; a time asked for only makes it longer; with 0 it stays until the next one, and empty words close it", async () => {
+    const w = await open();
+    vi.useFakeTimers();
+    const letters = "x".repeat(200);
+    /** Shown until 1 ms before `ms`, gone at it? */
+    const keeps = async (words: string, ms: number, o: Parameters<typeof w.shell.say>[1] = {}) => {
+      w.shell.say(words, o);
+      await vi.advanceTimersByTimeAsync(ms - 1);
+      const before = bubble();
+      await vi.advanceTimersByTimeAsync(1);
+      return before === words && bubble() === "";
+    };
+    const seen = {
+      short: await keeps("Saved.", 6000),
+      "less asked for": await keeps("Saved.", 6000, { ms: 4000 }),
+      "more asked for": await keeps("Saved.", 30000, { ms: 30000 }),
+      undo: await keeps("Removed it.", 20000, { undo: () => {} }),
+      "many words": await keeps(letters, 70 * 200),
+    };
+    w.shell.say("Until the next one.", { ms: 0 });
+    await vi.advanceTimersByTimeAsync(60000);
+    const stays = bubble();
+    w.shell.say("");
+    await vi.advanceTimersByTimeAsync(0);
+    expect([seen, stays, bubble()]).toEqual([
+      { short: true, "less asked for": true, "more asked for": true, undo: true, "many words": true },
+      "Until the next one.",
+      "",
+    ]);
+  });
+
   test("window: the settings' problem at the start and a file set aside later are each said once, in a box titled AutoEQ Studio with only OK, one after the other, with their words as they are", async () => {
     let waiting = ["Couldn't read settings.json. Backed it up as settings.json.bad.", "Two\nlines <b>x</b>"];
     also({

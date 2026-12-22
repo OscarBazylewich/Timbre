@@ -7,7 +7,10 @@ import { emit } from "@tauri-apps/api/event";
 import { fireEvent, render, waitFor } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import { called, conventionProblems, dialogs } from "../kit";
+import stageSource from "../../src/screens/tracer/Stage.svelte?raw";
 import Window from "../../src/screens/tracer/Window.svelte";
+import controlsCss from "../../src/theme/controls.css?raw";
+import { linesOf, recorder } from "./canvas";
 import { STATES, Stand, sent } from "./stand";
 import { button, key, open, stage, stageSize } from "./page";
 
@@ -266,6 +269,77 @@ test("tracer: a press on a line takes it, a drag sends its place with the zoom, 
     ]),
   );
   expect(over).toBe("ns-resize");
+});
+
+test("tracer: the line under the pointer, dragged or selected is drawn solid and thicker, the others dashed", async () => {
+  const { ctx, calls } = recorder();
+  HTMLCanvasElement.prototype.getContext = (() => ctx) as unknown as HTMLCanvasElement["getContext"];
+  await open(STATES.opened);
+  // (y1, y2, x1, x2: true for a solid line of 2.5 px)
+  const solid = () => linesOf(calls).map((l) => l.width === 2.5 && !l.dash.length);
+  const [none, top, left] = [[false, false, false, false], [true, false, false, false], [false, false, true, false]];
+  await waitFor(() => expect(solid()).toEqual(none));
+  await pointer("pointermove", ...on(500, 76));
+  await waitFor(() => expect(solid()).toEqual(top));
+  await pointer("pointermove", ...on(500, 300));
+  await waitFor(() => expect(solid()).toEqual(none));
+  // (dragged: the pointer is over no line, as this session leaves it where it was)
+  await pointer("pointerdown", ...on(96, 300));
+  await pointer("pointermove", ...on(200, 300));
+  await waitFor(() => expect(solid()).toEqual(left));
+  // (selected: let go, and the pointer has left the picture)
+  await pointer("pointerup", ...on(200, 300));
+  await pointer("pointerleave", 0, 0);
+  await waitFor(() => expect(solid()).toEqual(left));
+  await pointer("pointerdown", ...on(500, 300));
+  await waitFor(() => expect(solid()).toEqual(none));
+});
+
+test("tracer: the pointer is a cross, up-down arrows over a red line and left-right arrows over a blue one (not with Draw), an open hand with Move", async () => {
+  const seen: Record<string, string[]> = {};
+  for (const tool of ["trace", "erase", "draw", "pan"]) {
+    const { close } = await open({ ...STATES.opened, tool } as typeof STATES.opened);
+    seen[tool] = [];
+    for (const at of [on(500, 300), on(500, 636), on(1160, 300)]) {
+      await pointer("pointermove", ...at);
+      seen[tool].push(stage().style.cursor);
+    }
+    close();
+  }
+  const lines = ["crosshair", "ns-resize", "ew-resize"];
+  expect(seen).toEqual({ trace: lines, erase: lines, draw: Array(3).fill("crosshair"), pan: Array(3).fill("grab") });
+});
+
+test("tracer: the Hz and dB under the pointer show at the picture's top left corner in a box like the tooltips', gone when the pointer leaves, none while a value of the axes is missing", async () => {
+  const words = () => document.querySelector("[data-readout]")?.textContent ?? null;
+  const first = await open(STATES.opened);
+  const before = words();
+  // (the picture's own grid lines: 2000 Hz at 805, 60 dB at 412)
+  await pointer("pointermove", ...on(805, 412));
+  const over = words();
+  // (jsdom has no sheet of a component: the stage's own, put in here with the tooltips' and stand-in colours)
+  const sheet = document.head.appendChild(document.createElement("style"));
+  sheet.textContent = `:root { --menu: rgb(1, 2, 3); --line: rgb(4, 5, 6); --stroke: rgb(7, 8, 9) }
+    ${controlsCss} ${/<style>([^]*)<\/style>/.exec(stageSource)?.[1]}`;
+  const tip = document.body.appendChild(document.createElement("div"));
+  tip.className = "tip";
+  const look = (el: Element) => {
+    const s = getComputedStyle(el);
+    return [s.backgroundColor, s.borderTopWidth, s.borderTopStyle];
+  };
+  const box = document.querySelector("[data-readout]") as Element;
+  const { position, left, top } = getComputedStyle(box);
+  const looks = [look(box), look(tip)];
+  tip.remove();
+  sheet.remove();
+  await pointer("pointerleave", 0, 0);
+  const gone = words();
+  first.close();
+  await open({ ...STATES.opened, axes: null });
+  await pointer("pointermove", ...on(805, 412));
+  expect([before, over, gone, words()]).toEqual([null, "2.00 kHz · +60.0 dB", null, null]);
+  expect([position, left, top]).toEqual(["absolute", "12px", "12px"]);
+  expect(looks).toEqual(Array(2).fill(["rgb(1, 2, 3)", "1px", "solid"]));
 });
 
 test("tracer: a line dragged faster than Rust answers sends its newest place only, and Draw keeps every point", async () => {

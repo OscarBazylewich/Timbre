@@ -3,6 +3,7 @@
 // tests\ui\test_help.py, tests\eq_screen\test_help_tags.py and tests\tracer\test_trace_messages.py that read the
 // words themselves (their names kept). The checks of controls on a screen are each screen's own.
 
+import { parse, type AST } from "svelte/compiler";
 import { expect, test } from "vitest";
 import readmeMd from "../../../README.md?raw";
 import readmeTxt from "../../../README.txt?raw";
@@ -185,6 +186,56 @@ test("help: the keys with an empty line are the listed ones, and each still has 
   const differ = [...new Set([...empty, ...NO_TOOLTIP])].filter((k) => empty.includes(k) !== NO_TOOLTIP.has(k)).sort();
   const without = [...NO_TOOLTIP].filter((k) => !entryFor(k));
   expect({ differ, without }).toEqual({ differ: [], without: [] });
+});
+
+// The entries that explain several controls, titled by the part of the window that holds them.
+const OF_A_PART = new Set([
+  "#sliders", "#hand-paste", "#by-hand", "#pk-src", "#files-folder", "#backup", "#tr-auto-on", "#live-graph",
+]);
+
+/** The controls of the page's files that have a Help key and words of their own written there: [the kind of control,
+ * its key, its words (a button's own, a tick box's text, a list's or a box's name)]. */
+function taggedControls(): [string, string, string][] {
+  const sources = import.meta.glob<string>("../../src/**/*.svelte", { query: "?raw", import: "default", eager: true });
+  const out: [string, string, string][] = [];
+  const attr = (el: AST.Component | AST.RegularElement, name: string) => {
+    const a = el.attributes.find((x): x is AST.Attribute => x.type === "Attribute" && x.name === name);
+    const [part, more] = Array.isArray(a?.value) ? a.value : [];
+    return part?.type === "Text" && !more ? part.data : undefined;
+  };
+  const look = (node: unknown): void => {
+    if (Array.isArray(node)) node.forEach(look);
+    if (!node || typeof node !== "object" || Array.isArray(node)) return;
+    const el = node as AST.Component | AST.RegularElement;
+    if (el.type === "Component" || el.type === "RegularElement") {
+      const key = attr(el, "data-help");
+      const text = el.fragment.nodes.map((n) => (n.type === "Text" ? n.data : "")).join("").trim();
+      const words = text || attr(el, "text") || attr(el, "name") || attr(el, "aria-label");
+      if (key && words) out.push([el.name, key, words]);
+    }
+    Object.values(node).forEach(look);
+  };
+  for (const source of Object.values(sources).filter((s) => s.includes("data-help="))) look(parse(source, { modern: true }).fragment);
+  return out;
+}
+const TAGGED = taggedControls();
+
+test("help: each button on Make an EQ that F1 explains has its entry in Help named as the button reads (an entry kept a symbol the button no longer had)", () => {
+  // (and every other control with a Help key: the tick boxes, the lists, the boxes and the result's numbers)
+  const controls = TAGGED.filter(([, key]) => !OF_A_PART.has(key));
+  const titles = controls.map(([, key, words]) => [words, BY_ID.get(entryFor(key) ?? "")?.title ?? ""]);
+  // (the tick box "Offline: use only the data on this PC" is Offline's)
+  const same = ([words, title]: string[]) => title.startsWith(words) || words.startsWith(`${title}: `);
+  const kinds = (name: string) => controls.filter(([kind]) => kind === name).length;
+  expect({ wrong: titles.filter((t) => !same(t)), enough: [kinds("Button") >= 10, kinds("Check") >= 15, controls.length >= 45] }).toEqual({
+    wrong: [],
+    enough: [true, true, true],
+  });
+});
+
+test("help: the entry of Other measurements' rig list has the name of the control (“Rig of your target”)", () => {
+  const control = TAGGED.filter(([, key]) => key === "#cmp-rig");
+  expect([control, BY_ID.get("set-cmp-rig")?.title]).toEqual([[["Select", "#cmp-rig", "Rig of your target"]], "Rig of your target"]);
 });
 
 test("help: Update a profile keeps the links of its entry", () => {

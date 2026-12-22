@@ -17,21 +17,34 @@ function host(html: string): HTMLElement {
 }
 
 test(
-  "names: the check finds a control with no data-guide, a name that isn't one, a name on two controls and a Help " +
-    "key that isn't one",
+  "names: the check finds a control with no data-guide, a name that isn't one, a name on two controls, a Help key " +
+    "that isn't one, and a control with no name for a screen reader (a symbol alone, or a box with a placeholder only)",
   () => {
     const h = host(`
       <button>Calculate</button>
       <button data-guide="Save filters">Save filters</button>
       <button data-guide="copy">Copy</button>
       <a href="#x" data-guide="copy">Copy again</a>
-      <input type="text" aria-label="File name" data-guide="file-name" data-help="x name">`);
+      <input type="text" aria-label="File name" data-guide="file-name" data-help="x name">
+      <button data-guide="close">✕</button>
+      <button data-guide="more" aria-label="More actions">⋯</button>
+      <button data-guide="view"><svg role="img" aria-label="View"></svg></button>
+      <button data-guide="undo"><span aria-hidden="true">Undo</span></button>
+      <button data-guide="gone" aria-hidden="true"></button>
+      <input type="text" placeholder="Name" data-guide="name">
+      <label>Volume <input type="range" data-guide="volume"></label>
+      <h2 id="rig-label">Rig</h2><div role="combobox" aria-labelledby="rig-label" data-guide="rig"></div>
+      <div role="combobox" data-guide="view-list">Smoothed</div>`);
     const found = conventionProblems(h);
     h.remove();
     expect(found).toEqual([
       '<button "Calculate">: no data-guide',
       '<button "Save filters">: data-guide "Save filters" isn\'t a name',
       'data-guide "copy" is on 2 controls: <button "Copy">, <a "Copy again">',
+      '<button "✕">: no name for a screen reader',
+      '<button "Undo">: no name for a screen reader',
+      "<input>: no name for a screen reader",
+      '<div "Smoothed">: no name for a screen reader',
       '<input "File name">: data-help "x name" isn\'t a Help key',
     ]);
   },
@@ -43,7 +56,7 @@ test(
   () => {
     const h = host(`
       <button data-guide="calculate" data-help="#auto-on">Calculate</button>
-      <input type="text" data-guide="box:best_fit.q_min" data-help="best_fit.q_min">
+      <input type="text" aria-label="Q from" data-guide="box:best_fit.q_min" data-help="best_fit.q_min">
       <button data-guide="find-row:ab12cd34ef56">Use</button>
       <button data-guide="find-row:0f0f0f0f0f0f">Use</button>
       <div role="listbox"><div role="option" tabindex="-1">Truthear Gate</div></div>

@@ -154,6 +154,20 @@ test("make an EQ: Add of two measurement files, one with too few points: the mes
   expect(dialogs.asked[0]).toEqual(["open many", "Add measurement files"]);
 });
 
+test("Find on the Target row and on the Measurement row opens Find for that kind; its tooltip says what it searches", async () => {
+  also(new Studio().handlers());
+  const w = await openEq();
+  const tips = ["target", "measurement"].map((kind) => w.guide(`${kind}-find`)!.getAttribute("aria-description"));
+  expect(tips).toEqual(Array(2).fill("Search local files and online databases"));
+  for (const kind of ["target", "measurement"]) await fireEvent.click(w.guide(`${kind}-find`)!);
+  await waitFor(() =>
+    expect(argsOf("win_open").map((a) => [a.label, (a.args as { kind: string }).kind])).toEqual([
+      ["find", "target"],
+      ["find", "measurement"],
+    ]),
+  );
+});
+
 test("add: with the feature Trace in sight, Add… of Target and of Measurement is a menu: From this PC… (the files of that row) and Trace a graph image… (the tracer)", async () => {
   also(new Studio().handlers());
   const w = await openEq();
