@@ -241,6 +241,13 @@ test("make an EQ: the line below Measurement says “Previously EQ'd once” for
   await waitFor(() => expect(w.guide("eqd-before")).toBeNull());
   await fireEvent.focus(window);
   expect(count("hist_list")).toBe(1);
+  // (and what its window says it changed shows at once, while it is open: an EQ put back, then all taken out)
+  studio.history = [{ device: "HD 600", when: 1 }];
+  await told({ type: "HistoryChanged" });
+  await waitFor(() => expect(w.words("eqd-before")).toMatch(/^Previously EQ'd once/));
+  studio.history = [];
+  await told({ type: "HistoryChanged" });
+  await waitFor(() => expect(w.guide("eqd-before")).toBeNull());
   // (History's tick box turns it off)
   studio.history = [{ device: "HD 600", when: 1 }];
   w.eq.history = studio.history;

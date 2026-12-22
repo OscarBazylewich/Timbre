@@ -89,7 +89,7 @@ test("result: the app's pick has one word, “recommended”, in the title, Numb
   expect(w.words("filter-count")).toBe("5 filters  ·  0.24 dB  ✓ recommended");
   await w.click("all-results");
   // (its window marks the result that it is given as the pick)
-  expect(argsOf("win_open").at(-1)).toMatchObject({ label: "results", args: { pick: 2, best: 4, shown: 2, n: 1, ear_db: 0.25 } });
+  expect(argsOf("win_open").at(-1)).toMatchObject({ label: "results", args: { count: 5, run: 1, pick: 2, best: 4, shown: 2, ear_db: 0.25 } });
   expect((argsOf("win_open").at(-1)!.args as { results: object[] }).results.map((r) => "filters" in r)).toEqual(Array(5).fill(false));
 });
 

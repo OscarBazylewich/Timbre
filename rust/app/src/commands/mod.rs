@@ -2,8 +2,8 @@
 //! the same name: every command of the contract is in the one list of `handler`, which rust\studio's tests hold to
 //! studio's tables and to the plan's names (a new command needs all three). Each runs off the window's thread
 //! (async) and inside `guarded`: a panic becomes an internal error, never a promise that never ends (plan 2.1).
-//! A part's unit fills in its own file; until then each command answers "not built yet". A command of the Studio's
-//! is one line there, whatever its arguments and answer (studio's tables give the page their types):
+//! A command of the Studio's is one line in its part's file, whatever its arguments and answer (studio's tables give
+//! the page their types):
 //!
 //! ```ignore
 //! #[tauri::command]
@@ -87,12 +87,6 @@ pub async fn apart<T: Send + 'static>(
     tauri::async_runtime::spawn_blocking(move || guarded(name, body))
         .await
         .unwrap_or_else(|e| Err(internal(format!("{name}: {e}"))))
-}
-
-/// A command whose part isn't built yet.
-pub fn stub(name: &str, args: Stub) -> Result<Stub, CmdError> {
-    let _ = args;
-    guarded(name, || Err(CmdError::not_built(name)))
 }
 
 /// Every command, for Tauri's invoke handler.
@@ -284,13 +278,10 @@ mod tests {
     fn a_panic_in_a_command_becomes_an_internal_error() {
         let mut c = testkit::checks();
         let answer: Result<(), CmdError> = guarded("eq_open", || panic!("the curves went missing"));
-        let stubbed = stub("eq_curves", serde_json::json!({"settings": {}}));
         c.check(
-            "commands: a panic in a command answers an internal error with its words, not a promise that never ends; \
-             a command not built yet says so",
-            answer == Err(CmdError::Internal { words: "eq_open: the curves went missing".into() })
-                && stubbed == Err(CmdError::Internal { words: "eq_curves: not built yet".into() }),
-            &(answer, stubbed),
+            "commands: a panic in a command answers an internal error with its words, not a promise that never ends",
+            answer == Err(CmdError::Internal { words: "eq_open: the curves went missing".into() }),
+            &answer,
         );
     }
 }
