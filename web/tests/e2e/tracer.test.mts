@@ -4,11 +4,11 @@
 // that is built finds what it needs in the running app. What the session does is tested in Rust (tests\trace_window).
 // Two checks are ported from tests\tracer\test_trace_front.py (names kept).
 
-import { readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { Page } from "playwright";
-import { Checks, RUST, Run, TIME_FACTOR, endChecks } from "./harness.mts";
+import { Checks, RUST, Run, TIME_FACTOR, endChecks, heard, listen } from "./harness.mts";
 import { ENTRY_NAME, LISTS, copyPicture, startWait } from "./website.mts";
 
 let run: Run;
@@ -267,6 +267,26 @@ none misses a state that the app's start gives; only the parts not built yet say
         names.length - stubs.length > 30,
       { wrong, saysNotBuilt: saysNotBuilt.filter((n) => !stubs.includes(n)), built: names.length - stubs.length },
     );
+    c.done();
+  });
+
+  it("tracer: a file that the tracer added is told to the main window, also when its window closes at once", async () => {
+    const c = new Checks("tracer: a file added is told to the main window");
+    const path = join(run.session, "added graph.png");
+    copyFileSync(join(RUST, "studio", "src", "tracer_sample.png"), path);
+    await trace("trace_load", { from: "drop", path, away: true });
+    await settled();
+    const page = await openTracer();
+    for (const [what, value] of Object.entries({ d1: "10", d2: "-10", f1: "100", f2: "10000" })) await trace("trace_set", { what, value });
+    await trace("trace_auto");
+    await settled();
+    await listen(main, "told");
+    const told = async () => ((await heard(main, "told")) as { message: { type: string } }[]).map((t) => t.message.type);
+    await run.fire(page, "trace_add", { args: {} });
+    await closeTracer();
+    const deadline = performance.now() + 5_000 * TIME_FACTOR;
+    while (!(await told()).length && performance.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+    c.check("the main window is told once that its files changed", (await told()).join() === "InputsChanged", await told());
     c.done();
   });
 

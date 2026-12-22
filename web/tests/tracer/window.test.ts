@@ -404,9 +404,3 @@ test("tracer: two fingers zoom about their centre and drag the picture; a finger
   ]);
 });
 
-test("tracer: a file that the tracer added is told to the main window", async () => {
-  const { stand } = await open(STATES.opened);
-  stand.on("trace_auto", () => ({ says: { added: true } }));
-  await key("a");
-  await waitFor(() => expect(called().at(-1)).toEqual({ name: "win_tell", args: { to: "main", message: { type: "InputsChanged" } } }));
-});

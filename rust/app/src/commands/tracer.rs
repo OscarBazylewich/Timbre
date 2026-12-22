@@ -10,9 +10,11 @@ use studio::tracer::{
     self, TraceAddArgs, TraceAnswer, TraceArgs, TraceCurveArgs, TraceEditArgs, TraceLineArgs, TraceLoadArgs,
     TracePictureArgs, TraceRemoveArgs, TraceSaveTxtArgs, TraceSetArgs, TraceStateArgs, TraceToolArgs,
 };
+use studio::windows::Message;
 use tauri::ipc::Response;
 use tauri::{Manager, WebviewWindow, WindowEvent};
 
+use super::files::tell_main;
 use super::{guarded, internal};
 use crate::windows::shell;
 
@@ -113,8 +115,17 @@ pub async fn trace_auto_read(app: tauri::AppHandle, args: TraceArgs) -> Result<T
 }
 
 #[tauri::command]
-pub async fn trace_add(app: tauri::AppHandle, args: TraceAddArgs) -> Result<TraceAnswer, CmdError> {
-    on_studio(app, "trace_add", move |s| tracer::trace_add(s, args)).await
+pub async fn trace_add(
+    app: tauri::AppHandle,
+    window: WebviewWindow,
+    args: TraceAddArgs,
+) -> Result<TraceAnswer, CmdError> {
+    let answer = on_studio(app.clone(), "trace_add", move |s| tracer::trace_add(s, args)).await?;
+    // (told here: the tracer's window may have closed meanwhile)
+    if answer.added {
+        tell_main(&app, &window, Message::InputsChanged);
+    }
+    Ok(answer)
 }
 
 #[tauri::command]

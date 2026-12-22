@@ -25,18 +25,26 @@ pub async fn files_move(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
 
 /// The main window hears of a file that another window (Find, Other measurements) put in use, also when that one closed
 /// meanwhile: only this message shows the file there and has its Undo.
-pub(super) fn tell_used(app: &AppHandle, window: &WebviewWindow, answer: &Stub) -> Result<(), CmdError> {
-    if window.label() == "main" || answer.get("list_only").is_some() {
-        return Ok(());
+pub(super) fn tell_used(app: &AppHandle, window: &WebviewWindow, answer: &Stub) {
+    if answer.get("list_only").is_none() {
+        tell_main(app, window, Message::FileUsed { answer: answer.clone(), say: String::new() });
     }
-    let used = Message::FileUsed { answer: answer.clone(), say: String::new() };
-    windows::tell(app, window.label(), "main", used).map_err(super::internal)
+}
+
+/// `message` of `window`'s work to the main window. The work is done by then: a message that fails is only logged.
+pub(super) fn tell_main(app: &AppHandle, window: &WebviewWindow, message: Message) {
+    if window.label() == "main" {
+        return;
+    }
+    if let Err(e) = windows::tell(app, window.label(), "main", message) {
+        base::log::say(&format!("The main window wasn't told of {}'s change: {e}", window.label()));
+    }
 }
 
 #[tauri::command]
 pub async fn files_use(app: AppHandle, window: WebviewWindow, args: Stub) -> Result<Stub, CmdError> {
     let answer = studio(&app, "files_use", args).await?;
-    tell_used(&app, &window, &answer)?;
+    tell_used(&app, &window, &answer);
     Ok(answer)
 }
 

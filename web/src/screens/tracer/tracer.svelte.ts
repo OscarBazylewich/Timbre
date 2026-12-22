@@ -236,7 +236,6 @@ export class Tracer {
 
   async #take(a: TraceAnswer, job?: Job): Promise<void> {
     if (this.#over) return;
-    if (a.added) call("win_tell", { to: "main", message: { type: "InputsChanged" } }).catch(() => {});
     this.#say(a.boxes);
     await this.#show(a.state, job);
     if (a.bubble) tell(job?.at ?? null, a.bubble);

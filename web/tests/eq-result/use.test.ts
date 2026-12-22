@@ -117,8 +117,12 @@ test("the first edit after Use on device is followed on the device: the message 
   await w.pick("Headset");
   const used = w.eq.shown!.filters;
   await w.edit(louder);
+  await w.eq.editsDone();
+  await settle();
   expect(line()).toMatch(/^“Daily” updates live as you edit\..* Click Undo changes to restore the previous EQ\.$/);
   await w.edit(louder);
+  await w.eq.editsDone();
+  await settle();
   // (every edit goes to Rust, which writes at most as often as its own pace says; the page writes nothing itself)
   expect(count("eq_edit")).toBeGreaterThanOrEqual(3);
   expect(w.guide("undo-changes")).not.toBeNull();
@@ -213,10 +217,14 @@ test("an EQ with live edits that comes back after another EQ's took over: Undo c
   await w.edit(louder);
   await choose(w, 2);
   answer.give(null);
+  // (an edit goes to Rust 30 ms after the one before: waited for, not timed)
+  await w.eq.editsDone();
   await settle();
   await settle();
   w.studio.applied = { id, pid: "new" };
   await w.edit(louder);
+  await w.eq.editsDone();
+  await settle();
   await w.click("undo-changes");
   expect(w.eq.shown!.filters).toEqual(left);
 });

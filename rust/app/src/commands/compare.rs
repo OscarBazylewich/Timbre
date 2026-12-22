@@ -59,7 +59,7 @@ pub async fn cmp_search(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
 pub async fn cmp_average(app: AppHandle, window: WebviewWindow, args: Stub) -> Result<Stub, CmdError> {
     let mut answer = studio(&app, "cmp_average", args).await?;
     answer["names"] = json!([]);
-    super::files::tell_used(&app, &window, &answer)?;
+    super::files::tell_used(&app, &window, &answer);
     Ok(answer)
 }
 

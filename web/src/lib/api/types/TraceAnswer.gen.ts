@@ -24,7 +24,7 @@ ask: TraceBox | null,
  */
 bad: string | null, 
 /**
- * trace_add: a file was added (the page tells the main window: InputsChanged).
+ * trace_add: a file was added (the app tells the main window: InputsChanged).
  */
 added: boolean, 
 /**
