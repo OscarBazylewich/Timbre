@@ -66,7 +66,7 @@
   <div class="win-body">
     <section class="folders" data-help="library.folders">
       <h2 class="w-head">Folders to search</h2>
-      <div class="folder-list" bind:this={folderList} role="list" aria-label="Folders to search" tabindex="-1">
+      <div class="folder-list ring-room" bind:this={folderList} role="list" aria-label="Folders to search" tabindex="-1">
         <!-- (old settings can list a folder twice) -->
         {#each view?.folders ?? [] as folder, i (i)}
           <div class="folder" role="listitem">
@@ -164,7 +164,8 @@
   }
   /* (four folders in sight, fewer in a low window, more scroll: the databases keep the most room) */
   .folder-list {
-    max-height: min(148px, 20vh);
+    max-height: calc(min(148px, 20vh) + 2 * var(--ring-reach));
+    margin: calc(-1 * var(--ring-reach));
     overflow: hidden auto;
     outline: none;
   }

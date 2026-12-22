@@ -201,6 +201,10 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* (a button's focus ring goes round it) */
+  .s-row > :has(> :global(button)) {
+    overflow: visible;
+  }
   .group {
     display: flex;
     align-items: center;
