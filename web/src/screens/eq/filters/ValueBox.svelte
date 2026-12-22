@@ -1,0 +1,99 @@
+<!-- A box for a filter's gain, frequency or Q. Rust checks what you type (form "editor"): a wrong value turns the box
+     red, its problem the tooltip, and isn't used. The box keeps your words while you type; Enter or leaving it shows
+     the value in use, one past a limit moved to the limit and said. -->
+<script lang="ts">
+  import { untrack } from "svelte";
+  import { call } from "../../../lib/api";
+  import type { FormArgs } from "../../../lib/api/types/FormArgs.gen";
+  import { turns } from "../../../lib/forms/turns";
+  import { NumberBox } from "../../../lib/ui";
+  import { words } from "../layout/eq.svelte";
+  import type { Editing } from "./editing.svelte";
+  import { textOf, type Value } from "./values";
+
+  interface Props {
+    editing: Editing;
+    /** the filter's place in the list */
+    i: number;
+    of: Value;
+    value: number;
+    disabled: boolean;
+    name: string;
+    tooltip: string;
+    guide: string;
+  }
+  let { editing, i, of, value, disabled, name, tooltip, guide }: Props = $props();
+
+  /** Your words; null: the value in use shows. */
+  let own = $state<string | null>(null);
+  let bad = $state("");
+  /** The value these words gave last: another one is a change from elsewhere, which stays. */
+  let given = 0;
+  const inTurn = turns((e) => editing.eq.say(words(e)));
+
+  $effect(() => {
+    void editing.made;
+    untrack(clear);
+  });
+
+  function clear(): void {
+    own = null;
+    bad = "";
+  }
+
+  const ask = (text: string): FormArgs => ({ form: "editor", path: `edit.${of}`, kind: "num", text });
+
+  function use(v: number): void {
+    given = v;
+    editing.change(i, { [of]: v });
+  }
+
+  // (the box tells its words before its input event)
+  function keep(text: string): void {
+    if (own === null) given = value;
+    own = text;
+  }
+
+  function typed(text: string): void {
+    keep(text);
+    const { made } = editing;
+    void inTurn(async () => {
+      const answer = await call("form_typed", ask(text));
+      if (editing.made !== made || value !== given) return;
+      bad = answer.do === "bad" ? answer.words : "";
+      if (answer.do === "use") use(answer.value as number);
+    });
+  }
+
+  function leave(): void {
+    const text = own;
+    if (text === null) return;
+    const { made } = editing;
+    void inTurn(async () => {
+      const answer = await call("form_left", ask(text));
+      if (editing.made !== made) return;
+      if (value === given && typeof answer.value === "number") {
+        use(answer.value);
+        if (answer.say) editing.eq.say(answer.say);
+      }
+      if (own === text) clear();
+      if (of === "gain") editing.fit();
+    });
+  }
+</script>
+
+<NumberBox
+  bind:value={() => own ?? textOf(of, value), keep}
+  {name}
+  {bad}
+  {tooltip}
+  {disabled}
+  width={of === "gain" ? 58 : 60}
+  data-guide={`${guide}:${i + 1}`}
+  data-help="#sliders"
+  oninput={(e) => typed(e.currentTarget.value)}
+  onblur={leave}
+  onkeydown={(e) => {
+    if (e.key === "Enter") leave();
+  }}
+/>
