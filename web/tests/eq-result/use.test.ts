@@ -1,0 +1,173 @@
+// Use on device with its menu, Update a profile, and an EQ followed live on a device (test_update_a_profile.py's checks
+// of the menu, names kept). What the rows say, the writes and their Undo are Rust's (rust\studio\src\live.rs and
+// use_menu.rs, with test_use_on_device.py's, test_update_a_profile.py's and test_live_edit.py's checks).
+
+import { beforeEach, expect, test, vi } from "vitest";
+import { editingOf } from "../../src/screens/eq/filters/editing.svelte";
+import Filters from "../../src/screens/eq/filters/Filters.svelte";
+import { menuItems, type Actions } from "../../src/screens/eq/result/use-menu";
+import { inSight } from "../eq-method/sight";
+import { also, cmdError } from "../kit";
+import { fromRust } from "../main/fixture";
+import { argsOf, box, count, device, FEATURES, line, louder, MENU, NO_MENU, openResult, peak, profile, ResultStudio, RUN, settle, undo } from "./fixture";
+
+beforeEach(() => {
+  inSight();
+  // (a text measured for a menu's row is 7 px a letter)
+  const elsewhere = document.body.getBoundingClientRect();
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const measured = this.style?.visibility === "hidden";
+    return measured ? new DOMRect(0, 0, 7 * this.textContent!.length, 16) : elsewhere;
+  });
+});
+
+const rows = () =>
+  [...document.querySelectorAll("[role='menu']")].map((m) =>
+    [...m.querySelectorAll(":scope > [role='menuitem'], :scope > [role='separator'], :scope > * > [role='menuitem']")].map((r) =>
+      r.getAttribute("role") === "separator" ? "---" : (r.textContent ?? "").trim().replace(/\s+/g, " "),
+    ),
+  );
+const filtersPart = { filters: async () => ({ default: Filters as never }) };
+
+test("Use on device's menu, as it opens: the devices, the others in their own submenu, then Update a profile; a click on the button again closes it", async () => {
+  const w = await openResult();
+  await w.pick();
+  expect(argsOf("eq_use_menu")).toEqual([{ shown: "run:1:2", left_out: [] }]);
+  expect(w.guide("use-on-device")!.ariaExpanded).toBe("true");
+  const [top] = rows();
+  expect(top.filter((r) => r !== "---")).toEqual(["Headset (EarPods) active", "Speakers (Realtek) connected", "Other devices", "Update a profile"]);
+  w.menuRow("Update a profile")!.click();
+  await settle();
+  expect(rows().at(-1)!.filter((r) => r !== "---")).toEqual([
+    "Daily active on Headset (EarPods)",
+    "Beta off",
+    "Night off",
+  ]);
+  w.guide("use-on-device")!.click();
+  await settle();
+  expect([document.querySelector("[role='menu']"), w.guide("use-on-device")!.ariaExpanded]).toEqual([null, "false"]);
+});
+
+test("update a profile: a screen reader reads an update row's profile name and where it is on", async () => {
+  const w = await openResult();
+  await w.pick("Update a profile");
+  const row = w.menuRow("Daily")!;
+  expect(row.ariaLabel ?? row.textContent).toMatch(/Daily.*active on Headset \(EarPods\)/);
+  expect(row.getAttribute("aria-description")).toMatch(/^Updates this profile with this EQ\. .* Current: 2 filters, pre-amp -3 dB\.$/);
+});
+
+test("features: Simple's Use on device has no Update a profile", async () => {
+  // (Rust leaves the rows out while the feature is hidden; with no rows there is no submenu)
+  const studio = new ResultStudio();
+  studio.menu = { ...MENU, update_on: [], update_others: [] };
+  const w = await openResult({ studio, shown: FEATURES.filter((f) => f !== "update_profile") });
+  await w.pick();
+  expect(rows()[0].some((r) => /update/i.test(r))).toBe(false);
+});
+
+test("a device row makes a profile of the EQ as it is, with the File name (80 letters at most), and says what happened", async () => {
+  const w = await openResult();
+  await w.type(w.guide<HTMLInputElement>("file-name")!, "x".repeat(90));
+  await w.edit(louder);
+  await w.pick("Speakers");
+  const { shown } = w.eq;
+  expect(argsOf("eq_use_on_device")).toMatchObject([
+    { device: "speakers", shown: shown!.id, filters: shown!.filters, name: "x".repeat(80) },
+  ]);
+  expect(line()).toBe(`“${"x".repeat(80)}” is now active on Headset (EarPods).`);
+  also({ eq_use_on_device: () => Promise.reject(cmdError("words", "The profile can't be written")) });
+  await w.pick("Other devices", "TV");
+  expect(box("Use on device")!.textContent).toContain("The profile can't be written");
+});
+
+test("an Update row puts the EQ into the profile, with Undo in the message that puts the profile's own EQ back; an EQ by hand begun from the profile has its own row", async () => {
+  const w = await openResult();
+  await w.pick("Update a profile", "Daily");
+  expect(argsOf("eq_update_profile")).toMatchObject([{ id: "daily", own: false, name: "HD 600 to Harman 2018 - 5 filters" }]);
+  expect(line()).toBe("Updated “Daily”. Headset (EarPods) uses the new EQ immediately.");
+  await undo();
+  expect([argsOf("eq_restore_profile"), line()]).toEqual([[{ undo: 1 }], "Restored previous EQ for “Daily”"]);
+  w.studio.menu = { ...MENU, own: profile("daily", "Daily", [], { text: "Update “Daily”" }) };
+  w.runs.begin({ filters: [peak(100, 3)], source: "from “Daily”", profile: "daily", leftOut: ["Filter 3 (LP)"] });
+  await settle();
+  await w.pick();
+  expect(rows()[0].slice(0, 2)).toEqual(["Update “Daily” off", "---"]);
+  expect(argsOf("eq_use_menu").at(-1)).toMatchObject({ profile: "daily", left_out: ["Filter 3 (LP)"] });
+  w.menuRow("Update “Daily”")!.click();
+  await settle();
+  expect(argsOf("eq_update_profile").at(-1)).toMatchObject({ id: "daily", own: true, shown: "profile:daily:2" });
+  also({ eq_update_profile: () => Promise.reject(cmdError("words", "No such profile")) });
+  await w.pick("Update “Daily”");
+  expect(box("Update the profile")!.textContent).toContain("No such profile");
+});
+
+test("with no EQ, no Equalizer APO or no devices, the menu has one line that says so and does nothing", () => {
+  const nothing: Actions = { use: () => {}, update: () => {} };
+  const plain = () => 0;
+  expect(menuItems({ ...MENU, note: "Calculate first" }, plain, nothing)).toEqual([{ text: "Calculate first", disabled: true }]);
+  expect(menuItems({ ...NO_MENU, no_devices: true }, plain, nothing)).toEqual([{ text: "No playback devices", disabled: true }]);
+});
+
+// ---------------------------------------------------------------- live edits
+
+test("the first edit after Use on device is followed on the device: the message says so, and Undo changes puts the filters from before the edits back, here and in the profile", async () => {
+  const w = await openResult({ parts: filtersPart });
+  await w.edit(louder);
+  expect([w.guide("undo-changes"), editingOf(w.eq).undoChanges]).toEqual([null, null]);
+  await w.pick("Headset");
+  const used = w.eq.shown!.filters;
+  await w.edit(louder);
+  expect(line()).toMatch(/^“Daily” updates live as you edit\..* Click Undo changes to restore the previous EQ\.$/);
+  await w.edit(louder);
+  // (every edit goes to Rust, which writes at most as often as its own pace says; the page writes nothing itself)
+  expect(count("eq_edit")).toBeGreaterThanOrEqual(3);
+  expect(w.guide("undo-changes")).not.toBeNull();
+  await w.click("undo-changes");
+  expect(argsOf("eq_live_undo")).toEqual([{ shown: w.eq.shown!.id }]);
+  expect([w.eq.shown!.filters, line(), w.guide("undo-changes")]).toEqual([used, "Restored previous EQ for “Daily”", null]);
+});
+
+test("Undo changes shows only for the EQ that has changes in a profile; another EQ shown has none, and an Undo that Rust refuses leaves the filters as they are", async () => {
+  const w = await openResult({ runs: [RUN, RUN], parts: filtersPart });
+  await w.pick("Headset");
+  await w.edit(louder);
+  const mine = w.eq.shown!.filters;
+  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018");
+  expect(w.guide("undo-changes")).toBeNull();
+  await w.choose("made-eqs", "#2  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018");
+  expect(w.guide("undo-changes")).not.toBeNull();
+  also({ eq_live_undo: { words: "Can't undo: “Daily” was modified externally", done: false } });
+  await w.click("undo-changes");
+  expect([w.eq.shown!.filters, line()]).toEqual([mine, "Can't undo: “Daily” was modified externally"]);
+});
+
+test("a change written after the page was told of its edit (Rust's pace) shows Undo changes too, and one that can't be written is said", async () => {
+  const w = await openResult({ parts: filtersPart });
+  await w.pick("Headset");
+  const { id } = w.eq.shown!;
+  await fromRust("live-edit", { id, words: null, undo: true });
+  await settle();
+  expect(w.guide("undo-changes")).not.toBeNull();
+  await fromRust("live-edit", { id, words: "Couldn't update “Daily”: the file is in use", undo: true });
+  await settle();
+  expect(line()).toBe("Couldn't update “Daily”: the file is in use");
+});
+
+test("the changes in a profile can still be undone after the window was hidden", async () => {
+  const w = await openResult({ parts: filtersPart });
+  await w.pick("Headset");
+  const used = w.eq.shown!.filters;
+  await w.edit(louder);
+  await fromRust("window-hiding");
+  await settle();
+  const kept = JSON.parse(JSON.stringify(argsOf("session_save").at(-1)));
+  w.unmount();
+  const again = await openResult({ studio: w.studio, runs: [], rust: { session_load: kept }, parts: filtersPart });
+  await again.click("undo-changes");
+  expect([again.eq.shown!.filters, line()]).toEqual([used, "Restored previous EQ for “Daily”"]);
+});
+
+test("a device's name that Rust gives as it is shows as it is", () => {
+  const [item] = menuItems({ ...NO_MENU, devices: [device("a", "TV (R&D Audio)")] }, () => 0, { use: () => {}, update: () => {} });
+  expect(item).toMatchObject({ text: "TV (R&D Audio)", end: "connected", tip: undefined });
+});

@@ -1,26 +1,26 @@
-//! The page's commands of this part (plan section 2), each a thin wrapper over studio's function of the same name
-//! once R25 (W7 for the page) builds it; until then each answers "not built yet".
+//! The page's commands of History (plan section 2): each studio's function of the same name.
 
 use studio::contract::{CmdError, Stub};
+use tauri::AppHandle;
 
-use super::stub;
+use super::studio;
 
 #[tauri::command]
-pub async fn hist_list(args: Stub) -> Result<Stub, CmdError> {
-    stub("hist_list", args)
+pub async fn hist_list(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "hist_list", args).await
 }
 
 #[tauri::command]
-pub async fn hist_add(args: Stub) -> Result<Stub, CmdError> {
-    stub("hist_add", args)
+pub async fn hist_add(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "hist_add", args).await
 }
 
 #[tauri::command]
-pub async fn hist_remove(args: Stub) -> Result<Stub, CmdError> {
-    stub("hist_remove", args)
+pub async fn hist_remove(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "hist_remove", args).await
 }
 
 #[tauri::command]
-pub async fn hist_restore(args: Stub) -> Result<Stub, CmdError> {
-    stub("hist_restore", args)
+pub async fn hist_restore(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "hist_restore", args).await
 }

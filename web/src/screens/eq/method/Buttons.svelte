@@ -5,7 +5,6 @@
   import { tick, untrack } from "svelte";
   import { Button, tell } from "../../../lib/ui";
   import { editingOf } from "../filters/editing.svelte";
-  import Close from "./Close.svelte";
   import type { Method } from "./way.svelte";
 
   let { method, ontext }: { method: Method; ontext: () => void } = $props();
@@ -81,7 +80,6 @@
         onclick={() => method.addFilter(add)}>Add filter</Button
       >
     {/if}
-    <Close runs={method.runs} />
   {/if}
   {#if job.running}
     <Button bind:el={cancel} icon="cancel" data-guide="cancel" onclick={() => method.cancel()}>Cancel</Button>

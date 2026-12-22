@@ -241,12 +241,12 @@ test("Tab goes through Manual in its order, Settings and its buttons last", asyn
   await frames();
   w.guide("eq-app")!.focus();
   const order: (string | undefined)[] = [];
-  for (let i = 0; i < 7; i++) {
+  for (let i = 0; i < 6; i++) {
     await userEvent.keyboard("{Tab}");
     const el = document.activeElement as HTMLElement;
     order.push(el.dataset.guide ?? el.closest<HTMLElement>("[data-guide]")?.dataset.guide);
   }
-  expect(order).toEqual(["make-way", "hand-source-about", "hand-source", "eq-settings", "hand-start", "hand-add", "hand-close"]);
+  expect(order).toEqual(["make-way", "hand-source-about", "hand-source", "eq-settings", "hand-start", "hand-add"]);
 });
 
 test("settings: Tab goes from Sample rate to CPU cores, the last box (its place in the Tab sequence follows the box)", async () => {

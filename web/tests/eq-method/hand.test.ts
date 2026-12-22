@@ -7,6 +7,7 @@ import type { EqFilter } from "../../src/lib/api/types/EqFilter.gen";
 import type { EqText } from "../../src/lib/api/types/EqText.gen";
 import { editingOf } from "../../src/screens/eq/filters/editing.svelte";
 import { runsOf } from "../../src/screens/eq/method/runs.svelte";
+import Result from "../../src/screens/eq/result/Result.svelte";
 import { FILTERS, argsOf, box, count } from "../eq/fixture";
 import { also, cmdError, dialogs } from "../kit";
 import { RESULT, line, MethodStudio, openMethod, peak, profileEq, profileRow, settle, told, undo, type Opened, type Page } from "./fixture";
@@ -27,6 +28,8 @@ const read = (filters: EqFilter[], left_out: string[] = []): EqText => ({ filter
 beforeEach(() => inSight());
 
 const manual = (more: Opened = {}) => openMethod({ app: hand, ...more });
+/** Your result too, which has Close. */
+const withResult: Opened = { parts: { result: async () => ({ default: Result as never }) } };
 /** A calculated EQ on the page, and Manual in front. */
 async function calculated(): Promise<Page> {
   const w = await openMethod();
@@ -326,7 +329,7 @@ test("by hand: an EQ by hand keeps your changes when another run is shown and it
 });
 
 test("by hand: Close (an EQ by hand's only) goes back to what was shown before it: with nothing before, the page as it was (no card, no EQ on the graph or in Listen, nothing left in this session's runs); after a run, that run (Close hidden again); one you changed stays in Runs this session, to come back to as you left it", async () => {
-  const w = await manual();
+  const w = await manual(withResult);
   const runs = runsOf(w.eq);
   expect(w.guide("hand-close")).toBeNull();
   await w.click("hand-start");
@@ -344,7 +347,7 @@ test("by hand: Close (an EQ by hand's only) goes back to what was shown before i
 });
 
 test("by hand: Close on an EQ by hand as it began (pasted) takes it off this session's runs with Undo in the window's line, and Undo brings it back as it was; an empty one goes without a word", async () => {
-  const w = await manual();
+  const w = await manual(withResult);
   also({ eq_read_filters: read([peak(100, 3)]) });
   await paste(w, "100 3 1", "Mine");
   await w.click("hand-close");

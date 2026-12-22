@@ -117,6 +117,7 @@ button, and Your result comes to the front",
     await main.getByRole("tab", { name: "Choose", exact: true }).click();
     const seen = await poll(way, (t) => t === "Manual");
     const filters = await poll(() => by("filters-fold").innerText(), (t) => /Filters\s*\d+ · Pre-amp -3/.test(t));
+    await main.getByRole("tab", { name: "Your result", exact: true }).click();
     await by("hand-close").click();
     const back = await poll(() => by("filters-fold").innerText(), (t) => t !== filters);
     c.check(
@@ -135,6 +136,7 @@ the calculated EQ",
 
   it("Adjust the target changes the target, and saves it as one of yours", async () => {
     const c = new Checks("Adjust the target: it changes the target, and saves it as one of yours");
+    await main.getByRole("tab", { name: "Choose", exact: true }).click();
     const flat = await drawn("target");
     await by("target-adjust").click();
     const adjust = await run.window("adjust");
