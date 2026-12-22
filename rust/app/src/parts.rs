@@ -6,6 +6,10 @@
 //!
 //! The stand-ins keep what they are asked, so the e2e tests see it (commands\test.rs): the tray's state and its
 //! notifications, the programs and web pages asked for, the playback devices a test plugs in.
+//!
+//! The UI review tool's copy is a test build on the owner's own desktop, where the test commands refuse to work, and
+//! Devices would show no device. So a debug build that is the test build plugs in the devices named in
+//! review-devices.json beside its exe (`review_devices`); a release build has no code that reads it.
 
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -90,7 +94,7 @@ pub struct StandIns {
 impl Parts {
     /// This copy's parts; what happens in the tray and at a hotkey goes to `events`.
     pub fn of(places: &Places, env: &Env, events: Sender<Event>) -> Parts {
-        if Copy::of(places).real() { Parts::of_this_pc(env, events) } else { Parts::stand_ins(env) }
+        if Copy::of(places).real() { Parts::of_this_pc(env, events) } else { Parts::stand_ins(places, env) }
     }
 
     /// The real ones: the released app's.
@@ -111,9 +115,9 @@ impl Parts {
         }
     }
 
-    fn stand_ins(env: &Env) -> Parts {
+    fn stand_ins(places: &Places, env: &Env) -> Parts {
         let stand_ins = Arc::new(StandIns {
-            devices: switcher::devices::StandIn::default(),
+            devices: devices_at_the_start(places),
             programs: Arc::new(Recorder::new()),
             clipboard: Arc::new(winsys::clipboard::StandIn::new()),
             tray: Arc::new(StandInTray::default()),
@@ -158,6 +162,48 @@ impl Parts {
     /// Listen's way to the sound card; none for the silent stand-in.
     pub fn sound(&self) -> Option<Output> {
         self.real.then(Output::device)
+    }
+}
+
+/// The stand-in playback devices there from the start: none, but in the UI review tool's copy.
+fn devices_at_the_start(places: &Places) -> switcher::devices::StandIn {
+    #[cfg(debug_assertions)]
+    if places.test_build {
+        return review_devices::read(&places.program);
+    }
+    let _ = places;
+    switcher::devices::StandIn::default()
+}
+
+/// The playback devices of the UI review tool's copy, made up or named as in its copy of the settings.
+#[cfg(debug_assertions)]
+mod review_devices {
+    use std::path::Path;
+
+    use base::pyjson::Value;
+    use switcher::devices::{ACTIVE, Endpoint, StandIn, UNPLUGGED};
+
+    /// {"devices": [{"guid", "name", "conn", "connected"}], "playing": guid}, beside test-build.txt.
+    pub const FILE: &str = "review-devices.json";
+
+    /// The devices of the file, Equalizer APO installed on each; none without the file. One without a guid is left out.
+    pub fn read(program: &Path) -> StandIn {
+        let Some(file) = base::files::read_json(&program.join(FILE)) else { return StandIn::default() };
+        let text = |v: &Value, key: &str| v.get(key).and_then(Value::as_str).unwrap_or_default().to_owned();
+        let devices = match file.get("devices") {
+            Some(Value::List(list)) => list.as_slice(),
+            _ => &[],
+        };
+        let endpoints = devices
+            .iter()
+            .filter(|d| !text(d, "guid").is_empty())
+            .map(|d| {
+                let there = d.get("connected").is_none_or(switcher::py::truthy);
+                let state = if there { ACTIVE } else { UNPLUGGED };
+                Endpoint::new(&text(d, "guid"), &text(d, "name"), &text(d, "conn"), state, true)
+            })
+            .collect();
+        StandIn::new(endpoints, file.get("playing").and_then(Value::as_str))
     }
 }
 
@@ -362,6 +408,7 @@ impl OldSwitcher for NoOldSwitcher {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use switcher::devices::{ACTIVE, Endpoint, UNPLUGGED};
     use winsys::registry::Hive;
 
     #[test]
@@ -420,6 +467,60 @@ mod tests {
                 s.programs.asked().len() == 1 && s.tray.balloons() == [("A title".to_owned(), "Some words".to_owned())]
             }) && parts.keys.note(Which::Next).is_empty(),
             &s.map(|s| (s.programs.asked(), s.tray.balloons())),
+        );
+    }
+
+    #[test]
+    fn the_review_copy_s_devices_are_a_debug_test_build_s_only() {
+        let mut c = testkit::checks();
+        let folder = testkit::session().folder("review-devices");
+        let write = |name: &str, text: &str| base::files::write_atomic(&folder.join(name), text.as_bytes());
+        write(
+            "review-devices.json",
+            r#"{"devices": [{"guid": "{a}", "name": "Headphones", "conn": "Example DAC"},
+                {"guid": "{b}", "name": "Headset", "conn": "Example Buds", "connected": false}, {"name": "No guid"}],
+                "playing": "{a}"}"#,
+        )
+        .expect("the devices' file");
+        let plugged = |test_build: bool| {
+            let mut places = testkit::session().places();
+            (places.test_build, places.program) = (test_build, folder.clone());
+            let parts = Parts::of(&places, &Env::from_pairs([("HOME", "x")]), std::sync::mpsc::channel().0);
+            let mut devices = parts.devices();
+            (devices.endpoints(), devices.playing())
+        };
+        let none = (Vec::new(), None);
+        let two = (
+            vec![
+                Endpoint::new("{a}", "Headphones", "Example DAC", ACTIVE, true),
+                Endpoint::new("{b}", "Headset", "Example Buds", UNPLUGGED, true),
+            ],
+            Some("{a}".to_owned()),
+        );
+        let (test_build, test_copy) = (plugged(true), plugged(false));
+        c.check(
+            "parts: the UI review tool's playback devices (review-devices.json beside the exe) are there in a debug \
+             build that is the test build; a release build never reads the file, nor does a copy without test-build.txt",
+            test_build == (if cfg!(debug_assertions) { two } else { none.clone() }) && test_copy == none,
+            &(&test_build, &test_copy),
+        );
+        write("review-devices.json", "not JSON").expect("the devices' file");
+        c.check(
+            "parts: a review-devices.json that can't be read plugs in no device",
+            plugged(true) == none,
+            &plugged(true),
+        );
+        // (the released app is built with --release: what is left out there must not depend on this test's own build)
+        let source = include_str!("parts.rs");
+        let left_out = |item: &str| source.contains(&format!("#[cfg(debug_assertions)]\n{item}"));
+        let code = source.split("#[cfg(test)]").next().unwrap_or_default();
+        c.check(
+            "parts: the code that reads the review copy's devices is left out of a release build (its module and its \
+             only call are under debug_assertions)",
+            left_out("mod review_devices {")
+                && left_out("    if places.test_build {\n        return review_devices::read(")
+                && code.matches("review_devices::").count() == 1,
+            &code.matches("review_devices").count(),
         );
     }
 
