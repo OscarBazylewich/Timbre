@@ -508,6 +508,28 @@ describe("your audio file", () => {
     await waitFor(() => expect(w.player.last("play")).toMatchObject({ source: "file" }));
   });
 
+  test("the window closed to the tray while Windows' file window is open, or before Rust says that your file is gone: nothing plays, and no file is asked for from the tray", async () => {
+    const w = await openListen(also);
+    await w.sound("file");
+    const chosen = held<string>();
+    dialogs.answer("open", chosen.answer);
+    play(w).click();
+    await waitFor(() => expect(count("plugin:dialog|open")).toBe(1));
+    await emit("window-hiding", null);
+    chosen.give("D:\\a.mp3");
+    await waitFor(() => expect(line(w)).toBe("a.mp3 (12 s, loops)"));
+    await w.done();
+    expect([w.player.count("play"), play(w).textContent!.trim()]).toEqual([0, "Play"]);
+    const gone = held<null>();
+    also({ audio_play: () => gone.answer.then(() => Promise.reject({ kind: "missing", field: "file" })) as never });
+    play(w).click();
+    await waitFor(() => expect(count("audio_play")).toBe(1));
+    await emit("window-hiding", null);
+    gone.give(null);
+    await w.done();
+    expect([count("plugin:dialog|open"), play(w).textContent!.trim()]).toEqual([1, "Play"]);
+  });
+
   test("a file that can't be read says so in its row, and nothing plays", async () => {
     const w = await openListen(also);
     await w.sound("file");

@@ -3,11 +3,12 @@
 
 import { expect, test } from "vitest";
 import type { LayoutRow } from "../../src/lib/api/types/LayoutRow.gen";
+import { modeName, type Run } from "../../src/screens/eq/method/runs.svelte";
 import * as w from "../../src/screens/eq/result/words";
 import { META } from "../eq-method/studio";
 
 const LAYOUTS = META.layouts as unknown as LayoutRow[];
-const run = (more: Record<string, unknown>) => ({ mode: "best_fit", n: 1, results: [], ...more }) as unknown as w.AnyRun;
+const run = (more: Record<string, unknown>) => ({ mode: "best_fit", n: 1, results: [], ...more }) as unknown as Run;
 const result = (more: Record<string, unknown>) => ({ id: 1, filters: [], ...more }) as unknown as w.Look["result"];
 const line = (r: Record<string, unknown>, more: Record<string, unknown> = {}) => w.runLine(run(more), result(r), LAYOUTS);
 
@@ -62,7 +63,7 @@ test("an EQ kept from the website's two ways still has its name and its line", (
   const r = { n_filters: 2, rows: 2, freq_low: 20, freq_high: 10000, gain_min: -12, gain_max: 6, q_min: 0.2, q_max: 6 };
   expect(line(r, { mode: "site_sweep" })).toBe("2 rows · 20–10000 Hz · -12 to 6 dB · Q 0.2–6");
   expect(line({ ...r, rows: 1 }, { mode: "site_single" })).toMatch(/^1 row · /);
-  expect(["site_single", "site_sweep", "best_fit", "manual"].map(w.modeName)).toEqual([
+  expect(["site_single", "site_sweep", "best_fit", "manual"].map(modeName)).toEqual([
     "Website AutoEQ",
     "Website best settings",
     "Best fit",

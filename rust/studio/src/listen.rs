@@ -8,6 +8,7 @@
 //! (`audio-state`). Stop waits for its fade (up to about 0.28 s): never on the window's thread.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::Duration;
 
@@ -72,6 +73,8 @@ pub fn listen_save(s: &Studio, a: ListenArgs) -> Result<ListenSaved, CmdError> {
 /// versions as last set or edited, your audio file, and the choices of a file (a second chosen while one is read wins).
 pub struct Sound {
     state: Mutex<Playing>,
+    /// How often Stop was asked for: a Play that still makes its sound then doesn't start it.
+    stops: AtomicU64,
     choices: Choices,
 }
 
@@ -94,6 +97,7 @@ impl Sound {
     /// Listen's sound through this output: `Output::device()` in the app, `Output::stand_in` in tests.
     pub fn new(output: Output) -> Sound {
         Sound {
+            stops: AtomicU64::new(0),
             state: Mutex::new(Playing {
                 output,
                 engine: None,
@@ -304,6 +308,7 @@ impl Playing {
 pub fn audio_play(s: &Studio, a: AudioArgs) -> Result<Levels, CmdError> {
     let mut w = wanted(a)?;
     let snd = sound(s);
+    let stops = snd.stops.load(Ordering::SeqCst);
     let (started, poll, answer) = {
         let mut st = lock(&snd.state);
         if w.source.is_none() {
@@ -315,7 +320,7 @@ pub fn audio_play(s: &Studio, a: AudioArgs) -> Result<Levels, CmdError> {
         st.set(w, Some(source), true);
         let Playing { output, engine, .. } = &mut *st;
         let mut started = false;
-        if let Some(e) = engine.as_mut() {
+        if let Some(e) = engine.as_mut().filter(|_| snd.stops.load(Ordering::SeqCst) == stops) {
             // (a stream that stopped by itself since the last poll is closed first: it would keep Play from opening one)
             if let Some(why) = output.poll(e) {
                 base::log::say(&format!("Listen's sound stopped by itself: {why}"));
@@ -358,6 +363,7 @@ pub fn audio_set(s: &Studio, a: AudioArgs) -> Result<Levels, CmdError> {
 /// Stop (Engine.stop): the fade over one block, its wait (at most 0.25 s) and 30 ms more, then the stream closed.
 pub fn audio_stop(s: &Studio) {
     let snd = sound(s);
+    snd.stops.fetch_add(1, Ordering::SeqCst);
     let (was, marker) = {
         let mut st = lock(&snd.state);
         let was = st.output.playing();

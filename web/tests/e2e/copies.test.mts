@@ -97,6 +97,40 @@ describe("one copy at a time", () => {
     c.done();
   });
 
+  it("a page that hangs doesn't hold up a quit, and a restart doesn't ask it", async () => {
+    const c = new Checks("copies: a page that hangs doesn't hold up a quit, and a restart doesn't ask it");
+    const WAITED = "The quit didn't wait longer for the page's saves";
+    const hang = async (run: Run) => {
+      const main = await run.window("main");
+      await main.evaluate((ms) => {
+        setTimeout(() => {
+          for (const end = performance.now() + ms; performance.now() < end; );
+        }, 0);
+      }, 15_000 * TIME_FACTOR);
+    };
+    const quits = await start();
+    await hang(quits);
+    const out = await quits.again("--quit");
+    const said = quits.appLog();
+    c.check(
+      "SW-180: a quit asks the page to end its saves and waits a second for one that hangs, then ends",
+      out.exit_code === 0 && out.ms > 900 && out.ms < 10_000 * TIME_FACTOR && said.includes(WAITED),
+      { out, said },
+    );
+    endChecks(c, await quits.stop(true));
+    const restarts = await start();
+    await hang(restarts);
+    await restarts.call("restart");
+    await restarts.logLine((l) => l === "AutoEQ Studio ended");
+    c.check(
+      "SH-ST-20: a restart doesn't ask the page to save: the settings on disk aren't this copy's any more",
+      !restarts.appLog().includes(WAITED),
+      restarts.appLog(),
+    );
+    endChecks(c, await restarts.stop(true));
+    c.done();
+  });
+
   it("--quit with nothing running", async () => {
     const c = new Checks("copies: --quit with nothing running");
     const run = await start({ args: ["--quit"] });

@@ -40,11 +40,14 @@ const drawn = (key: string) => main.locator(`[data-curve='${key}']`).getAttribut
 describe("Make an EQ", () => {
   it("opens with no files yet", async () => {
     const c = new Checks("Make an EQ: opens with no files yet");
-    const boxes = await main.locator(".make-eq .combo.placeholder .shown").allInnerTexts();
+    // (EQ method's own box comes with that part's code)
+    const placeholders = main.locator(".make-eq .combo.placeholder .shown");
+    await placeholders.nth(2).waitFor();
+    const boxes = await placeholders.allInnerTexts();
     const words = await main.locator(".make-eq [data-guide='graph'] .words").innerText();
     c.check(
       "EQ-OPEN-01, EQ-FILES-04, EQ-GRAPH-16: it opens whole; with no files its boxes and its graph say what to do",
-      boxes.join() === "No targets: click Find or Add,No measurements: click Find or Add" &&
+      boxes.join() === "No targets: click Find or Add,No measurements: click Find or Add,Select your EQ app" &&
         words === "No curves yet. Select a target and a measurement.",
       { boxes, words },
     );

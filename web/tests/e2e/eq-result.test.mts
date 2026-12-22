@@ -34,6 +34,8 @@ const FILES = {
 };
 
 async function start(more: Record<string, string> = {}): Promise<void> {
+  // (a test that failed left its app running, and this file would never end)
+  await run?.stop();
   run = await Run.start({ files: { ...FILES, ...more } });
   await run.call("stand_in_devices", { devices: [["{5}", "Headset", "EarPods"]], playing: "{5}" });
   await run.call("poll_now");
@@ -51,6 +53,9 @@ after(async () => {
 
 const by = (name: string) => main.locator(`[data-guide="${name}"]`);
 const said = (words: string) => main.locator("[data-bubble='say'] .words", { hasText: words }).innerText();
+/** The message closed: it points at the control used last, and can cover the next one (it goes to the window's bottom
+ * when the PC wasn't used for a minute). */
+const close = () => main.locator("[data-bubble='say'] .x").click();
 const profiles = () => join(run.session, "apo", "config", "AutoEQ Studio", "profiles");
 const profile = (name: string) => readFileSync(join(profiles(), name), "utf8");
 const LONG = { timeout: 60_000 * TIME_FACTOR };
@@ -98,6 +103,16 @@ EQ once",
       question.includes("My test EQ - filters.txt") && copied === "Copied filters" && entries.length === 1 && entries[0].saved,
       { question, copied, entries },
     );
+    await by("keep-to-compare").click();
+    const kept = await said("Added ");
+    const list = JSON.parse(readFileSync(join(run.session, "studio", "data", "eq", "listen.json"), "utf8")) as Record<string, { eqs: { name: string; note: string }[] }>;
+    const [device] = Object.keys(list);
+    const [first] = list[device].eqs;
+    c.check(
+      "EQ-SAVE-08: Keep to compare adds the EQ to the measurement's EQs to compare, in Listen's file, named by its number",
+      /^#1: Best fit, \d filters?$/.test(first.name) && /^error \d+\.\d\d dB$/.test(first.note) && kept === `Added “${first.name}” to EQs to compare for ${device}`,
+      { kept, list },
+    );
     await by("open-saved").click();
     const opened = await poll(() => run.call<{ asked: string[] }>("stand_ins"), (s) => s.asked.length > 0);
     c.check(
@@ -116,6 +131,7 @@ window opened)",
     const place = await row.innerText();
     await row.click();
     const said_ = await said("is now active on");
+    await close();
     const name = (await poll(() => (existsSync(profiles()) ? readdirSync(profiles()) : []), (f) => f.length > 0))[0];
     const before = profile(name);
     await by("filters-fold").locator("summary").click();
@@ -124,6 +140,7 @@ window opened)",
     await gain.fill("1.5");
     await gain.press("Enter");
     const live = await said("updates live as you edit");
+    await close();
     const during = await poll(() => profile(name), (t) => / Gain 1\.5 dB/.test(t));
     const edited = [await by("result-title").innerText(), await by("result-error").innerText()];
     c.check(
@@ -180,7 +197,10 @@ that profile's file while you edit",
     const kept = await has("1.5");
     await choose("filter-count", /^1 filter\b/);
     await choose("filter-count", /^2 filters\b/);
-    const error = await by("result-error").innerText();
+    // (worked out just after the EQ is shown: until then the error is still that of the EQ before)
+    const db = (words: string) => words.match(/\d+\.\d\d dB/)?.[0];
+    const listed = db(await by("filter-count").innerText());
+    const error = await poll(() => by("result-error").innerText(), (e) => db(e) === listed);
     const again = [await gain.inputValue(), await by("undo-changes").count(), profile(file) === kept];
     await type("2.5");
     const edited = await has("2.5");

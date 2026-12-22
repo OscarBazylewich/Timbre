@@ -107,14 +107,15 @@ export class Editing {
 
   /** Other filters in the columns. The focus stays on the control of its name; when that filter is gone, on the last
    * filter's, or on Add filter. */
-  #give(filters: readonly EqFilter[], own: number[]): void {
+  #give(filters: readonly EqFilter[], own: number[], sameEq = false): void {
     const [, control, n] = /^(filter-[a-z-]+):(\d+)$/.exec(this.#focused()?.dataset.guide ?? "") ?? [];
     if (control && Number(n) > filters.length) {
       const next = this.editor?.querySelector<HTMLElement>(`[data-guide="${control}:${filters.length}"]`);
       (next ?? this.addButton)?.focus({ preventScroll: true });
     }
     [this.#filters, this.#ids] = [filters, own];
-    this.eq.edit(filters);
+    if (sameEq) this.eq.showEq({ ...this.eq.shown!, filters });
+    else this.eq.edit(filters);
     this.#madeAgain();
   }
 
@@ -170,7 +171,9 @@ export class Editing {
   sort(): void {
     this.follow();
     const order = this.filters.map((f, i) => ({ f, id: this.#ids[i] })).sort((a, b) => a.f.freq - b.f.freq);
-    if (order.some(({ f }, i) => f !== this.filters[i])) this.#give(order.map((o) => o.f), order.map((o) => o.id));
+    if (!order.some(({ f }, i) => f !== this.filters[i])) return;
+    // (the same EQ in another order: written into no profile, unless that has edits already)
+    this.#give(order.map((o) => o.f), order.map((o) => o.id), !this.undoChanges);
   }
 
   undoAll(): void {

@@ -10,7 +10,7 @@ import { settled } from "../../src/lib/forms/turns";
 import { closeBubble } from "../../src/lib/ui/bubbles.svelte";
 import { marksOf, numberText, scaleTop } from "../../src/screens/eq/filters/values";
 import { boxes } from "../../src/screens/main/boxes.svelte";
-import { argsOf } from "../eq/fixture";
+import { argsOf, count } from "../eq/fixture";
 import { also, conventionProblems, redraws } from "../kit";
 import { many, openFilters, peak, TEN, type Page } from "./fixture";
 
@@ -421,6 +421,18 @@ test("ui: Revert gives the run's filters back; Sort alone isn't an edit", async 
   expect([w.filters(), undoAll().disabled]).toEqual([[TEN[3], TEN[0], TEN[5]], true]);
   await w.click("filter-sort");
   expect([freqs(w), w.editing.edited, undoAll().disabled]).toEqual([[69, 1040, 2860], false, true]);
+});
+
+test("Sort alone writes nothing into a profile that the EQ is in: it goes as an edit only while that has edits to undo", async () => {
+  const w = await openFilters(also, { filters: [TEN[3], TEN[0], TEN[5]] });
+  await w.click("filter-sort");
+  expect([freqs(w), w.filters().map((f) => f.freq), count("eq_edit")]).toEqual([[69, 1040, 2860], [69, 1040, 2860], 0]);
+  await w.type("freq", 1, "5000");
+  const edits = count("eq_edit");
+  w.editing.undoChanges = () => {};
+  await w.click("filter-sort");
+  await waitFor(() => expect(argsOf("eq_edit").at(-1)!.filters).toEqual(w.filters()));
+  expect([freqs(w), count("eq_edit") > edits]).toEqual([[1040, 2860, 5000], true]);
 });
 
 test("Undo all gives the focus on when it turns gray, so the next key isn't lost", async () => {

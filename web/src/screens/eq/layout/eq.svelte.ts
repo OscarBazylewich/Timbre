@@ -130,7 +130,8 @@ export class MakeEq {
   /** The scales while a handle is held. */
   held = $state.raw<{ range: Range; top: number } | null>(null);
 
-  onLive: ((live: LiveWrite) => void) | null = null;
+  /** `id`: the EQ that was edited, which may have left the page meanwhile. */
+  onLive: ((live: LiveWrite, id: string) => void) | null = null;
   onUnpin: ((name: string) => void) | null = null;
   guide: { start: () => void; shows?: () => boolean } | null = null;
 
@@ -239,6 +240,7 @@ export class MakeEq {
     for (const off of this.#offs) off();
     this.#offs = [];
     clearTimeout(this.#editTimer);
+    for (const done of this.#edited.splice(0)) done();
   }
 
   /** What the page kept before its web view went. */
@@ -492,11 +494,14 @@ export class MakeEq {
 
   #asked = 0;
   #answered = 0;
-  #editing = false;
+  /** The EQ whose eq_edit is on its way. */
+  #editing: string | null = null;
   /** The newest step of each edit that isn't on its way to Rust yet, the oldest edit first. */
   #edits: ShownEq[] = [];
   #editAt = -Infinity;
   #editTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Who waits until every edit is answered. */
+  #edited: (() => void)[] = [];
 
   /** The EQ on the card (null: none). */
   showEq(shown: ShownEq | null): void {
@@ -541,18 +546,34 @@ export class MakeEq {
 
   /** One eq_edit at a time, EDIT_MS apart, the newest edit last. */
   #sendEdit(): void {
-    if (this.#editing || !this.#edits.length || this.#ended) return;
+    if (this.#editing !== null || this.#ended) return;
+    if (!this.#edits.length) {
+      for (const done of this.#edited.splice(0)) done();
+      return;
+    }
     const wait = this.#editAt + EDIT_MS - performance.now();
     if (wait > 0) {
       clearTimeout(this.#editTimer);
       this.#editTimer = setTimeout(() => this.#sendEdit(), wait);
       return;
     }
-    this.#editing = true;
-    void this.#editNow(this.#edits.shift()!).finally(() => {
-      this.#editing = false;
+    const edit = this.#edits.shift()!;
+    this.#editing = edit.id;
+    void this.#editNow(edit).finally(() => {
+      this.#editing = null;
       this.#sendEdit();
     });
+  }
+
+  /** Whether an edit of this EQ isn't answered yet. */
+  unanswered(id: string): boolean {
+    return this.#editing === id || this.#edits.some((e) => e.id === id);
+  }
+
+  /** When Rust has every edit: it writes those of an EQ that is on a device. */
+  editsDone(): Promise<void> {
+    if (this.#ended || (this.#editing === null && !this.#edits.length)) return Promise.resolve();
+    return new Promise((done) => this.#edited.push(done));
   }
 
   async #editNow({ id, filters, preamp }: ShownEq): Promise<void> {
@@ -563,7 +584,7 @@ export class MakeEq {
     try {
       const { live, ...numbers } = await call("eq_edit", { id, filters: [...filters], preamp, settings: this.settings });
       this.#answer(asked, id, numbers);
-      if (live && !this.#ended) this.onLive?.(live);
+      if (live && !this.#ended) this.onLive?.(live, id);
     } catch (e) {
       this.say(words(e));
     }

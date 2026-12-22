@@ -269,6 +269,14 @@ test("by hand: A copy of the selected EQ starts another EQ by hand with its filt
   expect(first.results[0].filters).toEqual([peak(1000, 0)]);
 });
 
+test("a copy of an EQ of History made one of 1.6's website ways says that way", async () => {
+  const w = await calculated();
+  const { key: _key, n: _n, ...run } = shown(w)!;
+  runsOf(w.eq).again({ ...run, mode: "site_sweep", history: "s-1-1" });
+  await w.choose("hand-source", "A copy of the selected EQ");
+  expect(shown(w)!.source).toBe("copy of #2 (Website best settings)");
+});
+
 test("a copy of a calculated EQ says which, has its edits, and the name typed for it", async () => {
   const w = await calculated();
   runsOf(w.eq).ownName = "Mine";

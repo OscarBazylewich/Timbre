@@ -183,7 +183,8 @@ export class Sound {
         fault(does === "stop" ? "Couldn't stop Listen's sound" : "Couldn't change Listen's sound", e);
       } else if (studioError(e, "").kind === "missing" && args.source === "file") {
         this.read = false;
-        void this.selectFile(true);
+        // (stopped meanwhile, or gone to the tray: no file is asked for)
+        if (this.#asked) void this.selectFile(true);
       } else {
         this.#sounding = false;
         boxes.say(words(e), "Listen");
@@ -277,6 +278,7 @@ export class Sound {
 
   /** Your own file, chosen in Windows' window and read by Rust. then: Play waits for it. */
   async selectFile(then = false): Promise<void> {
+    const hides = this.#hides;
     const path = await open({
       title: "Your audio file",
       defaultPath: this.eq.state.home || undefined,
@@ -294,7 +296,6 @@ export class Sound {
       return;
     }
     const mine = ++this.#file;
-    const hides = this.#hides;
     const name = fileName(path);
     this.line = `${name} (loading…)`;
     try {

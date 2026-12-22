@@ -18,9 +18,9 @@ import { words, type MakeEq } from "../layout/eq.svelte";
 import { deviceOf } from "../layout/files";
 import type { HistoryEntry } from "../layout/history";
 import { filesOf, withValue } from "../layout/settings";
+import { listenOf } from "../listen/listen.svelte";
 import { runsOf, type Result, type Run, type Runs } from "../method/runs.svelte";
 import { FORMAT_NAMES } from "../method/words";
-import { added, NO_DEVICE } from "./compare";
 import { entryOf, usable } from "./entry";
 import { menuItems, menuWidth } from "./use-menu";
 import * as w from "./words";
@@ -51,12 +51,11 @@ interface Kept {
   device: string | null;
 }
 
-/** The most EQs of a session, as method\runs.svelte.ts keeps them. */
-const RUNS = 20;
 const isOn = (f: EqFilter): boolean => f.enabled !== false;
 /** An EQ's name without its showing's number (runs.svelte.ts). */
 const eqOf = (id: string): string => id.split("#")[0];
-const asRun = (run: Run): w.AnyRun => run as w.AnyRun;
+/** The profile that an EQ by hand began from ("profile:<its id>:<n>"). */
+const profileOf = (id: string): string | null => (id.startsWith("profile:") ? id.split(":")[1] : null);
 
 export class YourResult {
   readonly eq: MakeEq;
@@ -69,7 +68,7 @@ export class YourResult {
     if (!run || !result || !eq.shown) return null;
     // (an EQ made by hand has the filters it has now)
     const now = run.mode === "manual" ? { ...result, n_filters: eq.shown.filters.filter(isOn).length } : result;
-    return { run: asRun(run), result: now, edited: runs.edited, layouts: eq.state.layouts };
+    return { run, result: now, edited: runs.edited, layouts: eq.state.layouts };
   });
   readonly auto = $derived.by(() =>
     this.look ? w.autoName(this.look, this.eq.shown?.filters.filter(isOn).length ?? 0) : "",
@@ -107,7 +106,7 @@ export class YourResult {
     this.#shownId = kept ? untrack(() => eq.shown?.id) : undefined;
     this.#device = kept?.device ?? untrack(() => eq.curves?.name) ?? null;
     this.runs.onHistory = () => void this.#keepRun();
-    eq.onLive = (live: LiveWrite, id = eq.shown?.id) => this.#wrote(live, id);
+    eq.onLive = (live, id) => this.#wrote(live, id);
     this.#offs = [
       eq.shell.keep("eq-result", () => this.#kept()),
       eq.on("ShowResult", ({ id }) => this.runs.select(id)),
@@ -161,7 +160,7 @@ export class YourResult {
       runs.list = runs.list.toSpliced(at, 0, gone);
       runs.show(gone, { keepEdits: true });
     };
-    this.eq.say(`Removed “${w.runName(asRun(run))}” from the list`, { undo });
+    this.eq.say(`Removed “${w.runName(run)}” from the list`, { undo });
   }
 
   /** A calculated EQ is for its own measurement: with another one selected the last EQ calculated for that one shows,
@@ -250,7 +249,9 @@ export class YourResult {
       const failed = await this.#add(await this.#entry(shot, await this.#numbers(shot), false));
       if (failed) this.eq.say(failed, { ms: 8000 });
     };
-    await add().catch((e: unknown) => this.eq.say(`Couldn't add EQ to History: ${words(e)}`, { ms: 8000 }));
+    const adding = add().catch((e: unknown) => this.eq.say(`Couldn't add EQ to History: ${words(e)}`, { ms: 8000 }));
+    saving(adding);
+    await adding;
   }
 
   /** History's Show: the measurement, target and adjustments of an EQ in use again when they are still here, then the
@@ -281,10 +282,7 @@ export class YourResult {
       return;
     }
     const when = w.whenOf(Number(e.when));
-    runs.list = runs.list.slice(1 - RUNS);
-    const run = this.#runOf(e, when);
-    runs.list = [...runs.list, run];
-    runs.show(run, { keepEdits: true });
+    runs.again(this.#runOf(e, when));
     eq.pane = "result";
     const [then, now] = [e.band as number[] | undefined, eq.setting("scoring.band_hz") as number[]];
     const more = [
@@ -309,17 +307,15 @@ export class YourResult {
     await eq.take({ settings, inputs });
   }
 
-  #runOf(e: HistoryEntry, when: string): Run {
+  #runOf(e: HistoryEntry, when: string): Omit<Run, "key" | "n"> {
     const filters = e.filters as EqFilter[];
     const manual = e.mode === "manual";
     const defaults = { n_filters: Number(e.n_filters ?? filters.length), rms: Number(e.rms ?? 0), max_boost: 0 };
     const about = (e.result ?? {}) as Partial<Result>;
     const start = manual ? { start: filters } : {};
     const result: Result = { ...defaults, ...about, id: 1, filters, ...start };
-    const run: w.AnyRun = {
-      key: `history:${crypto.randomUUID()}`,
+    return {
       mode: String(e.mode ?? "best_fit"),
-      n: Math.max(0, ...this.runs.list.map((r) => r.n)) + 1,
       results: [result],
       pick: 1,
       best: 1,
@@ -332,7 +328,6 @@ export class YourResult {
       target_file: e.target_file as string,
       meas_files: e.meas_files as string[],
     };
-    return run as Run;
   }
 
   // ---------------------------------------------------------------- Save filters, Copy, Keep to compare
@@ -345,20 +340,27 @@ export class YourResult {
       if (!Object.keys(FORMAT_NAMES).some((f) => formats[f])) {
         return tell(at, "No file type selected. Choose an EQ app, or pick formats in Settings › Saved files.");
       }
-      const numbers = await this.#numbers(shot);
-      const entry = await this.#entry(shot, numbers, true);
-      // (the filters switched off go too: a file of Equalizer APO keeps them as OFF lines)
-      const file = { settings: eq.settings, filters: usable(shot.filters), preamp: numbers.preamp_raw, name: shot.name };
-      let answer = await call("eq_export", file);
-      if ("exists" in answer) {
-        if (!(await this.#replace(answer.exists))) return;
-        answer = await call("eq_export", { ...file, replace: true });
-      }
-      if (!("written" in answer)) return;
-      const files = Object.values(answer.written);
-      if (!files.length) return;
-      const failed = await this.#add(entry);
-      eq.say(w.sentences([w.savedLine(files, answer.notes), failed]), { ms: 10000 });
+      const { settings } = eq;
+      /** Written, and in History: one save, which a quit waits for. The names of the files there already, if any. */
+      const write = async (numbers: Numbers, replace: boolean): Promise<readonly string[] | null> => {
+        // (the filters switched off go too: a file of Equalizer APO keeps them as OFF lines)
+        const file = { settings, filters: usable(shot.filters), preamp: numbers.preamp_raw, name: shot.name };
+        const answer = await call("eq_export", { ...file, ...(replace && { replace }) });
+        if ("exists" in answer) return answer.exists;
+        const files = Object.values(answer.written);
+        if (!files.length) return null;
+        const failed = await this.#add(await this.#entry(shot, numbers, true));
+        eq.say(w.sentences([w.savedLine(files, answer.notes), failed]), { ms: 10000 });
+        return null;
+      };
+      const numbers = this.#numbers(shot);
+      const first = numbers.then((n) => write(n, false));
+      saving(first);
+      const there = await first;
+      if (!there || !(await this.#replace(there))) return;
+      const again = write(await numbers, true);
+      saving(again);
+      await again;
     });
   }
 
@@ -379,12 +381,14 @@ export class YourResult {
       const { settings } = this.eq;
       const numbers = await this.#numbers(shot);
       const entry = await this.#entry(shot, numbers, true);
-      const copied = await call("eq_copy", {
+      const copying = call("eq_copy", {
         settings,
         filters: shot.filters.filter(isOn),
         preamp: numbers.preamp_raw,
         ...(entry && { entry }),
       });
+      saving(copying);
+      const copied = await copying;
       if (copied.history) this.#inHistory(copied.history);
       const failed = copied.history_error;
       if (failed === null) this.eq.say("Copied filters");
@@ -401,21 +405,7 @@ export class YourResult {
   }
 
   keep(at: HTMLElement | null): Promise<void> {
-    return this.#with("EQs to compare", async (shot) => {
-      const { eq } = this;
-      const device = eq.curves?.name;
-      if (!device) return tell(at, NO_DEVICE);
-      const { run, result, edited } = shot.look;
-      const { n, rms } = await this.#numbers(shot);
-      const name = `#${run.n}: ${w.modeName(run.mode)}, ${w.countWords(n, result.engine)}${edited ? " (edited)" : ""}`;
-      const note = rms === null ? "" : `error ${w.fixed(rms, 2)} dB`;
-      const { eqs, max } = await call("listen_list", { device });
-      const now = added(eqs, max, { name, note, filters: shot.filters, engine: result.engine });
-      if ("why" in now) return now.there ? eq.say(now.why) : tell(at, now.why);
-      await call("listen_save", { device, eqs: now.eqs });
-      eq.told({ type: "ListenChanged", device });
-      eq.say(`Added “${name}” to EQs to compare for ${device}`);
-    });
+    return this.#with("EQs to compare", () => listenOf(this.eq).compared.addSelected(at));
   }
 
   // ---------------------------------------------------------------- Use on device
@@ -489,28 +479,38 @@ export class YourResult {
   }
 
   #shownId: string | undefined;
+  /** What the #calm of each EQ that left the page was, while an edit of it isn't answered: Rust writes an EQ's first
+   * live edit in that answer, and Undo changes goes back to these filters. */
+  #left = new Map<string, readonly EqFilter[]>();
   /** Another EQ is shown: its filters now are what its first live edit changes. */
   shownNow(): void {
     const { shown } = this.eq;
     if (shown?.id === this.#shownId) return;
+    if (this.#shownId) this.#left.set(this.#shownId, this.#calm);
+    for (const id of this.#left.keys()) if (!this.eq.unanswered(id)) this.#left.delete(id);
     this.#shownId = shown?.id;
-    this.#calm = shown?.filters ?? [];
+    this.#calm = (shown && this.#left.get(shown.id)) ?? shown?.filters ?? [];
   }
 
   /** The filters that Undo changes put back last. */
   #undone: readonly EqFilter[] | null = null;
 
   /** What an edit of the EQ `id` did in its profile. */
-  #wrote({ say, undo }: LiveWrite, id: string | undefined): void {
+  #wrote({ say, undo }: LiveWrite, id: string): void {
+    const { shown } = this.eq;
+    const here = id === shown?.id;
     const mine = this.live?.id === id;
     const first = undo && !mine;
-    if (first && id && id === this.eq.shown?.id) {
-      const pid = this.#applied?.id === eqOf(id) ? this.#applied.pid : (this.runs.run?.profile ?? null);
-      this.live = { id, pid, start: this.#calm };
+    const start = here ? this.#calm : this.#left.get(id);
+    if (first && start) {
+      const pid = this.#applied?.id === eqOf(id) ? this.#applied.pid : profileOf(id);
+      this.live = { id, pid, start };
       // (an edit made before Undo changes that reached Rust after it: out of the profile again)
-      if (this.eq.shown.filters === this.#undone) return void this.undoLive();
+      if (here && shown.filters === this.#undone) return void this.undoLive();
     } else if (!undo && mine) this.live = null;
-    if (say) this.eq.say(say, { ms: first ? 10000 : 6000 });
+    // (that another EQ is followed now is said no more: it would take the place of what Remove or Close says, with
+    // its Undo; a write that failed is)
+    if (say && (here || !first)) this.eq.say(say, { ms: first ? 10000 : 6000 });
   }
 
   /** Undo changes: the profile as it was before the first change, on the device and here. */

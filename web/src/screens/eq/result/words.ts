@@ -5,24 +5,8 @@ import type { LayoutRow } from "../../../lib/api/types/LayoutRow.gen";
 import type { HistoryEntry } from "../layout/history";
 import { dayOf } from "../layout/history";
 import { stem } from "../layout/files";
-import type { Result, Run } from "../method/runs.svelte";
+import { modeName, type Result, type Run } from "../method/runs.svelte";
 import { FORMAT_NAMES, numberText } from "../method/words";
-
-/** A run as Your result has it: also one shown again from History, whose way can be one of the website's. */
-export type AnyRun = Omit<Run, "mode"> & {
-  mode: string;
-  /** "Monday 14:05" and its entry's base, of an EQ shown again from History */
-  when?: string;
-  history?: string;
-};
-
-const MODES: Readonly<Record<string, string>> = {
-  site_single: "Website AutoEQ",
-  site_sweep: "Website best settings",
-  best_fit: "Best fit",
-  manual: "Manual",
-};
-export const modeName = (mode: string): string => MODES[mode] ?? mode;
 
 /** A number with so many decimals; one exactly in the middle goes to the even digit, as in 1.7.17's texts and files. */
 export function fixed(v: number, places: number): string {
@@ -47,7 +31,7 @@ export function sentences(parts: readonly string[]): string {
 // ---------------------------------------------------------------- the title and its lines
 
 export interface Look {
-  run: AnyRun;
+  run: Run;
   result: Result;
   edited: boolean;
   layouts: readonly LayoutRow[];
@@ -63,7 +47,7 @@ const num = (v: unknown): number => (typeof v === "number" ? v : 0);
 const shown = (v: unknown): string => numberText(v) || "?";
 
 /** What a result is, in a line. */
-export function runLine(run: AnyRun, r: Result, layouts: readonly LayoutRow[]): string {
+export function runLine(run: Run, r: Result, layouts: readonly LayoutRow[]): string {
   const layout = layouts.find((l) => l.key === r.layout);
   if (run.mode === "manual") return `${run.source || "your filters"} · ${countWords(r.n_filters)}`;
   if (r.engine === "graphic") {
@@ -86,7 +70,7 @@ export function runLine(run: AnyRun, r: Result, layouts: readonly LayoutRow[]): 
 }
 
 /** The gray line: where the EQ is from, what it is, and what it was made for. */
-export function lineOf(run: AnyRun, r: Result, layouts: readonly LayoutRow[]): string {
+export function lineOf(run: Run, r: Result, layouts: readonly LayoutRow[]): string {
   const manual = run.mode === "manual";
   const from = run.history ? `History (${run.when})` : manual ? "" : `#${run.n}`;
   const both = run.device && run.target_name;
@@ -95,12 +79,12 @@ export function lineOf(run: AnyRun, r: Result, layouts: readonly LayoutRow[]): s
 }
 
 const hz = (v: unknown): string => (num(v) >= 1000 ? `${fixed(num(v) / 1000, 1)} kHz` : num(v) ? `${fixed(num(v), 0)} Hz` : "");
-export const limitOf = (run: AnyRun): number => run.ear_db || 0.25;
+export const limitOf = (run: Run): number => run.ear_db || 0.25;
 const isNumber = (v: unknown): v is number => typeof v === "number";
 
 /** How a result sounds next to the target. `asked`: it is as asked for, so it goes without saying (the title's
  * tooltip has it). */
-export function pickNote(run: AnyRun, r: Result): { words: string; asked: boolean } {
+export function pickNote(run: Run, r: Result): { words: string; asked: boolean } {
   const ear = r.ear;
   const say = (words: string, asked = false) => ({ words, asked });
   if (!isNumber(ear) || !run.pick_case) return say("");
@@ -137,7 +121,7 @@ export function noteOf({ run, result, edited }: Look, filters: readonly EqFilter
 // ---------------------------------------------------------------- the lists
 
 /** "#3", or "From History (Monday 14:05)", and its way, lowest error, measurement and target. */
-export function runRow(run: AnyRun): string {
+export function runRow(run: Run): string {
   const errors = run.results.map((r) => r.rms).filter(isNumber);
   const parts = [run.history ? `From History (${run.when})` : `#${run.n}`, modeName(run.mode)];
   if (errors.length) parts.push(`${fixed(Math.min(...errors), 2)} dB`);
@@ -145,10 +129,10 @@ export function runRow(run: AnyRun): string {
   return parts.join("  ·  ");
 }
 
-export const runName = (run: AnyRun): string => `${run.history ? "From History" : `#${run.n}`} · ${modeName(run.mode)}`;
+export const runName = (run: Run): string => `${run.history ? "From History" : `#${run.n}`} · ${modeName(run.mode)}`;
 
 /** Number of filters: each count's best result (the app's pick for its own count, the one shown for its own). */
-export function counts(run: AnyRun, selected: number): { key: string; words: string }[] {
+export function counts(run: Run, selected: number): { key: string; words: string }[] {
   const by = new Map<number, Result>();
   for (const r of run.mode === "manual" ? [] : run.results) {
     const had = by.get(r.n_filters);
@@ -211,7 +195,7 @@ export const fromHistory = (e: HistoryEntry, when: string): string =>
   `From History: ${String(e.device)} → ${String(e.target)}, ${when}`;
 
 /** Is the EQ shown for another measurement or target than the ones in use? (Its line then shows under the title.) */
-export function madeForOther(run: AnyRun, device: string | undefined, target: string): boolean {
+export function madeForOther(run: Run, device: string | undefined, target: string): boolean {
   if (!run.device || !run.target_name) return false;
   return run.device !== device || (run.target_file ? run.target_file !== target : run.target_name !== stem(target));
 }

@@ -113,6 +113,33 @@ fn play_and_stop() {
 }
 
 #[test]
+fn a_stop_while_the_sound_is_made() {
+    let mut c = testkit::checks();
+    let (t, heard) = with_sound("a stop while the sound is made", StandIn::default());
+    let played = std::thread::scope(|threads| {
+        let play =
+            threads.spawn(|| ask(&t, "audio_play", json!({ "source": "music", "versions": versions(json!([])) })));
+        // (the card's rate is asked for first, then the music is made: Stop comes in that time, as when the window
+        // goes to the tray)
+        let end = std::time::Instant::now() + testkit::seconds(5.0);
+        while heard.rate_asks() == 0 && std::time::Instant::now() < end {
+            std::thread::yield_now();
+        }
+        let asked = heard.rate_asks() > 0;
+        ask(&t, "audio_stop", json!({})).unwrap();
+        (asked, play.join().unwrap())
+    });
+    c.check(
+        "listen: Stop while Play still makes its sound: nothing sounds, not for a moment",
+        played.0 && played.1.is_ok() && heard.opens() == 0 && t.events.of("audio-state").is_empty(),
+        &(&played, heard.opens(), t.events.of("audio-state")),
+    );
+    let again = ask(&t, "audio_play", json!({}));
+    c.check("listen: the next Play plays it", again.is_ok() && heard.opens() == 1, &(again, heard.opens()));
+    c.done();
+}
+
+#[test]
 fn the_tone_within_what_the_card_plays() {
     let mut c = testkit::checks();
     let mut seen = Vec::new();

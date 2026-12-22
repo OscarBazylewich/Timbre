@@ -327,6 +327,8 @@ others on again; the profiles stay",
     const c = new Checks("settings: the folders and the Configurator open");
     const before = (await standIns()).asked.length;
     await ctl("apo-folder").click();
+    // (two asked at once may reach Windows in either order)
+    await poll(standIns, (s) => s.asked.length === before + 1);
     await ctl("files-open").click();
     const { asked } = await poll(standIns, (s) => s.asked.length === before + 2);
     await ctl("apo-configurator").click();

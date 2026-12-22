@@ -4,6 +4,8 @@
 
 import { beforeEach, expect, test } from "vitest";
 import type { EqFilter } from "../../src/lib/api/types/EqFilter.gen";
+import Compare from "../../src/screens/eq/listen/Compare.svelte";
+import { savesDone } from "../../src/screens/main/settings/saves";
 import { inSight } from "../eq-method/sight";
 import { also, cmdError } from "../kit";
 import { argsOf, box, count, held, line, louder, openResult, peak, press, ResultStudio, RUN, settle, told } from "./fixture";
@@ -48,6 +50,26 @@ test("Save filters asks before it writes over files of these names: Cancel, the 
   expect(argsOf("eq_export").at(-1)).toMatchObject({ name: NAME, replace: true });
   expect(line()).toBe(`Saved ${FILE} to Saved EQs.`);
   expect(w.eq.history).toHaveLength(1);
+});
+
+test("a quit, a restore or a move of your files waits for a file being saved and its entry in History, and not for the question about files there already", async () => {
+  const w = await openResult();
+  const wrote = held<null>();
+  const now = w.studio.handlersNow().eq_export as (a: unknown) => unknown;
+  also({ eq_export: (a) => wrote.answer.then(() => now(a)) as never });
+  w.guide("save-filters")!.click();
+  await settle();
+  let done = false;
+  const all = savesDone().then(() => (done = true));
+  await settle();
+  const early = done;
+  wrote.give(null);
+  await all;
+  expect([early, count("hist_add"), w.eq.history.length]).toEqual([false, 1, 1]);
+  await w.click("save-filters");
+  expect(box("Save filters")).not.toBeNull();
+  await savesDone();
+  press(box("Save filters")!, "Cancel");
 });
 
 test("review: Save with no file ticked says so (no “Saved”, nothing in History)", async () => {
@@ -150,23 +172,26 @@ test("by hand: Save filters writes it and keeps it in History (By hand); this se
 
 // ---------------------------------------------------------------- Keep to compare
 
+const compare = { compare: async () => ({ default: Compare as never }) };
+
 test("listen: Keep to compare adds the result once (kept for this IEM, on the graph, a version to hear)", async () => {
-  const w = await openResult();
-  const changed: unknown[] = [];
-  w.eq.on("ListenChanged", (m) => changed.push(m.device));
+  const w = await openResult({ parts: compare });
   await w.click("keep-to-compare");
   const { eqs, device } = argsOf("listen_save")[0] as { eqs: Record<string, unknown>[]; device: string };
   expect(device).toBe("HD 600");
   expect(eqs).toMatchObject([{ name: "#1: Best fit, 5 filters", note: expect.stringMatching(/^error \d\.\d\d dB$/), shown: true, color: 0 }]);
   expect(eqs[0].filters).toEqual(RUN.results[2].filters);
-  // (Listen and the graph read the list again)
-  expect(changed).toEqual(["HD 600"]);
+  // (in the list and on the graph)
+  expect([w.guide<HTMLInputElement>("compare-name:1")!.value, w.eq.pins.map((p) => p.name)]).toEqual([
+    "#1: Best fit, 5 filters",
+    ["#1: Best fit, 5 filters"],
+  ]);
   await w.click("keep-to-compare");
   expect([line(), count("listen_save")]).toEqual(["Already in EQs to compare", 1]);
 });
 
 test("listen: the window's line says an EQ added to the EQs to compare (with its IEM) and one removed", async () => {
-  const w = await openResult();
+  const w = await openResult({ parts: compare });
   await w.edit(louder);
   await w.click("keep-to-compare");
   expect(line()).toBe("Added “#1: Best fit, 5 filters (edited)” to EQs to compare for HD 600");
@@ -174,32 +199,97 @@ test("listen: the window's line says an EQ added to the EQs to compare (with its
 
 test("listen: Keep to compare of a graphic EQ's result names it with “N bands”, keeps its engine, and its row counts bands", async () => {
   const results = RUN.results.map((r) => ({ ...r, engine: "graphic", layout: "graphic_10" }));
-  const w = await openResult({ runs: [{ ...RUN, results }] });
+  const w = await openResult({ runs: [{ ...RUN, results }], parts: compare });
   await w.click("keep-to-compare");
   expect(w.studio.lists["HD 600"]).toMatchObject([{ name: "#1: Best fit, 5 bands", engine: "graphic" }]);
 });
 
 test("review: Listen refuses an EQ with no filter switched on; a new EQ to compare takes a colour not in use", async () => {
-  const w = await openResult();
+  const kept = (color: number) => ({ key: `k${color}`, name: "Kept", filters: [peak(100 * (color + 1), 1)], color });
+  const own = new ResultStudio();
+  own.lists["HD 600"] = [kept(0), kept(2)];
+  const w = await openResult({ studio: own, parts: compare });
   await w.edit(off);
   await w.click("keep-to-compare");
   expect([told(), count("listen_save")]).toEqual(["This EQ has no filters to compare", 0]);
   await w.edit(() => RUN.results[2].filters as EqFilter[]);
-  const kept = (color: number) => ({ key: `k${color}`, name: "Kept", filters: [peak(100 * (color + 1), 1)], color });
-  w.studio.lists["HD 600"] = [kept(0), kept(2)];
   await w.click("keep-to-compare");
   expect(w.studio.lists["HD 600"].map((e) => e.color)).toEqual([0, 2, 1]);
 });
 
+/** The next eq_numbers waits until the function given back is called; those after it are answered at once. */
+function numbersWait(w: Awaited<ReturnType<typeof openResult>>) {
+  const wait = held<null>();
+  const now = w.studio.handlersNow().eq_numbers as (a: unknown) => unknown;
+  let first = true;
+  also({
+    eq_numbers: ((a: unknown) => {
+      if (!first) return now(a);
+      first = false;
+      return wait.answer.then(() => now(a));
+    }) as never,
+  });
+  return () => wait.give(null);
+}
+
+test("Keep to compare adds the EQ to the list of the measurement in use at the click, also when another one is chosen before it is answered", async () => {
+  const w = await openResult({ runs: [], hand: { filters: [peak(100, 3)] }, parts: compare });
+  const answer = numbersWait(w);
+  w.guide("keep-to-compare")!.click();
+  await settle();
+  await w.measure("IE 900.txt");
+  expect(w.eq.curves!.name).toBe("IE 900");
+  answer();
+  await settle();
+  await settle();
+  const names = (list: Record<string, unknown>[] = []) => list.map((e) => e.name);
+  expect([names(w.studio.lists["HD 600"]), names(w.studio.lists["IE 900"])]).toEqual([["#1: Manual, 1 filter"], []]);
+  expect(line()).toBe("Added “#1: Manual, 1 filter” to EQs to compare for HD 600");
+  expect([w.guide("compare-name:1"), w.eq.pins]).toEqual([null, []]);
+  // (the same checks as for the list in sight)
+  await w.measure("HD 600 L.txt", "HD 600 R.txt");
+  const again = numbersWait(w);
+  w.guide("keep-to-compare")!.click();
+  await settle();
+  await w.measure("IE 900.txt");
+  again();
+  await settle();
+  await settle();
+  expect([line(), w.studio.lists["HD 600"].length]).toEqual(["Already in EQs to compare", 1]);
+});
+
+test("Keep to compare with no measurement in use any more says to select one, and adds nothing to the last one's list", async () => {
+  const w = await openResult({ runs: [], hand: { filters: [peak(100, 3)] }, parts: compare });
+  await w.measure();
+  expect(w.eq.curves).toBeNull();
+  await w.click("keep-to-compare");
+  expect([told(), count("listen_save")]).toEqual([
+    "Select a measurement first. Comparison lists are stored per IEM or headphone.",
+    0,
+  ]);
+});
+
+test("Keep to compare right after an edit records the error of the filters as they are now, not the one still on the card", async () => {
+  const w = await openResult({ parts: compare });
+  const card = w.eq.numbers!.rms!.toFixed(2);
+  also({ eq_edit: () => new Promise(() => {}) as never });
+  w.eq.edit(louder(w.eq.shown!.filters));
+  const now = w.studio.numbers(w.eq.shown!.filters).rms!.toFixed(2);
+  await w.click("keep-to-compare");
+  expect(now).not.toBe(card);
+  expect(w.studio.lists["HD 600"]).toMatchObject([{ note: `error ${now} dB` }]);
+});
+
 test("a full list and no measurement are said in a bubble at Keep to compare", async () => {
-  const w = await openResult();
-  w.studio.lists["HD 600"] = Array.from({ length: 12 }, (_, i) => ({ key: String(i), name: "Kept", filters: [peak(100 + i, 1)] }));
+  const full = new ResultStudio();
+  full.lists["HD 600"] = Array.from({ length: 12 }, (_, i) => ({ key: String(i), name: "Kept", filters: [peak(100 + i, 1)] }));
+  const w = await openResult({ studio: full, parts: compare });
   await w.click("keep-to-compare");
   expect(told()).toBe("EQs to compare is full (max 12). Remove one first.");
   w.unmount();
   const studio = new ResultStudio();
   studio.files.measurements = [];
-  const none = await openResult({ studio, runs: [], hand: { filters: [peak(100, 3)] } });
+  const none = await openResult({ studio, runs: [], hand: { filters: [peak(100, 3)] }, parts: compare });
   await none.click("keep-to-compare");
   expect(told()).toBe("Select a measurement first. Comparison lists are stored per IEM or headphone.");
 });

@@ -19,15 +19,19 @@ export function saving(save: Promise<unknown>): void {
   save.then(done, done);
 }
 
-/** Every waiting save done. One that fails is logged and holds nothing up. */
+/** Every waiting save done, those that began meanwhile too. One that fails is logged and holds nothing up. */
 export async function savesDone(): Promise<void> {
-  await Promise.all(
-    [...waiting].map(async (save) => {
-      try {
-        await save();
-      } catch (e) {
-        fault("Couldn't save what waited", e);
-      }
-    }),
-  );
+  const asked = new Set<() => unknown>();
+  for (let now = [...waiting]; now.length; now = [...waiting].filter((save) => !asked.has(save))) {
+    await Promise.all(
+      now.map(async (save) => {
+        asked.add(save);
+        try {
+          await save();
+        } catch (e) {
+          fault("Couldn't save what waited", e);
+        }
+      }),
+    );
+  }
 }

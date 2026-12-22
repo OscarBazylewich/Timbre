@@ -11,7 +11,7 @@ import type { PageFault } from "../../src/lib/api/types/PageFault.gen";
 import { bubbleLayer, closeBubble } from "../../src/lib/ui";
 import { boxes } from "../../src/screens/main/boxes.svelte";
 import { offerMove } from "../../src/screens/main/settings/folder";
-import { savesDone, savesWait } from "../../src/screens/main/settings/saves";
+import { savesDone, saving, savesWait } from "../../src/screens/main/settings/saves";
 import { openSetUp } from "../../src/screens/main/settings/setup";
 import { also, called, cmdError, conventionProblems, dialogs, useKit } from "../kit";
 import { BANNERS, fromRust, open as openWindow } from "../main/fixture";
@@ -580,6 +580,22 @@ describe("backups", () => {
     await click("OK");
     await closed();
     expect(calls("app_restart")).toEqual([]);
+  });
+
+  test("a save that begins while the others end is waited for too", async () => {
+    const order: string[] = [];
+    let end = () => {};
+    saving(
+      Promise.resolve().then(() => {
+        saving(new Promise<void>((done) => (end = done)).then(() => void order.push("second")));
+        order.push("first");
+      }),
+    );
+    const all = savesDone().then(() => order.push("done"));
+    await new Promise((r) => setTimeout(r, 20));
+    end();
+    await all;
+    expect(order).toEqual(["first", "second", "done"]);
   });
 
   test("backup: a waiting save that fails is logged and holds up nothing; a part that is gone is not asked", async () => {

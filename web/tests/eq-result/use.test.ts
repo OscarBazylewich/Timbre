@@ -9,7 +9,7 @@ import { menuItems, type Actions } from "../../src/screens/eq/result/use-menu";
 import { inSight } from "../eq-method/sight";
 import { also, cmdError } from "../kit";
 import { fromRust } from "../main/fixture";
-import { argsOf, box, count, device, FEATURES, line, louder, MENU, NO_MENU, openResult, peak, profile, ResultStudio, RUN, settle, undo } from "./fixture";
+import { argsOf, box, count, device, FEATURES, held, line, louder, MENU, NO_MENU, openResult, peak, profile, ResultStudio, RUN, settle, undo } from "./fixture";
 
 beforeEach(() => {
   inSight();
@@ -146,6 +146,86 @@ test("an edit still on its way when you click Undo changes doesn't stay in the p
   await settle();
   expect([count("eq_live_undo"), w.studio.live, w.guide("undo-changes"), w.eq.shown!.filters]).toEqual([2, null, null, used]);
   expect([line(), argsOf("eq_numbers").at(-1)!.filters]).toEqual(["Restored previous EQ for “Daily”", used]);
+});
+
+test("an edit's answer that comes after another EQ is shown stays with the EQ edited: Remove's Undo stays in the message, and Undo changes is back with that EQ", async () => {
+  const w = await openResult({ runs: [RUN, RUN], parts: filtersPart });
+  await w.pick("Headset");
+  const used = w.eq.shown!.filters;
+  const answer = held<null>();
+  const now = w.studio.handlersNow().eq_edit as (a: unknown) => unknown;
+  also({ eq_edit: (a) => answer.answer.then(() => now(a)) as never });
+  w.eq.edit(louder(used));
+  const edited = w.eq.shown!.filters;
+  await vi.waitFor(() => expect(count("eq_edit")).toBe(1));
+  await w.click("made-remove");
+  answer.give(null);
+  await settle();
+  await settle();
+  expect([line(), w.guide("undo-changes")]).toEqual(["Removed “#2 · Best fit” from the list", null]);
+  await undo();
+  expect([w.eq.shown!.filters, w.guide("undo-changes") !== null]).toEqual([edited, true]);
+  await w.click("undo-changes");
+  expect([w.eq.shown!.filters, line()]).toEqual([used, "Restored previous EQ for “Daily”"]);
+});
+
+/** The EQ `n` of the session's three, chosen in the list. */
+const choose = (w: Awaited<ReturnType<typeof openResult>>, n: number) =>
+  w.choose("made-eqs", `#${n}  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018`);
+
+test("an EQ that comes back before its first live edit is answered, also by way of two others: Undo changes puts back the filters it had before that edit", async () => {
+  for (const [by, late] of [[[1], true], [[2, 1], true], [[2, 1], false]] as const) {
+    const w = await openResult({ runs: [RUN, RUN, RUN], parts: filtersPart });
+    await w.pick("Headset");
+    const used = w.eq.shown!.filters;
+    const answer = held<null>();
+    const now = w.studio.handlersNow().eq_edit as (a: unknown) => unknown;
+    also({ eq_edit: (a) => answer.answer.then(() => now(a)) as never });
+    const before = count("eq_edit");
+    w.eq.edit(louder(used));
+    await vi.waitFor(() => expect(count("eq_edit")).toBe(before + 1));
+    for (const n of by) await choose(w, n);
+    if (late) await choose(w, 3);
+    answer.give(null);
+    await settle();
+    await settle();
+    if (!late) await choose(w, 3);
+    expect([w.eq.shown!.filters, w.guide("undo-changes") !== null]).toEqual([louder(used), true]);
+    await w.click("undo-changes");
+    expect([w.eq.shown!.filters, line()]).toEqual([used, "Restored previous EQ for “Daily”"]);
+    w.unmount();
+  }
+});
+
+test("an EQ by hand begun from a profile, removed before its live edit is answered and put back: an Update of that profile keeps its Undo changes", async () => {
+  const studio = new ResultStudio();
+  studio.menu = { ...MENU, own: profile("beta", "Beta", [], { text: "Update “Beta”" }) };
+  const w = await openResult({ studio, hand: { filters: [peak(100, 3)], profile: "beta" }, parts: filtersPart });
+  studio.applied = { id: w.eq.shown!.id, pid: "beta" };
+  const answer = held<null>();
+  const now = w.studio.handlersNow().eq_edit as (a: unknown) => unknown;
+  also({ eq_edit: (a) => answer.answer.then(() => now(a)) as never });
+  w.eq.edit(louder(w.eq.shown!.filters));
+  await vi.waitFor(() => expect(count("eq_edit")).toBe(1));
+  await w.click("made-remove");
+  answer.give(null);
+  await settle();
+  await settle();
+  await undo();
+  expect(w.guide("undo-changes")).not.toBeNull();
+  await w.pick("Update “Beta”");
+  expect([count("eq_update_profile"), w.guide("undo-changes") !== null]).toEqual([1, true]);
+});
+
+test("a change that can't be written is said also when another EQ is shown by then", async () => {
+  const w = await openResult({ runs: [RUN, RUN], parts: filtersPart });
+  await w.pick("Headset");
+  const { id } = w.eq.shown!;
+  await w.edit(louder);
+  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018");
+  await fromRust("live-edit", { id, words: "Couldn't update “Daily”: the file is in use", undo: true });
+  await settle();
+  expect([line(), w.guide("undo-changes")]).toEqual(["Couldn't update “Daily”: the file is in use", null]);
 });
 
 test("Undo changes shows only for the EQ that has changes in a profile; another EQ shown has none, and an Undo that Rust refuses leaves the filters as they are", async () => {

@@ -59,7 +59,10 @@
     const drops = onFileDrop("main", (paths) => {
       if (eq.ready && shown && !anyPopupOpen()) void dropped(eq, paths);
     });
-    const waits = savesWait(savesDone);
+    const waits = savesWait(async () => {
+      await eq.editsDone();
+      await savesDone();
+    });
     window.addEventListener("keydown", keys);
     window.addEventListener("focus", back);
     return () => {

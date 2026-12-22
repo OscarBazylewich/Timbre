@@ -5,9 +5,10 @@
 import { beforeEach, expect, test } from "vitest";
 import type { Message } from "../../src/lib/api/types/Message.gen";
 import { whenOf } from "../../src/screens/eq/result/words";
+import { savesDone } from "../../src/screens/main/settings/saves";
 import { inSight } from "../eq-method/sight";
 import { also, cmdError } from "../kit";
-import { argsOf, box, count, line, louder, openResult, OTHER_RUN, peak, ResultStudio, RUN, settle, type ResultPage } from "./fixture";
+import { argsOf, box, count, held, line, louder, openResult, OTHER_RUN, peak, ResultStudio, RUN, settle, type ResultPage } from "./fixture";
 
 beforeEach(() => inSight());
 
@@ -66,6 +67,26 @@ test("review: History's Show loads the measurement as a choice does (Listen's EQ
   expect([w.eq.shown!.filters, line()]).toEqual([FILTERS, "From History: IE 900 → Flat, 3 December 2025 09:30"]);
   expect(w.guide("result-line")).toBeNull();
   expect(argsOf("eq_save_settings").length).toBeGreaterThan(0);
+});
+
+test("a quit just after a calculation waits for its entry in History", async () => {
+  const w = await openResult({ studio: studio({ "history.keep": "all" }), runs: [] });
+  const wait = held<null>();
+  const now = w.studio.handlersNow().eq_numbers as (a: unknown) => unknown;
+  also({ eq_numbers: (a) => wait.answer.then(() => now(a)) as never });
+  w.runs.finished(OTHER_RUN, false);
+  await settle();
+  const all = savesDone().then(() => count("hist_add"));
+  wait.give(null);
+  expect(await all).toBe(1);
+});
+
+test("an EQ of History has a number of its own, which no later calculation gets", async () => {
+  const w = await openResult({ studio: studio() });
+  await show(w, entry());
+  w.runs.finished(OTHER_RUN, false);
+  await show(w, entry());
+  expect(w.runs.list.map((r) => [r.n, r.history !== undefined])).toEqual([[1, false], [2, true], [3, false], [4, true]]);
 });
 
 test("Show with its files gone says which, and shows the filters on your own measurement and target", async () => {

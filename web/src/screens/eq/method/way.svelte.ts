@@ -17,7 +17,7 @@ import { words, type MakeEq } from "../layout/eq.svelte";
 import { listenOf } from "../listen/listen.svelte";
 import { Auto } from "./auto.svelte";
 import { Job, type End } from "./job.svelte";
-import { MODE_SHORT, runsOf, type Begun, type Runs } from "./runs.svelte";
+import { modeName, runsOf, type Begun, type Runs } from "./runs.svelte";
 import * as sources from "./sources";
 
 export type Way = "auto" | "hand";
@@ -234,7 +234,7 @@ export class Method {
   #beginCopy(): void {
     const { run } = this.runs;
     if (!run) return;
-    const what = run.mode === "manual" ? "manual EQ" : `#${run.n} (${MODE_SHORT[run.mode]})`;
+    const what = run.mode === "manual" ? "manual EQ" : `#${run.n} (${modeName(run.mode)})`;
     const filters = this.eq.shown?.filters ?? [];
     this.#begin({ filters, source: `copy of ${what}`, name: this.runs.ownName || run.source_name });
   }

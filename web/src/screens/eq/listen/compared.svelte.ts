@@ -10,6 +10,7 @@ import { tell } from "../../../lib/ui";
 import { boxes } from "../../main/boxes.svelte";
 import { saving } from "../../main/settings/saves";
 import { words, type MakeEq } from "../layout/eq.svelte";
+import { modeName } from "../method/runs.svelte";
 import { whenUp } from "./mouse";
 import {
   baseName,
@@ -34,11 +35,11 @@ export const NO_DEVICE = "Select a measurement first. Comparison lists are store
 export interface Card {
   /** "#3" (none: not known) */
   n?: number;
-  mode?: "best_fit" | "manual";
+  /** its way (runs.svelte.ts, modeName) */
+  mode?: string;
   edited: boolean;
   engine?: string;
 }
-const MODES = { best_fit: "Best fit", manual: "Manual" } as const;
 
 export interface Adding {
   engine?: string;
@@ -46,16 +47,22 @@ export interface Adding {
   at?: HTMLElement | null;
   /** says what the list has already, and that it was added: a window of its own says both itself */
   say?: (words: string) => void;
+  /** the measurement in use when it was asked for, if that can have changed since */
+  device?: string;
 }
 
 type Raw = Record<string, unknown>;
-/** The list as Rust has it, each EQ with a key of its own: a file edited by hand may repeat one, or use the bar's. */
+/** The list as Rust has it, each EQ with a key of its own: a file edited by hand may repeat one, or use the bar's.
+ * Read again, each has the same key, by which the bar knows the version chosen. */
 function asKept(eqs: Raw[]): Kept[] {
+  const kept = eqs as unknown as Kept[];
+  const theirs = new Set(kept.map((p) => p.key));
   const used = new Set(["off", "sel"]);
-  return (eqs as unknown as Kept[]).map((p) => {
-    const mine = used.has(p.key) ? { ...p, key: newKey() } : p;
-    used.add(mine.key);
-    return mine;
+  return kept.map((p) => {
+    let { key } = p;
+    for (let n = 2; used.has(key) || (key !== p.key && theirs.has(key)); n++) key = `${p.key}~${n}`;
+    used.add(key);
+    return key === p.key ? p : { ...p, key };
   });
 }
 
@@ -157,6 +164,20 @@ export class Compared {
     return saved;
   }
 
+  /** The list of another measurement than the one shown. Whether it was saved. */
+  #keepOther(device: string, eqs: readonly Kept[]): Promise<boolean> {
+    const saved = this.#inTurn(() => call("listen_save", { device, eqs: eqs as unknown as Raw[] })).then(
+      () => true,
+      (e: unknown) => {
+        boxes.say(words(e), BOX);
+        return false;
+      },
+    );
+    saving(saved);
+    // (shown again meanwhile: read as it then is)
+    return saved.finally(() => this.changed(device));
+  }
+
   #change(key: string, part: Partial<Kept>, later = false): Promise<boolean> {
     return this.#keep(
       this.#now.map((p) => (p.key === key ? { ...p, ...part } : p)),
@@ -216,11 +237,11 @@ export class Compared {
     name: string,
     filters: readonly Partial<EqFilter>[],
     note = "",
-    { engine, at = null, say, quiet = false }: Adding & { quiet?: boolean } = {},
+    { engine, at = null, say, quiet = false, device: asked }: Adding & { quiet?: boolean } = {},
   ): Promise<boolean> {
     await this.#last; // (the list of the measurement shown is in by then)
-    const { device } = this;
-    const list = this.#now;
+    const here = this.device === null || (asked ?? this.device) === this.device;
+    const device = here ? this.device : asked!;
     const refused = (why: string) => {
       // (Undo has no button of its own to point at: its answer takes its message's place)
       if (quiet) this.eq.say(why);
@@ -228,6 +249,15 @@ export class Compared {
       return false;
     };
     if (device === null) return refused(NO_DEVICE);
+    let list = this.#now;
+    if (!here) {
+      try {
+        list = asKept((await this.#inTurn(() => call("listen_list", { device }))).eqs);
+      } catch (e) {
+        boxes.say(words(e), BOX);
+        return false;
+      }
+    }
     const own = heard(filters);
     if (!own.length) return refused("This EQ has no filters to compare");
     if (twin(list, own)) {
@@ -244,24 +274,36 @@ export class Compared {
       color: newColour(list),
       ...(engine === "graphic" && { engine }),
     };
-    if (!(await this.#keep([...list, added]))) return false;
+    if (!(await (here ? this.#keep([...list, added]) : this.#keepOther(device, [...list, added])))) return false;
     if (!quiet && !say) this.eq.say(`Added “${name}” to EQs to compare for ${device}`);
     return true;
   }
 
   /** The EQ shown, as it is edited now (Your result's Keep to compare too). */
   async addSelected(at?: HTMLElement | null): Promise<void> {
-    const { shown, numbers } = this.eq;
+    const { shown, curves, settings } = this.eq;
     const card = this.#card();
     if (!shown || !card) {
       tell(at ?? null, NO_EQ);
       return;
     }
+    if (!curves) {
+      tell(at ?? null, NO_DEVICE);
+      return;
+    }
     const own = shown.filters.filter((f) => f.enabled !== false);
-    const what = `${card.n === undefined ? "" : `#${card.n}: `}${card.mode ? MODES[card.mode] : "EQ"}`;
+    const what = `${card.n === undefined ? "" : `#${card.n}: `}${card.mode ? modeName(card.mode) : "EQ"}`;
     const name = `${what}, ${countWords(own.length, card.engine)}${card.edited ? " (edited)" : ""}`;
-    const rms = numbers?.rms ?? null;
-    await this.add(name, own, rms === null ? "" : `error ${rms.toFixed(2)} dB`, { engine: card.engine, at });
+    // (worked out for these filters: the card's own error can still be the one before the last edit)
+    const rms = await call("eq_numbers", { filters: own, preamp: shown.preamp, settings }).then(
+      (n) => n.rms,
+      (e: unknown) => {
+        fault("Couldn't work out the EQ's error", e);
+        return null;
+      },
+    );
+    const note = rms === null ? "" : `error ${rms.toFixed(2)} dB`;
+    await this.add(name, own, note, { engine: card.engine, at, device: curves.name });
   }
 
   async addFile(at?: HTMLElement): Promise<void> {

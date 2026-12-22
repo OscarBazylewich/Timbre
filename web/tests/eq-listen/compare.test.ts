@@ -115,6 +115,20 @@ describe("adding", () => {
     const keys = w.listen.compared.list.map((p) => p.key);
     expect([keys[2], new Set([...keys, "off", "sel"]).size]).toEqual(["a", 6]);
     expect(w.texts().slice(2)).toEqual(list.map((p, i) => `${i + 3} ${p.name}`));
+    // (read again they are the same, so the version chosen stays)
+    w.version(6).click();
+    await told({ type: "ListenChanged", device: HD600 });
+    await w.done();
+    expect([w.listen.compared.list.map((p) => p.key), w.active()]).toEqual([keys, keys[3]]);
+    expect(count("listen_list")).toBe(2);
+  });
+
+  test("The selected EQ is added also when its error can't be worked out", async () => {
+    const w = await openRows();
+    also({ eq_numbers: () => Promise.reject(cmdError("words", "Stand-in: no numbers")) });
+    await w.click("compare-add-selected");
+    await w.done();
+    expect(w.list().map((p) => [p.name, p.note])).toEqual([[expect.stringMatching(/^#1: Best fit, /), ""]]);
   });
 
   test("with no measurement chosen yet, an EQ to add says to select one first", async () => {

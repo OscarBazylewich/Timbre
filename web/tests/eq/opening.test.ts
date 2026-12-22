@@ -326,6 +326,26 @@ test("a restore, a move of your files and Settings' Features wait for what Make 
   expect([early, done]).toEqual([false, true]);
 });
 
+test("a quit waits for the edits of an EQ that aren't in Rust yet: the one on its way and the newest after it", async () => {
+  const studio = new Studio();
+  also(studio.handlers());
+  const w = await openEq();
+  const [first, now] = [held<null>(), studio.handlers().eq_edit as (a: unknown) => unknown];
+  also({ eq_edit: (a) => first.answer.then(() => now(a)) as never });
+  const peak = (gain: number) => [{ type: "PK", freq: 100, gain, q: 1, enabled: true }];
+  w.eq.showEq({ id: "1", filters: peak(0) });
+  for (const gain of [1, 2, 3]) w.eq.edit(peak(gain));
+  await waitFor(() => expect(count("eq_edit")).toBe(1));
+  let done = false;
+  const all = savesDone().then(() => (done = true));
+  await frame();
+  const early = done;
+  first.give(null);
+  await all;
+  const gains = argsOf("eq_edit").map((a) => (a.filters as { gain: number }[])[0].gain);
+  expect([early, gains]).toEqual([false, [1, 3]]);
+});
+
 test("the page made again shows the tab and the previews it had, and doesn't offer the move again", async () => {
   const studio = new Studio();
   also(studio.handlers());

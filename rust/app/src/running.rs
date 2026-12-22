@@ -272,7 +272,8 @@ fn ends(app: &AppHandle, saves: bool) {
 /// The main window's page saves one change at a time, so the last ones may still wait in it for the answer to the one
 /// before: it is asked to end them, and waited for.
 fn page_saves(app: &AppHandle) {
-    if windows::hwnd_of(app, "main").is_none() {
+    // (its handle would wait for the main thread, with no limit when that hangs)
+    if app.get_webview_window("main").is_none() {
         return;
     }
     let (tx, rx) = channel();
@@ -286,7 +287,8 @@ fn page_saves(app: &AppHandle) {
 }
 
 /// A new copy started, which waits for this one to end; then this one quits, also when the new one couldn't start
-/// (1.7.17's: the settings on disk aren't this copy's any more, so the page isn't asked to save). Its window comes back only if it shows now.
+/// (1.7.17's: the settings on disk aren't this copy's any more, so the page isn't asked to save). Its window comes
+/// back only if it shows now.
 pub fn restart(app: &AppHandle) {
     let app = app.clone();
     named("restart", move || {

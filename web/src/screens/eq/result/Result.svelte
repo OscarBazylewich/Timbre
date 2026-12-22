@@ -24,7 +24,7 @@
     typeof v === "number" ? `${sign}${w.fixed(v, places)} dB` : "–";
 
   const made = $derived(
-    [...runs.list].reverse().map((run) => ({ key: run.key, words: w.runRow(run as unknown as w.AnyRun) })),
+    [...runs.list].reverse().map((run) => ({ key: run.key, words: w.runRow(run) })),
   );
   const counts = $derived(look ? w.counts(look.run, look.result.id) : []);
   const formats = $derived(w.willSave((eq.setting("export") ?? {}) as Record<string, unknown>));

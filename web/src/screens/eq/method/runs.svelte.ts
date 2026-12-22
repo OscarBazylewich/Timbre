@@ -33,7 +33,8 @@ export interface Result {
 
 export interface Run {
   key: string;
-  mode: "best_fit" | "manual";
+  /** its way: modeName's keys. An EQ of History can have one of the website's two */
+  mode: string;
   /** its number in "#3" */
   n: number;
   results: readonly Result[];
@@ -60,6 +61,9 @@ export interface Run {
   showings?: Readonly<Record<number, number>>;
   /** its edited filters while another run is shown */
   edit?: readonly EqFilter[];
+  /** an EQ of History shown again: "Monday 14:05", and its entry's base */
+  when?: string;
+  history?: string;
   /** never shown yet: History has no entry of it */
   historyDue?: boolean;
 }
@@ -73,7 +77,13 @@ export interface Begun {
   leftOut?: readonly string[];
 }
 
-export const MODE_SHORT = { best_fit: "Best fit", manual: "Manual" } as const;
+const MODES: Readonly<Record<string, string>> = {
+  site_single: "Website AutoEQ",
+  site_sweep: "Website best settings",
+  best_fit: "Best fit",
+  manual: "Manual",
+};
+export const modeName = (mode: string): string => MODES[mode] ?? mode;
 
 const KEPT_RUNS = 20;
 
@@ -210,6 +220,14 @@ export class Runs {
     return run;
   }
 
+  /** An EQ of History, shown as one of the session's. */
+  again(kept: Omit<Run, "key" | "n">): void {
+    const n = ++this.#count;
+    const run: Run = { ...kept, key: `run:${n}`, n };
+    this.#keep(run);
+    this.show(run, { keepEdits: true });
+  }
+
   // ---------------------------------------------------------------- what is shown
 
   show(run: Run | null, { keepEdits = false } = {}): void {
@@ -275,7 +293,7 @@ export class Runs {
     if (!dropped) return;
     this.list = this.list.filter((r) => r.key !== run.key);
     if (!had) return;
-    this.eq.say(`Closed “#${run.n} · ${MODE_SHORT.manual}”`, { undo: () => this.putBack(run, at) });
+    this.eq.say(`Closed “#${run.n} · ${MODES.manual}”`, { undo: () => this.putBack(run, at) });
   }
 
   /** A run taken off the list, back at its place and shown. */
