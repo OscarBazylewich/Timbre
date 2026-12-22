@@ -1,0 +1,3 @@
+/* The top bar under a Guide still moves the window (screens\main\regions.css): only the Guide's own parts over it take
+   the pointer. In a file of its own: svelte-check doesn't know the property. */
+.guide-card, .guide-steps, .guide-window { app-region: no-drag; }
