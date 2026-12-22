@@ -292,16 +292,18 @@ fn a_picture_that_cannot_be_read() {
     let mut c = testkit::checks();
     let k = kit("a load that fails");
     *k.stand.fault.lock().unwrap() = Some(("load", "a stand-in fault"));
-    k.open("Large.bmp", &large(900));
-    k.s.settled(LIMIT);
+    // (a load that fails at once has its message in the answer to its opening already)
+    let opened = k.open("Large.bmp", &large(900));
+    assert!(k.s.settled(LIMIT));
     let a = k.go("trace_state", json!({}));
-    let said = boxes(&a).join("|");
+    let said = [boxes(&opened), boxes(&a)].concat().join("|");
+    let title = [&opened, &a].iter().find_map(|x| x["boxes"][0]["title"].as_str().map(str::to_owned));
     c.check(
         "tracer: a large picture whose load fails (in its thread): the message says so and names the app's log, the \
          tracer is empty and takes input, and the status line no longer says that it opens the picture",
         said.starts_with("Couldn't detect graph axes (a stand-in fault). Send the image and ")
             && said.ends_with("app.log to report this issue.")
-            && a["boxes"][0]["title"] == "Trace"
+            && title.as_deref() == Some("Trace")
             && a["state"]["picture"] == 0
             && busy(&a["state"]) == ("", ""),
         &said,
@@ -310,16 +312,17 @@ fn a_picture_that_cannot_be_read() {
     k.open("Before.bmp", sample());
     k.settle();
     *k.stand.fault.lock().unwrap() = Some(("open", "a fault outside"));
-    k.open("Large.bmp", &large(900));
-    k.s.settled(LIMIT);
+    let opened = k.open("Large.bmp", &large(900));
+    assert!(k.s.settled(LIMIT));
     let a = k.go("trace_state", json!({}));
+    let said = [boxes(&opened), boxes(&a)].concat();
     c.check(
         "tracer: an error outside Tracer.load in the thread of a load: one message, the picture before stays, the \
          tracer takes input",
-        boxes(&a) == ["Couldn't open image (a fault outside)"]
+        said == ["Couldn't open image (a fault outside)"]
             && a["state"]["name"] == "Before"
             && busy(&a["state"]) == ("", ""),
-        &(boxes(&a), &a["state"]["name"]),
+        &(&said, &a["state"]["name"]),
     );
     c.check(
         "tracer: each message box comes once",

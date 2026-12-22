@@ -1,0 +1,294 @@
+// The EQs made in this session (1.7.17's session_runs): each calculation and each EQ made by hand, the one shown, and
+// its result shown. runsOf(eq) is the page's one list, for this unit and for Your result:
+// - runs.list, the oldest first (EQs that you made shows it the newest first); runs.run and runs.result: what is
+//   shown; runs.orig and runs.edited: its filters as they began, and whether eq.shown's differ;
+// - runs.show(run) puts a run on the page, runs.show(null) none, runs.select(id) another result of the run shown.
+//   { keepEdits: true }: the run that leaves keeps its edited filters (another measurement was selected). An EQ made
+//   by hand always keeps its own;
+// - runs.close(): Close on an EQ made by hand, back to what was shown when it began;
+// - runs.ownName: the File name typed in Your result ("" for the one made by itself): a copy keeps it, and another
+//   run shown empties it;
+// - runs.onHistory: called when a calculated EQ is first shown, which is when History gets its entry.
+//
+// The names given to eq.showEq are the ones the live edit of a profile works with (rust\studio\src\live.rs): the same
+// each time an EQ is shown again with its edits; "#<n>" more for a result shown again without them; and
+// "profile:<id>:<n>" for an EQ begun from a profile.
+
+import { untrack } from "svelte";
+import type { EqFilter } from "../../../lib/api/types/EqFilter.gen";
+import type { JsonValue } from "../../../lib/api/types/JsonValue.gen";
+import type { RunPayload } from "../../../lib/api/types/RunPayload.gen";
+import type { MakeEq } from "../layout/eq.svelte";
+
+export interface Result {
+  id: number;
+  filters: readonly EqFilter[];
+  /** an EQ made by hand: its filters as it began */
+  start?: readonly EqFilter[];
+  n_filters: number;
+  rms: number | null;
+  max_boost: number;
+  [more: string]: unknown;
+}
+
+export interface Run {
+  key: string;
+  mode: "best_fit" | "manual";
+  /** its number in "#3" */
+  n: number;
+  results: readonly Result[];
+  pick: number;
+  best: number;
+  seconds: number;
+  settings: Record<string, unknown>;
+  pick_case?: string | null;
+  ear_db?: number | null;
+  /** what it was made for: none for an EQ made by hand without files */
+  device?: string;
+  target_name?: string;
+  target_file?: string;
+  meas_files?: readonly string[];
+  /** an EQ made by hand: where it began ("from KZ.txt"), its name there, its profile, and what was left out of it */
+  source?: string;
+  source_name?: string;
+  profile?: string | null;
+  left_out?: readonly string[];
+  /** the result shown last, and its name for eq.showEq */
+  selected?: number;
+  shownId?: string;
+  /** how often each result was shown without edits */
+  showings?: Readonly<Record<number, number>>;
+  /** its edited filters while another run is shown */
+  edit?: readonly EqFilter[];
+  /** never shown yet: History has no entry of it */
+  historyDue?: boolean;
+}
+
+/** An EQ made by hand, before it is one. */
+export interface Begun {
+  filters: readonly Partial<EqFilter>[];
+  source: string;
+  name?: string;
+  profile?: string | null;
+  leftOut?: readonly string[];
+}
+
+export const MODE_SHORT = { best_fit: "Best fit", manual: "Manual" } as const;
+
+const KEPT_RUNS = 20;
+
+/** Filters as the page has them: one switched off in a file or a copy stays off. */
+const whole = (filters: readonly Partial<EqFilter>[]): EqFilter[] =>
+  filters.map((f) => ({
+    enabled: f.enabled !== false,
+    type: f.type || "PK",
+    freq: f.freq ?? 0,
+    gain: f.gain ?? 0,
+    q: f.q ?? 1,
+  }));
+
+/** The same filters in another order (after Sort) are the same EQ. */
+export const filtersKey = (filters: readonly EqFilter[]): string =>
+  filters
+    .map((f) => [f.enabled !== false, f.type, f.freq, f.gain, f.q].join(" "))
+    .sort()
+    .join("\n");
+
+interface Kept {
+  list: Run[];
+  shown: string | null;
+  count: number;
+  before: { key: string; back: string | null } | null;
+}
+
+export class Runs {
+  readonly eq: MakeEq;
+  list = $state.raw<readonly Run[]>([]);
+  run = $state.raw<Run | null>(null);
+  onHistory: ((run: Run) => void) | null = null;
+  ownName = $state("");
+
+  readonly result = $derived(this.run?.results.find((r) => r.id === this.run?.selected) ?? null);
+  readonly orig = $derived<readonly EqFilter[]>(this.result?.start ?? this.result?.filters ?? []);
+  readonly edited = $derived.by(() => {
+    const { shown } = this.eq;
+    return this.run !== null && shown !== null && filtersKey(shown.filters) !== filtersKey(this.orig);
+  });
+  /** A calculated EQ whose edits are nowhere but in the filters shown. */
+  readonly editsAtRisk = $derived.by(
+    () => this.run?.mode === "best_fit" && this.edited && !!this.eq.shown?.filters.length,
+  );
+
+  #count = 0;
+  /** The last EQ begun by hand, and the run shown when it was: what its Close goes back to. */
+  #before: Kept["before"] = null;
+
+  constructor(eq: MakeEq) {
+    this.eq = eq;
+    const kept = untrack(() => eq.shell.kept("eq-runs")) as unknown as Kept | undefined;
+    if (!kept) return;
+    this.list = kept.list;
+    this.#count = kept.count;
+    this.#before = kept.before;
+    const run = this.list.find((r) => r.key === kept.shown);
+    if (run) this.#put(run);
+  }
+
+  /** What the page keeps while its web view is gone. */
+  kept(): JsonValue {
+    const list = this.run ? this.#left(this.run, true) : this.list;
+    const kept = { list, shown: this.run?.key ?? null, count: this.#count, before: this.#before };
+    return kept as unknown as JsonValue;
+  }
+
+  // ---------------------------------------------------------------- the list
+
+  #keep(run: Run): void {
+    this.list = [...this.list.filter((r) => r.key !== run.key).slice(1 - KEPT_RUNS), run];
+  }
+
+  #replace(run: Run): void {
+    this.list = this.list.map((r) => (r.key === run.key ? run : r));
+  }
+
+  /** The list with the run that leaves the page as it stays in it. */
+  #left(run: Run, keepEdits: boolean): readonly Run[] {
+    const shown = this.eq.shown?.filters;
+    if (!shown) return this.list;
+    let now = run;
+    if (run.mode === "manual") {
+      const n = shown.filter((f) => f.enabled).length;
+      now = { ...run, results: run.results.map((r) => ({ ...r, filters: shown, n_filters: n })) };
+    } else if (keepEdits && this.edited) now = { ...run, edit: shown };
+    return this.list.map((r) => (r.key === now.key ? now : r));
+  }
+
+  /** A calculation's end. An EQ being made by hand (`hand`: on Manual) stays on the page, and the new one waits in
+   * the list. */
+  finished(payload: RunPayload, hand: boolean): { run: Run; shown: boolean } {
+    const n = ++this.#count;
+    const run: Run = { ...(payload as unknown as Run), mode: "best_fit", key: `run:${n}`, n };
+    const shown = this.run;
+    if (hand && shown?.mode === "manual") {
+      this.#keep({ ...run, historyDue: true });
+      this.#keep(shown);
+      return { run, shown: false };
+    }
+    this.#keep({ ...run, historyDue: true });
+    this.show(run);
+    return { run, shown: true };
+  }
+
+  /** An EQ made by hand from these filters, shown; for the measurement and the target in use, if any. */
+  begin({ filters, source, name = "", profile = null, leftOut = [] }: Begun): Run {
+    const { eq } = this;
+    const n = ++this.#count;
+    const start = whole(filters);
+    const run: Run = {
+      key: `run:${n}`,
+      mode: "manual",
+      n,
+      results: [{ id: 1, filters: start, start, n_filters: start.filter((f) => f.enabled).length, rms: null, max_boost: 0 }],
+      pick: 1,
+      best: 1,
+      seconds: 0,
+      settings: {},
+      source,
+      source_name: name,
+      profile,
+      left_out: leftOut,
+      ...(eq.curves && {
+        device: eq.curves.name,
+        target_name: eq.curves.target_name,
+        target_file: eq.inputs.active_target,
+        meas_files: eq.inputs.measurements.filter((m) => m.included).map((m) => m.name),
+      }),
+    };
+    this.#before = { key: run.key, back: this.run?.key ?? null };
+    this.#keep(run);
+    this.show(run);
+    return run;
+  }
+
+  // ---------------------------------------------------------------- what is shown
+
+  show(run: Run | null, { keepEdits = false } = {}): void {
+    this.ownName = "";
+    if (this.run) this.list = this.#left(this.run, keepEdits);
+    if (!run) {
+      this.run = null;
+      this.eq.showEq(null);
+      return;
+    }
+    const now = this.list.find((r) => r.key === run.key) ?? run;
+    if (now.edit) this.#put(now);
+    else this.#showResult(now, now.selected ?? now.pick);
+    if (!now.historyDue) return;
+    this.#change({ historyDue: undefined });
+    this.onHistory?.(this.run!);
+  }
+
+  /** Another result of the calculated EQ shown, without the edits made to this one. */
+  select(id: number): void {
+    if (this.run?.results.some((r) => r.id === id)) this.#showResult(this.run, id);
+  }
+
+  #change(changes: Partial<Run>): void {
+    this.run = { ...this.run!, ...changes };
+    this.#replace(this.run);
+  }
+
+  #showResult(run: Run, id: number): void {
+    const n = (run.showings?.[id] ?? 0) + 1;
+    const again = n > 1 ? `#${n}` : "";
+    const name = run.profile ? `profile:${run.profile}:${run.n}` : `${run.key}:${id}`;
+    this.#put({
+      ...run,
+      selected: id,
+      shownId: run.mode === "manual" ? name : name + again,
+      showings: { ...run.showings, [id]: n },
+      edit: undefined,
+    });
+  }
+
+  /** A run on the page as it was left: its result, its name and its edited filters. */
+  #put(run: Run): void {
+    const result = run.results.find((r) => r.id === run.selected);
+    this.run = { ...run, edit: undefined };
+    this.#replace(this.run);
+    this.eq.showEq({ id: run.shownId ?? run.key, filters: whole(run.edit ?? result?.filters ?? []) });
+  }
+
+  // ---------------------------------------------------------------- Close
+
+  /** Close, on an EQ made by hand: back to the run shown when it began, else the last one. Edited, it stays in the
+   * list; empty, it goes; as it began, it goes with Undo. */
+  close(): void {
+    const run = this.run;
+    if (run?.mode !== "manual") return;
+    const at = this.list.findIndex((r) => r.key === run.key);
+    const had = !!this.eq.shown?.filters.length;
+    const dropped = !had || !this.edited;
+    const others = this.list.filter((r) => r.key !== run.key);
+    const back = this.#before?.key === run.key ? others.find((r) => r.key === this.#before?.back) : undefined;
+    this.show(back ?? others.at(-1) ?? null);
+    if (!dropped) return;
+    this.list = this.list.filter((r) => r.key !== run.key);
+    if (!had) return;
+    this.eq.say(`Closed “#${run.n} · ${MODE_SHORT.manual}”`, { undo: () => this.putBack(run, at) });
+  }
+
+  /** A run taken off the list, back at its place and shown. */
+  putBack(run: Run, at: number): void {
+    this.list = [...this.list.slice(0, at), run, ...this.list.slice(at)];
+    this.show(run);
+  }
+}
+
+const all = new WeakMap<MakeEq, Runs>();
+
+export function runsOf(eq: MakeEq): Runs {
+  let runs = all.get(eq);
+  if (!runs) all.set(eq, (runs = new Runs(eq)));
+  return runs;
+}

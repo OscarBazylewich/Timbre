@@ -14,7 +14,7 @@
 //   console.error, which nobody sees in the installed app. What nothing catches goes there by itself (App.svelte).
 
 import { untrack } from "svelte";
-import { call, on } from "../../lib/api";
+import { call, on, tellAll } from "../../lib/api";
 import { studioError } from "../../lib/api/errors";
 import { fault } from "../../lib/api/faults";
 import { message } from "../../lib/api/message";
@@ -24,6 +24,7 @@ import type { Nav } from "../../lib/api/types/Nav.gen";
 import type { Screen } from "../../lib/api/types/Screen.gen";
 import { boxes } from "./boxes.svelte";
 import { newestLast } from "./newest";
+import { savesDone } from "./settings/saves";
 
 export const SCREENS: readonly { value: Screen; text: string; icon: "eq" | "devices" | "profiles" | "settings" }[] = [
   { value: "eq", text: "Make an EQ", icon: "eq" },
@@ -122,6 +123,7 @@ export class Shell {
       on("hotkey-note", () => void this.refresh()),
       on("set-aside", () => void this.#notices()),
       on("window-hiding", () => this.#hiding()),
+      on("quitting", () => void savesDone().then(() => tellAll("saves-done", null))),
     ];
     const shown = () => {
       if (!this.#hidden) return;

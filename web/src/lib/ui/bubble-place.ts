@@ -1,5 +1,5 @@
 // Where a bubble goes (bubble.py's place): under its control's middle, over it when there is no room below,
-// always inside the window; a message without a control at the window's bottom middle.
+// always inside the window; a message without a control at the window's bottom middle, over a bar there (data-foot).
 
 /** The point's height (px). */
 export const ARROW = 8;

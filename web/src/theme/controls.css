@@ -231,6 +231,13 @@ input.slider::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px
   input.slider::-webkit-slider-runnable-track { forced-color-adjust: none; }
   .nav-item.selected::after { forced-color-adjust: none; background: Highlight; }
   .btn, .combo, .textbox, .tabs, .chip { border: 1px solid ButtonText; }
+  /* (pointed at: the engine draws a button's fill as the theme's own button colour, so nothing showed) */
+  .btn:not(:disabled):hover { forced-color-adjust: none; color: ButtonText;
+    background: color-mix(in srgb, ButtonText 9%, ButtonFace); }
+  .btn.quiet:not(:disabled):hover, .btn.icon-only:not(:disabled):hover {
+    background: color-mix(in srgb, currentColor 9%, transparent); }
+  .btn.accent:not(:disabled):hover, .btn.pressed:not(:disabled):hover { color: HighlightText;
+    background: color-mix(in srgb, HighlightText 15%, Highlight); }
   .textbox:focus, .textbox:focus-within, .combo.open { outline: 2px solid Highlight; }
   .textbox.bad { outline: 2px solid CanvasText; outline-style: dashed; }
 }

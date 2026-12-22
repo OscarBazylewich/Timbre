@@ -38,6 +38,9 @@
     const r = anchor?.getBoundingClientRect();
     const box = r ? { left: r.left, top: r.top, width: r.width, height: r.height } : null;
     const win = { w: document.documentElement.clientWidth, h: document.documentElement.clientHeight };
+    // (without a control: over the bar that a page keeps at the window's bottom, its data-foot)
+    const foot = box ? undefined : [...document.querySelectorAll("[data-foot]")].find(inView);
+    if (foot) win.h = Math.min(win.h, foot.getBoundingClientRect().top);
     const p = placeBubble(box, size, win);
     el.style.left = `${p.x}px`;
     el.style.top = `${p.y}px`;

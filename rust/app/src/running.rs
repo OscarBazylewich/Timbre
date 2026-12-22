@@ -20,7 +20,7 @@ use studio::shell::{self, Life, ShellWorld};
 use studio::wait::{Captured, CapturedNotice, WaitSystem};
 use studio::windows::{Nav, Screen};
 use switcher::Apo;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter, Listener, Manager};
 use winsys::hotkey::Which;
 use winsys::tray::words::RUNNING_IN_THE_TRAY;
 use winsys::tray::{Action, Event};
@@ -33,6 +33,8 @@ const POLL: Duration = Duration::from_millis(1500);
 /// How often a tray icon whose thread ended by itself is put in again, for the whole run: one that keeps ending is
 /// left out, so the app doesn't fight whatever closes it.
 const TRAY_AGAIN: u32 = 3;
+/// The longest a quit waits for the main window's page to end its saves: a page that hangs doesn't hold it up.
+const PAGE_SAVES: Duration = Duration::from_secs(1);
 
 pub struct Running {
     pub studio: Arc<Studio>,
@@ -242,15 +244,24 @@ pub fn hidden(app: &AppHandle) {
     });
 }
 
-/// The app's own quit (Exit in the tray's menu, the installer's "quit", a restart): a device's EQ off for now goes back
-/// on in Equalizer APO's file, the hotkeys and the sound end, the tray's icon goes, then the app. Once.
+/// The app's own quit (Exit in the tray's menu, the installer's "quit"): the page's last changes are saved, a device's
+/// EQ off for now goes back on in Equalizer APO's file, the hotkeys and the sound end, the tray's icon goes, then the
+/// app. Once.
 pub fn quit(app: &AppHandle) {
+    ends(app, true);
+}
+
+/// The quit; `saves`: the page's saves are waited for.
+fn ends(app: &AppHandle, saves: bool) {
     if running(app).quitting.swap(true, Ordering::SeqCst) {
         return;
     }
     let app = app.clone();
     named("quit", move || {
         let r = running(&app);
+        if saves {
+            kept("The quit", || page_saves(&app));
+        }
         kept("The quit", || shell::quit(&r.studio));
         kept("The quit", || listen::audio_stop(&r.studio));
         kept("The quit", || r.parts.tray.stop());
@@ -258,8 +269,24 @@ pub fn quit(app: &AppHandle) {
     });
 }
 
+/// The main window's page saves one change at a time, so the last ones may still wait in it for the answer to the one
+/// before: it is asked to end them, and waited for.
+fn page_saves(app: &AppHandle) {
+    if windows::hwnd_of(app, "main").is_none() {
+        return;
+    }
+    let (tx, rx) = channel();
+    let answer = app.once_any(events::SAVES_DONE, move |_| {
+        let _ = tx.send(());
+    });
+    if app.emit_to("main", events::QUITTING, ()).is_ok() && rx.recv_timeout(PAGE_SAVES).is_err() {
+        log::say("The quit didn't wait longer for the page's saves");
+    }
+    app.unlisten(answer);
+}
+
 /// A new copy started, which waits for this one to end; then this one quits, also when the new one couldn't start
-/// (1.7.17's: the settings on disk aren't this copy's any more). Its window comes back only if it shows now.
+/// (1.7.17's: the settings on disk aren't this copy's any more, so the page isn't asked to save). Its window comes back only if it shows now.
 pub fn restart(app: &AppHandle) {
     let app = app.clone();
     named("restart", move || {
@@ -270,7 +297,7 @@ pub fn restart(app: &AppHandle) {
         if let Err(e) = winsys::programs::restart(&*r.parts.programs, &exe, !shows) {
             log::say(&format!("The app couldn't start again: {e}"));
         }
-        quit(&app);
+        ends(&app, false);
     });
 }
 

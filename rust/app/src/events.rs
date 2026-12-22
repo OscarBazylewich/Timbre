@@ -1,11 +1,15 @@
 //! The events the app's own Rust sends the pages (plan 2.9), by name; each payload's type is in studio's tables
 //! (studio::contract), from which the page's types are made. The parts' units add theirs as they send them. One comes
-//! the other way, from a page: PAGE_FAULT.
+//! the other way, from a page: PAGE_FAULT and SAVES_DONE.
 
 /// A message from another window (plan 2.10): studio::windows::Told.
 pub const TOLD: &str = "told";
 /// The main window hides (its web view goes a while later): nothing.
 pub const WINDOW_HIDING: &str = "window-hiding";
+/// The app quits: the main window's page ends its saves and answers with SAVES_DONE.
+pub const QUITTING: &str = "quitting";
+/// From the main window's page: nothing of it is on its way to a file any more.
+pub const SAVES_DONE: &str = "saves-done";
 /// A press on a title bar: none (a page's own press carries its name).
 pub const POINTER_PRESSED: &str = "pointer-pressed";
 /// The entry Help shows next.
@@ -24,7 +28,8 @@ mod tests {
     #[test]
     fn the_app_s_events_are_the_contract_s() {
         let mut c = testkit::checks();
-        let ours = [TOLD, WINDOW_HIDING, POINTER_PRESSED, HELP_ENTRY, MAX_BUTTON, NAV, PAGE_FAULT];
+        let ours =
+            [TOLD, WINDOW_HIDING, QUITTING, SAVES_DONE, POINTER_PRESSED, HELP_ENTRY, MAX_BUTTON, NAV, PAGE_FAULT];
         let missing: Vec<&str> =
             ours.into_iter().filter(|e| !studio::contract::events().any(|(_, x)| x.name == *e)).collect();
         c.check(

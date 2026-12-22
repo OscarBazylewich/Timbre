@@ -49,6 +49,8 @@ windows-numerics = "0.101.0"
 # (tooltips and balloons cut at a grapheme's end, never inside an emoji: the tray trial)
 unicode-segmentation = "1.14.0"
 tauri = "2.13.1"
+# (only to give Tauri a runtime with fewer threads: app\src\process.rs)
+tokio = { version = "1.55.0", default-features = false, features = ["rt-multi-thread"] }
 tauri-build = "2.8.1"
 tauri-plugin-dialog = "2.9.0"
 

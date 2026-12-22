@@ -52,6 +52,34 @@ test(
   },
 );
 
+test("window parts: an Undo that goes gives the focus to the control that had it before, or to the line, never to the page", async () => {
+  vi.useFakeTimers();
+  const { component: line } = render(MessageLine);
+  const from = document.createElement("button");
+  document.body.append(from);
+  const undo = document.querySelector<HTMLButtonElement>(".undo")!;
+  const seen: (boolean | null)[] = [];
+  const at = (el: Element | null) => seen.push(document.activeElement === el);
+  const offer = () => {
+    line.say("Removed it.", undefined, () => at(from));
+    from.focus();
+    undo.focus();
+  };
+  offer();
+  await fireEvent.click(undo);
+  at(from);
+  // (its time over)
+  offer();
+  await vi.advanceTimersByTimeAsync(UNDO_MS);
+  at(from);
+  // (the control before it is gone)
+  offer();
+  from.disabled = true;
+  line.say("Saved.");
+  at(document.querySelector(".message-line"));
+  expect(seen).toEqual([true, true, true, true]);
+});
+
 /** A window as the Python test made it: a text box, a list, a first button "Show A", a main button "Start". */
 function window(withMain: boolean) {
   const root = document.createElement("div");

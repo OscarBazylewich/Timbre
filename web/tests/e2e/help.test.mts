@@ -720,8 +720,9 @@ before; the tracer gets no F1 shortcut of its own",
       await inFront(label);
       return asked.map((e) => e.from);
     };
-    // (Find's page as its window opens: nothing in it takes the focus yet)
+    // (Find with the focus out of its search box: no control of its page has it)
     const find = await openFrom(main, "find", { kind: "measurement" });
+    await focusOn(find);
     seen["no control with the focus"] = await find.evaluate(() => document.activeElement === document.body);
     seen["its F1"] = await f1From(find, "find");
     const sources = await openFrom(find, "sources");

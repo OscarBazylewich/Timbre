@@ -1,51 +1,52 @@
-//! The page's commands of this part (plan section 2), each a thin wrapper over studio's function of the same name
-//! once R26a (W9 for the page) builds it; until then each answers "not built yet".
+//! Find's list, This PC's search and the online lists, and Sources (plan 2.6): each a thin wrapper over studio's
+//! function of the same name (rust\studio\src\find.rs), off the window's thread, as `studio` runs every command.
 
 use studio::contract::{CmdError, Stub};
+use tauri::AppHandle;
 
-use super::stub;
+use super::studio;
 
 #[tauri::command]
-pub async fn find_rows(args: Stub) -> Result<Stub, CmdError> {
-    stub("find_rows", args)
+pub async fn find_rows(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "find_rows", args).await
 }
 
 #[tauri::command]
-pub async fn lib_scan(args: Stub) -> Result<Stub, CmdError> {
-    stub("lib_scan", args)
+pub async fn lib_scan(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "lib_scan", args).await
 }
 
 #[tauri::command]
-pub async fn lib_status(args: Stub) -> Result<Stub, CmdError> {
-    stub("lib_status", args)
+pub async fn lib_status(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "lib_status", args).await
 }
 
 #[tauri::command]
-pub async fn db_refresh(args: Stub) -> Result<Stub, CmdError> {
-    stub("db_refresh", args)
+pub async fn db_refresh(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "db_refresh", args).await
 }
 
 #[tauri::command]
-pub async fn db_status(args: Stub) -> Result<Stub, CmdError> {
-    stub("db_status", args)
+pub async fn db_status(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "db_status", args).await
 }
 
 #[tauri::command]
-pub async fn db_directory(args: Stub) -> Result<Stub, CmdError> {
-    stub("db_directory", args)
+pub async fn db_directory(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "db_directory", args).await
 }
 
 #[tauri::command]
-pub async fn db_added(args: Stub) -> Result<Stub, CmdError> {
-    stub("db_added", args)
+pub async fn db_added(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "db_added", args).await
 }
 
 #[tauri::command]
-pub async fn db_entry(args: Stub) -> Result<Stub, CmdError> {
-    stub("db_entry", args)
+pub async fn db_entry(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "db_entry", args).await
 }
 
 #[tauri::command]
-pub async fn sources_view(args: Stub) -> Result<Stub, CmdError> {
-    stub("sources_view", args)
+pub async fn sources_view(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "sources_view", args).await
 }

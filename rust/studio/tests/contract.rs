@@ -165,6 +165,8 @@ const PLAN_EVENTS: &[&str] = &[
     "told",
     "nav",
     "window-hiding",
+    "quitting",
+    "saves-done",
     "help-entry",
     "pointer-pressed",
     "max-button",

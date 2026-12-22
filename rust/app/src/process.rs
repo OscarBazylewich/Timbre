@@ -27,6 +27,18 @@ pub fn small_memory() {
     unsafe { mi_option_set(PAGE_COMMIT_ON_DEMAND, 1) };
 }
 
+/// Tauri's threads for the page's calls, two instead of one per processor, set before Tauri makes its own. The
+/// allocator keeps memory for each thread that took some, which only that thread can give back: with 32 of them the app
+/// kept 35 to 44 MB once the main window had been opened and closed, and 58 to 71 MB after 20 times; with two, 24 to 28
+/// MB and 28 MB, of which it used 4 MB (measured 2026-12-21, debug build: TS-A163). Two are enough, as what takes longer
+/// runs on threads of its own (commands::apart).
+pub fn few_workers() -> std::io::Result<()> {
+    static RUNTIME: std::sync::OnceLock<tokio::runtime::Runtime> = std::sync::OnceLock::new();
+    let made = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build()?;
+    tauri::async_runtime::set(RUNTIME.get_or_init(|| made).handle().clone());
+    Ok(())
+}
+
 /// What the app no longer uses given back to Windows: the allocator keeps freed memory for later, for a thread that has
 /// ended too, and the start frees about 30 MB (measured in a debug build) once the rigs' conversions are read. Called
 /// on the thread that freed it.

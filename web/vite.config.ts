@@ -41,6 +41,9 @@ const variable: BrowserCommand<[string]> = async (_ctx, name) => {
   return name.startsWith("AUTOEQSTUDIO_") ? (env[name] ?? null) : null;
 };
 
+/** Vitest's own limit for one test, 5 s, times the runner's factor for a busy PC, as every other limit of the tests. */
+const testTimeout = 5_000 * (Number(env.AUTOEQSTUDIO_TIME_FACTOR) || 1);
+
 export default defineConfig({
   plugins: [svelte()],
   clearScreen: false,
@@ -54,6 +57,7 @@ export default defineConfig({
         plugins: [svelteTesting()],
         test: {
           name: "page",
+          testTimeout,
           environment: "jsdom",
           include: ["tests/**/*.test.ts"],
           exclude: ["tests/layout/**", "tests/e2e/**"],

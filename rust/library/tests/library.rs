@@ -302,6 +302,11 @@ fn the_search_says_where_it_is() {
     let started = s.lib.start_scan(&Studio::cfg(&[&mine]), false);
     let ended = s.scan_ended();
     let st = s.lib.status();
+    // (the search is over a moment before it tells so)
+    let limit = std::time::Instant::now() + testkit::seconds(10.0);
+    while news.lock().unwrap().last().is_none_or(|n| n.scanning) && std::time::Instant::now() < limit {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
     let news = news.lock().unwrap().clone();
     c.check(
         "This PC: while searching it says the files seen, the curves found, the online-only files, the folders \

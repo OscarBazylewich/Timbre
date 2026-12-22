@@ -122,6 +122,39 @@ fn the_table() {
 }
 
 #[test]
+fn a_database_that_refused_a_download() {
+    let mut c = testkit::checks();
+    let (t, _) = studio("sources refused");
+    load_lists(&t);
+    let url = "https://squig.link/";
+    let before = row(&view(&t, &settings(&t), json!({})), url);
+    let entry = t.studio.lists.items().iter().find(|e| e.site_url == url && e.name == "Truthear Gate").cloned();
+    let id = entry.map(|e| e.id).unwrap_or_default();
+    let use_it = || ask(&t, "files_use", json!({ "src": "db", "id": id, "kind": "measurement" }));
+    t.studio.lists.net().set_offline(false);
+    // (the first try, with no internet, tells which addresses the entry's files are asked for)
+    let _ = use_it();
+    let asked = t.web.asked();
+    for address in &asked {
+        t.web.fails(address, net::Kind::Status(403), "HTTP Error 403: Forbidden");
+    }
+    let refused = use_it();
+    t.studio.lists.net().set_offline(true);
+    let after = row(&view(&t, &settings(&t), json!({})), url);
+    let count = |r: &J| r["curves"].as_str().unwrap_or_default().to_owned();
+    c.check(
+        "website lists: Sources says “· from image” for the database that refused the download",
+        !asked.is_empty()
+            && refused.as_ref().is_ok_and(|a| a["list_only"]["id"] == json!(id))
+            && !count(&before).is_empty()
+            && !count(&before).contains("image")
+            && count(&after) == format!("{} \u{b7} from image", count(&before)),
+        &(asked, refused, before, after),
+    );
+    c.done();
+}
+
+#[test]
 fn databases_you_added() {
     let mut c = testkit::checks();
     let (t, _) = studio("sources added");
@@ -153,7 +186,18 @@ fn databases_you_added() {
     let mine = ["https://first.example.org/", "https://second.example.org/", "https://third.example.org/"];
     let mut three = s.clone();
     three["databases"]["extra"] = json!(mine);
+    // (saved before 1.7.17's Off mark: no "extra_off")
+    three["databases"].as_object_mut().unwrap().remove("extra_off");
     let v = view(&t, &three, json!({}));
+    let file = t.folder.join("data").join("eq").join("settings.json");
+    base::files::write_json(&file, &base::pyjson::loads(&three.to_string()).unwrap(), None).unwrap();
+    let read = ask(&t, "sources_view", json!({})).unwrap_or_default();
+    let on = [&v, &read].map(|v| mine.map(|u| row(v, u)["on"] == true));
+    c.check(
+        "sources: settings from before the Off mark of added databases open the window",
+        on == [[true; 3]; 2] && read["settings"]["databases"]["extra"] == json!(mine),
+        &(&on, &read["settings"]["databases"]),
+    );
     let off = change(&t, &v, json!({ "do": "turn", "urls": [mine[1]], "on": false }));
     let r = row(&off, mine[1]);
     c.check(
