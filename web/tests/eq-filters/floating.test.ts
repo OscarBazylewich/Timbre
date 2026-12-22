@@ -8,6 +8,7 @@ import { beforeEach, expect, test } from "vitest";
 import type { AppState } from "../../src/lib/api/types/AppState.gen";
 import { closeBubble } from "../../src/lib/ui/bubbles.svelte";
 import { CURSORS, dragged, edgesAt, LEAST, LIVE, meet, placeOf, type Around, type Box } from "../../src/screens/eq/filters/place";
+import { savesDone } from "../../src/screens/main/settings/saves";
 import { argsOf } from "../eq/fixture";
 import { also, cmdError } from "../kit";
 import { openFilters } from "./fixture";
@@ -110,6 +111,25 @@ test("the tick box and the place kept from before are the ones shown; a place th
   w.unmount();
   const other = await openFilters(also, { app: { ui: { live_graph_place: [1, null, "3"] } as unknown as AppState["ui"] } });
   expect([other.editing.live, other.editing.place]).toEqual([true, null]);
+});
+
+test("a restore or a move of the files waits for the tick box, the place and the graph's view that are on their way", async () => {
+  const w = await openFilters(also);
+  const seen: unknown[] = [];
+  for (const save of [() => w.editing.setLive(false), () => w.editing.setPlace(box(40, 80, 400, 200)), () => w.eq.setView({ y: "50" })]) {
+    let answer = () => {};
+    also({ app_set_ui: () => new Promise<null>((r) => (answer = () => r(null))) });
+    const before = argsOf("app_set_ui").length;
+    save();
+    await waitFor(() => expect(argsOf("app_set_ui").length).toBe(before + 1));
+    let done = false;
+    const waited = savesDone().then(() => (done = true));
+    await new Promise((r) => setTimeout(r));
+    seen.push(done);
+    answer();
+    await waited;
+  }
+  expect(seen).toEqual([false, false, false]);
 });
 
 test("a tick box that couldn't be kept is said", async () => {

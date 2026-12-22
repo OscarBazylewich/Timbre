@@ -25,11 +25,14 @@
   const y = $derived(down(gain, top) * TRACK.height);
   const middle = TRACK.height / 2;
 
+  const onScale = (db: number) => rounded(within(within(db, limit), { min: -top, max: top }), 1);
+
+  /** (only when the thumb moves: a gain typed past the scale, its thumb at the end, stays as it was typed) */
   function slide(db: number): void {
-    const v = rounded(within(within(db, limit), { min: -top, max: top }), 1);
-    if (!disabled && v !== gain) onslide(v);
+    const v = onScale(db);
+    if (!disabled && v !== onScale(gain)) onslide(v);
   }
-  const step = (tenths: number) => slide(within(gain, { min: -top, max: top }) + tenths / 10);
+  const step = (tenths: number) => slide(onScale(gain) + tenths / 10);
 
   const at = (e: PointerEvent) => e.clientY - el.getBoundingClientRect().top - TRACK.top;
   const slideTo = (place: number) => slide(top - (place / TRACK.height) * 2 * top);

@@ -168,6 +168,29 @@ test("gain box: a gain typed past the scale's top (+20 dB on a scale to +12) put
   expect(parseFloat(thumb())).toBeCloseTo((4 / 48) * 156, 3);
 });
 
+test("gain box: a gain typed past the scale stays as typed when the wheel turns further that way or the thumb is pressed (it went to the scale's end: +20 to +12 dB); turned back, it goes on from the end", async () => {
+  vi.spyOn(HTMLElement.prototype, "setPointerCapture").mockImplementation(() => {});
+  const w = await three();
+  const slider = w.at("slider", 1);
+  const seen: unknown[] = [];
+  for (const [typed, further] of [["20", -100], ["-20", 100]] as const) {
+    await w.type("gain", 1, typed);
+    const step = [w.filters()[0].gain, w.value("gain", 1)];
+    await fireEvent.wheel(slider, { deltaY: further });
+    step.push(w.filters()[0].gain, w.value("gain", 1));
+    // (jsdom's rects are all 0: the thumb's middle, at the track's end)
+    await fireEvent.pointerDown(slider, { button: 0, clientY: 19 + (typed === "20" ? 0 : 156) });
+    await fireEvent.pointerUp(slider);
+    step.push(w.filters()[0].gain);
+    seen.push(step);
+    await w.type("gain", 1, typed);
+    w.editing.top = 12; // (the press left the box, which made the scale taller)
+    await fireEvent.wheel(slider, { deltaY: -further });
+    seen.push(w.filters()[0].gain);
+  }
+  expect(seen).toEqual([[20, "20", 20, "20", 20], 11.7, [-20, "-20", -20, "-20", -20], -11.7]);
+});
+
 test("gain box: a filter that is off has its gain box gray, as its frequency and Q boxes and its slider (on: all can be used); it still shows its gain", async () => {
   const w = await three();
   const parts = ["gain", "freq", "q", "slider", "freq-knob", "q-knob", "type"];

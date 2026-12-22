@@ -71,6 +71,9 @@ test("no handle's number covers another number or a handle, at each window size,
     const plot = rect(plotOf(w));
     const numbers = w.handles().map(numberOf);
     const over = numbers.flatMap((a, i) => numbers.slice(i + 1).flatMap((b, k) => (meets(a, b) ? [`${i + 1}, ${i + k + 2}`] : [])));
+    // (a handle as it is drawn: an 11 px dot in the middle of its larger place for the pointer)
+    const dots = w.handles().map(middle).map(({ x, y }) => new DOMRect(x - 5, y - 5, 10, 10));
+    over.push(...numbers.flatMap((a, i) => dots.flatMap((b, k) => (meets(a, b) ? [`${i + 1} over handle ${k + 1}`] : []))));
     const outside = numbers.filter((n) => n.top < plot.top - 1 || n.bottom > plot.bottom + 1).length;
     expect([width, height, over, outside]).toEqual([width, height, [], 0]);
   }

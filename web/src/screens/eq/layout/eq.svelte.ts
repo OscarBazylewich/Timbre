@@ -65,6 +65,7 @@ import {
 } from "../../../lib/graph/drawing";
 import { eqTop, type Range } from "../../../lib/graph/scales";
 import { boxes } from "../../main/boxes.svelte";
+import { saving } from "../../main/settings/saves";
 import type { Shell } from "../../main/shell.svelte";
 import { devicesOf, deviceInUse, excludedFor, NO_FILES, targetItems } from "./files";
 import { previously, type HistoryEntry } from "./history";
@@ -583,7 +584,7 @@ export class MakeEq {
   setView(change: Partial<GraphViews>): void {
     this.views = { ...this.views, ...change };
     this.#viewsChanged = { ...this.#viewsChanged, ...change };
-    if (!this.#savingViews) void this.#saveViews();
+    if (!this.#savingViews) saving(this.#saveViews());
   }
 
   /** One call at a time, each with only what changed since the one before: Settings › Features can put a view chosen

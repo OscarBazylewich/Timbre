@@ -211,11 +211,11 @@ test("filters: a click on a slider's track puts its thumb there (the top: its hi
 test("knobs: dragged 50 px up, a Q is a sixth of its turn higher (in ratio); the filter and its box follow, and no mouse button is left down", async () => {
   const w = await laidOut(1200, 760, { filters: THREE });
   await w.scrolled({ filters: 40 });
-  await dragBy(w.at("q-knob", 1), 0, -100);
+  await dragBy(w.at("q-knob", 1), 0, -50);
   const { q } = w.filters()[0];
-  expect(Math.abs(q / (0.7 * (27 / 0.03) ** (200 / 600)) - 1)).toBeLessThan(0.02);
+  expect(Math.abs(q / (0.7 * (27 / 0.03) ** (100 / 600)) - 1)).toBeLessThan(0.02);
   expect(w.value("q", 1)).toBe(String(q));
-  // (100 px here: two sixths. The pointer moved with no button: nothing more)
+  // (the pointer moved with no button: nothing more)
   await userEvent.hover(w.at("freq-knob", 1));
   expect(w.filters()[0].q).toBe(q);
   expect(w.at("q-knob", 1).classList.contains("held")).toBe(false);

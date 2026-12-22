@@ -45,6 +45,20 @@ test("live graph: scrolled to the filters with the graph out of sight, the graph
   expect(w.card()!.querySelector(".numbers")!.textContent).toMatch(/^Error 0\.30 dB {2}· {2}Pre-amp -\d+\.\d dB$/);
 });
 
+test("live graph: it has the target, the measurement and With the EQ only, on the page graph's scale: no preview, no EQ to compare and no channel", async () => {
+  const w = await floated();
+  const { f, meas } = w.eq.curves!;
+  w.eq.previews = [{ key: "1", name: "Other", vals: meas.map((v) => v + 2), body: { src: "db", name: "Other" } }];
+  w.eq.pins = [{ name: "Mine", gain: f.map(() => 3), colour: "var(--g-c4)", shown: true }];
+  await drawnAgain();
+  const drawn = (el: Element) => [...el.querySelectorAll<HTMLElement>("[data-curve]")].map((p) => p.dataset.curve);
+  const names = [...w.card()!.querySelectorAll("[data-guide^='live-name']")].length;
+  const marks = [w.guide("graph")!, w.card()!].map((el) => [...el.querySelectorAll(".axis-y .num")].map((n) => n.textContent).filter(Boolean));
+  expect(drawn(w.guide("graph")!)).toContain("pin:Mine");
+  expect([drawn(w.card()!), names]).toEqual([["target", "meas", "with"], 3]);
+  expect([Math.max(...marks[1].map(Number)) <= w.eq.drawing.range[1], Math.min(...marks[1].map(Number)) >= w.eq.drawing.range[0]]).toEqual([true, true]);
+});
+
 test("live graph: unticked, a scroll to the filters shows nothing; ticked there, it floats at once", async () => {
   const w = await laidOut(1200, 760);
   w.editing.setLive(false);
@@ -201,6 +215,22 @@ test("adjust: with the page's graph in sight and the filters not, no copy of the
   w.editing.adjust = { ...window, x: 1000, w: 190 };
   await drawnAgain();
   expect(w.card()).toBeNull();
+});
+
+test("adjust: with the graph and the filters out of sight, the copy shows while Adjust…'s window is open, and goes when it closes", async () => {
+  const w = await laidOut(1077, 529, { open: false });
+  // (room under the last fold, as the parts of the other units take it)
+  const under = document.createElement("div");
+  under.style.cssText = "flex: none; height: 700px";
+  (w.guide("filters-fold")!.parentElement as HTMLElement).append(under);
+  await w.scrolled(100000);
+  const seen = [w.eq.graphSeen < 0.5, w.card() !== null];
+  w.editing.adjust = { x: 700, y: 20, w: 360, h: 300 };
+  await drawnAgain();
+  seen.push(w.card() !== null);
+  w.editing.adjust = null;
+  await drawnAgain();
+  expect([...seen, w.card() !== null]).toEqual([true, false, true, false]);
 });
 
 test("adjust: before an EQ is made, the copy of the graph that shows with Adjust…'s window has the target and the measurement only, and no numbers", async () => {

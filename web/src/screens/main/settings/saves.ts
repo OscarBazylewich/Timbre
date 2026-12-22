@@ -13,6 +13,12 @@ export function savesWait(save: () => unknown): () => void {
   return () => void waiting.delete(save);
 }
 
+/** A save on its way: waited for until it has ended. */
+export function saving(save: Promise<unknown>): void {
+  const done = savesWait(() => save);
+  save.then(done, done);
+}
+
 /** Every waiting save done. One that fails is logged and holds nothing up. */
 export async function savesDone(): Promise<void> {
   await Promise.all(

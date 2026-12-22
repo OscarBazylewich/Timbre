@@ -1,4 +1,4 @@
-<!-- "The graph while you edit": the graph once more, floating over the page while the filters are in sight and the graph
+<!-- "The graph while you edit": the graph's own three curves once more, floating over the page while the filters are in sight and the graph
      is not, with the EQ's error and pre-amp. Moved by its head, sized by its edges; a double-click on its head gives
      its place back to the app. place.ts says where it goes. -->
 <script lang="ts">
@@ -26,6 +26,14 @@
   let cursor = $state("");
 
   const wanted = $derived(editing.live && eq.curves !== null && (eq.shown !== null || editing.adjust !== null));
+  /** The target, the measurement and With the EQ, on the page graph's scale: no previews, EQs to compare or channels. */
+  const MAIN: readonly string[] = ["target", "meas", "with"];
+  const drawing = $derived({
+    ...eq.drawing,
+    curves: eq.drawing.curves.filter((c) => MAIN.includes(c.key)),
+    channels: [],
+    spread: null,
+  });
   const numbers = $derived.by(() => {
     const n = eq.shown ? eq.numbers : null;
     return n && n.rms !== null ? `Error ${n.rms.toFixed(2)} dB  ·  Pre-amp ${n.preamp.toFixed(1)} dB` : "";
@@ -180,13 +188,13 @@
     </div>
     <div class="names">
       <CurveNames
-        curves={eq.drawing.curves}
+        curves={drawing.curves}
         ontoggle={(key) => eq.toggleCurve(key)}
         guide="live"
         data-help="#curve-names"
       />
     </div>
-    <Graph drawing={eq.drawing} marker={eq.marker} />
+    <Graph {drawing} marker={eq.marker} />
   </section>
 {/if}
 
