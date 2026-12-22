@@ -101,9 +101,13 @@ test("graph: a click on a curve's name (above the graph, or on the copy of the g
   await waitFor(() => expect(argsOf("app_set_ui").at(-1)).toMatchObject({ value: { hidden: ["target"] } }));
   await fireEvent.click(w.name("Target"));
   expect([w.curves(), w.names()]).toEqual([["target", "meas"], { Target: true, Measurement: true }]);
-  // graph: the space of the line that has no name does nothing when clicked
+});
+
+test("graph: the space of the line that has no name does nothing when clicked", async () => {
+  also(new Studio().handlers());
+  const w = await openEq();
   await fireEvent.click(w.guide("curve-names")!);
-  expect(w.curves()).toEqual(["target", "meas"]);
+  expect([w.curves(), w.names()]).toEqual([["target", "meas"], { Target: true, Measurement: true }]);
 });
 
 test("graph: Files shows only with Channels ticked and more than one file; its menu has a ticked row for each file, and a row with its tick cleared takes that file's curve out of the graph", async () => {

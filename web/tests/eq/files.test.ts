@@ -8,6 +8,7 @@ import { deviceOf, devicesOf, stem } from "../../src/screens/eq/layout/files";
 import { dayOf, previously } from "../../src/screens/eq/layout/history";
 import { boxes } from "../../src/screens/main/boxes.svelte";
 import cases from "../../../rust/store/tests/fixtures/store.json";
+import { fromRust } from "../main/fixture";
 import { also, cmdError, dialogs } from "../kit";
 import { argsOf, box, count, FEATURES, FILES, NOTHING_YET, openEq, press, Studio, told } from "./fixture";
 import { giveParts } from "./parts";
@@ -257,22 +258,44 @@ test("help: History…, Hide previews, Show in History… and Clear the adjustme
   ]);
 });
 
-test("features: with every feature in sight the page shows each of these parts", async () => {
-  const parts = ["history", "graph-view", "graph-y-range", "target-adjust", "other-measurements"];
-  const see = async (shown: string[]) => {
-    const studio = new Studio();
-    also(studio.handlers({ features: { mode: "custom", on: shown, defaults: true, shown } }));
-    const w = await openEq();
-    const there = parts.filter((name) => w.guide(name));
-    const words = w.guide("eq-graph")!.querySelector(".words")?.textContent;
-    const tip = w.guide("eq-graph")!.ariaDescription;
-    w.unmount();
-    return [there, words, tip?.slice(0, 11)];
-  };
-  const start = "Double-click here to add a filter and start a manual EQ";
-  expect(await see(FEATURES)).toEqual([parts, start, "Drag handle"]);
-  // features: Simple hides each of them
-  expect(await see([])).toEqual([[], undefined, undefined]);
-  // features: Custom shows the ticked features only (the handles and History…)
-  expect(await see(["handles", "history"])).toEqual([["history"], undefined, "Drag handle"]);
+const PARTS = ["history", "graph-view", "graph-y-range", "target-adjust", "other-measurements"];
+const START = "Double-click here to add a filter and start a manual EQ";
+test.each([
+  ["features: with every feature in sight the page shows each of these parts", FEATURES, PARTS, START, "Drag handle"],
+  ["features: Simple hides each of them", [], [], undefined, undefined],
+  ["features: Custom shows the ticked features only (the handles and History…)", ["handles", "history"], ["history"], undefined, "Drag handle"],
+])("%s", async (_, shown, parts, words, tip) => {
+  also(new Studio().handlers({ features: { mode: "custom", on: shown, defaults: true, shown } }));
+  const w = await openEq();
+  const graph = w.guide("eq-graph")!;
+  expect(PARTS.filter((name) => w.guide(name))).toEqual(parts);
+  expect([graph.querySelector(".words")?.textContent, graph.ariaDescription?.slice(0, 11)]).toEqual([words, tip]);
+});
+
+test("features: Advanced shows every part again", async () => {
+  const studio = new Studio();
+  let features = { mode: "simple", on: [] as string[], defaults: true, shown: [] as string[] };
+  const { app_state } = studio.handlers();
+  also(studio.handlers());
+  also({ app_state: (a) => ({ ...(app_state as (a: unknown) => object)(a), features }) as never });
+  const w = await openEq();
+  const before = PARTS.filter((name) => w.guide(name));
+  features = { mode: "advanced", on: [], defaults: true, shown: FEATURES };
+  await fromRust("switcher", { what: "settings" });
+  await waitFor(() => expect(PARTS.filter((name) => w.guide(name))).toEqual(PARTS));
+  expect(before).toEqual([]);
+});
+
+test("help: View, Start from, Start and Use on device show no tooltip, and keep their name for a screen reader and their tag for F1", async () => {
+  // (Start from and Start are EQ method's, W6; Use on device is Your result's, W7)
+  also(new Studio().handlers());
+  const w = await openEq();
+  const seen = ["graph-view", "graph-y-range"].map((name) => {
+    const el = w.guide(name)!;
+    return [el.ariaLabel, el.ariaDescription, el.dataset.help];
+  });
+  expect(seen).toEqual([
+    ["View", null, "#opt-view"],
+    ["Y range", null, "#opt-y"],
+  ]);
 });
