@@ -1,0 +1,241 @@
+"""Reads what the new app wrote with AutoEQ Studio 1.7.17's own readers, compares it with what the new app shows, and
+saves it once more with 1.7.17's own savers: the text must be what the new app wrote. So going back to 1.7.17 loses
+nothing. Run by the take-over's test (web/tests/e2e/takeover/) on its session folder, never on your folders:
+
+    ".venv\\Scripts\\python.exe" -X utf8 -B rust\\tools\\check_back_compat.py <session> [--backup <the new app's .zip>]
+
+<session>: an e2e test's folder, its app closed: studio\\ (your files, data\\, downloads\\), home\\, apo\\config\\ and
+held.json (what the new app showed). 1.7.17 is the tag python-final, taken from git into <session>\\1.7.17; it never
+goes online, never writes the registry and shows nothing. A line for each check; the exit code is 1 when one is wrong.
+
+A saver that writes the time now (the EQs to compare, the databases that refuse downloads) is given the file's own time.
+"""
+import argparse
+import io
+import json
+import os
+import sys
+import tarfile
+import zipfile
+
+import fixtures_common as kit
+import record_takeover_fixtures as takeover
+
+FAULTS = []
+
+
+def check(name, ok, detail=""):
+    print(f"ok   {name}" if ok else f"FAIL {name}  ({detail})")
+    if not ok:
+        FAULTS.append(name)
+    return ok
+
+
+def differences(a, b, at="", out=None):
+    """Where two JSON values differ, each with both values (numbers by their value: 0 is 0.0)."""
+    out = [] if out is None else out
+    if isinstance(a, dict) and isinstance(b, dict):
+        for k in [*a, *(k for k in b if k not in a)]:
+            differences(a.get(k, "(none)"), b.get(k, "(none)"), f"{at}/{k}", out)
+    elif isinstance(a, list) and isinstance(b, list) and len(a) == len(b):
+        for i, (x, y) in enumerate(zip(a, b)):
+            differences(x, y, f"{at}/{i}", out)
+    elif isinstance(a, bool) != isinstance(b, bool) or a != b:
+        out.append(f"{at}: {json.dumps(a, ensure_ascii=False)[:200]} here, {json.dumps(b, ensure_ascii=False)[:200]} there")
+    return out
+
+
+def old_app(session):
+    """1.7.17's modules from the tag python-final, their folders the session's."""
+    top = os.path.join(session, "1.7.17")
+    if not os.path.isdir(top):
+        with tarfile.open(fileobj=io.BytesIO(kit._git("archive", "--format=tar", kit.TAG, "app"))) as tar:
+            tar.extractall(top, filter="data")
+    use(session)
+    kit.guard()
+    sys.path.insert(0, os.path.join(top, "app"))
+    import net
+    net.set_offline(True)
+    a = takeover.App(kit.Copy(session, top, top), session)
+    # (the stand-in playback devices that the new app had: 1.7.17 forgets a removed device that Windows no longer has)
+    with open(os.path.join(session, "program", "review-devices.json"), encoding="utf-8") as fh:
+        there = json.load(fh)
+    a.endpoints = [a.devices.Endpoint(d["guid"], d["name"], d["conn"], a.devices.ACTIVE if d["connected"]
+                                      else a.devices.UNPLUGGED, True) for d in there["devices"]]
+    a.playing = there["playing"]
+    return a
+
+
+def use(session):
+    takeover.make_folders(session)
+    kit._set_env({**kit.stand_ins(session), **takeover.places(session), "TEMP": os.path.join(session, "tmp"),
+                  "TMP": os.path.join(session, "tmp")})
+
+
+def shown(a):
+    """What 1.7.17 shows of the files, in the form of held.json."""
+    h = json.loads(json.dumps(takeover.holds(a)))
+    db, lists = a.databases, {}
+    for url in h["lists"]:  # (each as Find has it: with the links of a database that is only looked at)
+        db.refresh_now([db.find_site(url) or db.added_site(url)])
+        lists[url] = [it["name"] for it in db.items()]
+    line = lambda p: ("GraphicEQ" if p["graphic"] else f"{p['filters']} filter{'' if p['filters'] == 1 else 's'}") \
+        + f", pre-amp {p['preamp']:g} dB" + ("  (file missing)" if p["missing"] else "")
+    s = h["settings"]
+    return {
+        "devices": [{"key": d["key"], "shown": d["shown"], "eq": f"EQ: {d['active']}" if d["active"] else "EQ off",
+                     "profiles": d["profiles"]} for d in h["devices"]],
+        "profiles": {p["name"]: [line(p), ", ".join(p["used_by"]) or "–", p["source"] or ""] for p in h["profiles"]},
+        "settings": {k: s[k] for k in ("notify", "offline", "hotkey", "onoff_hotkey", "onoff_matched",
+                                       "profiles_matched", "graph", "listen", "picker", "make_way", "live_graph",
+                                       "live_graph_place", "told_tray")},
+        "features": h["features"], "linked": h["linked"], "eq_settings": h["eq_settings"], "inputs": h["inputs"],
+        "rigs": h["rigs"], "history": h["history"], "listen": h["listen"], "lists": lists,
+    }, h
+
+
+def saved_again(a, held):
+    """Each file saved once more by 1.7.17's own saver of it: {what: (its path, the saver)}."""
+    data = lambda *p: os.path.join(a.paths.DATA, *p)
+    text = a.textfile
+
+    def listen():
+        lists = text.read_json(a.listening.PATH, {})
+        for device, one in lists.items():
+            with takeover.fixed_clock(one["used"]):
+                a.listening.put(device, a.listening.get(device))
+
+    def list_only():
+        for url, when in a.databases.load_refusals().items():
+            with takeover.fixed_clock(when):
+                a.databases._keep_refusal(url, True)
+
+    sw = a.switcher()
+    return {
+        "settings.json": (a.paths.SETTINGS, sw.save),
+        "switcher.txt": (os.path.join(sw.apo.own, "switcher.txt"), sw.apply),
+        "config.txt": (sw.apo.config_txt, sw.apo.install_line),
+        "Make an EQ's settings": (a.settings.PATH, lambda: a.settings.save(a.settings.load())),
+        "History": (a.history.PATH, lambda: a.history.remove([])),
+        "the EQs to compare": (a.listening.PATH, listen),
+        "where your files came from": (a.rigs.SOURCES_PATH, lambda: text.write_json(a.rigs.SOURCES_PATH,
+                                                                                   a.rigs.sources(), indent=1)),
+        "the online lists": (a.databases.CACHE_PATH, lambda: a.databases._save_cache(a.databases.load_cache())),
+        "squig.link's list": (a.databases.DIRECTORY_PATH, lambda: text.write_json(
+            a.databases.DIRECTORY_PATH, text.read_json(a.databases.DIRECTORY_PATH, {}))),
+        "the databases that refuse downloads": (a.databases.LIST_ONLY_PATH, list_only),
+        "the run times": (a.autoset.TIMING_PATH, lambda: text.write_json(a.autoset.TIMING_PATH,
+                                                                        a.autoset._timing_factors())),
+        "This PC's search": (data("eq", "cache", "library.json"), lambda: a.library._scan(
+            [os.path.expandvars(f) for f in held["eq_settings"]["library"]["folders"]])),
+    }
+
+
+def every_file(session):
+    """The bytes of every file of the app's places, by its path (not the web view's folder, whose files it may hold)."""
+    out = {}
+    for top in ("studio", "apo", os.path.join("home", "Documents"), os.path.join("home", "Downloads")):
+        for d, subs, names in os.walk(os.path.join(session, top)):
+            subs[:] = [s for s in subs if s != "WebView2"]
+            out.update({os.path.relpath(os.path.join(d, n), session): bytes_of(os.path.join(d, n)) for n in names})
+    return out
+
+
+def bytes_of(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def first_difference(was, now):
+    at = next((i for i, (x, y) in enumerate(zip(was, now)) if x != y), min(len(was), len(now)))
+    return f"from byte {at}: {was[max(0, at - 40):at + 60]!r} there, {now[max(0, at - 40):at + 60]!r} saved again"
+
+
+def check_files(a, session, held):
+    was = every_file(session)
+    here, all_ = shown(a)
+    changed = [p for p, v in every_file(session).items() if was.get(p) != v]
+    check("1.7.17 reads every file: none is damaged for it, none set aside, and none written over by being read",
+          not changed and not all_["problem"], changed or all_["problem"])
+    for part, words in (("devices", "the devices, your names for them, their EQs and the one in use"),
+                        ("profiles", "the profiles: name, filters, pre-amp, devices and source"),
+                        ("settings", "Settings, and what the screens keep"), ("features", "Features"),
+                        ("linked", "Equalizer APO's line"), ("eq_settings", "Make an EQ's settings"),
+                        ("inputs", "your targets and measurements, and those in use"), ("rigs", "each file's rig"),
+                        ("history", "History"), ("listen", "the EQs to compare"), ("lists", "the online lists")):
+        found = differences(here[part], held[part])
+        check(f"1.7.17 shows what the new app shows: {words}", not found, "; ".join(found[:6]))
+    # (a profile's counts, as 1.7.17 counts them in its file)
+    from switcher import eqfile
+    sw = a.switcher()
+    wrong = [p["name"] for i, p in sw.profiles().items() if not sw.profile_missing(i) and
+             eqfile.read_eq(os.path.join(sw.apo.profiles, p["file"]))[1] != {k: p.get(k) for k in ("filters", "preamp", "graphic")}]
+    check("each profile's file has the filters and the pre-amp that the settings say", not wrong, wrong)
+
+    entry = max((e for e in a.history.entries() if e["saved"]), key=lambda e: e["when"])
+    out = os.path.join(session, "saved again")
+    name = held["saved_as"]
+    a.exports.write(a.settings.load(), entry["filters"], entry["preamp"], name, out_dir=out)
+    saved = {n: bytes_of(os.path.join(out, n)) for n in os.listdir(out)}
+    there = {n: bytes_of(os.path.join(a.exports.OUTPUT_DIR, n)) for n in os.listdir(a.exports.OUTPUT_DIR)
+             if n.startswith(a.exports.file_base(name))}
+    wrong = [n for n in {*saved, *there} if saved.get(n) != there.get(n)]
+    check(f"the EQ saved by the new app ({len(there)} files) is what 1.7.17 writes of the same filters",
+          there and not wrong, wrong)
+
+    for what, (path, save) in saved_again(a, held).items():
+        was = bytes_of(path)
+        save()
+        now = bytes_of(path)
+        check(f"saved again by 1.7.17, {what} is byte for byte what the new app wrote", was == now,
+              "" if was == now else first_difference(was, now))
+
+
+def check_backup(a, session, path):
+    """1.7.17's Load a backup of the new app's .zip, on a PC with nothing on it."""
+    place = os.path.join(session, "another PC")
+    use(place)
+    a.paths.locate()
+    profiles = os.path.join(os.environ["AUTOEQSTUDIO_APO_CONFIG"], "AutoEQ Studio", "profiles")
+    try:
+        done = a.backup.restore(path, profiles)
+    except (OSError, ValueError) as e:
+        check("1.7.17 restores the new app's backup", False, e)
+        return
+    with zipfile.ZipFile(path) as z:
+        inside = {n: z.read(n) for n in z.namelist() if n != "backup.json"}
+    here = set(every_file(place).values())
+    lost = [n for n, raw in inside.items() if raw not in here and n != "data/settings.json"]
+    # (1.7.17 leaves out what is of the other PC: where your files were, and the files that profiles came from)
+    s = json.loads(inside["data/settings.json"])
+    s.pop("files_folder", None)
+    for profile in s["profiles"].values():
+        profile.pop("source", None)
+    same = differences(json.loads(bytes_of(a.paths.SETTINGS)), s)
+    check(f"1.7.17 restores the new app's backup: all of its {len(inside)} files, with nothing skipped",
+          done["files"] == len(inside) and not done["skipped"] and not lost and not same,
+          (done, lost, same))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    p.add_argument("session")
+    p.add_argument("--backup")
+    args = p.parse_args()
+    session = os.path.abspath(args.session)
+    if not os.path.basename(session).startswith("aeq-") or not os.path.isdir(os.path.join(session, "studio", "data")):
+        raise SystemExit(f"{session} is no test's session folder: nothing read")
+    with open(os.path.join(session, "held.json"), encoding="utf-8") as fh:
+        held = json.load(fh)
+    a = old_app(session)
+    check_files(a, session, held)
+    if args.backup:
+        check_backup(a, session, os.path.abspath(args.backup))
+    for why in kit.faults(kit.Copy(session, os.path.join(session, "1.7.17"), os.path.join(session, "1.7.17"))):
+        check("only 1.7.17's own files were used, and nothing outside the session was asked for", False, why)
+    print(f"{len(FAULTS)} wrong" if FAULTS else "Nothing is lost going back to 1.7.17")
+    return 1 if FAULTS else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

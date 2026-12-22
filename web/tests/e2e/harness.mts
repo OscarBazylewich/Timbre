@@ -110,6 +110,8 @@ export interface StartOptions {
   noWebview2?: boolean;
   /** Files put in the session before the start, by their path in it ("studio\\data\\settings.json"). */
   files?: Record<string, string>;
+  /** Puts more in the session before the start: files of bytes, or with a time of their own (takeover\left.mts). */
+  place?: (session: string) => void;
 }
 
 /** How the app started once more in a run ended (null: it still ran after 30 s). */
@@ -267,6 +269,7 @@ export class Run {
       mkdirSync(dirname(at), { recursive: true });
       writeFileSync(at, text);
     }
+    o.place?.(session);
     const args = ["--app", APP_EXE, "--session", session];
     for (const [k, v] of Object.entries(o.env ?? {})) args.push("--env", `${k}=${v}`);
     for (const a of o.args ?? []) args.push("--arg", a);
@@ -463,8 +466,9 @@ export class Run {
    * what is left and says what it saw; with no page, the launcher ends the run with the job. The session folder goes
    * (kept with AUTOEQSTUDIO_KEEP_TEST_FOLDER=1; a run that never gets here leaves it to the next run's sweep,
    * sweep.mts). Safe to call twice. `quits`: the app is quitting already (a restart, --uninstall), so it is only
-   * waited for: its pages may be gone, and the run would end at once, before the app has. */
-  async stop(quits = false): Promise<Ended> {
+   * waited for: its pages may be gone, and the run would end at once, before the app has. `then`: what to do with the
+   * session once the app has ended, before the folder goes. */
+  async stop(quits = false, then?: () => void): Promise<Ended> {
     if (this.ended) return this.ended;
     const page = quits ? undefined : this.context?.pages()[0];
     // (not waited for: the page goes with the program)
@@ -482,6 +486,7 @@ export class Run {
     let last: Line;
     try {
       last = await within("the launcher's last line", 60_000 * TIME_FACTOR, this.next());
+      then?.();
     } catch (e) {
       // (its job closes with it: nothing of the run stays)
       this.child.kill();
