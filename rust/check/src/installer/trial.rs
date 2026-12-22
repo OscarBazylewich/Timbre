@@ -42,6 +42,8 @@ const LIMIT: Duration = Duration::from_secs(180);
 /// How long the trial waits for another test build on this PC (another copy of the project's e2e tests) to end: it
 /// holds the same mutex, and Setup refuses to run beside it.
 const OTHERS: Duration = Duration::from_secs(900);
+/// How often a Setup refused because of another test build is started again: the other's tests start one after another.
+const TRIES: usize = 10;
 /// The app's memory with no window (--tray): Task Manager's private bytes, the e2e tests' limit (TS-A163).
 const TRAY_BYTES: u64 = 20 << 20;
 const OLD_VERSION: &str = "1.7.17";
@@ -273,18 +275,37 @@ impl Trial<'_> {
         Ran { code, log: files::read(&log).unwrap_or_default(), seconds: began.elapsed().as_secs_f64() }
     }
 
-    /// A Setup run: `folder` given to it, or none (it takes the last install's).
-    fn install(&mut self, setup: &Path, folder: Option<&Path>) -> Ran {
-        let mut options = vec![
-            format!("/PROGRAMS={}", self.at("start menu").display()),
-            format!("/DESKTOP={}", self.at("desktop").display()),
-        ];
+    /// A Setup's options: `folder` given to it, or none (it takes the last install's).
+    fn options(&self, folder: Option<&Path>) -> Vec<String> {
+        let (menu, desktop) = (self.at("start menu"), self.at("desktop"));
+        let mut options = vec![format!("/PROGRAMS={}", menu.display()), format!("/DESKTOP={}", desktop.display())];
         options.extend(folder.map(|f| format!("/DIR={}", f.display())));
-        self.run(setup, &options)
+        options
     }
 
-    fn uninstall(&mut self, options: &[String]) -> Ran {
-        self.run(&self.program.join("unins000.exe"), options)
+    fn install(&mut self, setup: &Path, folder: Option<&Path>) -> Result<Ran, String> {
+        let options = self.options(folder);
+        self.run_alone(setup, &options)
+    }
+
+    fn uninstall(&mut self, options: &[String]) -> Result<Ran, String> {
+        self.run_alone(&self.program.join("unins000.exe"), options)
+    }
+
+    /// `run`, again when it was refused only because another copy's test build ran at that moment: a test build of
+    /// another copy of the project holds the same mutex, and this trial's own app has ended by then (it was asked).
+    fn run_alone(&mut self, exe: &Path, options: &[String]) -> Result<Ran, String> {
+        let mut ran = self.run(exe, options);
+        for _ in 0..TRIES {
+            let refused =
+                ran.log.contains("is open. Stop it") || (ran.code == Some(1) && exe.ends_with("unins000.exe"));
+            if !refused {
+                break;
+            }
+            self.alone()?;
+            ran = self.run(exe, options);
+        }
+        Ok(ran)
     }
 
     /// Waits until no other test build runs on this PC (this trial's own have ended when it is asked).
@@ -428,7 +449,7 @@ impl Trial<'_> {
     /// On a PC that never had AutoEQ Studio, then uninstalled with its settings.
     fn new_installation(&mut self, setup: &Path) -> Result<(), String> {
         self.alone()?;
-        let ran = self.install(setup, Some(&self.program.clone()));
+        let ran = self.install(setup, Some(&self.program.clone()))?;
         let (wrong, entry, link) = (self.as_staged(), windows_entry(), self.shortcut().is_file());
         let value =
             |name: &str| entry.iter().flatten().find(|(n, _)| n == name).map(|(_, v)| v.clone()).unwrap_or_default();
@@ -484,7 +505,7 @@ impl Trial<'_> {
             self.write(&self.local().join(inside), "stand-in")?;
         }
         self.write(&documents.join("Targets").join("Mine.csv"), "20,0\r\n")?;
-        let ran = self.uninstall(&["/DELETEDATA=yes".to_owned()]);
+        let ran = self.uninstall(&["/DELETEDATA=yes".to_owned()])?;
         let end = app.stop();
         self.check(
             &format!("uninstall: it closes the running app, which ends by itself ({:.1} s)", ran.seconds),
@@ -520,7 +541,7 @@ impl Trial<'_> {
     fn refusals(&mut self, setup: &Path) -> Result<(), String> {
         self.alone()?;
         let long = self.at(&"a long folder name ".repeat(8).trim_end().replace(' ', "-"));
-        let ran = self.install(setup, Some(&long));
+        let ran = self.install(setup, Some(&long))?;
         self.check(
             "install: a folder with a path over 130 characters is refused (Windows' limit is 260), nothing is installed",
             long.as_os_str().len() > 130
@@ -533,8 +554,8 @@ impl Trial<'_> {
         let ran = {
             // (a copy that runs from a folder of its own: the installer has no way to ask it)
             let _held = Held::new();
-            let program = self.program.clone();
-            self.install(setup, Some(&program))
+            let options = self.options(Some(&self.program));
+            self.run(setup, &options)
         };
         self.check(
             "install: while another copy runs that it can't close, it changes nothing and says to stop it from the tray",
@@ -555,7 +576,7 @@ impl Trial<'_> {
             println!("skip update: over 1.7.17  (git has no tag python-final here)");
             return Ok(());
         };
-        let ran = self.install(&old, Some(&program));
+        let ran = self.install(&old, Some(&program))?;
         if ran.code != Some(0) {
             return Err(format!("the stand-in of 1.7.17 wasn't installed: {:?} {:?}", ran.code, last_lines(&ran.log)));
         }
@@ -570,7 +591,7 @@ impl Trial<'_> {
         let kept = || settings.iter().all(|(at, text)| files::read(at).is_ok_and(|t| t == *text));
         self.set_up_apo()?;
         let config = files::read(&self.apo_config()).unwrap_or_default();
-        let ran = self.install(setup, None);
+        let ran = self.install(setup, None)?;
         let (wrong, entry) = (self.as_staged(), windows_entry().unwrap_or_default());
         let version = entry.iter().find(|(n, _)| n == "DisplayVersion").map(|(_, v)| v.as_str());
         self.check(
@@ -606,7 +627,7 @@ impl Trial<'_> {
                 && !log.iter().any(|l| l.contains("didn't say it was ready") || l.contains("A fault")),
             &(&shown, &log),
         );
-        let ran = self.install(setup, None);
+        let ran = self.install(setup, None)?;
         let end = app.stop();
         let wrong = self.as_staged();
         self.check(
@@ -626,7 +647,7 @@ impl Trial<'_> {
         self.alone()?;
         self.set_up_apo()?;
         let before = self.app_log().iter().filter(|l| l.contains("Uninstall:")).count();
-        let ran = self.uninstall(&[]);
+        let ran = self.uninstall(&[])?;
         self.gone("uninstall over 1.7.17");
         // (Windows' list of what to undo has 1.7.17's step, the first install's and the update's: Inno Setup says each
         // one it runs and each one it passes over)
@@ -657,9 +678,8 @@ impl Trial<'_> {
             self.program = PathBuf::from(at.trim_end_matches('\\'));
         }
         if self.program.join("unins000.exe").is_file() {
-            let _ = wait_for(OTHERS, || !test_build_runs());
-            let ran = self.uninstall(&["/DELETEDATA=yes".to_owned()]);
-            println!("     (uninstalled at the end: exit code {:?})", ran.code);
+            let ran = self.alone().and_then(|()| self.uninstall(&["/DELETEDATA=yes".to_owned()]));
+            println!("     (uninstalled at the end: {:?})", ran.map(|r| r.code));
         }
         windows_entry().is_none() && !self.program.exists()
     }
