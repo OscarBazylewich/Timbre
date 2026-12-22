@@ -91,32 +91,37 @@ fn audio() -> Option<Audio> {
     }
 }
 
+/// What `ask` hears of a service kept in `slot`: made by `make` when there is none, and let go after an error, so the
+/// next ask makes it again. None: no service, an error, or its own answer "none".
+fn asked<S, T, E>(
+    slot: &mut Option<S>,
+    make: impl FnOnce() -> Option<S>,
+    ask: impl FnOnce(&S) -> Result<Option<T>, E>,
+) -> Option<T> {
+    if slot.is_none() {
+        *slot = make();
+    }
+    match ask(slot.as_ref()?) {
+        Ok(answer) => answer,
+        Err(_) => {
+            *slot = None;
+            None
+        }
+    }
+}
+
 /// The id Windows gives its default playback device for music and videos ("{0.0.0.00000000}.{guid}"), or None (no
 /// playback device, or the audio service didn't answer). The audio service is made once per thread that asks (the
 /// poll's, and Remove's) and made again after any error, as the service may have restarted.
 pub fn default_endpoint_id() -> Option<String> {
     AUDIO.with(|cell| {
-        let mut slot = cell.borrow_mut();
-        if slot.is_none() {
-            *slot = audio();
-        }
-        let asked = {
-            let a = slot.as_ref()?;
-            // SAFETY: plain calls on this thread's COM objects; the id's text is freed by take_com_text.
-            unsafe {
-                a.devices
-                    .GetDefaultAudioEndpoint(eRender, eMultimedia)
-                    .and_then(|device| device.GetId())
-                    .map(|id| crate::win::take_com_text(id))
-            }
-        };
-        match asked {
-            Ok(id) => id,
-            Err(_) => {
-                *slot = None;
-                None
-            }
-        }
+        // SAFETY: plain calls on this thread's COM objects; the id's text is freed by take_com_text.
+        asked(&mut cell.borrow_mut(), audio, |a| unsafe {
+            a.devices
+                .GetDefaultAudioEndpoint(eRender, eMultimedia)
+                .and_then(|device| device.GetId())
+                .map(|id| crate::win::take_com_text(id))
+        })
     })
 }
 
@@ -145,5 +150,34 @@ impl DeviceReader for WindowsDevices {
 
     fn playing(&mut self) -> Option<String> {
         (self.playing)().and_then(|id| playing_id(&id))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn windows_audio_service_is_made_again_after_an_error() {
+        let mut c = testkit::checks();
+        let (mut slot, mut made) = (None, 0);
+        // (each ask: what the service answers; the answers name the service that gave them, by its number)
+        let answers = [Err("the service restarted"), Ok(true), Ok(true), Ok(false), Ok(true)];
+        let got = answers.map(|answer| {
+            let make = || {
+                made += 1;
+                Some(made)
+            };
+            asked(&mut slot, make, |service: &i32| answer.map(|device| device.then_some(*service)))
+        });
+        let mut none = None;
+        let unmade = asked(&mut none, || None::<i32>, |_| Ok::<Option<i32>, ()>(Some(1)));
+        c.check(
+            "devices: after an error Windows' audio service is made again at the next ask, and kept while it answers \
+             (no device is an answer); none while it can't be made",
+            got == [None, Some(2), Some(2), None, Some(2)] && made == 2 && unmade.is_none(),
+            &(got, made, unmade),
+        );
+        c.done();
     }
 }

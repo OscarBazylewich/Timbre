@@ -307,6 +307,23 @@ mod tests {
     }
 
     #[test]
+    fn a_command_s_work_runs_on_a_thread_of_its_own() {
+        let mut c = testkit::checks();
+        // (block_on asks on this test's thread, as the windows' thread would hold a command that isn't apart)
+        let here = std::thread::current().id();
+        let there = tauri::async_runtime::block_on(async {
+            let before = std::thread::current().id();
+            let there = apart("eq_state", || Ok(std::thread::current().id())).await;
+            (before, there)
+        });
+        c.check(
+            "commands: the work of a command runs on another thread than the one that asks",
+            there.0 == here && there.1.as_ref().is_ok_and(|t| *t != here),
+            &(here, &there),
+        );
+    }
+
+    #[test]
     fn a_panic_in_a_command_becomes_an_internal_error() {
         let mut c = testkit::checks();
         let answer: Result<(), CmdError> = guarded("eq_open", || panic!("the curves went missing"));

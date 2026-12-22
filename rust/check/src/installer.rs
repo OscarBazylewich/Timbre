@@ -141,6 +141,28 @@ pub fn find_iscc(env: &Env) -> Option<PathBuf> {
 pub const NO_INNO: &str =
     "Inno Setup 6 is not installed. To install it, type: winget install JRSoftware.InnoSetup --scope user";
 
+/// Whether an installer can be made: Inno Setup's compiler, said first when it isn't there (before the checks'
+/// minutes, not after); then the quick checks (`passed`), which must pass.
+pub fn can_make(iscc: Option<PathBuf>, passed: impl FnOnce() -> bool) -> Result<PathBuf, String> {
+    let iscc = iscc.ok_or(NO_INNO)?;
+    if !passed() {
+        return Err("The tool made no installer, because the self-test found errors.".to_owned());
+    }
+    Ok(iscc)
+}
+
+/// The last words of a build: the installer made (its size in bytes, Inno Setup's seconds), and how to start it.
+pub fn made_words(made: &Path, size: u64, version: &str, seconds: f64) -> String {
+    format!(
+        "Result: {} ({:.0} MB, version {version}; Inno Setup took {seconds:.0} s).\n\
+         Send the installer to a person, or start it. It installs AutoEQ Studio for the person who starts it. An \
+         administrator is not necessary. If Windows shows \"Windows protected your PC\" (the installer has no \
+         signature), click \"More info\". Then click \"Run anyway\".",
+        made.display(),
+        size as f64 / f64::from(1 << 20)
+    )
+}
+
 /// Every file under a folder, by its path in it (with "/"), sorted.
 fn files_under(folder: &Path) -> Result<Vec<(String, PathBuf)>, String> {
     let mut found = Vec::new();
@@ -369,13 +391,9 @@ pub fn main_with(args: &[String]) -> i32 {
 
 fn make(o: &InstallerOptions) -> Result<i32, String> {
     let root = run::own_project();
-    // (said before the checks' minutes, not after)
-    let iscc = find_iscc(&Env::from_process()).ok_or(NO_INNO)?;
     let version = version(&root)?;
     let quick = cli::Options { quick: true, ..cli::Options::default() };
-    if !o.no_test && run::run(&quick) != 0 {
-        return Err("The tool made no installer, because the self-test found errors.".to_owned());
-    }
+    let iscc = can_make(find_iscc(&Env::from_process()), || o.no_test || run::run(&quick) == 0)?;
     let (exe, launcher) = build(&root, o.try_it)?;
     exe_checked(&exe, &version)?;
     let names = if o.test_build || o.try_it { TEST_BUILD } else { RELEASED };
@@ -403,16 +421,6 @@ fn make(o: &InstallerOptions) -> Result<i32, String> {
     let _ = files::remove_tree(&folder);
     let made = made?;
     let size = std::fs::metadata(&made).map_or(0, |m| m.len());
-    println!(
-        "Result: {} ({:.0} MB, version {version}; Inno Setup took {:.0} s).",
-        made.display(),
-        size as f64 / f64::from(1 << 20),
-        began.elapsed().as_secs_f64()
-    );
-    println!(
-        "Send the installer to a person, or start it. It installs AutoEQ Studio for the person who starts it. An \
-         administrator is not necessary. If Windows shows \"Windows protected your PC\" (the installer has no \
-         signature), click \"More info\". Then click \"Run anyway\"."
-    );
+    println!("{}", made_words(&made, size, &version, began.elapsed().as_secs_f64()));
     Ok(0)
 }

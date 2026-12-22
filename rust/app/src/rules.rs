@@ -274,6 +274,15 @@ mod tests {
                 &(small, big),
             );
         }
+        // (the check above compares the table with itself: 1.7.17's numbers, from help_window.py and trace_window.py)
+        let of = |label: &str| fit(spec(label).unwrap().size, spec(label).unwrap().smallest, BIG_SCREEN);
+        let (help, tracer) = (of("help"), of("tracer"));
+        c.check(
+            "windows: on a screen with room, Help opens at 1000 x 760 (680 x 420 at least) and the tracer at 1320 x 860",
+            (help.open, help.smallest) == ((1000.0, 760.0), (Some(680.0), Some(420.0)))
+                && tracer.open == (1320.0, 860.0),
+            &(help, tracer),
+        );
     }
 
     #[test]
