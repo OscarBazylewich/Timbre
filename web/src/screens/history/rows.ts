@@ -1,5 +1,5 @@
 // What History's window says of an entry (history_window.py's _row and keep_to_compare). An entry of an older version
-// can lack a part (Rust gives those it knows, rust\store\src\history.rs): its row then goes without it.
+// can lack a part, which Rust gives empty, or as 0 (rust\store\src\history.rs): its row then goes without it.
 
 import type { EqFilter } from "../../lib/api/types/EqFilter.gen";
 import { dayOf, type HistoryEntry } from "../eq/layout/history";
@@ -31,20 +31,15 @@ export const marksOf = (e: HistoryEntry): string[] => [
   ...(text(e.label).endsWith("(edited)") ? ["edited"] : []),
 ];
 
-const count = (e: HistoryEntry): string => countWords(number(e.n_filters) ?? heard(filtersOf(e)).length, engineOf(e));
+const count = (e: HistoryEntry): string => countWords(number(e.n_filters) || heard(filtersOf(e)).length, engineOf(e));
 const errorOf = (e: HistoryEntry): string | null => {
   const rms = number(e.rms);
   return rms === null ? null : `error ${fixed(rms, 2)} dB`;
 };
 
 /** The parts of a row's second line, each kept on one line. */
-export const partsOf = (e: HistoryEntry): string[] => [
-  timeOf(e),
-  modeName(text(e.mode)),
-  count(e),
-  errorOf(e) ?? "error –",
-  `pre-amp ${preampText(preampOf(e))} dB`,
-];
+export const partsOf = (e: HistoryEntry): string[] =>
+  [timeOf(e), modeName(text(e.mode)), count(e), errorOf(e) ?? "error –", `pre-amp ${preampText(preampOf(e))} dB`].filter(Boolean);
 
 /** Do all the words typed stand in the entry's IEM, target, method or label? */
 export function matches(e: HistoryEntry, typed: string): boolean {

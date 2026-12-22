@@ -206,6 +206,12 @@ test("ui: Which measurement to use shows each measurement's reasons, a line each
   );
 });
 
+test("access: Which measurement's warning symbol (beside a note to heed) is read as “Warning” by a screen reader", async () => {
+  await open({ found: () => answer([item(0)], { note: NOTE }) });
+  const note = guide("others-note");
+  expect([said(note.querySelector("p")), note.querySelector("[role='img']")?.getAttribute("aria-label")]).toEqual([NOTE, "Warning"]);
+});
+
 test("each measurement's card says where it is from and what it has; on the target's rig in the good colour", async () => {
   const whole = item(0, { variant: "Foam tips", also: ["Site 8", "This PC"], score: 82.4 });
   const plain = { ...on711(1), n_files: 1, channels: "", score: 1.2 };

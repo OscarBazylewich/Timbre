@@ -79,16 +79,18 @@ test("History lists the EQs by day, the newest first: the IEM and its target, ho
 
 test("an EQ kept by an older version (parts missing, or a key twice in the file) shows, and reading it changes nothing", async () => {
   const bare = { key: "old", when: at(3, "10:00"), device: "Old IEM", target: "Old target", filters: filters(3) };
+  // (as Rust gives it)
+  const read = { ...bare, mode: "", label: "", n_filters: 0, rms: null, preamp: 0 };
   const given: Entry[] = [
     bare,
-    { ...bare },
+    read,
     { key: "none", filters: [] },
     entry(9, { result: { engine: "graphic" }, mode: "best_fit", n_filters: 10 }),
   ];
   const before = JSON.stringify(given);
   const { stand } = await open({ entries: given });
   expect(abouts()[0]).toContain("· 10 bands ·");
-  expect(abouts().slice(2)).toEqual(Array(2).fill("10:00 · · 3 filters · error – · pre-amp 0.0 dB"));
+  expect(abouts().slice(2)).toEqual(Array(2).fill("10:00 · 3 filters · error – · pre-amp 0.0 dB"));
   expect([rows().length, all(".day").length]).toEqual([4, 3]);
   expect([JSON.stringify(stand.entries), asks("hist_restore"), asks("hist_remove"), asks("eq_save_settings"), stand.told]).toEqual([
     before, [], [], [], [],
@@ -96,7 +98,7 @@ test("an EQ kept by an older version (parts missing, or a key twice in the file)
   // (and it goes to Make an EQ as it is)
   await fireEvent.click(shows()[2]);
   await settled();
-  expect(stand.told).toEqual([{ type: "ShowHistoryEntry", entry: bare }]);
+  expect(stand.told).toEqual([{ type: "ShowHistoryEntry", entry: read }]);
 });
 
 test("ui: a long History draws its first rows at once and the rest after; a typed search waits a moment", async () => {
@@ -439,6 +441,20 @@ test("history: Clear the history… says no message after it clears (the emptied
     true,
   ]);
   expect(stand.told).toEqual([{ type: "HistoryChanged" }]);
+});
+
+test("history: deleted straight after it's drawn again keeping its place (✕), nothing reaches for its list afterwards", async () => {
+  const wrong = vi.spyOn(console, "error");
+  const { stand, unmount } = await open();
+  let give = () => {};
+  stand.held.set("hist_remove", new Promise<void>((done) => (give = done)));
+  await act(1, "Remove from History");
+  unmount();
+  give();
+  await settled();
+  expect([document.querySelector(".h-row"), wrong.mock.calls]).toEqual([null, []]);
+  // (it went all the same, and Make an EQ hears of it)
+  expect([stand.entries.length, stand.told]).toEqual([2, [{ type: "HistoryChanged" }]]);
 });
 
 test("Esc closes the window once what it changed is saved; a menu or the question takes it first", async () => {
