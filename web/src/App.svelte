@@ -1,5 +1,6 @@
 <!-- The page of every window: the screen its label picks (router.ts), the window's bubbles, the focus ring's rules
-     (which window the keys are in use in), the faults that go to the log, and F1's rule (Help at the setting under the pointer or with the focus). -->
+     (which window the keys are in use in), its faults told to the app's log, and F1's rule (Help at the setting under
+     the pointer or with the focus). -->
 <script lang="ts">
   import { onMount } from "svelte";
   import { focusRing } from "./lib/api/focus-ring";
