@@ -1295,3 +1295,41 @@ impl Inner {
         self.behind_a_box();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use base::text_reader::{ReadError, TextReader, Word};
+
+    use super::*;
+
+    struct NoReader;
+
+    impl TextReader for NoReader {
+        fn words(&self, _rgb: &[u8], _w: u32, _h: u32) -> Result<Vec<Word>, ReadError> {
+            Err(ReadError::Unavailable("a stand-in".to_owned()))
+        }
+    }
+
+    /// (Only a fault of the code stops the grid's search: here a picture with fewer pixels than its size says.)
+    #[test]
+    fn find_axes_again_that_fails_says_so_in_a_box() {
+        let mut c = testkit::checks();
+        let s = Arc::new(Session::new(Steps::app(Arc::new(NoReader), None), PathBuf::new(), String::new()));
+        s.change(|s| {
+            s.t.px = Some(Arc::new(Rgb::new(2, 2, vec![0; 12])));
+            (s.t.width, s.t.height) = (40, 40);
+            s.t.typed.d = true;
+        });
+        s.detect();
+        let s = s.lock();
+        c.check(
+            "tracer: Find axes again that fails says “Couldn't detect axes” with its error in a box, and the typed \
+             values stay (TR-513)",
+            matches!(&s.boxes[..], [said] if said.starts_with("Couldn't detect axes (") && said.ends_with(')'))
+                && s.t.typed.d
+                && !s.busy(),
+            &s.boxes,
+        );
+        c.done();
+    }
+}

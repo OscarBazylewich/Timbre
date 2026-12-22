@@ -236,6 +236,48 @@ fn each_type_saves_its_files() {
 }
 
 #[test]
+fn an_add_the_app_refuses() {
+    let mut c = testkit::checks();
+    let k = kit("refused add");
+    // (a file in the folder's place: Windows refuses to make the folder)
+    let block = |folder: &str| {
+        let path = k.t.folder.join(folder);
+        base::files::remove_tree(&path).unwrap();
+        base::files::write_atomic(&path, b"a file in the folder's place").unwrap();
+    };
+    block("Measurements");
+    let mut seen = Vec::new();
+    let mut refused = |button: &'static str, args: J| {
+        let (before, held) = (k.state(), k.s.held());
+        let a = k.go("trace_add", args);
+        let kept = before["curves"] == a["state"]["curves"] && traced_curves(&a["state"]) > 0 && k.s.held() == held;
+        seen.push((button, a["boxes"].clone(), a["added"] == false && a["bubble"].is_null(), kept));
+    };
+    traced_sample(&k, 1);
+    refused("Add as measurement", json!({}));
+    shows(&k, "target");
+    block("Targets");
+    refused("Add as target", json!({}));
+    k.remove();
+    k.traced(Reads::Good { target: true });
+    refused("Add the target line as target", json!({ "line": "My target" }));
+    c.check(
+        "tracer: an add that the app refuses shows its error in a box titled with the button, adds nothing and keeps the \
+         traced curves (TR-748)",
+        seen.len() == 3
+            && seen.iter().all(|(button, boxes, nothing, kept)| {
+                boxes.as_array().map(Vec::len) == Some(1)
+                    && boxes[0]["title"] == *button
+                    && boxes[0]["words"].as_str().is_some_and(|w| w.starts_with("[WinError "))
+                    && *nothing
+                    && *kept
+            }),
+        &seen,
+    );
+    c.done();
+}
+
+#[test]
 fn do_this_first() {
     let mut c = testkit::checks();
     let k = kit("do this first");

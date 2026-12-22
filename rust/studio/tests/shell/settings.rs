@@ -325,6 +325,29 @@ fn the_settings_selection() {
         keys.len() == studio::settings::FEATURES.len() && names.len() == keys.len(),
         &keys.len(),
     );
+    let parts: Vec<(&str, Vec<&str>)> = studio::settings::FEATURES
+        .chunk_by(|a, b| a.2 == b.2)
+        .map(|p| (p[0].2, p.iter().map(|f| f.1).collect()))
+        .collect();
+    c.check(
+        "features: the 14 features by their names, each under its part of the app (SH-FE-02)",
+        parts
+            == [
+                (
+                    "Target and Measurement",
+                    vec!["Adjust", "Other measurements of this model", "Sources (in Find)", "Trace a graph image"],
+                ),
+                ("Graph", vec!["View, Y range, Channels and Files", "History"]),
+                ("EQ method", vec!["Manual", "Settings"]),
+                (
+                    "Your result",
+                    vec!["The handles on the EQ graph", "All results", "Keep to compare", "Update a profile"],
+                ),
+                ("Listen", vec!["Blind test"]),
+                ("Profiles", vec!["Edit in Make an EQ"]),
+            ],
+        &parts,
+    );
     c.done();
 }
 
@@ -450,6 +473,62 @@ fn make_an_eqs_values_put_aside() {
             && got["auto"]["manual"] == json!(["best_fit.q_max"])
             && saved(&k, "features_kept") == json!({}),
         &(&got["target_adjust"], &got["auto"], &saved(&k, "features_kept")),
+    );
+    c.done();
+}
+
+#[test]
+fn a_layout_an_older_version_put_aside() {
+    let mut c = testkit::checks();
+    // (Settings hidden on Simple; its values as an older version put them aside: it had a control for the layout)
+    let aside = |name: &str| {
+        let values = json!({ "best_fit.layout": "graphic_10", "best_fit.q_max": [3.0], "export.graphic": true });
+        let settings = json!({
+            "hotkey": "F13", "onoff_hotkey": "F14",
+            "features": { "mode": "simple", "on": [], "defaults": true },
+            "features_kept": { "eq settings": { "enabled": true, "manual": ["best_fit.q_max"], "values": values } },
+        });
+        kit_with(name, Setup { settings: Some(settings), ..Setup::default() })
+    };
+    let eq = |v: &J| {
+        let s = &v["settings"];
+        (
+            s["eq_app"].clone(),
+            s["best_fit"]["layout"].clone(),
+            num(&s["best_fit"]["q_max"]),
+            s["export"]["graphic"].clone(),
+        )
+    };
+    let k = aside("features old layout");
+    let s = serde_json::to_value(k.studio.load_settings().unwrap()).unwrap();
+    let shown = k.must("features_set", json!({ "mode": "advanced", "settings": s }));
+    let hidden = k.must("features_set", json!({ "mode": "simple", "settings": shown["settings"] }));
+    let again = k.must("features_set", json!({ "mode": "advanced", "settings": hidden["settings"] }));
+    let ten = json!("other_graphic_10");
+    c.check(
+        "kept values: a layout put aside by an older version comes back as its entry of Your EQ app when no app is chosen, \
+         and stays that with Settings hidden and shown again (EQ-FEAT-04)",
+        s["eq_app"] == json!("")
+            && eq(&shown) == (ten.clone(), json!("graphic_10"), Some(3.0), json!(true))
+            && eq(&hidden).0 == ten
+            && eq(&hidden).1 == json!("graphic_10")
+            && eq(&hidden).2 != Some(3.0)
+            && eq(&again) == eq(&shown),
+        &(eq(&shown), eq(&hidden), eq(&again)),
+    );
+    // (Your EQ app chosen while Settings is hidden, as the page asks for it: a listed app's own values stay)
+    let k = aside("features app chosen");
+    let mut chosen = s.clone();
+    chosen["eq_app"] = json!("fxsound");
+    chosen["best_fit"]["layout"] = json!("app:fxsound");
+    chosen["export"]["graphic"] = json!(false);
+    k.must("features_set", json!({ "app_chosen": true, "settings": chosen }));
+    let shown = k.must("features_set", json!({ "mode": "advanced", "settings": chosen }));
+    c.check(
+        "kept values: Your EQ app chosen while Settings is hidden keeps its layout and file types when Settings shows, \
+         and your other values are back (EQ-FEAT-04)",
+        eq(&shown) == (json!("fxsound"), json!("app:fxsound"), Some(3.0), json!(false)),
+        &eq(&shown),
     );
     c.done();
 }

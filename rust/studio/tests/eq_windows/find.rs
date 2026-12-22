@@ -4,7 +4,7 @@
 
 use serde_json::json;
 
-use crate::{ask, gate_id, load_lists, part, studio};
+use crate::{ask, common, gate_id, load_lists, part, studio};
 
 #[test]
 fn db_entry() {
@@ -100,6 +100,62 @@ fn find_rows_through_its_command() {
         "find: a request without its kind says so in plain words",
         no_kind.as_ref().is_err_and(|e| e == "Internal error: missing file type (target or measurement)"),
         &no_kind,
+    );
+    c.done();
+}
+
+#[test]
+fn this_pc_s_rows_have_their_rig_tags() {
+    let mut c = testkit::checks();
+    let (t, _) = studio("this pc rig tags");
+    let own = t.folder.join("My curves");
+    let site = |rig: &str| {
+        let name = format!("Hangout.Audio IEMs (Crinacle, {rig})");
+        t.studio.lists.all_sites().iter().find(|s| s.name == name).cloned().unwrap()
+    };
+    // (the folder that the app would download this database's entries into)
+    let database = t.studio.places.downloads.join(base::files::safe_name(&site("5128").name, "file", 110, true));
+    for (folder, name) in [
+        (&own, "A plain one.txt"),
+        (&own, "B named 711.txt"),
+        (&own, "C tagged (Hangout 5128).txt"),
+        (&own, "D recorded.txt"),
+        (&own, "E Harman IE 2019 target.txt"),
+        (&database, "F downloaded.txt"),
+    ] {
+        base::files::make_folder(folder).unwrap();
+        base::files::write_atomic(&folder.join(name), common::curve().as_bytes()).unwrap();
+    }
+    let record = [("site_url", site("711").url), ("name", "Truthear Gate".to_owned())];
+    let record = record.into_iter().map(|(k, v)| (k.to_owned(), base::pyjson::Value::from(v.as_str()))).collect();
+    t.studio.store.sources.record(&["D recorded.txt".to_owned()], &record);
+    t.studio.library.scan(&[&own, &database].map(|f| f.to_string_lossy().into_owned()));
+    let found = ask(&t, "find_rows", json!({ "kind": "measurement", "tab": "pc", "any_kind": true }));
+    let tags: Vec<(String, String)> = found
+        .as_ref()
+        .ok()
+        .and_then(|a| a["lines"].as_array())
+        .into_iter()
+        .flatten()
+        .filter(|l| l["line"] == "row")
+        .map(|l| {
+            let text = |v: &serde_json::Value| v.as_str().unwrap_or("-").to_owned();
+            (text(&l["row"]["name"]), text(&l["row"]["tag"]["words"]))
+        })
+        .collect();
+    let want = [
+        ("A plain one", "rig ?"),
+        ("B named 711", "711?"),
+        ("C tagged (Hangout 5128)", "5128"),
+        ("D recorded", "711"),
+        ("E Harman IE 2019 target", "711?"),
+        ("F downloaded", "5128"),
+    ];
+    c.check(
+        "find: each This PC row has its own rig tag, from its record, its database's folder or \"(tag)\", or a rig in its \
+         name (BE-PC-11)",
+        tags == want.map(|(n, w)| (n.to_owned(), w.to_owned())),
+        &tags,
     );
     c.done();
 }
