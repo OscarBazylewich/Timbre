@@ -22,8 +22,7 @@ fn turn(name: &str, meets: Option<&str>) {
     }
     seen.extend(beside());
     let seen = if seen.is_empty() { "nothing".to_owned() } else { seen.join(" ") };
-    let factor = std::env::var("AUTOEQSTUDIO_TIME_FACTOR").unwrap_or("none".to_owned());
     let mut file = std::fs::OpenOptions::new().create(true).append(true).open(out.join("turns.txt")).unwrap();
-    file.write_all(format!("{name}: beside {seen}, time factor {factor}\n").as_bytes()).unwrap();
+    file.write_all(format!("{name}: beside {seen}\n").as_bytes()).unwrap();
     std::fs::remove_file(out.join(&mine)).unwrap();
 }

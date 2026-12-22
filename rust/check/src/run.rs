@@ -250,9 +250,8 @@ impl Run<'_> {
         };
         if matches!(step.kind, Kind::Tests { .. } | Kind::OwnMain { .. } | Kind::Doc | Kind::Page) {
             c.env("AUTOEQSTUDIO_CHECK_LOG", self.file(&step.name, "jsonl")).env("AUTOEQSTUDIO_TEST_OUT", &self.out);
-            // (a speed test alone gets no more time than it says)
-            let speed = step.alone && !matches!(step.kind, Kind::Page);
-            for (k, v) in self.settings.iter().filter(|(k, _)| !(speed && *k == "AUTOEQSTUDIO_TIME_FACTOR")) {
+            // (the steps that run alone too: another run on this PC can still be beside them)
+            for (k, v) in &self.settings {
                 c.env(k, v);
             }
         }

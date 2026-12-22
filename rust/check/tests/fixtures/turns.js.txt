@@ -7,7 +7,6 @@ const beside = () => readdirSync(out).filter((n) => n.endsWith(".now"));
 const seen = beside();
 setTimeout(() => {
   seen.push(...beside());
-  const factor = process.env.AUTOEQSTUDIO_TIME_FACTOR ?? "none";
   const built = existsSync("built.txt") ? "yes" : "no";
-  appendFileSync(join(out, "turns.txt"), `e2e: beside ${seen.join(" ") || "nothing"}, time factor ${factor}, test build ${built}\n`);
+  appendFileSync(join(out, "turns.txt"), `e2e: beside ${seen.join(" ") || "nothing"}, test build ${built}\n`);
 }, 100);

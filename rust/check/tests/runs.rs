@@ -702,19 +702,17 @@ fn project_of_turns(top: &Path, build: bool) {
 }
 
 /// The runner on a project of turns, 4 parts at a time: what it said, and each program's line ("<name>: beside
-/// <names>, time factor <n>, test build <yes or no>"), in the order they ended.
+/// <names>", the e2e tests' with whether their test build was built), in the order they ended.
 fn run_turns(name: &str, build: bool, only: &str) -> (Said, Vec<String>) {
     let top = session().folder(&format!("turns {name}"));
     project_of_turns(&top, build);
     let out = session().folder(&format!("logs turns {name}"));
     let npm_files = session().folder("npm files");
-    let said = runner_with(
-        None,
+    let said = runner(
         &top,
         &["--only", only, "--jobs", "4", "--out", out.to_str().unwrap()],
         &session().folder(&format!("tmp turns {name}")),
         &[("npm_config_cache", &npm_files), ("npm_config_update_notifier", Path::new("false"))],
-        &["AUTOEQSTUDIO_TIME_FACTOR"],
     );
     let turns = files::read(&out.join("turns.txt")).unwrap_or_default().lines().map(str::to_owned).collect();
     (said, turns)
@@ -727,15 +725,12 @@ fn speed_tests_run_with_nothing_beside_them() {
     let find = |name: &str| turns.iter().position(|t| t.starts_with(&format!("{name}: ")));
     let speeds = ["one's speed", "two's speed"].map(find);
     c.check(
-        "runner: a crate's test program named speed runs with nothing beside it, after the others, and gets no longer \
-         time for its checks; the other programs run side by side, with twice the time",
+        "runner: a crate's test program named speed runs with nothing beside it, after the others, which run side by \
+         side",
         said.code == Some(0)
             && turns.len() == 4
-            && turns[..2].iter().any(|t| !t.contains("beside nothing,"))
-            && turns[..2].iter().all(|t| t.contains(", time factor 2"))
-            && speeds
-                .iter()
-                .all(|at| at.is_some_and(|at| at >= 2 && turns[at].ends_with(": beside nothing, time factor none"))),
+            && turns[..2].iter().any(|t| t != "one: beside nothing" && t != "two: beside nothing")
+            && speeds.iter().all(|at| at.is_some_and(|at| at >= 2 && turns[at].ends_with(": beside nothing"))),
         &(&turns, &said.text),
     );
     c.check(
@@ -765,7 +760,7 @@ fn e2e_tests_run_with_nothing_beside_them() {
         names[0],
         said.code == Some(0)
             && turns.len() == 5
-            && turns.iter().any(|t| t == "e2e: beside nothing, time factor 2, test build yes")
+            && turns.iter().any(|t| t == "e2e: beside nothing, test build yes")
             && turns[..2].iter().all(|t| t.starts_with("one: ") || t.starts_with("two: "))
             && said.starts("ok   e2e: passed ("),
         &(&turns, &said.text),
