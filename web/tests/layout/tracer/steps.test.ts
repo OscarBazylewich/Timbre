@@ -155,6 +155,30 @@ test("tracer: the chosen curve's dot and ✕, pointed at, show a fill of their o
   expect(seen).toEqual(Array(4).fill(["rgba(0, 0, 0, 0)", true]));
 });
 
+test("tracer: a curve's name typed, then a real click on a ✕: the list shows the names that the tracer has, and the next letter typed renames no other curve", async () => {
+  const seen = [];
+  for (const [at, left] of [[0, ["Right", "L2"]], [1, ["L", "L2"]], [2, ["L", "Right"]]] as const) {
+    const w = await open(tenth(STATES.traced, { curves: ["L", "R", "L2"].map((name) => ({ ...curve, name })) }));
+    w.stand.on("trace_curve", ({ action, index, name }, s) => {
+      if (action === "select") return { cur: Number(index) };
+      if (action === "rename") return { curves: s.curves.map((c, i) => (i === index ? { ...c, name: String(name) } : c)) };
+      return { curves: s.curves.filter((_, i) => i !== index), cur: 0 };
+    });
+    const shown = () => [...w.host.querySelectorAll<HTMLInputElement>(".c-row input")].map((b) => b.value);
+    await userEvent.click(w.guide("trace-name:1"));
+    await userEvent.keyboard("{End}ight");
+    for (let i = 0; i < 50 && w.stand.state.curves[1].name !== "Right"; i++) await nextFrame();
+    await userEvent.click(w.guide(`trace-remove-curve:${at}`));
+    for (let i = 0; i < 50 && shown().length > 2; i++) await nextFrame();
+    await nextFrame();
+    await userEvent.keyboard("x");
+    await nextFrame();
+    seen.push([shown(), w.stand.state.curves.map((c) => c.name), left]);
+    w.host.remove();
+  }
+  expect(seen.map((s) => s.slice(0, 2))).toEqual(seen.map(([, , left]) => [left, left]));
+});
+
 test("tracer: the pictures of 3 Save for each type (light and dark): the add button has the accent color, Save .txt has none", async () => {
   const seen = [];
   for (const { key, words } of STATES.traced.save.choices) {
@@ -181,6 +205,27 @@ test("tracer: the note shows all of its words at the usual and the smallest size
     return [line.innerText === note, line.scrollHeight <= line.clientHeight + 1, rect(line).bottom <= rect(scrolls).bottom + 1];
   });
   expect(seen).toEqual(each(states, [true, true, true]));
+});
+
+test("tracer: the pictures (light and dark, the usual and the smallest size): Add as target has the accent color, Save .txt… has none, and the note shows all its lines", async () => {
+  const note = "Traced target “Sample Target” from “Sample.Site”. Target traced from 20.5 Hz to 19.4 kHz\nVerify it against the image, then click Add as target.";
+  const target = { ...STATES.website, curves: [{ ...curve, name: "Target", target: true }], save: { ...STATES.website.save, shows: "target", add: "Add as target", what: "Saves the curve as a target", target_line: null, note } } satisfies TraceState;
+  const seen = [];
+  for (const size of [USUAL, SMALL]) {
+    const w = await open(tenth(target), size);
+    for (const look of ["light", "dark"] as const) {
+      await commands.colorScheme(look);
+      await nextFrame();
+      const accent = computed("var(--accent)");
+      const line = w.guide("trace-note");
+      line.scrollIntoView({ block: "nearest" });
+      const scrolls = rect(line.closest(".scroll-area") as Element);
+      const fills = ["trace-add", "trace-save-txt"].map((n) => [w.guide(n).textContent?.trim(), getComputedStyle(w.guide(n)).backgroundColor === accent]);
+      seen.push([...fills, line.innerText === note && line.scrollHeight <= line.clientHeight + 1 && rect(line).top >= scrolls.top - 1 && rect(line).bottom <= scrolls.bottom + 1, wrong(w)]);
+    }
+    w.host.remove();
+  }
+  expect(seen).toEqual(Array(4).fill([["Add as target", true], ["Save .txt", false], true, []]));
 });
 
 test("website flow: after the automatic read, 3 Save's note has all the height that its words need in the turn in which it shows (with and without the target line's sentence)", async () => {

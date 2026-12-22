@@ -128,6 +128,21 @@ test("tracer: a value box keeps your words while you type; left, a value past it
   expect([stays, top.classList.contains("bad")]).toEqual([["abc", true], false]);
 });
 
+test("tracer: Read labels fills the value boxes, but not the one being typed in: that one shows the tracer's value once it is left", async () => {
+  const { stand } = await at("opened", 0);
+  const top = box("Top red line (dB)");
+  top.focus();
+  await type(top, "8");
+  await waitFor(() => expect(sent()).toHaveLength(1));
+  stand.change({ values: { ...stand.state.values, d1: "90", d2: "40" } });
+  window.dispatchEvent(new Event("focus"));
+  await waitFor(() => expect(box("Bottom red line (dB)").value).toBe("40"));
+  const typing = top.value;
+  top.blur();
+  await waitFor(() => expect(top.value).toBe("90"));
+  expect(typing).toBe("8");
+});
+
 test("tracer: a box you only go through sends nothing; fast typing sends the last words, and no letter comes back late", async () => {
   const { stand } = await at("opened", 2);
   const name = box("Name");
@@ -193,6 +208,26 @@ test("tracer: Color tolerance, Dashed or dotted line and Points per octave send 
   ]);
 });
 
+test("tracer: Color tolerance's handle follows the pointer while Rust answers late, and ends at the tracer's value", async () => {
+  const { stand } = await at("traced", 1);
+  const slider = box("Color tolerance") as HTMLInputElement;
+  let go = () => {};
+  stand.hold = new Promise((done) => (go = done));
+  stand.on("trace_set", ({ value }, s) => ({ values: { ...s.values, tol: Math.min(Number(value), 100) } }));
+  const seen = [];
+  for (const value of ["60", "70", "80", "70", "120"]) {
+    await type(slider, value);
+    // (a step joined to the one that waits is answered at once: a whole turn of the page for it)
+    await new Promise((r) => setTimeout(r));
+    seen.push([slider.value, slider.style.getPropertyValue("--v")]);
+  }
+  stand.hold = null;
+  go();
+  await waitFor(() => expect(slider.value).toBe("100"));
+  const part = (v: number) => [String(v), `${((v - 8) / 120) * 100}%`];
+  expect([seen, sent().map((s) => s[1].value)]).toEqual([[60, 70, 80, 70, 120].map(part), [60, 120]]);
+});
+
 test("tracer: the traced colour's swatch has its words before it (“Traced color”), both shown only with a traced curve", async () => {
   const first = await at("opened", 1);
   const none = guide("trace-colour");
@@ -221,6 +256,66 @@ test("review: the tracer: a curve's name box is selected without rebuilding the 
     ["trace_curve", { action: "select", index: 1, typing: true }],
     ["trace_curve", { action: "rename", index: 1, name: "Right" }],
   ]);
+});
+
+const named = (name: string) => ({ ...STATES.traced.curves[0], name });
+/** Rust's trace_curve and Undo, as far as the rows show them. */
+function curves(stand: Awaited<ReturnType<typeof at>>["stand"]) {
+  const before: TraceState["curves"][] = [];
+  stand.on("trace_curve", ({ action, index, name }, s) => {
+    if (action === "select") return { cur: Number(index) };
+    if (action === "rename") return { curves: s.curves.map((c, i) => (i === index ? { ...c, name: String(name) } : c)) };
+    before.push(s.curves);
+    if (action === "add") return { curves: [...s.curves, named("R2")], cur: s.curves.length };
+    return { curves: s.curves.filter((_, i) => i !== index), cur: 0 };
+  });
+  stand.on("trace_edit", ({ action }, s) => {
+    if (action !== "undo") return void before.push(s.curves);
+    return { curves: before.pop() ?? s.curves };
+  });
+}
+const rowNames = () => [...side().querySelectorAll<HTMLInputElement>(".c-row input")].map((b) => b.value);
+
+test("tracer: after a name is typed, each row shows its own curve's name when a curve is removed or added, or Undo brings curves back; the picture gets the keys, so more letters rename no other curve", async () => {
+  const { stand, close } = await at("traced", 1, { curves: ["L", "R", "L2"].map(named), undo: true });
+  curves(stand);
+  const seen: unknown[] = [];
+  const step = async (press: string, names: string[]) => {
+    await fireEvent.click(button(press));
+    await waitFor(() => expect(stand.state.curves.map((c) => c.name)).toEqual(names));
+    await waitFor(() => expect(rowNames()).toEqual(names));
+    seen.push(document.activeElement?.className.includes("stage"));
+  };
+  const typeName = async (n: number, name: string) => {
+    box(`Curve ${n}'s name`).focus();
+    await type(box(`Curve ${n}'s name`), name);
+    await waitFor(() => expect(stand.state.curves[n - 1].name).toBe(name));
+  };
+  await typeName(2, "Right");
+  await step("Remove curve L", ["Right", "L2"]);
+  await step("Undo (Ctrl+Z)", ["L", "Right", "L2"]);
+  await typeName(2, "Mine");
+  await step("Remove curve Mine", ["L", "L2"]);
+  await typeName(2, "Last");
+  await step("Remove curve Last", ["L"]);
+  await typeName(1, "Left");
+  await step("Add a curve", ["Left", "R2"]);
+  expect(seen).toEqual(Array(5).fill(true));
+  close();
+});
+
+test("tracer: a name typed after Smooth goes back with Undo: its box shows the curve's name again, also while it has the focus", async () => {
+  const { stand } = await at("traced", 1, { curves: ["L", "R"].map(named), undo: true });
+  curves(stand);
+  await fireEvent.click(button("Smooth"));
+  const second = box("Curve 2's name");
+  second.focus();
+  await type(second, "Right ");
+  await waitFor(() => expect(stand.state.curves[1].name).toBe("Right "));
+  const typed = second.value;
+  await fireEvent.click(button("Undo (Ctrl+Z)"));
+  await waitFor(() => expect(second.value).toBe("R"));
+  expect([typed, document.activeElement === second]).toEqual(["Right ", true]);
 });
 
 test("tracer: each curve's dot and ✕ are named with the curve's name for a screen reader (“Select curve L”, “Remove curve L”), again when it's renamed; with no name, its number", async () => {

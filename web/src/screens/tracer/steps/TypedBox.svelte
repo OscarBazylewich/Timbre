@@ -2,7 +2,7 @@
      isn't used (its red line, the reason as its tooltip); at any other time it shows the tracer's value. Left (or
      Enter, or its step gone from sight), a value past its limits goes to the limit. -->
 <script lang="ts">
-  import { onDestroy } from "svelte";
+  import { onDestroy, tick } from "svelte";
   import type { HTMLInputAttributes } from "svelte/elements";
   import type { TraceAnswer } from "../../../lib/api/types/TraceAnswer.gen";
   import Field from "../../../lib/ui/Field.svelte";
@@ -13,12 +13,15 @@
     rev: number;
     typed: (text: string) => Promise<TraceAnswer | null>;
     left?: (text: string) => Promise<TraceAnswer | null>;
+    /** Your words go when the tracer changes the value by itself, also while you type (a curve's name: its row can be
+     * another curve's then). Else they stay until the box is left, as 1.7.17's value boxes and Name do. */
+    follows?: boolean;
     name?: string;
     placeholder?: string;
     tooltip?: string;
     width?: number;
   }
-  let { value, rev, typed, left, onfocus, ...rest }: Props = $props();
+  let { value, rev, typed, left, follows = false, onfocus, ...rest }: Props = $props();
 
   /** Your words; null: the tracer's value shows. */
   let own = $state<string | null>(null);
@@ -27,10 +30,24 @@
   let until = $state(Infinity);
   let focused = false;
   let sent: Promise<unknown> = Promise.resolve();
+  /** How many of your words' answers are still to come. */
+  let waits = $state(0);
+  /** The tracer's value as your words began, then with their last answer: another one is the tracer's own change. */
+  let known = "";
 
   $effect(() => {
     if (rev > until && !focused) clear();
   });
+
+  $effect(() => {
+    if (follows && own !== null && !waits && value !== known) clear();
+  });
+
+  // (the box tells its words before its input event, and effects run between the two)
+  function type(text: string) {
+    if (own === null) known = value;
+    own = text;
+  }
 
   function clear() {
     own = null;
@@ -40,11 +57,16 @@
 
   async function send(text: string) {
     until = Infinity;
-    own = text;
+    type(text);
+    waits++;
     const answer = typed(text);
     sent = Promise.all([sent, answer]);
     const a = await answer;
     if (a) bad = a.bad ?? "";
+    // (a value in a list is the old one until the page is drawn anew)
+    await tick();
+    known = value;
+    waits--;
   }
 
   async function leave() {
@@ -64,7 +86,7 @@
 </script>
 
 <Field
-  bind:value={() => own ?? value, (v) => (own = v)}
+  bind:value={() => own ?? value, type}
   {bad}
   {...rest}
   oninput={(e) => send(e.currentTarget.value)}

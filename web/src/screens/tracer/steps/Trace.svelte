@@ -25,13 +25,27 @@
   const colour = $derived(s?.curves[s.cur]?.colour);
   const edit = (action: "smooth" | "undo" | "redo" | "clear") => tracer.go("trace_edit", { action });
 
-  // (the handle follows the pointer at once, not only at Rust's answer)
+  let rows = $state<HTMLElement>();
+  let count = 0;
+  // A curve came or went, so a row can now be another curve's: the name box you typed in gives the focus to the picture
+  // (1.7.17 made the rows anew), and the next letters rename no other curve. Before the page changes: a removed row's
+  // box would take the focus with it.
+  $effect.pre(() => {
+    const now = s?.curves.length ?? 0;
+    if (now !== count && rows?.contains(document.activeElement)) tracer.stage?.focus({ preventScroll: true });
+    count = now;
+  });
+
+  // (the handle follows the pointer at once, not only at Rust's answer: until the last move's answer, as a move joined
+  // to one that waits is answered before it)
   let dragged = $state<number | null>(null);
+  let moves = 0;
   const tolerance = $derived(dragged ?? s?.values.tol ?? 8);
   async function drag(tol: number) {
     dragged = tol;
+    moves++;
     await set(tracer, "tol", tol);
-    if (dragged === tol) dragged = null;
+    if (!--moves) dragged = null;
   }
 </script>
 
@@ -54,7 +68,7 @@
   </div>
 
   <h2 class="w-head">Curves</h2>
-  <div class="curves" data-guide="trace-curves">
+  <div class="curves" data-guide="trace-curves" bind:this={rows}>
     {#each s.curves as curve, i (i)}
       {@const name = curve.name || String(i + 1)}
       <div class={["c-row", i === s.cur && "selected"]} aria-current={i === s.cur || undefined}>
@@ -70,6 +84,7 @@
         <TypedBox
           value={curve.name}
           rev={s.rev}
+          follows
           typed={(text) =>
             tracer.go(
               "trace_curve",
