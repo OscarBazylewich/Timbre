@@ -16,6 +16,7 @@
   let { eq }: PartProps = $props();
   const method = untrack(() => new Method(eq));
   const adjusted = untrack(() => new Adjusted(eq, eq.settings));
+  const { way } = $derived(method.seen);
   let root = $state<HTMLElement>();
   let manual = $state<Manual>();
   let buttons = $state<Buttons>();
@@ -67,17 +68,17 @@
 <div class="eq-method" bind:this={root}>
   <EqApp {eq} />
   {#if eq.shows("manual")}
-    <div class="ways" data-help={method.way === "auto" ? "#make-way" : "#by-hand"}>
+    <div class="ways" data-help={way === "auto" ? "#make-way" : "#by-hand"}>
       <Segmented
         items={WAYS}
-        value={method.way}
+        value={way}
         name="EQ method"
         onchoose={(way) => method.setWay(way, { remember: true })}
         data-guide="make-way"
       />
     </div>
   {/if}
-  {#if method.way === "auto"}
+  {#if way === "auto"}
     <div class="field" role="group" aria-label="Settings to try" data-guide="settings-to-try" data-help="sa">
       <span class="label">Settings to try</span>
       <p class="tries" use:tip={method.auto.tooltip}>{method.auto.line}</p>

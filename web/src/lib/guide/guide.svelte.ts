@@ -25,6 +25,7 @@ import {
   shownOf,
   viewsOf,
   windowSize,
+  named,
 } from "./measure";
 import Overlay from "./Overlay.svelte";
 import {
@@ -59,7 +60,7 @@ const LINE = 60;
 /** a window is shown beside the card when this much is left for it */
 const SIDE_MIN = 420;
 /** the card's height with its line and its buttons only: what a small window leaves for it */
-const BRIEF = 180;
+const BRIEF = 200;
 /** the pointer heading this near the card moves it away */
 const CLEAR = 24;
 
@@ -168,6 +169,7 @@ export class Guide {
   #cardTimer: ReturnType<typeof setTimeout> | undefined;
   #offs: (() => void)[] = [];
   #had: HTMLElement | null;
+  #hadName: string;
 
   constructor(steps: readonly Step[], options: GuideOptions) {
     this.steps = steps;
@@ -176,6 +178,7 @@ export class Guide {
     if (options.onend) this.#last.undo(options.onend);
     const f = options.focus ?? document.activeElement;
     this.#had = f instanceof HTMLElement && f !== document.body ? f : null;
+    this.#hadName = this.#had?.dataset.guide ?? "";
     const layer = mount(Overlay, { target: document.body, props: { guide: this } });
     this.#offs.push(() => void unmount(layer));
     flushSync();
@@ -972,7 +975,10 @@ export class Guide {
       isShown(el) && el.tabIndex >= 0 && !(el as HTMLButtonElement).disabled && !el.closest("[inert], [aria-disabled='true']") && allSeen(el, 0.5);
     const first = (root: Element | null) =>
       [...(root?.querySelectorAll("button, input, select, textarea, summary, a[href], [tabindex]") ?? [])].find(usable);
-    const to = usable(this.#had) ? this.#had : (first(document.querySelector(this.options.host)) ?? first(document.body));
+    // (a control that a step took away is made again: another element with its name)
+    const again = this.#hadName && !this.#had?.isConnected ? named(this.#hadName) : null;
+    const had = [this.#had, again].find(usable);
+    const to = had ?? (first(document.querySelector(this.options.host)) ?? first(document.body));
     to?.focus({ preventScroll: true });
   }
 }

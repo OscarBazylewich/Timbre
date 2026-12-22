@@ -2,7 +2,7 @@
      ranked for your target, each with its reasons and its score; Use puts one in the app, or the average of those on
      one rig. Its title bar is Windows' (its X closes it, as Esc does). -->
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { guideName } from "../../lib/api/conventions";
   import type { CmpItem } from "../../lib/api/types/CmpItem.gen";
   import { helpOf } from "../../lib/help";
@@ -16,6 +16,10 @@
   import { Others } from "./others.svelte";
   import { aboutOf, barOf, emptyOf, notLoaded, onTargetRig, statusOf, tickWords, type Average } from "./ranked";
 
+  /** `shown`: what a demo of the Guide shows of it, in the page: the window is only looked at then. It searches and
+   * hears nothing, and takes no focus. */
+  let { shown }: { shown?: Others } = $props();
+
   let foot = $state<Footer>();
   let model = $state<HTMLInputElement>();
   /** The card that the pointer is on: a measurement's hash. */
@@ -23,7 +27,7 @@
   let hotAverage = $state.raw<Average | null>(null);
 
   const say = (words: string, ms?: number) => foot?.say(words, ms);
-  const others = new Others(say);
+  const others = untrack(() => shown) ?? new Others(say);
   const answer = $derived(others.answer);
   const status = $derived(others.status || (answer ? statusOf(answer) : ""));
 
@@ -36,6 +40,7 @@
   ] as const;
 
   onMount(() => {
+    if (shown) return;
     boxes.clear();
     others.onNoModel = () => model?.focus();
     model?.focus();
@@ -70,7 +75,7 @@
   }
 
   function keydown(e: KeyboardEvent) {
-    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || anyPopupOpen()) return;
+    if (shown || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || anyPopupOpen()) return;
     if (e.key === "Escape") {
       e.preventDefault();
       others.close();
@@ -229,7 +234,7 @@
   </div>
   <Footer bind:this={foot} />
 </main>
-{#if boxes.shown}
+{#if boxes.shown && !shown}
   {#key boxes.shown}
     <MessageBox
       title={boxes.shown.title}

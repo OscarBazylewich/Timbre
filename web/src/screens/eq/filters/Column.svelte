@@ -31,7 +31,7 @@
   <Slider
     {n}
     gain={filter.gain}
-    top={editing.top}
+    top={editing.seenTop}
     limit={gain}
     disabled={off}
     onslide={(v) => editing.change(i, { gain: v })}

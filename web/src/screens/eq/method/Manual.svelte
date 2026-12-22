@@ -7,6 +7,7 @@
 
   let { method, start }: { method: Method; start: () => HTMLElement | undefined } = $props();
   let text = $state<HTMLTextAreaElement>();
+  const { source } = $derived(method.seen);
 
   /** The focus to the pasted text, which is empty or has to be put right. */
   export function focusText(): void {
@@ -16,18 +17,18 @@
 
 <div class="field">
   <span class="label"
-    >Start from<InfoMark words={sourceNote(method.source)} name="Start from" data-guide="hand-source-about" /></span
+    >Start from<InfoMark words={sourceNote(source)} name="Start from" data-guide="hand-source-about" /></span
   >
   <LongSelect
     choices={method.sources}
-    value={method.source}
+    value={source}
     name="Start from"
     onchoose={(key) => method.choose(key, start())}
     data-guide="hand-source"
     data-help="#by-hand"
   />
 </div>
-{#if method.source === "paste"}
+{#if source === "paste"}
   <div class="field">
     <span class="label">Name</span>
     <Field bind:value={method.name} name="Name" class="whole" data-guide="hand-paste-name" data-help="#hand-paste" />

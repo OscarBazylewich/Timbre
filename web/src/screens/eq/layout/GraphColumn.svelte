@@ -28,16 +28,23 @@
   const curves = $derived(eq.curves);
   const several = $derived((curves?.channels.length ?? 0) > 1);
   const files = $derived(curves && curves.channel_names.length === curves.channels.length ? curves.channel_names : []);
-  const numbers = $derived(eq.shown ? eq.numbers : null);
+  const shown = $derived(eq.onPage.shown);
+  const numbers = $derived(shown ? eq.onPage.numbers : null);
   const gain = $derived(numbers?.eq ?? null);
 
   // (only the values under the pointer change as it moves: nothing is drawn again)
   let hz = $state<number | null>(null);
-  const values = $derived(hz === null ? "" : readout(eq.drawing, hz));
+  const pointed = $derived(eq.guided?.hz ?? hz);
+  const values = $derived(pointed === null ? "" : readout(eq.drawing, pointed));
 
-  let filtersOpen = $state(false);
+  let opened = $state(false);
+  const filtersOpen = $derived(eq.guided?.filtersOpen ?? opened);
+  /** (a fold says so too when it is opened for the Guide) */
+  function toggled(open: boolean): void {
+    if (eq.guided?.filtersOpen === undefined) opened = open;
+  }
   const summary = $derived(
-    eq.shown ? `${eq.shown.filters.length}${numbers ? ` · Pre-amp ${numbers.preamp.toFixed(1)} dB` : ""}` : "",
+    shown ? `${shown.filters.length}${numbers ? ` · Pre-amp ${numbers.preamp.toFixed(1)} dB` : ""}` : "",
   );
 
   let stage = $state<HTMLElement>();
@@ -131,7 +138,7 @@
   </div>
   <p class="values" data-guide="graph-values">{values}</p>
 
-  <div class="main" class:small={filtersOpen && eq.shown} bind:this={graph}>
+  <div class="main" class:small={filtersOpen && shown} bind:this={graph}>
     <Graph
       drawing={eq.drawing}
       marker={eq.marker}
@@ -148,7 +155,7 @@
       tops={eq.tops}
       held={eq.held?.top ?? null}
       tooltip={eq.shows("handles") ? EQ_TIP : undefined}
-      empty={!eq.shown && eq.shows("manual") ? "Double-click here to add a filter and start a manual EQ" : ""}
+      empty={!shown && eq.shows("manual") ? "Double-click here to add a filter and start a manual EQ" : ""}
       data-guide="eq-graph"
       data-help="#eq-graph"
     >
@@ -159,9 +166,9 @@
   </div>
   {#if eq.note}<p class="muted note">{eq.note}</p>{/if}
 
-  {#if eq.shown}
+  {#if shown}
     <div class="filters">
-      <Fold title="Filters" {summary} bind:open={filtersOpen} data-guide="filters-fold">
+      <Fold title="Filters" {summary} bind:open={() => filtersOpen, toggled} data-guide="filters-fold">
         <Slot {eq} part={parts?.filters} title="Filters" />
       </Fold>
     </div>

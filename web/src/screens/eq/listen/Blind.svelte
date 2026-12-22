@@ -7,13 +7,14 @@
 
   let { listen }: { listen: Listen } = $props();
   const versions = $derived(listen.versions);
+  const { order, revealed } = $derived(versions.seen);
 
   let el = $state<HTMLElement>();
   let begin = $state<HTMLButtonElement>();
 
   // (a button that goes with the focus gives it to the one in its place)
   $effect.pre(() => {
-    void [versions.order === null, versions.revealed];
+    void [order === null, revealed];
     if (!el?.contains(document.activeElement)) return;
     void tick().then(() => {
       if (!el?.contains(document.activeElement)) el?.querySelector("button")?.focus();
@@ -28,12 +29,12 @@
 </script>
 
 <div class="blind" data-help="#snd-blind" bind:this={el}>
-  {#if !versions.order}
+  {#if !order}
     <Button bind:el={begin} tooltip="Shuffles and hides names as A, B, C…" data-guide="listen-blind" onclick={start}>
       Blind test
     </Button>
   {:else}
-    {#if versions.revealed}
+    {#if revealed}
       <Button data-guide="listen-blind-again" onclick={() => versions.again()}>Try again</Button>
     {:else}
       <Button data-guide="listen-blind-best" onclick={() => versions.pick()}>This one sounds best</Button>

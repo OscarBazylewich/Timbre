@@ -69,10 +69,14 @@ export class Versions {
   /** What was kept, until the versions it was about are here again. */
   #before: KeptVersions | null;
 
-  readonly hidden = $derived(this.order !== null && !this.revealed);
+  /** The test, and the version heard, as Listen draws them: a demo of the Guide's in place of yours. */
+  readonly seen = $derived.by((): Pick<Versions, "order" | "revealed" | "said" | "active"> => this.eq.guided?.versions ?? this);
+
+  readonly hidden = $derived(this.seen.order !== null && !this.seen.revealed);
   /** As the buttons show them. */
   readonly row = $derived.by(() => {
-    const { order, all } = this;
+    const { all } = this;
+    const { order } = this.seen;
     return order ? order.flatMap((key) => all.find((v) => v.key === key) ?? []) : all;
   });
 
@@ -85,8 +89,8 @@ export class Versions {
 
   /** As a button names it: "EQ off", "B", "B = EQ off". */
   name(v: Version, i: number): string {
-    if (!this.order) return v.label;
-    return this.revealed ? `${letter(i)} = ${v.label}` : letter(i);
+    if (!this.seen.order) return v.label;
+    return this.seen.revealed ? `${letter(i)} = ${v.label}` : letter(i);
   }
 
   /** Other versions than before: the Selected EQ is heard until you choose one yourself, and a blind test goes on with

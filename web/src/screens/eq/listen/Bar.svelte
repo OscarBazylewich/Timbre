@@ -107,7 +107,7 @@
     return () => watch.disconnect();
   });
   $effect(() => {
-    void [versions.row, versions.order, versions.revealed, eq.shows("hide_names"), more];
+    void [versions.row, versions.seen.order, versions.seen.revealed, eq.shows("hide_names"), more];
     untrack(fit);
   });
 
@@ -115,7 +115,8 @@
   const more = $derived(
     versions.all.length < 2 ? "To compare versions, calculate an EQ or add EQs to compare." : "",
   );
-  const play = $derived(sound.making ? "In progress…" : sound.playing ? "Stop" : "Play");
+  const playing = $derived(eq.guided?.playing ?? sound.playing);
+  const play = $derived(sound.making ? "In progress…" : playing ? "Stop" : "Play");
 </script>
 
 <svelte:window onkeydown={keys} />
@@ -139,7 +140,7 @@
         <Button
           kind="accent"
           class="play"
-          icon={sound.making ? undefined : sound.playing ? "stop" : "play"}
+          icon={sound.making ? undefined : playing ? "stop" : "play"}
           data-guide="listen-play"
           onclick={() => sound.toggle()}
         >
@@ -198,7 +199,7 @@
       <span class="muted" role="status">{sound.line}</span>
     </div>
   {/if}
-  {#if versions.said}<p class="under said" role="status">{versions.said}</p>{/if}
+  {#if versions.seen.said}<p class="under said" role="status">{versions.seen.said}</p>{/if}
 </div>
 
 <style>

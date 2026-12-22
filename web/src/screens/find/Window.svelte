@@ -2,7 +2,7 @@
      lists, the tabs and filters with their counts, and the list. Its title bar is Windows' (its X closes it, as Esc
      does); what was done is said in its own last row, with Undo. -->
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { on } from "../../lib/api/events";
   import type { Choices } from "../../lib/api/types/Choices.gen";
   import { helpOf } from "../../lib/help";
@@ -14,6 +14,10 @@
   import { Finder } from "./find.svelte";
   import List from "./List.svelte";
 
+  /** `shown`: a demo of the Guide's own search, in the page: the window is only looked at then. It asks, saves and hears
+   * nothing, and takes no focus. */
+  let { shown }: { shown?: Finder } = $props();
+
   let foot = $state<Footer>();
   let list = $state<List>();
   let search = $state<HTMLInputElement>();
@@ -21,7 +25,7 @@
 
   const toList = () => list?.focus();
   const say = (words: string, ms?: number, undo?: () => void) => foot?.say(words, ms, undo);
-  const finder = new Finder(say);
+  const finder = untrack(() => shown) ?? new Finder(say);
   const answer = $derived(finder.answer);
   const status = $derived(answer?.status ?? "");
   const offline = $derived(status.startsWith("Offline"));
@@ -43,6 +47,7 @@
   ] as const;
 
   onMount(() => {
+    if (shown) return;
     boxes.clear();
     finder.onNewView = () => list?.toTop();
     void finder.start();
@@ -70,7 +75,7 @@
   });
 
   async function keydown(e: KeyboardEvent) {
-    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || anyPopupOpen()) return;
+    if (shown || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || anyPopupOpen()) return;
     const at = document.activeElement;
     const inList = at === search || (at instanceof HTMLElement && at.classList.contains("f-list"));
     if (e.key === "Escape") {
@@ -183,7 +188,7 @@
   </Footer>
 </main>
 
-{#if finder.doomed}
+{#if finder.doomed && !shown}
   {@const doomed = finder.doomed}
   {@const shut = () => (finder.doomed = null)}
   <Frame
@@ -204,7 +209,7 @@
     {/snippet}
   </Frame>
 {/if}
-{#if boxes.shown}
+{#if boxes.shown && !shown}
   {#key boxes.shown}
     <MessageBox title={boxes.shown.title} words={boxes.shown.words} onok={() => boxes.closed()} beside={toList} />
   {/key}

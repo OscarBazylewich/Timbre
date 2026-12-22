@@ -8,7 +8,7 @@
   import type { Method } from "./way.svelte";
 
   let { method, ontext }: { method: Method; ontext: () => void } = $props();
-  const { job } = $derived(method);
+  const { way, source, job } = $derived(method.seen);
 
   let calculate = $state<HTMLButtonElement>();
   let start = $state<HTMLButtonElement>();
@@ -32,7 +32,7 @@
     was = running;
     untrack(() => {
       if (running && has(calculate)) void tick().then(() => cancel?.focus());
-      if (!running && has(cancel)) void tick().then(() => (method.way === "hand" ? start : calculate)?.focus());
+      if (!running && has(cancel)) void tick().then(() => (way === "hand" ? start : calculate)?.focus());
     });
   });
 
@@ -50,12 +50,12 @@
     return start;
   }
 
-  const file = $derived(method.source === "file");
+  const file = $derived(source === "file");
   const words = $derived(file ? "Import an EQ file" : "Start");
 </script>
 
 <div class="row">
-  {#if method.way === "auto"}
+  {#if way === "auto"}
     <Button bind:el={calculate} kind="accent" icon="run" class="main" disabled={job.running} data-guide="calculate" onclick={run}
       >Calculate</Button
     >
@@ -70,7 +70,7 @@
       data-help="#hand-start"
       onclick={() => void begin()}>{words}</Button
     >
-    {#if method.source === "empty"}
+    {#if source === "empty"}
       <Button
         bind:el={add}
         icon="add"

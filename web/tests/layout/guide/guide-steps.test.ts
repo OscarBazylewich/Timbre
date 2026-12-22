@@ -656,6 +656,13 @@ test("guide: when the Guide ends, the focus goes back to the control that had it
   expect(now).not.toBe(had);
   expect(now.closest(".make-eq") !== null && inside(rect(now))).toBe(true);
   had.hidden = false;
+  // (made again meanwhile, as a part that a step hid: the one with its name)
+  had.focus();
+  g = await w.start({ still: true });
+  const again = had.cloneNode(true) as HTMLElement;
+  had.replaceWith(again);
+  await g.guide.end();
+  expect(document.activeElement).toBe(again);
 });
 
 test("the Guide ends when its part of the page no longer shows; a step's own button acts after the Guide's end", async () => {

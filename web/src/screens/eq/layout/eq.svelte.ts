@@ -29,7 +29,9 @@
 // W8 (screens\eq\listen): eq.pins (its EQs to compare, with their gains at eq.curves.f, from eq_numbers), eq.onUnpin
 //   (the ✕ of such a name on the graph, by its name: give each a name of its own), eq.marker (the frequency playing, Hz); it listens to ListenChanged.
 // W9, W10 (the windows): what they are opened with is in open's callers below; they answer with win_tell's messages.
-// W14 (the Guide): eq.guide = { start, shows }; eq.staged: views of the graph for a demo, not saved.
+// W14, W15 (the Guide): eq.guide = { start, shows }; eq.staged: views of the graph for a demo, not saved; eq.guided: the
+//   rest that a step shows in place of yours. What draws the page reads eq.front and eq.onPage, which have it; what
+//   acts, saves or tells Rust reads eq.pane, eq.shown and eq.numbers, which never do.
 // Before the app restarts, or its files are put back, what the page saves is waited for (saves.ts, given to savesWait).
 
 import { untrack } from "svelte";
@@ -67,6 +69,7 @@ import { eqTop, type Range } from "../../../lib/graph/scales";
 import { boxes } from "../../main/boxes.svelte";
 import { saving } from "../../main/settings/saves";
 import type { Shell } from "../../main/shell.svelte";
+import type { Guided } from "./guided";
 import { devicesOf, deviceInUse, excludedFor, NO_FILES, targetItems } from "./files";
 import { previously, type HistoryEntry } from "./history";
 import { Saves } from "./saves";
@@ -124,6 +127,8 @@ export class MakeEq {
   views = $state.raw<GraphViews>({ view: "abs", y: "auto", channels: false, hidden: [] });
   /** Views that a demo of the Guide shows, never saved. */
   staged = $state.raw<Partial<GraphViews> | null>(null);
+  /** What a step of the Guide shows in place of yours: never saved, sent or kept. */
+  guided = $state.raw<Guided | null>(null);
   /** The files of the measurement shown that Files took out of Channels. */
   filesOff = $state.raw<ReadonlySet<string>>(new Set());
   graphSeen = $state(1);
@@ -137,6 +142,11 @@ export class MakeEq {
 
   readonly devices = $derived(devicesOf(this.inputs));
   readonly view = $derived<GraphViews>({ ...this.views, ...this.staged });
+  /** The panel's tab and the EQ as the page draws them. */
+  readonly front = $derived(this.guided?.pane ?? this.pane);
+  readonly onPage = $derived<{ shown: ShownEq | null; numbers: Numbers | null }>(
+    this.guided?.eq ?? { shown: this.shown, numbers: this.numbers },
+  );
   readonly previously = $derived(
     this.curves && this.setting("history.eqd_before") ? previously(this.history, this.curves.name) : "",
   );
@@ -144,12 +154,12 @@ export class MakeEq {
   readonly drawing = $derived.by<Drawing>(() => {
     const c = this.curves;
     if (!c) return NOTHING;
-    const n = this.numbers;
+    const { shown, numbers: n } = this.onPage;
     const band = this.setting("scoring.band_hz") as [number, number] | undefined;
     const drawing = drawingOf({
       given: {
         f: c.f,
-        target: c.target,
+        target: this.guided?.target ?? c.target,
         meas: c.meas,
         channels: c.channels,
         channelNames: c.channel_names,
@@ -158,7 +168,7 @@ export class MakeEq {
         band: band ?? [20, 20000],
       },
       views: this.view,
-      withEq: this.shown && n?.with_eq && changesSomething(n.eq) ? n.with_eq : null,
+      withEq: shown && n?.with_eq && changesSomething(n.eq) ? n.with_eq : null,
       previews: this.previews,
       pins: this.pins,
       filesOff: this.filesOff,
@@ -167,7 +177,7 @@ export class MakeEq {
   });
   /** The dB the handles of the EQ shown stand at (a shelf's: half its gain, the middle of its slope). */
   readonly tops = $derived(
-    (this.shown?.filters ?? []).filter((f) => f.freq).map((f) => (f.type === "PK" ? f.gain : f.gain / 2)),
+    (this.onPage.shown?.filters ?? []).filter((f) => f.freq).map((f) => (f.type === "PK" ? f.gain : f.gain / 2)),
   );
 
   #saves = new Saves(async () => {
@@ -592,7 +602,7 @@ export class MakeEq {
 
   /** A handle is held: both graphs keep their scales, or it would jump from under the pointer. */
   hold(): void {
-    this.held ??= { range: this.drawing.range, top: eqTop(this.numbers?.eq ?? [], this.tops) };
+    this.held ??= { range: this.drawing.range, top: eqTop(this.onPage.numbers?.eq ?? [], this.tops) };
   }
 
   letGo(): void {

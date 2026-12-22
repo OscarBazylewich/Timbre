@@ -11,15 +11,17 @@
 
   let { method }: { method: Method } = $props();
   const eq = $derived(method.eq);
+  const guided = $derived(eq.guided);
 
   const form = $derived<FormState>({
     meta: eq.state,
     settings: eq.settings,
     auto: method.auto.answer,
-    hand: method.way === "hand",
+    hand: method.seen.way === "hand",
   });
   const sections = $derived(sectionsOf(form));
   const shown = $derived(shownIn(sections, eq.settings));
+  const tags = $derived({ ...tagsOf(form), ...(guided?.custom && { [guided.custom]: "yours" as const }) });
   const why = $derived.by(() => {
     if (eq.setting("auto.enabled") !== true) return {};
     return Object.fromEntries((method.auto.answer?.notes ?? []).map((n) => [n.path, n.text]));
@@ -39,6 +41,11 @@
 
   // (clicks on Revert to defaults, and on each box's "custom ↺")
   let reverts = $state(0);
+  /** (a fold says so too when it is opened for the Guide) */
+  function opened(open: boolean): void {
+    if (guided?.settingsOpen === undefined) method.settingsOpen = open;
+  }
+
   let tagClicks = $state.raw<Record<string, number>>({});
 
   function setAuto(path: string): void {
@@ -57,10 +64,15 @@
 </script>
 
 <div class="settings">
-  <Fold title="Settings" summary={fitRange(eq.settings)} bind:open={method.settingsOpen} data-guide="eq-settings">
+  <Fold
+    title="Settings"
+    summary={fitRange(eq.settings)}
+    bind:open={() => guided?.settingsOpen ?? method.settingsOpen, opened}
+    data-guide="eq-settings"
+  >
     {#snippet head()}
       <Button
-        disabled={!canRevert(form)}
+        disabled={!guided?.revert && !canRevert(form)}
         data-guide="eq-settings-revert"
         data-help="#auto-on"
         tooltip={helpOf("#auto-on").line}
@@ -71,7 +83,7 @@
       {sections}
       texts={shown.texts}
       values={shown.values}
-      tags={tagsOf(form)}
+      {tags}
       {why}
       help={(path) => helpOf(path).line}
       allowed={(path) => allowed(eq.state.limits, path)}
