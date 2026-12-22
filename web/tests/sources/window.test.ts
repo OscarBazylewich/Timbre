@@ -232,6 +232,17 @@ test("sources: Enter on a database's row opens its website", async () => {
   expect(asks("open_url")).toEqual([{ url: "https://github.com/jaakkopasanen/AutoEq" }]);
 });
 
+test("sources: a website that isn't opened (offline) says why in the window's line", async () => {
+  await open({ offline: true });
+  also({
+    open_url: () => {
+      throw cmdError("words", "Offline: untick Offline in Settings to open websites");
+    },
+  });
+  await press(all("[data-guide^='sources-website']")[0]);
+  expect([line(), q("dialog.win")]).toEqual(["Offline: untick Offline in Settings to open websites", null]);
+});
+
 test("sources: a tick changed on a row keeps that row selected and the focus in the list", async () => {
   const { stand } = await open(withDatabases(MINE));
   await press(turn("first.example.org"));

@@ -344,6 +344,24 @@ test("find: a second Preview of a row while it loads is ignored, and five previe
   expect([asked, asks("find_rows").at(-1)?.previews]).toEqual([1, ["db:s2", "db:s3", "db:s4", "db:s6"]]);
 });
 
+test("find: a Preview whose curve can't be read says why in a box titled Preview, puts nothing on the graph, and can be pressed again", async () => {
+  const { stand } = await open();
+  const answers = stand.handlers();
+  also({
+    eq_preview: () => {
+      throw cmdError("words", "Couldn't read HD 600 L.txt");
+    },
+  });
+  await fireEvent.click(button(row("HD 600"), "Preview"));
+  await settled();
+  const said = [box()?.getAttribute("aria-label"), box()?.querySelector(".win-body")?.textContent, line(), stand.told.length];
+  await fireEvent.click(button(box(), "OK"));
+  also({ eq_preview: answers.eq_preview });
+  await fireEvent.click(button(row("HD 600"), "Preview"));
+  await settled();
+  expect([said, box(), stand.told.map((m) => m.type)]).toEqual([["Preview", "Couldn't read HD 600 L.txt", "", 0], null, ["PreviewAdd"]]);
+});
+
 test("find: Preview with no target or no measurement in use says what to do first, at the button", async () => {
   const { stand } = await open("measurement", { excluded: ["L", "R"].flatMap((s) => [`${GATE} ${s}.txt`, `HD 600 ${s}.txt`]) });
   bubbles.tell.mockClear();
@@ -695,6 +713,11 @@ test("find: Trace a graph image opens the tracer, and Find closes", async () => 
 test("features: Simple hides a gated control and keeps the selection in the settings", async () => {
   const { stand } = await open("measurement", { shown: [] });
   expect([guide("find-sources"), guide("find-trace"), stand.shown, asks("app_set_ui").length]).toEqual([null, null, [], 0]);
+  // (a website entry is traced all the same: it has no other way into the app)
+  await search("tangzu");
+  await fireEvent.click(button(rows()[0], "Trace"));
+  await settled();
+  expect(asks("wait_start").map((a) => a.from)).toEqual(["find"]);
 });
 
 test("features: Custom shows only the ticked features", async () => {

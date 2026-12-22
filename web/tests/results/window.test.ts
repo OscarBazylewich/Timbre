@@ -37,6 +37,8 @@ test("all results: every result listed, the grid's cells by filter count and max
     ["Maximum Q 2", "Maximum Q 4", "Maximum Q 6"],
     18,
   ]);
+  // (their names for a screen reader)
+  expect(all("table").map((t) => t.ariaLabel)).toEqual(["Error by filter count and maximum Q", "All results"]);
   expect(cells().map((b) => said(b).split(" ")[0])).toEqual(["0.24", "0.25", "0.25", "0.22", "0.23", "0.23", "0.20", "0.21", "0.21"]);
   await fireEvent.click(cells()[2]);
   expect(asks("win_tell")).toEqual([{ to: "main", message: { type: "ShowResult", run: run(EIGHTEEN).run, id: 460 } }]);

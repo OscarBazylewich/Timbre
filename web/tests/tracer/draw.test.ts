@@ -4,48 +4,12 @@
 import { expect, test } from "vitest";
 import type { TraceState } from "../../src/lib/api/types/TraceState.gen";
 import { draw, type Scene } from "../../src/screens/tracer/draw";
+import { linesOf, recorder, type Call } from "./canvas";
 import { STATES } from "./stand";
 
 const RED = "#d93025";
 const BLUE = "#1a73e8";
 const GREEN = "#16a34a";
-
-interface Call {
-  name: string;
-  args: unknown[];
-  stroke: string;
-  fill: string;
-  width: number;
-  alpha: number;
-  smooth: boolean;
-}
-
-/** A canvas that keeps each call with the colours and widths it was made with; a letter is 6 px wide. */
-function recorder(): { ctx: CanvasRenderingContext2D; calls: Call[] } {
-  const calls: Call[] = [];
-  const set: Record<string, unknown> = { globalAlpha: 1, imageSmoothingEnabled: true };
-  const ctx = new Proxy(set, {
-    get(_, name: string) {
-      if (name === "measureText") return (words: string) => ({ width: words.length * 6 });
-      if (name in set) return set[name];
-      return (...args: unknown[]) =>
-        void calls.push({
-          name,
-          args,
-          stroke: String(set.strokeStyle),
-          fill: String(set.fillStyle),
-          width: Number(set.lineWidth),
-          alpha: Number(set.globalAlpha),
-          smooth: Boolean(set.imageSmoothingEnabled),
-        });
-    },
-    set(_, name: string, value) {
-      set[name] = value;
-      return true;
-    },
-  });
-  return { ctx: ctx as unknown as CanvasRenderingContext2D, calls };
-}
 
 /** The calls of a picture of 1000 x 600 at the stage's corner, `s` screen pixels to one of its own. */
 function drawn(change: Partial<TraceState>, more: Partial<Scene> = {}, s = 1): Call[] {
@@ -79,6 +43,20 @@ test("tracer: each line has its value in a filled label: dB at the picture's lef
     ["40 dB", 23, 500.5],
     ["20 Hz", 122, 586.5],
     ["20000 Hz", 959, 586.5],
+  ]);
+});
+
+test("tracer: the red lines go across and the blue ones down, dashed and 1.5 px wide; a strong one is solid and 2.5 px", () => {
+  const at = lines(50, 500, 100, 900);
+  const plain = { width: 1.5, dash: [6, 4] };
+  const strong = { width: 2.5, dash: [] };
+  const [red, blue] = [{ colour: RED, across: true }, { colour: BLUE, across: false }];
+  expect(linesOf(drawn({ lines: at }))).toEqual([red, red, blue, blue].map((l) => ({ ...l, ...plain })));
+  expect(linesOf(drawn({ lines: at }, { strong: new Set(["y2", "x1"]) }))).toEqual([
+    { ...red, ...plain },
+    { ...red, ...strong },
+    { ...blue, ...strong },
+    { ...blue, ...plain },
   ]);
 });
 

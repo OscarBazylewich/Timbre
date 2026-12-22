@@ -12,7 +12,7 @@ import { boxes } from "../../src/screens/main/boxes.svelte";
 import { savesDone } from "../../src/screens/main/settings/saves";
 import { fromRust, LOG } from "../main/fixture";
 import { also, cmdError, conventionProblems, dialogs } from "../kit";
-import { argsOf, box, count, frame, held, key, names, openEq, press, Studio, told } from "./fixture";
+import { argsOf, box, count, FEATURES, frame, held, key, names, openEq, press, Studio, told } from "./fixture";
 import { giveParts } from "./parts";
 
 beforeEach(() => {
@@ -193,6 +193,18 @@ test("review: “/” opens Find…; a picture pasted on Make an EQ opens the tr
   await tick();
   key("/");
   expect([count("win_open"), count("trace_load")]).toEqual([3, 3]);
+});
+
+test("features: with Trace hidden (as in Simple), a picture pasted or dropped on Make an EQ opens the tracer with it all the same", async () => {
+  const shown = FEATURES.filter((f) => f !== "trace");
+  also(new Studio().handlers({ features: { mode: "custom", on: shown, defaults: true, shown } }));
+  also({ trace_load: () => ({ state: { status: "" } }) as never });
+  await openEq();
+  key("v", { ctrlKey: true });
+  await waitFor(() => expect(argsOf("win_open").map((a) => a.label)).toEqual(["tracer"]));
+  await emit("tauri://drag-drop", { paths: ["C:\\graph.png"] });
+  await waitFor(() => expect(argsOf("win_open").map((a) => a.label)).toEqual(["tracer", "tracer"]));
+  expect(argsOf("trace_load").map((a) => a.from)).toEqual(["files", "drop"]);
 });
 
 test("your files: an older copy's files are offered before Make an EQ opens; moved, said, and it opens with them", async () => {

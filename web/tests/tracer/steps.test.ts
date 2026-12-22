@@ -68,16 +68,22 @@ test("tracer: 1 Axes has two rows, Red lines (dB) with Top and Bottom, Blue line
 
 test("tracer: with no picture, Find axes again is off, as Read labels beside it; with a picture, both are on", async () => {
   const both = () => [off("Find axes again"), off("Read labels")];
+  const gray = () => ["Top red line (dB)", "Bottom red line (dB)", "Left blue line (Hz)", "Right blue line (Hz)"].map((n) => box(n).placeholder);
   const first = await at("empty", 0);
-  const none = [both(), box("Top red line (dB)").placeholder];
+  const none = [both(), gray()];
   first.close();
   const { stand } = await at("opened", 0);
-  const one = both();
+  const one = [both(), gray()];
   await fireEvent.click(button("Find axes again"));
   stand.change({ reading_labels: true });
   window.dispatchEvent(new Event("focus"));
   await waitFor(() => expect(off("Read labels")).toBe(true));
-  expect([none, one, both(), sent()]).toEqual([[[true, true], ""], [false, false], [false, true], [["trace_detect", {}]]]);
+  expect([none, one, both(), sent()]).toEqual([
+    [[true, true], ["", "", "", ""]],
+    [[false, false], ["Enter dB", "Enter dB", "", ""]],
+    [false, true],
+    [["trace_detect", {}]],
+  ]);
 });
 
 test("tracer: with no picture, no control of 2 Trace and 3 Save that needs one is on", async () => {
