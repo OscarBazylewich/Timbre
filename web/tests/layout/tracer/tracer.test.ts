@@ -7,8 +7,9 @@
 //    and no control of the window has a style of its own"
 // The window's own size on the screen is Rust's (rust\app\src\rules.rs).
 
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
+import { focusRing } from "../../../src/lib/api/focus-ring";
 import { standInOff } from "../../../src/lib/api/mock";
 import { bubbleWords, closeBubble } from "../../../src/lib/ui/bubbles.svelte";
 import { STATES, sent } from "../../tracer/stand";
@@ -185,6 +186,47 @@ test("tracer: a click on a zoom button or a tab leaves the focus on the picture;
   await userEvent.click(stage, { position: { x: 300, y: 300 } });
   seen.push(document.activeElement === stage);
   expect([seen, sent().map((s) => s[0])]).toEqual([Array(5).fill(true), ["trace_set", "trace_tool"]]);
+});
+
+test("tracer: with the keys in use, no focus ring shows on the picture, after a click on a tab or a zoom button, or on a drop-down's open list; Open image and the closed drop-down have one", async () => {
+  onTestFinished(focusRing());
+  const w = await open(tenth(STATES.opened));
+  const [stage, image] = [w.q(".stage"), w.guide("trace-open")];
+  const ringed = () => [...document.querySelectorAll<HTMLElement>("*")].filter((el) => getComputedStyle(el).outlineWidth === "2px" && getComputedStyle(el).outlineStyle !== "none").map((el) => el.dataset.guide ?? el.className);
+  /** The window's picture with the focus on `el`: with the mouse in use, then with the keys. */
+  const pictures = async (el: HTMLElement) => {
+    const out: string[] = [];
+    for (const keys of [false, true]) {
+      if (keys) document.documentElement.dataset.keys = "";
+      else delete document.documentElement.dataset.keys;
+      el.focus();
+      await nextFrame();
+      await nextFrame();
+      out.push(await commands.picture("body"));
+    }
+    return out;
+  };
+  const [mouse, keys] = await pictures(stage);
+  expect([document.activeElement === stage, mouse === keys, ringed()]).toEqual([true, true, []]);
+  const [plain, framed] = await pictures(image);
+  expect([plain === framed, ringed()]).toEqual([false, ["trace-open"]]);
+  await userEvent.click(stage, { position: { x: 300, y: 300 } });
+  const seen: unknown[] = [];
+  for (const name of ["trace-zoom-in", "trace-show-all", "trace-tab-trace", "trace-tab-save"]) {
+    await userEvent.click(w.guide(name));
+    await userEvent.keyboard("q");
+    seen.push(["keys" in document.documentElement.dataset, ringed()]);
+  }
+  expect(seen).toEqual(Array(4).fill([true, []]));
+  // (3 Save has the drop-downs)
+  w.host.remove();
+  const save = await open(tenth(STATES.opened, { tab: 2 }));
+  save.guide("trace-shows").focus();
+  await nextFrame();
+  const closed = ringed();
+  await userEvent.keyboard("{Alt>}{ArrowDown}{/Alt}{ArrowDown}");
+  await expect.poll(() => document.querySelector("[role='listbox']")).not.toBeNull();
+  expect([closed, ringed()]).toEqual([["trace-shows"], []]);
 });
 
 test("tracer: a press of the real mouse on Remove image while a picture loads is your choice: it keeps the focus after the load", async () => {

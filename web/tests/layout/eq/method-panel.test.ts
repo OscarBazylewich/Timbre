@@ -15,6 +15,7 @@ import { contrast } from "../../theme/colour";
 import { openMethod, type Page } from "../../eq-method/fixture";
 import { settle } from "../../eq-method/settle";
 import { MethodStudio, peak, profileRow, RESULT } from "../../eq-method/studio";
+import { allBack, eqWindow, type EqWindow } from "../../guide-eq/laid";
 import { computed, drawn, nextFrame } from "../drawn";
 
 afterEach(async () => {
@@ -277,4 +278,159 @@ test("look: the accent's text colour, which the “custom ↺” tags have, and 
     }
   }
   expect(Object.entries(read).filter(([, c]) => c < 4.5)).toEqual([]);
+});
+
+// ---------------------------------------------------------------- Tab through the whole page
+
+const STOPS = "button, input, select, textarea, summary, a[href], [tabindex]";
+/** The page's controls that Tab stops at: each shows, is on, and is in the Tab sequence. */
+const stops = (w: EqWindow) =>
+  [...w.host.querySelector(".make-eq")!.querySelectorAll<HTMLInputElement>(STOPS)].filter(
+    (el) => el.tabIndex >= 0 && !el.disabled && !el.closest("[inert]") && el.checkVisibility({ visibilityProperty: true }) && !(el.type === "radio" && el.name && !el.checked),
+  );
+const nameOf = (el: Element) => (el as HTMLElement).dataset.guide ?? `${el.tagName} ${el.ariaLabel || el.textContent?.trim().slice(0, 30)}`;
+
+/** Where a part of the page is (a part that only holds others, display: contents, is where they are). */
+function boxOf(el: Element): DOMRect {
+  const inside = document.createRange();
+  inside.selectNodeContents(el);
+  return getComputedStyle(el).display === "contents" ? inside.getBoundingClientRect() : rect(el);
+}
+
+/** Why the step from `a` to `b` goes back on the page (null: it goes on). The two parts of their nearest common parent
+ * that hold them are compared: b's part is above a's part, or left of it in the same row. */
+function goesBack(a: Element, b: Element): string | null {
+  // (an EQ to compare: its Graph, then its ✕, which is at the end of its name's line: listen-names.test.ts)
+  if (nameOf(b).replace("compare-remove", "compare-graph") === nameOf(a)) return null;
+  let [inA, inB] = [a, b];
+  while (!inA.parentElement!.contains(b)) inA = inA.parentElement!;
+  while (inB.parentElement !== inA.parentElement) inB = inB.parentElement!;
+  const [ra, rb] = [boxOf(inA), boxOf(inB)];
+  if (rb.bottom <= ra.top) return "up";
+  return rb.top < ra.bottom && rb.right <= ra.left ? "to the left in its row" : null;
+}
+
+/** The controls that `n` real keys give the focus to, from `first`. */
+async function keysFrom(first: HTMLElement, key: string, n: number): Promise<Element[]> {
+  first.focus({ preventScroll: true });
+  const got: Element[] = [first];
+  const heard = (e: FocusEvent) => void got.push(e.target as Element);
+  document.addEventListener("focusin", heard);
+  await userEvent.keyboard(key.repeat(n));
+  document.removeEventListener("focusin", heard);
+  return got;
+}
+
+/** What is wrong with the page's Tab sequence as the page is now ([]: nothing), with real keys. */
+async function wrong(w: EqWindow): Promise<string[]> {
+  await settle();
+  await frames();
+  const all = stops(w);
+  const there = await keysFrom(all[0], "{Tab}", all.length - 1);
+  const back = await keysFrom(all.at(-1)!, "{Shift>}{Tab}{/Shift}", all.length - 1);
+  const out = there.slice(1).flatMap((b, i) => (goesBack(there[i], b) ? [`${nameOf(there[i])} -> ${nameOf(b)}: ${goesBack(there[i], b)}`] : []));
+  const names = all.map(nameOf);
+  // (the page has more controls than this in each state)
+  if (all.length < 16) out.push(`only ${names.join(", ")}`);
+  if (there.length !== all.length || there.some((el, i) => el !== all[i])) out.push(`Tab: ${there.map(nameOf).join(", ")}; the page has ${names.join(", ")}`);
+  if (back.length !== all.length || back.toReversed().some((el, i) => el !== all[i])) out.push(`Shift+Tab: ${back.map(nameOf).join(", ")}`);
+  return out;
+}
+const titleOf = (w: EqWindow, name: string) => w.guide(name)!.querySelector<HTMLElement>("summary")!;
+/** A tab of the page. */
+const way = (name: string) => userEvent.click(page.getByRole("tab", { name, exact: true }));
+const startFrom = async (w: EqWindow, name: string) => {
+  await userEvent.click(w.guide("hand-source")!);
+  await userEvent.click(page.getByRole("option", { name }));
+};
+/** One key on `from`, and what has the focus then. */
+const after = async (from: HTMLElement, key = "{Tab}") => (await keysFrom(from, key, 1)).at(-1) as HTMLElement;
+
+test("eq page: with no result, the Tab sequence goes down the page (never back up, nor back to the left in a row), stops at every control that shows, and Shift+Tab goes the opposite way: Automatic, Settings open, and Manual with Settings open and closed", async () => {
+  const w = await eqWindow("curves");
+  const seen = [await wrong(w)];
+  await userEvent.click(titleOf(w, "eq-settings"));
+  seen.push(await wrong(w));
+  await way("Manual");
+  seen.push(await wrong(w));
+  await userEvent.click(titleOf(w, "eq-settings"));
+  seen.push(await wrong(w));
+  await allBack();
+  expect(seen).toEqual([[], [], [], []]);
+});
+
+test("eq page: on Manual with Pasted filters and with An empty EQ, the Tab sequence goes down the page, stops at every control that shows, and Shift+Tab goes the opposite way: Start from, Name, then Filters; Add filter right after Start", async () => {
+  const w = await eqWindow("curves");
+  await way("Manual");
+  await startFrom(w, "Pasted filters");
+  const seen: unknown[] = [await wrong(w)];
+  const order = stops(w).map(nameOf);
+  await startFrom(w, "An empty EQ");
+  seen.push(await wrong(w));
+  const next = nameOf(await after(w.guide("hand-start")!));
+  await allBack();
+  expect(seen).toEqual([[], []]);
+  const from = order.indexOf("hand-source");
+  expect([order.slice(from, from + 4), next]).toEqual([["hand-source", "hand-paste-name", "hand-paste-about", "hand-paste"], "hand-add"]);
+});
+
+test("eq page: Tab in Manual's Filters box goes to the next control and does not change the text (no tab character)", async () => {
+  const w = await eqWindow("curves");
+  await way("Manual");
+  await startFrom(w, "Pasted filters");
+  const box = w.guide<HTMLTextAreaElement>("hand-paste")!;
+  await userEvent.fill(box, "Filter 1: ON PK Fc 100 Hz Gain 3 dB Q 1");
+  const next = await after(box);
+  const got = [box.value, next === stops(w)[stops(w).indexOf(box as never) + 1], rect(next).top >= rect(box).bottom];
+  await allBack();
+  expect(got).toEqual(["Filter 1: ON PK Fc 100 Hz Gain 3 dB Q 1", true, true]);
+});
+
+test("eq page: while a run goes on, Tab on Cancel gives the focus to the next control down the page, and the page does not go up (the focus went to the Target row's Adjust…, and the page to its top); Shift+Tab on Cancel goes to Settings", async () => {
+  const w = await eqWindow("curves");
+  w.guide("calculate")!.focus();
+  await userEvent.keyboard(" ");
+  await w.studio.progress(3, 36, "3 of 36 EQs", 2);
+  await frames();
+  const [cancel, panel] = [w.guide("cancel")!, w.host.querySelector(".panel")!];
+  const running = [document.activeElement === cancel, w.guide<HTMLButtonElement>("calculate")!.disabled];
+  const at = panel.scrollTop;
+  const next = await after(cancel);
+  const goes = [rect(next).top >= rect(cancel).bottom, panel.scrollTop >= at];
+  const back = (await after(cancel, "{Shift>}{Tab}{/Shift}")) === titleOf(w, "eq-settings");
+  const seen = await wrong(w);
+  await w.studio.ends("cancelled");
+  await allBack();
+  expect([running, at > 0, goes, back]).toEqual([[true, true], true, [true, true], true]);
+  expect(seen, "while a run goes on, the Tab sequence goes down the page, stops at every control that shows, and Shift+Tab goes the opposite way").toEqual([]);
+});
+
+test("eq page: with a result, the Tab sequence goes down the page, stops at every control that shows, and Shift+Tab goes the opposite way: the filters on the sliders, 20 filters, the EQs to compare, and a blind test (before and after a pick)", async () => {
+  const w = await eqWindow("result", { size: [1200, 900] });
+  await userEvent.click(titleOf(w, "filters-fold"));
+  const seen = [await wrong(w)];
+  const { shown } = w.eq;
+  w.eq.edit(Array.from({ length: 20 }, (_, i) => ({ ...shown!.filters[0], freq: 40 * (i + 1) })));
+  seen.push(await wrong(w));
+  w.eq.edit(shown!.filters.slice(0, 2));
+  await way("Your result");
+  seen.push(await wrong(w));
+  await userEvent.click(w.guide("listen-blind")!);
+  seen.push(await wrong(w));
+  await userEvent.click(w.guide("listen-blind-best")!);
+  seen.push(await wrong(w));
+  await allBack();
+  expect(seen).toEqual([[], [], [], [], []]);
+});
+
+test("eq page: with an EQ by hand, the Tab sequence goes down the page, stops at every control that shows, and Shift+Tab goes the opposite way: its filters, a filter added, and a filter removed", async () => {
+  const w = await eqWindow("manual", { size: [1200, 900] });
+  await userEvent.click(titleOf(w, "filters-fold"));
+  const seen: unknown[] = [w.eq.shown!.filters.length, await wrong(w)];
+  await userEvent.click(w.guide("filter-add")!);
+  seen.push(w.eq.shown!.filters.length, await wrong(w));
+  await userEvent.click(w.guide("filter-remove:1")!);
+  seen.push(w.eq.shown!.filters.length, await wrong(w));
+  await allBack();
+  expect(seen).toEqual([2, [], 3, [], 2, []]);
 });

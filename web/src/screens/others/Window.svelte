@@ -223,7 +223,7 @@
         {/if}
       {/if}
     </div>
-    <div class="ranked">
+    <div class="ranked ring-room">
       <Fold title="How they're ranked" data-guide="others-ranked">
         <div class="lines">
           {#each RANKED as [what, why] (what)}<p><b>{what}</b> {why}</p>{/each}
@@ -306,8 +306,8 @@
     overflow: hidden auto;
     scrollbar-gutter: stable;
     /* (the bar in the window's own margin: the cards end where the chart does) */
-    margin-right: -14px;
-    padding-right: 4px;
+    margin: 0 -14px 0 calc(-1 * var(--ring-reach));
+    padding: 0 4px var(--ring-reach) var(--ring-reach);
   }
   .cards {
     display: grid;
@@ -424,7 +424,8 @@
   /* (open in a low window: its words scroll, and the measurements stay in sight) */
   .ranked {
     flex: 0 1 auto;
-    min-height: 40px;
+    min-height: calc(40px + 2 * var(--ring-reach));
+    margin: calc(-1 * var(--ring-reach));
     overflow: hidden auto;
   }
   .others :global(.message-line .words) {

@@ -513,6 +513,59 @@ test("the list of steps by the keys: ↑ ↓ Home End move, Enter opens the step
   expect(g.title()).toBe("Select a target");
 });
 
+test("a press or a right-click on the page under the Guide reaches nothing of it, on what is lit and on what is dimmed; with the list of steps open, the press closes the list alone", async () => {
+  const w = await eqPage();
+  const g = await w.start({ at: 1, still: true });
+  const heard: string[] = [];
+  for (const kind of ["pointerdown", "mousedown", "click", "contextmenu", "focusin"]) {
+    w.host.addEventListener(kind, (e) => void heard.push(`${kind} on ${(e.target as HTMLElement).closest<HTMLElement>("[data-guide]")?.dataset.guide}`), { capture: true });
+  }
+  const press = (name: string, button: "left" | "right" = "left") => userEvent.click(g.guide.root!, { position: middle(w.guide(name)!), button });
+  const lit = (name: string) => g.guide.holes.some((h) => shared(h, rect(w.guide(name)!)) > 0);
+  expect([lit("target-list"), lit("graph-view")]).toEqual([true, false]);
+  for (const name of ["target-list", "graph-view"]) {
+    await press(name);
+    await press(name, "right");
+    expect([g.guide.open, g.guide.i, document.activeElement], name).toEqual([true, 1, g.guide.root]);
+    g.guide.openList();
+    await press(name);
+    expect([g.guide.listOpen, g.guide.open, g.guide.i], name).toEqual([false, true, 1]);
+  }
+  expect([heard, document.querySelector("[role='listbox']")]).toEqual([[], null]);
+  // (the same press with no Guide over the page does reach it)
+  await g.guide.end();
+  heard.length = 0;
+  await userEvent.click(w.guide("graph-view")!);
+  expect(heard).toContain("click on graph-view");
+});
+
+test("the card's bottom row: Back is off on the first step only; Next is in the accent and reads Done on the last step, where it ends the Guide; Start again shows on the last step only and goes to the first", async () => {
+  const w = await eqPage();
+  const g = await w.start({ still: true }, [step("One", "graph"), step("Two", "graph", { buttons: [{ text: "Open Help", act: () => {} }] }), step("Three", "graph")]);
+  const row = () => ({
+    title: g.title(),
+    again: g.own("again")?.innerText ?? null,
+    back: [g.own("back").innerText, g.own("back").disabled],
+    next: [g.own("next").innerText, g.own("next").matches(".accent")],
+  });
+  const press = async (name: string) => {
+    await userEvent.click(g.own(name));
+    await g.guide.settled;
+    return row();
+  };
+  const [one, two, three] = [
+    { title: "One", again: null, back: ["Back", true], next: ["Next", true] },
+    { title: "Two", again: null, back: ["Back", false], next: ["Next", true] },
+    { title: "Three", again: "Start again", back: ["Back", false], next: ["Done", true] },
+  ];
+  expect([row(), await press("next"), await press("back"), await press("next"), await press("next")]).toEqual([one, two, one, two, three]);
+  expect(await press("again")).toEqual(one);
+  await press("next");
+  await press("next");
+  await userEvent.click(g.own("next"));
+  expect(g.guide.open).toBe(false);
+});
+
 test("the speed of the demos: the slider by the keyboard, its words beside it, kept for the next Guide", async () => {
   const w = await eqPage();
   const g = await w.start({ still: true });
@@ -752,6 +805,46 @@ function longer(part: HTMLElement): void {
   more.style.height = "900px";
   part.append(more);
 }
+
+test("what a step lights is scrolled into sight together, in the page's upper part (its top there when it is taller than the page), and left where it is when it is in sight", async () => {
+  const w = await eqPage(1200, 500);
+  const { part } = pageOf(w.guide("target-list")!);
+  longer(part);
+  const long = part.lastElementChild as HTMLElement;
+  long.style.position = "relative";
+  const make = (top: number, height: number) => {
+    const el = document.createElement("div");
+    el.style.cssText = `position: absolute; left: 20px; top: ${top}px; width: 200px; height: ${height}px`;
+    long.append(el);
+    return el;
+  };
+  const [first, second, tall] = [make(300, 30), make(400, 30), make(200, 650)];
+  const g = await w.start({ still: true }, [
+    step("Two controls", "", { target: () => [first, second] }),
+    step("Too tall", "", { target: () => tall }),
+  ]);
+  /** From the top of what the page shows. */
+  const from = (el: Element) => Math.round(rect(el).top - rect(part).top - part.clientTop);
+  const go = async (i: number, scrolled: number) => {
+    part.scrollTop = scrolled;
+    await g.guide.go(i);
+    return part.scrollTop;
+  };
+  // (their page out of sight above them, then under them, then one of the two in sight)
+  const under = first.offsetTop + long.offsetTop - part.clientHeight + 40;
+  for (const scrolled of [0, 100000, under]) {
+    await go(0, scrolled);
+    expect(from(first), `${scrolled}`).toBeGreaterThanOrEqual(16);
+    expect(from(first), `${scrolled}`).toBeLessThan(part.clientHeight / 3);
+    expect(from(second) + 30, `${scrolled}`).toBeLessThanOrEqual(part.clientHeight);
+  }
+  expect(tall.offsetHeight).toBeGreaterThan(part.clientHeight);
+  await go(1, 0);
+  expect(from(tall)).toBe(16);
+  // (low in the page, and whole)
+  const low = second.offsetTop + long.offsetTop + 30 + 10 - part.clientHeight;
+  expect([await go(0, low), g.guide.holes.length]).toEqual([low, 2]);
+});
 
 test("window: on the first step of Make an EQ's Guide, Page Down takes what is lit out of sight, and the Guide's Up, Down and Page Up still scroll the page: Page Up brings what is lit back (once nothing lit was in sight, the 4 keys did nothing)", async () => {
   const w = await eqPage(1200, 500);

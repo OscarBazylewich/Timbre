@@ -36,7 +36,7 @@
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { createRawSnippet } from "svelte";
 import { render } from "@testing-library/svelte";
-import { commands, userEvent } from "vitest/browser";
+import { commands, page, userEvent } from "vitest/browser";
 import Button from "../../../src/lib/ui/Button.svelte";
 import Select from "../../../src/lib/ui/Select.svelte";
 import { focusRing, guideShows, keysInUse, moveFocusOff, ringStats } from "../../../src/lib/api/focus-ring";
@@ -47,6 +47,29 @@ import { apart, computed, drawn, hexOf, nextFrame, windowColour } from "../drawn
 import { timeLimit } from "../../kit/time";
 import NestedDialogs from "../../kit/NestedDialogs.svelte";
 import type { Rgba } from "../../theme/colour";
+import { screenCode } from "../../../src/screens/main/screens";
+import Adjust from "../../../src/screens/adjust/Window.svelte";
+import Find from "../../../src/screens/find/Window.svelte";
+import History from "../../../src/screens/history/Window.svelte";
+import Others from "../../../src/screens/others/Window.svelte";
+import Results from "../../../src/screens/results/Window.svelte";
+import Sources from "../../../src/screens/sources/Window.svelte";
+import Wait from "../../../src/screens/wait/Window.svelte";
+import { Stand } from "../../devices/stand";
+import { FEATURES } from "../../eq/fixture";
+import { MethodStudio } from "../../eq-method/studio";
+import { FindStand } from "../../find/stand";
+import { allBack, eqWindow } from "../../guide-eq/laid";
+import { HistoryStand } from "../../history/stand";
+import { HISTORY, OTHERS, RUN } from "../../others/seen";
+import { OthersStand } from "../../others/stand";
+import { SourcesStand } from "../../sources/stand";
+import { Rust, settings as settingsPage } from "../../settings/fixture";
+import { STATES } from "../../tracer/stand";
+import { WORDS } from "../../wait/words";
+import { at as screenAt } from "../devices/screen";
+import { closed, guide, openWindow, still } from "../others/laid";
+import { open as openTracer, tenth } from "../tracer/open";
 
 const LOOKS = ["light", "dark"] as const;
 type Look = (typeof LOOKS)[number];
@@ -217,8 +240,8 @@ const ringLines = (side: Rgba[]) => {
 };
 
 /** The elements of the window that show a ring now. */
-function rings(): Element[] {
-  return [...document.querySelectorAll("#win *, dialog *")].filter((el) => {
+function rings(within = "#win *, dialog *"): Element[] {
+  return [...document.querySelectorAll(within)].filter((el) => {
     const s = getComputedStyle(el);
     const after = getComputedStyle(el, "::after");
     // (a flush tab's ring is its ::after; a drop-down's chevron is one too, drawn with borders)
@@ -1012,3 +1035,127 @@ test(
     expect(got).toEqual(bothAre({ Automatic: far, Manual: far, Table: near, Sliders: near, placesKept: true }));
   },
 );
+
+// ---------------------------------------------------------------- the app's own windows
+
+/** The controls that get the ring (theme\focus.css). */
+const RINGED = "button, summary, [role='combobox']:not(input), [role='button']:not(input), input[type='checkbox'], input[type='radio'], input[type='range']";
+
+/** Which sides of the ring round `el` are cut by a part that it is in, by the window, or lie under another part. */
+function cutSides(el: HTMLElement): string[] {
+  const own = el.getBoundingClientRect();
+  const [x, y] = [el.matches(".flush-tab") ? -parseFloat(getComputedStyle(el, "::after").left) : 3, 3];
+  const ring = { left: own.left - x, top: own.top - y, right: own.right + x, bottom: own.bottom + y };
+  const cut = new Set<string>();
+  const within = (name: string, r: { left: number; top: number; right: number; bottom: number }) => {
+    if (ring.left < r.left - 0.5) cut.add(`left by ${name}`);
+    if (ring.top < r.top - 0.5) cut.add(`top by ${name}`);
+    if (ring.right > r.right + 0.5) cut.add(`right by ${name}`);
+    if (ring.bottom > r.bottom + 0.5) cut.add(`bottom by ${name}`);
+  };
+  within("the window", { left: 0, top: 0, right: innerWidth, bottom: innerHeight });
+  for (let up = el.parentElement; up && up !== document.body; up = up.parentElement) {
+    const { display, overflow } = getComputedStyle(up);
+    if (display === "inline" || overflow === "visible") continue;
+    const r = up.getBoundingClientRect();
+    const [left, top] = [r.left + up.clientLeft, r.top + up.clientTop];
+    within(`${up.tagName.toLowerCase()}.${up.className}`, { left, top, right: left + up.clientWidth, bottom: top + up.clientHeight });
+  }
+  const [cx, cy] = [(own.left + own.right) / 2, (own.top + own.bottom) / 2];
+  for (const [side, px, py] of [["left", ring.left + 1, cy], ["top", cx, ring.top + 1], ["right", ring.right - 1, cy], ["bottom", cx, ring.bottom - 1]] as const) {
+    for (const over of document.elementsFromPoint(px, py)) {
+      if (over.contains(el) || el.contains(over)) break;
+      const { position, backgroundColor } = getComputedStyle(over);
+      if (position !== "static" && backgroundColor !== "rgba(0, 0, 0, 0)") cut.add(`${side} under ${over.tagName.toLowerCase()}.${over.className}`);
+    }
+  }
+  return [...cut];
+}
+/** Tab pressed through all of the window (or of the dialog over it): each control whose ring isn't as it must be, and
+ * how many had one. Before the first key, none shows. */
+async function tabbed(): Promise<{ faults: string[]; ringed: number }> {
+  const faults: string[] = [];
+  const seen = new Set<Element>();
+  // (the tracer's canvas has a line of 1 px in no colour, for the contrast themes)
+  const shown = () => rings("*").filter((el) => el.matches(".flush-tab") || getComputedStyle(el).outlineWidth === "2px");
+  const part = document.querySelector("dialog[open]") ?? document;
+  [...part.querySelectorAll<HTMLButtonElement>(RINGED)].find((el) => el.tabIndex >= 0 && !el.disabled && el.checkVisibility({ visibilityProperty: true }))!.focus();
+  if (shown().length) faults.push("a ring before a key");
+  let ringed = 0;
+  for (;;) {
+    await key("{Tab}");
+    const el = document.activeElement as HTMLElement;
+    if (el === document.body) continue;
+    if (seen.has(el)) return { faults, ringed };
+    seen.add(el);
+    if (el.matches("[data-own-focus]")) continue;
+    const gets = el.matches(RINGED);
+    const now = shown();
+    const cut = gets ? cutSides(el) : [];
+    if (gets) ringed++;
+    if (now.length !== Number(gets) || (gets && now[0] !== el) || cut.length) {
+      faults.push(`${el.dataset.guide ?? (el.ariaLabel || el.textContent?.trim())}: ${now.length} rings, ${cut.join(", ")}`);
+    }
+  }
+}
+
+type Size = [number, number];
+const historyWindow = (...size: Size) => openWindow(History, new HistoryStand({ entries: HISTORY, device: "Truthear GATe", shown: FEATURES }).handlers(), ...size);
+const sourcesWindow = (...size: Size) => {
+  const settings = { databases: { off: [], extra: ["https://mine.example.org/"], extra_off: [] }, library: { folders: ["D:\\Music", "E:\\Old"] } };
+  return openWindow(Sources, new SourcesStand({ settings }).handlers(), ...size);
+};
+/** A dialog, opened by a click. */
+const thenClick = (open: (...size: Size) => Promise<unknown>, button: string) => async (...size: Size) => {
+  await open(...size);
+  await userEvent.click(guide(button));
+};
+async function settingsScreen(width: number, height: number) {
+  await page.viewport(width, height);
+  standIn({ ...new Rust().handlers, help_hover: null }, { plugin: () => null });
+  const host = document.createElement("div");
+  host.style.cssText = "position: fixed; inset: 0";
+  document.body.append(host);
+  await settingsPage(host);
+}
+
+/** Each window with how it opens, at its usual size and at a small one, where its parts scroll. */
+const WINDOWS: [string, (...size: Size) => Promise<unknown>, ...Size[]][] = [
+  ["Make an EQ, a result", (...size) => eqWindow("result", { size }), [1200, 760], [965, 433]],
+  ["Make an EQ, by hand", (...size) => eqWindow("manual", { size }), [1200, 760], [965, 433]],
+  ["Devices", (...size) => screenAt("devices", new Stand(), size), [1077, 549], [680, 420]],
+  ["Profiles", (...size) => screenAt("profiles", new Stand(), size), [1077, 549], [680, 420]],
+  ["Settings", settingsScreen, [1077, 549], [680, 420]],
+  ["All results", (...size) => openWindow(Results, { win_args: () => RUN as never, win_tell: null, win_close: null, help_hover: null }, ...size), [940, 720], [720, 480]],
+  ["History", historyWindow, [760, 640], [620, 420]],
+  ["Find", (...size) => openWindow(Find, new FindStand({}).handlers({ kind: "measurement" }), ...size), [900, 720], [680, 420]],
+  ["Sources", sourcesWindow, [760, 820], [600, 480]],
+  ["Other measurements", (...size) => openWindow(Others, new OthersStand({ found: () => OTHERS }).handlers(), ...size), [940, 860], [760, 500]],
+  ["Adjust", (...size) => openWindow(Adjust, { ...new MethodStudio().handlersNow(), win_close: null }, ...size), [410, 365]],
+  ["the wait for a picture", (...size) => openWindow(Wait, { win_args: WORDS as never, win_close: null, wait_cancel: null }, ...size), [568, 360]],
+  ["the tracer", (...size) => openTracer(tenth(STATES.opened), size), [1300, 820], [860, 520]],
+  ["a question", thenClick(historyWindow, "history-clear"), [760, 640]],
+  ["Add a database", thenClick(sourcesWindow, "sources-add-database"), [600, 480]],
+];
+
+test("each window of the app shows no ring before a key is pressed in it; then, from Tab to Tab, each button, tick box, drop-down list and slider has the ring, whole on its four sides, and a control of another type has none", { timeout: 60_000 }, async () => {
+  const seen: Record<string, unknown> = {};
+  // (Edge can take longer than a screen's opener waits to read a screen's code for the first time)
+  await Promise.all((["eq", "devices", "profiles", "settings"] as const).map((screen) => screenCode(screen)));
+  try {
+    for (const [name, open, ...sizes] of WINDOWS) {
+      for (const size of sizes) {
+        delete document.documentElement.dataset.keys;
+        await open(...size);
+        await still();
+        const { faults, ringed } = await tabbed();
+        seen[`${name}, ${size.join(" x ")}`] = [faults, ringed > 0];
+        await allBack();
+        await closed();
+      }
+    }
+  } finally {
+    standIn({});
+  }
+  expect(seen).toEqual(Object.fromEntries(Object.keys(seen).map((name) => [name, [[], true]])));
+});

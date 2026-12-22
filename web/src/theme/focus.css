@@ -44,7 +44,8 @@ html:where(:not([data-guide-shows])) dialog[data-keys]:where(:not(:has(:modal)))
   pointer-events: none;
 }
 
-/* A part that cuts what it holds (a scrolling part, overflow hidden) keeps the ring's reach as room round its controls
-   and as its scroll padding: a control whole in it has its whole ring, and a move of the focus by key scrolls a
-   control in with its ring (S2). */
-.ring-room { padding: var(--ring-reach); scroll-padding: var(--ring-reach); }
+/* A move of the focus by key scrolls a control in with its ring, in every part that scrolls. A part that cuts what it
+   holds (a scrolling part, overflow hidden) with controls at its edges keeps the ring's reach as room round them: a
+   control whole in it has its whole ring (S2). */
+* { scroll-padding: var(--ring-reach); }
+.ring-room { padding: var(--ring-reach); }

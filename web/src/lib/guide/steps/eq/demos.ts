@@ -89,7 +89,7 @@ export function appDemo(show: Show) {
       show.stage(demo, { app });
     }
     demo.light(note);
-    demo.say(limits);
+    await demo.at(note, { hold: 1700, say: limits });
     await demo.at(note, { hold: 1700, say: about });
     const graphic = first(["other_graphic_10", "other_graphic_15"]);
     if (!graphic) return;

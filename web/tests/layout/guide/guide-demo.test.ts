@@ -4,13 +4,15 @@
 
 import { emit } from "@tauri-apps/api/event";
 import { flushSync } from "svelte";
-import { afterEach, expect, test } from "vitest";
-import { page } from "vitest/browser";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import { commands, page } from "vitest/browser";
+import { Clock } from "../../../src/lib/guide/clock";
 import { named, type Action, type Demo, type Step } from "../../../src/lib/guide";
 import { atOnce, drawnAgain, eqPage, inside, putBack, rect, shared, tracerPage, until, type EqPage } from "../../guide/laid";
 import { eqSteps, everyAction, MENU, TARGETS } from "../../guide/steps";
 import { counted } from "../../guide/props.svelte";
 import Rows from "../../guide/Rows.svelte";
+import { computed, pixelsOf } from "../drawn";
 
 afterEach(putBack);
 
@@ -146,13 +148,14 @@ test("a demo that plays to its end leaves its step as it was, and all is put bac
     if (w.guide("target-list")!.innerText.trim() === "Flat") seen.add("words");
   };
   const g = await w.start({ at: 1, still: true, onmoment: () => g && look() });
-  const step = w.now();
+  const [step, lit] = [w.now(), g.guide.holes];
   atOnce(g.guide);
   g.guide.play();
   await until(() => !g.guide.playing);
   expect([...seen].toSorted()).toEqual("a curve,a drag,a view,key,list,menu,note,window,words".split(","));
   expect(g.guide.errors).toEqual([]);
   expect(w.now()).toEqual(step);
+  expect(g.guide.holes).toEqual(lit);
   await g.guide.end();
   await drawnAgain(1);
   expect(w.now()).toEqual(before);
@@ -186,6 +189,113 @@ test("the window hides while an undo still waits: the rest is put back at once, 
   answer();
   await drawnAgain(1);
   expect(undone).toEqual(["Rust is asked", "the first", "the end"]);
+});
+
+const at = (el: Element, x = 0.5, y = 0.5) => ({ x: rect(el).left + rect(el).width * x, y: rect(el).top + rect(el).height * y });
+/** A control's place with px of room round it: 3 for the ring, 6 for what is lit. */
+const around = (el: Element, by: number) => {
+  const { left, top, right, bottom } = rect(el);
+  return { left: left - by, top: top - by, right: right + by, bottom: bottom + by };
+};
+
+/** A demo played whole: what `look` sees as each of its moves and waits begins, and how long its waits are (ms at the
+ * usual speed). */
+async function moments<T>(w: EqPage, demo: Action[], look: (g: Awaited<ReturnType<EqPage["start"]>>) => T) {
+  const waits = vi.spyOn(Clock.prototype, "wait");
+  onTestFinished(() => waits.mockRestore());
+  const seen: T[] = [];
+  const g = await w.start({ still: true, onmoment: () => g && (flushSync(), seen.push(look(g))) }, only(demo));
+  atOnce(g.guide);
+  g.guide.play();
+  await until(() => !g.guide.playing);
+  expect(g.guide.errors).toEqual([]);
+  return { g, seen, waits: waits.mock.calls.map(([ms]) => ms) };
+}
+
+test("“at”: the pointer goes to its point of the control, which has its ring while the pointer is on it, and stays 0.9 s unless set", async () => {
+  const w = await eqPage();
+  const [first, second] = [w.guide("measurement-list")!, w.guide("graph")!];
+  const demo: Action[] = [{ at: () => first, x: 0.25, y: 0.75, say: "Look" }, { at: () => second, hold: 300 }];
+  const { seen, waits } = await moments(w, demo, ({ guide }) => ({ ring: guide.ringed, at: guide.pointer }));
+  // (a move and a stay for each, then the wait at a demo's end; the pointer comes from the card)
+  expect(seen.slice(1)).toEqual([
+    { ring: around(first, 3), at: at(first, 0.25, 0.75) },
+    { ring: null, at: at(first, 0.25, 0.75) },
+    { ring: around(second, 3), at: at(second) },
+    { ring: null, at: at(second) },
+  ]);
+  expect([seen[0].ring, waits]).toEqual([null, [900, 300, 400]]);
+});
+
+test("the ring round a control that a demo points at is dashed, in the accent, with the page as it is inside it and dimmed outside", async () => {
+  const w = await eqPage();
+  const control = w.guide("measurement-list")!;
+  const { right, top, height } = rect(control);
+  // (inside the control's right edge and outside the ring there: the card's shadow is at its left)
+  const points = [right - 5, right + 9].map((x) => [x, top + height / 2].map(Math.round));
+  const colours = async (of: string) => {
+    const pixel = await pixelsOf(await commands.picture(of));
+    return points.map(([x, y]) => pixel(x, y));
+  };
+  const before = await colours("body > div");
+  const g = await w.start({ still: true }, only([{ say: "Look", run: (demo) => demo.at(() => control, { hold: 60_000 }) }]));
+  atOnce(g.guide);
+  g.guide.play();
+  await until(() => g.guide.ringed);
+  g.guide.pause();
+  await drawnAgain();
+  const s = getComputedStyle(g.q(".ring")!);
+  expect([s.borderTopStyle, s.borderTopWidth, s.borderTopColor]).toEqual(["dashed", "2px", computed("var(--accent)", "color")]);
+  const [inside, outside] = await colours(".guide");
+  expect(inside).toEqual(before[0]);
+  // (0.55 of black over it)
+  expect(outside.g).toBeCloseTo(before[1].g * 0.45, 1);
+});
+
+test("“spot” moves the light to its controls, the control that the pointer goes to is lit too, and “wait” only waits", async () => {
+  const w = await eqPage();
+  const [target, measurement, graph] = ["target-list", "measurement-list", "graph-view"].map((name) => w.guide(name)!);
+  const lit = (...controls: HTMLElement[]) => controls.map((el) => around(el, 6));
+  const demo: Action[] = [
+    { spot: () => measurement, say: "The measurement" },
+    { wait: 700 },
+    { at: () => graph, say: "The graph" },
+    { spot: () => [target, graph], say: "Both" },
+  ];
+  const { g, seen, waits } = await moments(w, demo, ({ guide }) => [guide.holes, guide.pointer && guide.arrived]);
+  expect(seen).toEqual([
+    [lit(measurement), false],
+    [lit(measurement), false],
+    [lit(measurement, graph), false],
+    [lit(measurement, graph), true],
+    [lit(target, graph), true],
+    [lit(target, graph), true],
+  ]);
+  expect(waits).toEqual([150, 700, 900, 150, 400]);
+  expect(g.guide.holes).toEqual(lit(target));
+});
+
+test("after a demo that went down its page, the step's own controls are lit again, the first of them scrolled into sight, and the card is off them", async () => {
+  const w = await eqPage(1200, 500);
+  const target = w.guide("target-list")!;
+  let part = target.parentElement!;
+  while (!/auto|scroll/.test(getComputedStyle(part).overflowY)) part = part.parentElement!;
+  const far = document.createElement("div");
+  far.style.cssText = "height: 30px; margin: 900px 0 20px";
+  part.append(far);
+  const g = await w.start({ still: true }, only([{ at: () => far, say: "Look" }]));
+  const [before, seen] = [g.guide.holes, () => shared(rect(target), rect(part))];
+  const whole = seen();
+  atOnce(g.guide);
+  g.guide.play();
+  await until(() => g.guide.ringed);
+  expect(seen()).toBe(0);
+  await until(() => !g.guide.playing);
+  await drawnAgain();
+  expect(seen()).toBe(whole);
+  expect(g.guide.holes).toEqual([around(target, 6)]);
+  expect(before).toHaveLength(1);
+  expect(shared(rect(g.card()), g.guide.holes[0])).toBe(0);
 });
 
 test("guide: a message a demo shows is as tall as its words, a key it shows sits beside the pointer's “demo” tag, and both go when the demo stops", async () => {
