@@ -74,8 +74,18 @@ describe("1.7.17 and this app, running together", { skip: why || false }, () => 
       { started, before, second, now },
     );
     const quit = await run.again("--quit");
-    const code = await run.begun();
-    c.check("together: this app's --quit (its installer's) closes 1.7.17 and waits until it has gone", quit.exit_code === 0 && code === 0, { quit, code });
+    const left = qt((await run.measure()).shown);
+    // (the .venv's pythonw.exe only starts the real Python, 1.7.17's own process, whose end --quit waits for, and ends
+    // itself a moment after it with its exit code)
+    let code = await run.begun();
+    for (const end = performance.now() + 5_000 * TIME_FACTOR; code === null && performance.now() < end; code = await run.begun()) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    c.check(
+      "together: this app's --quit (its installer's) closes 1.7.17 and waits until it has gone",
+      quit.exit_code === 0 && left.length === 0 && code === 0,
+      { quit, left, code },
+    );
     const s = settings();
     c.check(
       "together: 1.7.17 leaves the settings that keep it quiet here as they are: no hotkeys, and Offline",
