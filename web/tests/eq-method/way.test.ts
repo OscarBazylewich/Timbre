@@ -186,6 +186,11 @@ const rowOf = (key: string) => {
 const shownRows = (w: Page) =>
   [...w.root.querySelectorAll<HTMLElement>(".settings-grid .field:not([hidden]) > .label")].map((l) => l.textContent);
 
+test("Your EQ app: its box says in its tooltip what it sets", async () => {
+  const w = await openMethod();
+  expect(w.root.querySelector("[data-guide='eq-app']")!.getAttribute("aria-description")).toContain("Sets the filter limits and the file type");
+});
+
 test("Your EQ app: the five entries for an EQ that isn't listed are its first rows, in their order, pinned; the apps follow A to Z, each with its platforms", async () => {
   const w = await openMethod();
   const rows = await w.rows("eq-app");

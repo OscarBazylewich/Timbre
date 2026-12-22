@@ -6,8 +6,8 @@
 // - editingOf(eq).undoChanges = fn while the live edit of a profile can be undone, else null (W7): the button Undo
 //   changes at the right end of the filters' tools.
 // - editingOf(eq).cancel = Cancel's element while a job runs, else null (W6): the floating graph never lies over it.
-// - editingOf(eq).adjust = the place of Adjust the target's window over the page (px from the page's left and top)
-//   while it is open, else null (W10): the floating graph shows then too, clear of it.
+// - editingOf(eq).adjust = where Adjust the target's window lies over the window's page (px from its top-left, as Rust
+//   tells it: adjust-place) while it is open, else null: the floating graph shows then too, clear of it.
 // - editingOf(eq).edited: are the filters others than the EQ began with, in any order?
 
 import { untrack } from "svelte";

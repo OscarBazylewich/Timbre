@@ -148,8 +148,8 @@ const PLAN: &[&str] = &[
 ];
 
 /// The events of plan 2.9, and pointer-pressed (S2), max-button (G5: the window over Maximize tells the page),
-/// live-edit (R26b: what a live write that waited for its turn has to say) and page-fault (W1: a page's fault, from
-/// the page to app.log).
+/// live-edit (R26b: what a live write that waited for its turn has to say), page-fault (W1: a page's fault, from
+/// the page to app.log) and adjust-place (X3: where Adjust the target's window lies over Make an EQ's page).
 const PLAN_EVENTS: &[&str] = &[
     "switcher",
     "offline",
@@ -172,6 +172,7 @@ const PLAN_EVENTS: &[&str] = &[
     "max-button",
     "live-edit",
     "page-fault",
+    "adjust-place",
 ];
 
 fn project() -> PathBuf {

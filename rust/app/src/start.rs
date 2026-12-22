@@ -284,6 +284,9 @@ fn run_app(
         .on_window_event(|window, event| match event {
             tauri::WindowEvent::CloseRequested { api, .. } => windows::closing(window, api),
             tauri::WindowEvent::Destroyed => windows::gone(window),
+            tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => {
+                windows::placed(window.app_handle(), window.label());
+            }
             _ => {}
         })
         .setup(move |app| {

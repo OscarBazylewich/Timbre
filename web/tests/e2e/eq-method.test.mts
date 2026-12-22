@@ -136,6 +136,30 @@ the calculated EQ",
     c.done();
   });
 
+  /** Whether the graph while you edit shows with Adjust the target's window over the graph, beside the main window, and
+   * over the graph again; and how much of it lies under that window then (px, each way). */
+  async function copyWithAdjust() {
+    const card = main.locator("[data-guide='live-graph']");
+    const move = async (x: number, y: number, there: boolean) => {
+      await run.call("place", { label: "adjust", x, y });
+      return poll(() => card.isVisible(), (seen) => seen === there);
+    };
+    await run.call("win_resize", { label: "main", w: 1100, h: 860 });
+    await run.call("place", { label: "main", x: 0, y: 0 });
+    await run.call("win_resize", { label: "adjust", w: 600, h: 300 });
+    const graph = (await main.locator("[data-guide='graph']").boundingBox())!;
+    const over = [graph.x + 20, graph.y] as const;
+    const copies = [await move(...over, true), await move(graph.x + graph.width, 0, false), await move(...over, true)];
+    const [copy, { windows }] = [await card.boundingBox(), await run.wins()];
+    const { scale, frame } = windows.adjust;
+    const [x, y, w, h] = frame.map((v, i) => (v - (i < 2 ? windows.main.frame[i] : 0)) / scale);
+    const common = copy && [
+      Math.min(copy.x + copy.width, x + w) - Math.max(copy.x, x),
+      Math.min(copy.y + copy.height, y + h) - Math.max(copy.y, y),
+    ].map(Math.round);
+    return { copies, common, graph };
+  }
+
   it("Adjust the target changes the target, and saves it as one of yours", async () => {
     const c = new Checks("Adjust the target: it changes the target, and saves it as one of yours");
     await main.getByRole("tab", { name: "Choose", exact: true }).click();
@@ -146,6 +170,13 @@ the calculated EQ",
     await tilt.press("ArrowDown");
     const tilted = await poll(() => drawn("target"), (d) => d !== flat);
     const kept = await poll(() => saved().target_adjust?.tilt, (t) => t === -0.1);
+    const { copies, common, graph } = await copyWithAdjust();
+    c.check(
+      "EQ-FLOAT-06, 07, EQ-ADJ-06: the graph while you edit shows while the window lies over the graph, clear of it, and \
+goes as the window is moved away",
+      copies.join() === "true,false,true" && common !== null && Math.min(...common) <= 0,
+      { copies, common, graph },
+    );
     await by("adjust-save", adjust).click();
     await adjust.getByRole("textbox", { name: "Name of your target" }).fill("My target");
     await adjust.getByRole("button", { name: "Save", exact: true }).click();

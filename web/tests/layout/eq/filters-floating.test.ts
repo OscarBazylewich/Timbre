@@ -207,8 +207,8 @@ test("live graph: in a window 1200 px wide, where its place is clear of Cancel, 
 test("adjust: with the page's graph in sight and the filters not, no copy of the graph shows; Adjust…'s window over the graph brings the copy; the window away from the graph takes it away", async () => {
   const w = await laidOut(1200, 760, { open: false });
   expect(w.card()).toBeNull();
-  const [graph, page] = [w.guide("graph")!, w.c.querySelector(".make-eq")!].map(rect);
-  const window = { x: graph.left - page.left, y: graph.top - page.top, w: graph.width, h: graph.height };
+  const graph = rect(w.guide("graph")!);
+  const window = { x: graph.left, y: graph.top, w: graph.width, h: graph.height };
   w.editing.adjust = window;
   await drawnAgain();
   expect(w.card()).not.toBeNull();
@@ -235,8 +235,8 @@ test("adjust: with the graph and the filters out of sight, the copy shows while 
 
 test("adjust: before an EQ is made, the copy of the graph that shows with Adjust…'s window has the target and the measurement only, and no numbers", async () => {
   const w = await laidOut(1200, 760, { filters: null });
-  const [graph, page] = [w.guide("graph")!, w.c.querySelector(".make-eq")!].map(rect);
-  w.editing.adjust = { x: graph.left - page.left, y: graph.top - page.top, w: graph.width, h: graph.height };
+  const graph = rect(w.guide("graph")!);
+  w.editing.adjust = { x: graph.left, y: graph.top, w: graph.width, h: graph.height };
   await drawnAgain();
   const card = w.card()!;
   expect([...card.querySelectorAll<HTMLElement>("[data-curve]")].map((p) => p.dataset.curve)).toEqual(["target", "meas"]);

@@ -3,6 +3,7 @@
      its place back to the app. place.ts says where it goes. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
+  import { on } from "../../../lib/api";
   import { moveFocusOff } from "../../../lib/api/focus-ring";
   import CurveNames from "../../../lib/graph/CurveNames.svelte";
   import Graph from "../../../lib/graph/Graph.svelte";
@@ -70,7 +71,9 @@
     if (drag) return;
     const now = wanted ? measure() : null;
     if (now) origin = { x: now.x, y: now.y };
-    at = now && placeOf({ ...now, graphAway: eq.graphSeen < 0.5, adjust: editing.adjust, mine: editing.place });
+    const over = editing.adjust;
+    const adjust = now && over && { ...over, x: over.x - now.x, y: over.y - now.y };
+    at = now && placeOf({ ...now, graphAway: eq.graphSeen < 0.5, adjust, mine: editing.place });
   }
 
   // (once a frame, however much of the page changes in it)
@@ -81,6 +84,8 @@
       put();
     });
   }
+
+  onMount(() => on("adjust-place", (place) => (editing.adjust = place)));
 
   let sizes: ResizeObserver | null = null;
   onMount(() => {

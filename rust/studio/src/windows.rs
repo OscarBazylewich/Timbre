@@ -112,6 +112,15 @@ pub struct MaxRect {
     pub h: f64,
 }
 
+/// Where a window lies over the main window's page, in its CSS pixels from the page's top-left.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct OverPage {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
 /// win_bars' argument: how high the bars over the main window's screens (the banner, the compare bar) are at the
 /// window's smallest width, in the page's CSS pixels (0: none). The window's smallest height grows by it (SH-WN-01).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
@@ -277,5 +286,6 @@ pub const EVENTS: &[Event] = &[
     Event::new::<()>("saves-done"),
     Event::new::<Option<PointerPressed>>("pointer-pressed"),
     Event::new::<MaxButton>("max-button"),
+    Event::new::<Option<OverPage>>("adjust-place"),
     Event::new::<PageFault>("page-fault"),
 ];

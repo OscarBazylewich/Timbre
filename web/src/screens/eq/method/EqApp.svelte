@@ -1,6 +1,7 @@
 <!-- Your EQ app: what the EQ is for, which sets the filters' limits and the file type that is saved. -->
 <script lang="ts">
   import { call } from "../../../lib/api";
+  import { helpOf } from "../../../lib/help";
   import { InfoMark, LongSelect } from "../../../lib/ui";
   import { words, type MakeEq } from "../layout/eq.svelte";
   import { appChoices, appOf, chosen } from "./apps";
@@ -33,6 +34,7 @@
     choices={appChoices(eq.state.eq_apps)}
     value={app?.key ?? null}
     name="Your EQ app"
+    tooltip={helpOf("eq_app").line}
     placeholder="Select your EQ app"
     onchoose={(key) => void choose(key)}
     data-guide="eq-app"
