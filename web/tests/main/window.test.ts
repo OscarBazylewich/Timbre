@@ -573,6 +573,24 @@ describe("what is kept and said", () => {
     await waitFor(() => expect(told.map((f) => f.what)).toEqual(["Couldn't keep the part settings for the page made again"]));
   });
 
+  test("window: what asked to run before it hides (a Guide that ends) runs before the page's parts are kept; one that fails is logged and holds nothing up, one taken out runs no more", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const told = faults();
+    const w = await open();
+    let pane = "result";
+    w.shell.keep("eq", () => ({ pane }));
+    w.shell.beforeHiding(() => {
+      throw new Error("a fault of its own");
+    });
+    const off = w.shell.beforeHiding(() => (pane = "choose"));
+    await fromRust("window-hiding");
+    off();
+    pane = "result";
+    await fromRust("window-hiding");
+    expect(calls("session_save")).toEqual([{ eq: { pane: "choose" } }, { eq: { pane: "result" } }]);
+    await waitFor(() => expect(told.map((f) => f.what)).toEqual(["Couldn't put the page back before it hides"]));
+  });
+
   test("a quit waits for the page's saves: told once the last change is saved, also when a save fails", async () => {
     await open();
     const ended = vi.fn();

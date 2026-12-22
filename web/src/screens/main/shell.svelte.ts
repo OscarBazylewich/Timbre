@@ -7,7 +7,8 @@
 // - shell.show("devices", { device }): goes to a screen, on a device or a profile (shell.goal, until the screen takes
 //   it with takeGoal);
 // - shell.keep("eq", () => what to keep) and shell.kept("eq"): what the page keeps when its web view goes, 30 s after
-//   the window closes to the tray (session_save);
+//   the window closes to the tray (session_save); shell.beforeHiding(fn): fn runs before that, for what must not be
+//   kept (a Guide's step);
 // - shell.eqReady({ guide }) once Make an EQ shows its first state, shell.eqFailed(error) when it can't;
 //   shell.whenEqOpens(fn, said) for what waits for it (Profiles' Edit in Make an EQ);
 // - fault("Couldn't ...", error) of lib\api\faults.ts for a caught fault whose details belong in app.log, never
@@ -89,6 +90,7 @@ export class Shell {
   #eqPage: EqPage | null = null;
   #kept: Record<string, JsonValue> = {};
   #keepers = new Map<string, () => JsonValue | undefined>();
+  #before = new Set<() => void>();
   #hidden = false;
   /** The numbers of the app_state asked last, and of the newest one that is in. */
   #asked = 0;
@@ -306,7 +308,21 @@ export class Shell {
     return this.#kept[name];
   }
 
+  /** fn runs as the window hides, before the page's parts are kept: it puts back what isn't the page's own. Returns what
+   * takes it out. */
+  beforeHiding(fn: () => void): () => void {
+    this.#before.add(fn);
+    return () => void this.#before.delete(fn);
+  }
+
   #hiding(): void {
+    for (const fn of this.#before) {
+      try {
+        fn();
+      } catch (e) {
+        fault("Couldn't put the page back before it hides", e); // (the parts are still kept)
+      }
+    }
     this.#hidden = true;
     // (a part not shown since the last time keeps what it had)
     const all = { ...this.#kept };

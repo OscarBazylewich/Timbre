@@ -191,7 +191,7 @@ input.slider::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px
 .mi.head { color: var(--ink2); font-size: 12px; height: 26px; }
 .mi.disabled { color: var(--disabled); }
 .mi.danger { color: var(--danger); }
-.mi > .end { color: var(--ink2); font-size: 12px; display: inline-flex; align-items: center; }
+.mi > .end { color: var(--ink2); font-size: 12px; display: inline-flex; align-items: center; gap: 6px; }
 .mi > .end > svg.i { width: 11px; height: 11px; }
 .mi.selected > .end { color: var(--accent-text); }
 .mi > .end > svg.tick { width: 13px; height: 13px; }
