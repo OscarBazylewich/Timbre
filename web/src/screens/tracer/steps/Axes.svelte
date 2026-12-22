@@ -20,7 +20,7 @@
   <p class="ink2">
     Align red lines to two dB grid lines and blue lines to two frequency grid lines, then enter their values
   </p>
-  <div class="t-grid">
+  <div class="t-grid" data-guide="trace-values">
     {#each ROWS as row (row.words)}
       <span class="ink2">{row.words}</span>
       {#each row.boxes as [key, words, name] (key)}

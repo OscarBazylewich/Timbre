@@ -841,9 +841,11 @@ pub fn trace_save_txt(studio: &Studio, a: TraceSaveTxtArgs) -> Result<TraceAnswe
 
 // ---------------------------------------------------------------- the Guide
 
-/// The Guide's sample graph, opened as a picture (its values come back with trace_put_back).
+/// The Guide's sample graph, opened as a picture after trace_keep (trace_put_back closes it); asked for once more, its
+/// curves are traced. A picture of the user's is never replaced nor traced.
 pub fn trace_sample(studio: &Studio, a: TraceArgs) -> Result<TraceAnswer, CmdError> {
     let session = Session::of(studio);
+    session.trace_sample();
     session.load_sample();
     Ok(answer(&session, &a.have, Says::default()))
 }

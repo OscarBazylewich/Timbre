@@ -17,7 +17,9 @@ fn the_page_s_tests_show_what_the_session_gives() {
     let traced = k.state();
     k.remove();
     let website = k.traced(Reads::Good { target: true });
-    let states = json!({ "empty": empty, "opened": opened, "traced": traced, "website": website });
+    let mut states = json!({ "empty": empty, "opened": opened, "traced": traced, "website": website });
+    // (the test's own log is in its temporary folder)
+    states.as_object_mut().unwrap().values_mut().for_each(|s| s["log"] = json!("C:\\Users\\you\\app.log"));
     let text = serde_json::to_string(&states).unwrap() + "\n";
     let file = testkit::project().join("web").join("tests").join("tracer").join("states.json");
     if std::fs::read_to_string(&file).unwrap_or_default() != text {

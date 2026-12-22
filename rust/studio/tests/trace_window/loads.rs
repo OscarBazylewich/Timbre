@@ -698,36 +698,126 @@ fn the_guides_sample_graph() {
         &SAMPLE.len(),
     );
     // (with no picture: the sample opens, and all is as before after it)
-    k.set("tab", json!(2));
     k.set("tol", json!(60));
+    k.set("shows", json!("target"));
+    k.set("tab", json!(2));
     let before = k.state();
-    k.go("trace_keep", json!({}));
-    k.go("trace_sample", json!({}));
-    let sample = k.settle();
-    k.go("trace_auto", json!({}));
+    let sample = guides_sample(&k);
+    let traced = k.go("trace_sample", json!({}))["state"].take();
+    let again = k.go("trace_sample", json!({}))["state"].take();
+    let held = k.s.held();
     let after = k.go("trace_put_back", json!({}))["state"].take();
     c.check(
         "trace: the tracer's Guide shows a step's tab, and the tab that you had comes back when it closes (with your \
          picture, and on the sample graph)",
-        sample["name"] == "Sample graph"
-            && sample["tab"] == 0
-            && after["picture"] == 0
-            && after["tab"] == 2
-            && after["values"] == before["values"]
-            && after["tags"] == before["tags"]
-            && k.s.held().is_none(),
+        sample["name"] == "Sample graph" && sample["tab"] == 0 && after["tab"] == 2,
         &(&sample["name"], &after["name"], &after["values"]),
     );
+    c.check(
+        "tracer: the Guide's sample graph has its two curves traced, once, with no message, and they are no work of \
+         yours that a picture from a website would replace",
+        traced_curves(&traced) == 2
+            && traced["status"] == ""
+            && as_shown(&again) == as_shown(&traced)
+            && held.is_none(),
+        &(traced_curves(&traced), &traced["status"], held),
+    );
+    c.check(
+        "tracer: the Guide's end leaves all that the window shows as it was before its sample graph: values, tags, \
+         “The graph shows”, tab, no picture and no curve",
+        as_shown(&after) == as_shown(&before) && k.s.held().is_none(),
+        &(as_shown(&before), as_shown(&after)),
+    );
     // (your picture opened while the Guide shows stays)
-    k.go("trace_keep", json!({}));
-    k.go("trace_sample", json!({}));
+    guides_sample(&k);
     k.open("Mine.bmp", &sized(&crate::kit::sample().clone(), 900, 600));
-    k.settle();
+    let mine = k.settle();
+    let not = k.go("trace_sample", json!({}))["state"].take();
     let after = k.go("trace_put_back", json!({}))["state"].take();
     c.check(
         "tracer: a picture opened on the sample graph stays when the Guide closes",
         after["name"] == "Mine" && after["tab"] == 2,
         &after["name"],
+    );
+    // (and none of yours is replaced by the sample, nor traced for the Guide)
+    k.go("trace_keep", json!({}));
+    let kept = k.go("trace_sample", json!({}))["state"].take();
+    c.check(
+        "tracer: the Guide's sample graph never replaces a picture of yours, and the Guide traces nothing on yours",
+        as_shown(&not) == as_shown(&mine) && as_shown(&kept) == as_shown(&after) && traced_curves(&kept) == 0,
+        &(&kept["name"], traced_curves(&kept)),
+    );
+    c.done();
+}
+
+/// The Guide starts with no picture: what the page asks for, and the sample graph with its labels read.
+fn guides_sample(k: &Kit) -> J {
+    k.go("trace_keep", json!({}));
+    k.go("trace_sample", json!({}));
+    k.settle()
+}
+
+/// The window without the numbers that only rise.
+fn as_shown(state: &J) -> J {
+    let mut s = state.clone();
+    for k in ["rev", "traces_rev"] {
+        s[k].take();
+    }
+    s
+}
+
+#[test]
+fn the_guide_went_with_its_window() {
+    let mut c = testkit::checks();
+    let k = kit("the Guide's window closed");
+    k.open_window();
+    k.set("tol", json!(60));
+    k.set("tab", json!(1));
+    let before = k.state();
+    guides_sample(&k);
+    k.go("trace_sample", json!({}));
+    k.close_window();
+    let held = k.s.held();
+    let closed = k.state();
+    // (a last call of the page that comes late)
+    k.go("trace_sample", json!({}));
+    let opened = k.open_window();
+    c.check(
+        "tracer: the window closed in the middle of the Guide: the sample graph is gone at once, and the window opens \
+         again as it was before the Guide",
+        held.is_none() && as_shown(&closed) == as_shown(&before) && as_shown(&opened) == as_shown(&before),
+        &(&closed["name"], &opened["name"], &opened["values"]),
+    );
+    guides_sample(&k);
+    let again = k.open_window();
+    c.check(
+        "tracer: a page made again in the middle of the Guide shows the tracer as it was before the Guide",
+        as_shown(&again) == as_shown(&before),
+        &(&again["name"], &again["tab"]),
+    );
+    c.done();
+}
+
+#[test]
+fn your_picture_comes_as_the_guides_sample_opens() {
+    let mut c = testkit::checks();
+    let k = kit("the Guide's sample and yours");
+    let mine = k.file("Mine.bmp", &crate::kit::bmp(&sized(crate::kit::sample(), 900, 600)));
+    k.go("trace_keep", json!({}));
+    k.stand.loads.close();
+    std::thread::scope(|s| {
+        s.spawn(|| k.go("trace_sample", json!({})));
+        k.stand.loads.arrived(1);
+        s.spawn(|| k.go("trace_load", json!({ "from": "file", "path": mine })));
+        k.stand.loads.arrived(2);
+        k.stand.loads.open();
+    });
+    let now = k.settle();
+    let after = k.go("trace_put_back", json!({}))["state"].take();
+    c.check(
+        "tracer: a picture of yours that comes while the Guide's sample graph opens is the one that stays",
+        now["name"] == "Mine" && after["name"] == "Mine",
+        &(&now["name"], &after["name"]),
     );
     c.done();
 }

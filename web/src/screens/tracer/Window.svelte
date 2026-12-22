@@ -3,6 +3,7 @@
      (tracer.svelte.ts); it opens as it was left. -->
 <script lang="ts">
   import { onMount } from "svelte";
+  import { fault } from "../../lib/api/faults";
   import Dialog from "../../lib/ui/Dialog.svelte";
   import { anyPopupOpen } from "../../lib/ui/popups";
   import { windowLabel } from "../../window-label";
@@ -20,9 +21,22 @@
   const asked = $derived(tracer.question);
 
   // (the tracer's Guide: lib\guide\steps\tracer\start.ts, whose default function gets the tracer)
-  const guides = import.meta.glob<(tracer: Tracer) => void>("../../lib/guide/steps/tracer/start.ts", { import: "default" });
+  const guides = import.meta.glob<(tracer: Tracer) => Promise<unknown>>("../../lib/guide/steps/tracer/start.ts", {
+    import: "default",
+  });
+  let starting = false;
   async function guide() {
-    for (const load of Object.values(guides)) (await load())(tracer);
+    // (a second click, while the steps' code loads or the sample graph opens)
+    if (starting) return;
+    starting = true;
+    try {
+      for (const load of Object.values(guides)) await (await load())(tracer);
+    } catch (e) {
+      fault("The Guide couldn't start", e);
+      tracer.noGuide();
+    } finally {
+      starting = false;
+    }
   }
 
   onMount(() => {

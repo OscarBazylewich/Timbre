@@ -18,9 +18,10 @@
   let { tracer }: { tracer: Tracer } = $props();
   const s = $derived(tracer.state);
   const NAMES = ["Axes", "Trace", "Save"];
-  const Step = $derived(STEPS[s?.tab ?? 0]);
+  /** The tab in sight and, while the Guide shows another, yours. */
+  const tabs = $derived([...new Set([tracer.staged?.yours ?? tracer.tab, tracer.tab])]);
   /** 1 Axes' own note says it already: the line is then a screen reader's only, which hears its changes. */
-  const above = $derived(Boolean(s?.status) && s?.tab === 0 && s.axis_note === s.status);
+  const above = $derived(Boolean(s?.status) && tracer.tab === 0 && s?.axis_note === s?.status);
 </script>
 
 <aside class="side">
@@ -29,18 +30,21 @@
       {#each NAMES as name, i (i)}
         <button
           type="button"
-          class={["tab", s?.tab === i && "selected"]}
+          class={["tab", tracer.tab === i && "selected"]}
           role="tab"
           tabindex="-1"
-          aria-selected={s?.tab === i}
+          aria-selected={tracer.tab === i}
           data-guide={`trace-tab-${name.toLowerCase()}`}
           onclick={() => tracer.go("trace_set", { what: "tab", value: i })}><i>{i + 1}</i>{name}</button
         >
       {/each}
     </div>
     <ScrollArea side={12}>
-      <div class="step" role="tabpanel" aria-label={NAMES[s?.tab ?? 0]}>
-        {#if Step}<Step {tracer} />{/if}
+      <div class="step" role="tabpanel" aria-label={NAMES[tracer.tab]}>
+        {#each tabs as i (i)}
+          {@const Step = STEPS[i]}
+          <div hidden={i !== tracer.tab}>{#if Step}<Step {tracer} />{/if}</div>
+        {/each}
         {#if Foot}<Foot {tracer} />{/if}
       </div>
     </ScrollArea>
