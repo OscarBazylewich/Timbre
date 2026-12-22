@@ -66,6 +66,12 @@ fn files_folders_and_web_pages_opened_with_windows() {
         words == Err(r"[WinError 2] The system cannot find the file specified: 'C:\\gone'".to_owned()),
         &words,
     );
+    let words = open(&shell, &Target::Web(" https://example.com/x".into())).map_err(|e| e.to_string());
+    c.check(
+        "windows: a web page Windows can't open is said with Python's words, naming the address",
+        words == Err("[WinError 2] The system cannot find the file specified: 'https://example.com/x'".to_owned()),
+        &words,
+    );
 }
 
 #[test]

@@ -1,10 +1,9 @@
 //! Python's rules that This PC's folders and names follow: os.path.expandvars and expanduser as Windows' Python has
-//! them (a folder chosen in Sources may be written "%USERPROFILE%\Music" or "~\Music"), and inputs.py's CHANNEL_RE.
+//! them (a folder chosen in Sources may be written "%USERPROFILE%\Music" or "~\Music"), and a folder named "Targets".
 
 use std::sync::LazyLock;
 
 use base::ntpath;
-use base::words::SPACE_CLASS as S;
 use regex::{Captures, Regex};
 
 /// ntpath's _varpattern (re.ASCII: \w is [A-Za-z0-9_]): a quoted part, %name% or %%, $name, ${name} or $$.
@@ -74,19 +73,6 @@ pub fn expanduser(path: &str, lookup: &dyn Fn(&str) -> Option<String>) -> String
         }
     }
     format!("{home}{tail}")
-}
-
-/// inputs.CHANNEL_RE, as store::inputs has it for the regex crate (Python's white space for \s; the two letters
-/// Python's ignore-case also matches to "i"): "GATe Wide L1", "HD600_R", "X (Left)" give the device's part first.
-static CHANNEL: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r"(?i)^(.*?)[{S}_-]+(?:\(|\[)?(L|R|Left|R[iİı]ght)(?:\)|\])?[{S}_-]*(\d{{0,2}})$"))
-        .expect("CHANNEL_RE")
-});
-
-/// The device's part of a file's stem when it ends in a channel and seating ("GATe Wide" of "GATe Wide L1"), as it is
-/// (not stripped); None when it doesn't.
-pub(crate) fn channel_device(stem: &str) -> Option<&str> {
-    CHANNEL.captures(stem).and_then(|c| c.get(1)).map(|m| m.as_str())
 }
 
 /// re.fullmatch(r"targets?", part, re.IGNORECASE): a folder named "Target" or "Targets" in any case ("ſ" counts as

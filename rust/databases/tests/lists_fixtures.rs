@@ -280,11 +280,23 @@ fn the_databases_as_today() {
         &(all.len(), want_all.len()),
     );
     let mut wrong = Vec::new();
+    let mut twice = Vec::new();
     for row in rows("sites for") {
         let r = row.as_list().unwrap();
         let fresh = with_squig("sites for");
         let got: Vec<Value> = fresh.lists.sites_for(&r[0]).iter().map(site_value).collect();
-        let w: Vec<Value> = r[1].as_list().unwrap().iter().map(site_dict_value).collect();
+        let mut w: Vec<Value> = r[1].as_list().unwrap().iter().map(site_dict_value).collect();
+        // (an address the settings hold twice is one database here; 1.7.17 gave it twice, as recorded)
+        let mut seen: Vec<Value> = Vec::new();
+        w.retain(|site| {
+            let new = !seen.contains(site);
+            if new {
+                seen.push(site.clone())
+            } else {
+                twice.push(text(site))
+            }
+            new
+        });
         if got != w {
             wrong.push(format!("{}: {} sites, not {}", text(&r[0]), got.len(), w.len()));
         }
@@ -292,8 +304,8 @@ fn the_databases_as_today() {
     c.check(
         "lists: the databases a Make an EQ's settings use: those on, then each web address added (not one switched \
          off, not one the app knows)",
-        wrong.is_empty(),
-        &wrong,
+        wrong.is_empty() && twice.len() == 1 && twice[0].contains("https://on.example.org/"),
+        &(wrong, twice),
     );
     // (in the recorder's order: added databases first, then names, then lookups, on the same lists)
     let mut wrong = Vec::new();

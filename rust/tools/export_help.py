@@ -458,6 +458,13 @@ NOT_SHOWN = {
                      "gain_max", "ear_at", "target_name", "pick_case", "best_fit", "vals", "target_adjust", "src",
                      "current", "link", "series", "bass_freq", "treble_freq", "_freq", "_q"),
                     "a key of the app's data, settings, colours or rows, or a part of one"),
+    **dict.fromkeys(("f", "meas", "freq", "q", "site", "id", "mode", "pick", "n", "r", "v", "ta", "w"),
+                    "a key of the app's data (curves, filters, settings, a run, a row of a list, the tracer's values) or "
+                    "of a demo's own"),
+    **dict.fromkeys(("x", "y", "ms", "view"), "a key of a demo's action: where it points, how long it takes, the graph's "
+                    "view"),
+    **dict.fromkeys(("auto", "hand"), "Automatic or Manual, by its key (the steps have their words)"),
+    "num": "a settings box's kind",
     **dict.fromkeys(("site.sample_rate", "performance.cores", "scoring.band_hz.0", "scoring.band_hz.1",
                      "best_fit.gain_min", "best_fit.bands.gain_min", "export.apo", "target_adjust."),
                     "a setting's path, to find its box in a form"),
@@ -483,10 +490,17 @@ def word_texts(v):
     return []
 
 
+def has_words(text, words):
+    """Whether `text` has these words as whole ones: "pan" isn't in "pane"."""
+    before = r"(?<!\w)" if re.match(r"\w", words) else ""
+    after = r"(?!\w)" if re.search(r"\w\Z", words) else ""
+    return re.search(before + re.escape(words) + after, text) is not None
+
+
 def missing_words(paths, guide):
-    """The strings with a letter in the Guide's files, single lower-case words too, that the export has nowhere and
-    NOT_SHOWN doesn't name: [file:line: string]. Docstrings are none. Then a NOT_SHOWN string that the files no longer
-    have: [NOT_SHOWN: string]."""
+    """The strings with a letter in the Guide's files, single lower-case words too, that the export has nowhere as
+    whole words and NOT_SHOWN doesn't name: [file:line: string]. Docstrings are none. Then a NOT_SHOWN string that the
+    files no longer have: [NOT_SHOWN: string]."""
     texts = "\n".join(word_texts(guide))
     out, found = [], set()
     for path in paths:
@@ -499,7 +513,7 @@ def missing_words(paths, guide):
             if isinstance(n, ast.Constant) and isinstance(n.value, str) and id(n) not in docs \
                     and re.search(r"[A-Za-z]", n.value):
                 found.add(n.value)
-                if n.value not in NOT_SHOWN and n.value.strip() not in texts:
+                if n.value not in NOT_SHOWN and not has_words(texts, n.value.strip()):
                     out.append(f"{os.path.basename(path)}:{n.lineno}: {n.value!r}")
     return out + [f"NOT_SHOWN: {w!r}" for w in NOT_SHOWN if w not in found]
 
@@ -764,6 +778,9 @@ def main():
         checks.check("the Guide's 42 steps (Make an EQ's 28, the tracer's 14), each with its chapter, title and words",
                      n_steps == (28, 14) and all(s.get("chapter") and s.get("title") and s.get("text")
                                                  for s in data["guide"]["eq"] + data["guide"]["tracer"]), n_steps)
+        checks.check("the words check finds whole words only: not \"pan\" in \"pane\", nor \"x\" in \"box\"",
+                     not has_words("a pane, a box", "pan") and not has_words("a pane, a box", "x")
+                     and has_words("a pane, a box", "box") and has_words("a pane, a box", ", a"))
         missing = missing_words(guide_files, data["guide"])
         checks.check("every word of the Guide's three files is in the export, but the strings that only find a control "
                      "or are code (NOT_SHOWN)", not missing, missing)

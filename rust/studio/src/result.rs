@@ -153,6 +153,7 @@ pub fn eq_open_folder(s: &Studio, a: OpenFolderArgs) -> Result<(), CmdError> {
         Some("downloads") => &s.places.downloads,
         _ => return Err(words("Cannot open folder: not an AutoEQ Studio folder")),
     };
-    base::files::make_folder(folder).map_err(|e| words(e.to_string()))?;
+    base::files::make_folder(folder)
+        .map_err(|e| words(base::words::os_words(&e, base::words::Call::Windows, folder)))?;
     programs::open(&*s.shell, &Target::Folder(folder.clone())).map_err(|e| words(e.to_string()))
 }

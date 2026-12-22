@@ -323,7 +323,8 @@ fn axis_weights(n: usize, out: usize) -> Vec<Option<(usize, usize, f64, f64)>> {
 /// from the left).
 pub fn join_words(ws: &[Word]) -> Vec<Word> {
     let mut ws = ws.to_vec();
-    ws.sort_by(|a, b| (a.y0 + a.y1, a.x0).partial_cmp(&(b.y0 + b.y1, b.x0)).unwrap_or(std::cmp::Ordering::Equal));
+    // (total_cmp: a reader's position that is not a number goes last, where partial_cmp gave no order at all)
+    ws.sort_by(|a, b| (a.y0 + a.y1).total_cmp(&(b.y0 + b.y1)).then(a.x0.total_cmp(&b.x0)));
     let mut out: Vec<Word> = Vec::new();
     for w in ws {
         let h = w.y1 - w.y0;

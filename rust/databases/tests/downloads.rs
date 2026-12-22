@@ -18,6 +18,8 @@
 mod downloads_kit;
 mod lists_kit;
 
+use std::os::windows::fs::OpenOptionsExt;
+
 use base::pyjson::Value;
 use databases::{
     DownloadError, Downloads, Entry, ListOnly, MAX_CHANNELS, MAX_SAMPLES, PATH_MAX, Site, browse_note, entry_link,
@@ -668,6 +670,38 @@ fn test_a_download_with_a_long_name_stays_in_its_folder() {
         paths.iter().all(|p| base::files::inside(p, &folder))
             && made.iter().all(|m| *m == folder.file_name().unwrap().to_string_lossy()),
         &(got.as_ref().map(|_| "written").map_err(ToString::to_string), &paths, &made),
+    );
+}
+
+#[test]
+fn a_download_windows_refuses_to_write_names_the_file() {
+    let mut c = checks();
+    let t = TestDownloads::new("refused by Windows");
+    let s = Site::new("Refused", "R", "https://s.test/");
+    let e = s_entry(&t, &s, "Gate", "T", r#"{"file": "N"}"#, &lr());
+    let q = |p: &std::path::Path| base::words::repr(&p.to_string_lossy());
+    // (its first writing, to know its files' paths)
+    let files = t.downloads.download(&e.id, &|_| 80).map(|(p, _)| p).unwrap_or_default();
+    // (part of a copy, so it is downloaded again: one that others may read but not replace, as an editor's reading holds
+    // it)
+    let count = |text: &str| text.lines().count();
+    base::files::write_atomic(&files[0], b"20 0\n").unwrap();
+    let held = std::fs::OpenOptions::new().read(true).share_mode(0x1 | 0x2).open(&files[0]).unwrap();
+    let unwritten = t.downloads.download(&e.id, &count).err().map(|e| e.to_string());
+    drop(held);
+    c.check(
+        "downloads: a file that can't be written is said in Python's words, naming the file",
+        unwritten == Some(format!("[WinError 5] Access is denied: {}", q(&files[0]))),
+        &unwritten,
+    );
+    // (no folder can be made where a file is)
+    let other = Downloads::new(t.lists.clone(), files[0].clone());
+    let said = other.download(&e.id, &|_| 80).err().map(|e| e.to_string()).unwrap_or_default();
+    c.check(
+        "downloads: a folder that can't be made is said in Python's words, naming the folder",
+        said.starts_with("[WinError ")
+            && said.ends_with(&format!(": {}", q(&files[0].join(folder_name("Refused", 110))))),
+        &said,
     );
 }
 

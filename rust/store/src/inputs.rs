@@ -25,7 +25,7 @@ use std::time::Duration;
 use base::files::{self, TextOptions};
 use base::places::Places;
 use base::pyjson::{Dict, Value};
-use base::words;
+use base::words::{self, Call, replace_worded, worded};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -44,11 +44,28 @@ const NUMBERS: std::ops::Range<usize> = 1..1000;
 const IN_USE_TRIES: usize = 11;
 const IN_USE_WAIT: Duration = Duration::from_millis(100);
 
-/// "GATe Wide L1", "HD600_R", "X (Left)": (device, channel, seating number).
+/// inputs.CHANNEL_RE: "GATe Wide L1", "HD600_R", "X (Left)" (device, channel, seating number). The one copy of it: read
+/// through `channel`.
 static CHANNEL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"(?i)^(.*?)[{S}_-]+(?:\(|\[)?(L|R|Left|R[iİı]ght)(?:\)|\])?[{S}_-]*(\d{{0,2}})$"))
         .expect("CHANNEL_RE")
 });
+
+/// The parts of a file's name (no extension) that ends in a channel and seating, each as it is written there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Channel<'a> {
+    /// The name before the channel, not stripped ("GATe Wide" of "GATe Wide L1"; it can be empty).
+    pub device: &'a str,
+    /// "L", "R", "Left" or "Right", in the name's capitals.
+    pub side: &'a str,
+}
+
+/// The device and the channel of a name that ends in a channel and seating ("GATe Wide L1", "HD600_R", "X (Left)");
+/// None for one that doesn't. For store, This PC (library) and Other measurements (compare).
+pub fn channel(stem: &str) -> Option<Channel<'_>> {
+    let c = CHANNEL.captures(stem)?;
+    Some(Channel { device: c.get(1)?.as_str(), side: c.get(2)?.as_str() })
+}
 
 /// TARGET_RE: target|\btgt\b|harman|diffuse|\bdf\b|preference|\bjm-?1\b|\bise\b|\bksi\b|\biso\s*11904
 static TARGET: LazyLock<Regex> = LazyLock::new(|| {
@@ -143,8 +160,8 @@ fn is_curve_name(name: &str) -> bool {
 /// isn't text (a lone UTF-16 half) can't be shown or opened by its text, so it is left out.
 fn names_in(folder: &Path) -> io::Result<Vec<String>> {
     let mut out = Vec::new();
-    for entry in std::fs::read_dir(folder)? {
-        if let Ok(name) = entry?.file_name().into_string() {
+    for entry in std::fs::read_dir(folder).map_err(worded(Call::Windows, folder))? {
+        if let Ok(name) = entry.map_err(worded(Call::Windows, folder))?.file_name().into_string() {
             out.push(name);
         }
     }
@@ -196,12 +213,11 @@ pub fn numbered(name: &str, k: usize) -> String {
         return name.to_owned();
     }
     let (stem, ext) = py::splitext(name);
-    if let Some(c) = CHANNEL.captures(stem) {
-        let device = &c[1];
-        if !words::strip(device).is_empty() {
-            let rest = stem[device.len()..].trim_matches([' ', '_', '-']);
-            return format!("{} ({k}) {rest}{ext}", words::strip(device));
-        }
+    if let Some(Channel { device, .. }) = channel(stem)
+        && !words::strip(device).is_empty()
+    {
+        let rest = stem[device.len()..].trim_matches([' ', '_', '-']);
+        return format!("{} ({k}) {rest}{ext}", words::strip(device));
     }
     format!("{stem} ({k}){ext}")
 }
@@ -218,7 +234,7 @@ pub fn device_name<S: AsRef<str>>(names: &[S]) -> String {
     match stems.as_slice() {
         [] => String::new(),
         [one] => {
-            let found = CHANNEL.captures(words::strip(one)).map(|c| words::strip(&c[1]).to_owned());
+            let found = channel(words::strip(one)).map(|c| words::strip(c.device).to_owned());
             let name = match found {
                 Some(device) if !device.is_empty() => device,
                 _ => (*one).to_owned(),
@@ -260,9 +276,10 @@ pub fn device_name<S: AsRef<str>>(names: &[S]) -> String {
     }
 }
 
-/// A frequency-response file's text, as the app reads one you chose (within 20 MB, decimal commas made points).
+/// A frequency-response file's text, as the app reads one you chose (within 20 MB, decimal commas made points); one
+/// that can't be read is said in Python's words ("[Errno 2] No such file or directory: '…'").
 pub fn read_text(path: &Path) -> io::Result<String> {
-    files::read_fr(path)
+    files::read_fr(path).map_err(worded(Call::Open, path))
 }
 
 /// The settings' target in use and measurements left out (cfg["files"]).
@@ -347,7 +364,7 @@ impl Inputs {
     /// The curve files of a folder by name, the folder made when it is missing (inputs._files).
     pub fn names(&self, kind: Kind) -> io::Result<Vec<String>> {
         let folder = self.folder(kind);
-        files::make_folder(folder)?;
+        files::make_folder(folder).map_err(worded(Call::Windows, folder))?;
         let mut names: Vec<String> = names_in(folder)?.into_iter().filter(|n| is_curve_name(n)).collect();
         names.sort();
         Ok(names)
@@ -399,7 +416,7 @@ impl Inputs {
         free: &dyn Fn(&Path, &str) -> bool,
     ) -> Result<Vec<String>, StoreError> {
         let folder = self.folder(kind);
-        files::make_folder(folder)?;
+        files::make_folder(folder).map_err(worded(Call::Windows, folder))?;
         let mut ready: Vec<(String, String)> = Vec::with_capacity(files.len());
         for (filename, content) in files {
             let mut name = files::safe_name(words::strip(py::basename(filename)), "file.txt", 150, true);
@@ -436,7 +453,8 @@ impl Inputs {
             )));
         };
         for (n, (_, content)) in names.iter().zip(&ready) {
-            files::write_text(&folder.join(n), content, &TextOptions::default())?;
+            let path = folder.join(n);
+            files::write_text(&path, content, &TextOptions::default()).map_err(worded(Call::Windows, &path))?;
         }
         Ok(names)
     }
@@ -481,7 +499,7 @@ impl Inputs {
             if std::fs::metadata(&path).is_ok_and(|m| m.permissions().readonly()) {
                 return Err(StoreError::words(format!("Couldn't delete {name}: the file is read-only.")));
             }
-            in_use_retry(|| files::remove_file(&path))?;
+            in_use_retry(|| files::remove_file(&path)).map_err(worded(Call::Windows, &path))?;
         }
         Ok(())
     }
@@ -505,9 +523,9 @@ impl Inputs {
         if !src.is_file() {
             return Err(StoreError::words(format!("{name} is not in the {} folder", kind.name())));
         }
-        files::make_folder(to)?;
+        files::make_folder(to).map_err(worded(Call::Windows, to))?;
         let dst = to.join(name);
-        if !free_or_same(&dst, &files::read(&src)?) {
+        if !free_or_same(&dst, &files::read(&src).map_err(worded(Call::Open, &src))?) {
             let other = match kind {
                 Kind::Target => "Measurement",
                 Kind::Measurement => "Target",
@@ -516,7 +534,7 @@ impl Inputs {
                 "{other} already has a different \u{201c}{name}\u{201d}. Delete or rename one of the files first."
             )));
         }
-        in_use_retry(|| files::replace(&src, &dst))?;
+        in_use_retry(|| files::replace(&src, &dst)).map_err(replace_worded(&src, &dst))?;
         Ok(name.to_owned())
     }
 }

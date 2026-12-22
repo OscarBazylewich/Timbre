@@ -692,7 +692,7 @@ impl Clipboard for Windows {
     fn set_text(&self, text: &str) -> io::Result<()> {
         may_use("a write to")?;
         let units: Vec<u16> = windows_line_ends(text).encode_utf16().chain([0]).collect();
-        let owner = message_window(None)?;
+        let owner = message_window(None).map_err(base::words::win_worded)?;
         let put = (|| -> io::Result<()> {
             let _open = Open::new(Some(owner))?;
             // SAFETY: the clipboard is open by this program; the memory is filled under its lock, then handed to
@@ -716,7 +716,8 @@ impl Clipboard for Windows {
         })();
         // SAFETY: the window made above, on this thread.
         let _ = unsafe { DestroyWindow(owner) };
-        put
+        // (Copy's box shows them: "[WinError 5] Access is denied", as 1.7.17's own boxes said a Windows error)
+        put.map_err(base::words::win_worded)
     }
 
     fn listen(&self, changed: Box<dyn Fn() + Send + Sync>) -> io::Result<Listening> {

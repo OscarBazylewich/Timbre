@@ -47,4 +47,4 @@ workspace = true
 # generated types with what the tables here would write, the app's handler list with the tables, and index.ts's
 # imports with the parts.
 [package.metadata.check]
-covers = ["web/src/lib/api/**", "rust/app/src/commands/mod.rs"]
+covers = ["web/src/lib/api/**", "rust/app/src/commands/mod.rs", "web/tests/tracer/states.json"]

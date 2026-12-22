@@ -137,6 +137,27 @@ pub fn worded(call: Call, path: &Path) -> impl FnOnce(io::Error) -> io::Error + 
     move |e| if e.raw_os_error().is_none() { e } else { io::Error::new(e.kind(), os_words(&e, call, path)) }
 }
 
+/// The error of a rename (os.replace) with Python's words, both files named, its kind kept: "[WinError 5] Access is
+/// denied: 'a' -> 'b'".
+pub fn replace_worded<'a>(src: &'a Path, dst: &'a Path) -> impl FnOnce(io::Error) -> io::Error + 'a {
+    move |e| match e.raw_os_error() {
+        None => e,
+        Some(_) => {
+            let one = os_words(&e, Call::Windows, src);
+            io::Error::new(e.kind(), format!("{one} -> {}", repr(&dst.to_string_lossy())))
+        }
+    }
+}
+
+/// The error of a call that names no file (the clipboard's) with Python's words, its kind kept: "[WinError 5] Access
+/// is denied".
+pub fn win_worded(e: io::Error) -> io::Error {
+    match e.raw_os_error() {
+        None => e,
+        Some(code) => io::Error::new(e.kind(), win_error(code)),
+    }
+}
+
 /// Python's white space (str.isspace, and \s in its regular expressions) as the inside of a regular expression's class
 /// ("[…]"): the regex crate's own \s leaves out U+001C to U+001F, which Python counts.
 pub const SPACE_CLASS: &str =
@@ -420,6 +441,13 @@ mod tests {
         let own = io::Error::other("test guard: a write outside the test folders");
         assert_eq!(os_words(&own, Call::Windows, path), "test guard: a write outside the test folders");
         assert_eq!(worded(Call::Open, path)(denied()).kind(), io::ErrorKind::PermissionDenied);
+        let renamed = replace_worded(Path::new("C:\\a.part"), Path::new("C:\\a.zip"))(denied());
+        assert_eq!(renamed.to_string(), "[WinError 5] Access is denied: 'C:\\\\a.part' -> 'C:\\\\a.zip'");
+        let no_file = win_worded(denied());
+        assert_eq!(
+            (no_file.kind(), no_file.to_string()),
+            (denied().kind(), "[WinError 5] Access is denied".to_owned())
+        );
         assert_eq!(
             win_error(10061),
             "[WinError 10061] No connection could be made because the target machine actively refused it"
