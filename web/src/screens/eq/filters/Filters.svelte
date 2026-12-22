@@ -134,7 +134,7 @@
   .strip {
     display: flex;
     margin: 0 -3px;
-    padding: 0 3px 3px;
+    padding: 0 3px 3px 0;
     overflow: auto hidden;
     /* (a control that gets the focus comes out from under the dB) */
     scroll-padding: 0 8px 0 80px;
@@ -149,11 +149,11 @@
   }
   .labels {
     position: sticky;
-    left: -3px;
+    left: 0;
     z-index: 2;
     place-items: center end;
-    width: 72px;
-    padding-right: 8px;
+    width: 75px;
+    padding: 0 8px 0 3px;
     color: var(--ink2);
     font-size: 12px;
     background: var(--bg);
@@ -228,6 +228,9 @@
     background: var(--bg);
   }
   @media (forced-colors: active) {
+    .line.zero {
+      background: var(--line);
+    }
     .meter,
     .meter .fill {
       forced-color-adjust: none;
