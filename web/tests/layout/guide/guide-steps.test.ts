@@ -416,6 +416,90 @@ test("guide: with Windows' animation effects off, the markers' layer is drawn ag
   expect(g.guide.marks).toBe(drawn);
 });
 
+/** The part of the page that scrolls with a control in it, and whether some of the control shows in it. */
+function pageOf(el: HTMLElement) {
+  let part = el.parentElement!;
+  while (part.scrollHeight <= part.clientHeight + 1 || !/auto|scroll/.test(getComputedStyle(part).overflowY)) part = part.parentElement!;
+  return { part, seen: () => shared(rect(el), rect(part)) > 0 };
+}
+/** (a page long enough to scroll what a step lights out of sight) */
+function longer(part: HTMLElement): void {
+  const more = document.createElement("div");
+  more.style.height = "900px";
+  part.append(more);
+}
+
+test("window: on the first step of Make an EQ's Guide, Page Down takes what is lit out of sight, and the Guide's Up, Down and Page Up still scroll the page: Page Up brings what is lit back (once nothing lit was in sight, the 4 keys did nothing)", async () => {
+  const w = await eqPage(1200, 500);
+  const pane = w.guide("target-list")!;
+  longer(pageOf(pane).part);
+  const g = await w.start({ still: true });
+  const { part, seen } = pageOf(pane);
+  const at = part.scrollTop;
+  const after: [number, boolean][] = [];
+  for (const key of ["{PageDown}", "{ArrowUp}", "{ArrowDown}", "{PageUp}"]) {
+    await userEvent.keyboard(key);
+    await drawnAgain(1);
+    after.push([part.scrollTop - at, seen()]);
+  }
+  const page = part.clientHeight;
+  expect([seen(), g.guide.holes.length > 0]).toEqual([true, true]);
+  expect(after).toEqual([[page, false], [page - 60, false], [page, false], [0, true]]);
+});
+
+test("window: with Windows' animation effects off, Show the steps with the page scrolled away from what the step lights brings the page back to it (the page went to the last control of the demo)", async () => {
+  const w = await eqPage(1200, 500);
+  const pane = w.guide("target-list")!;
+  longer(pageOf(pane).part);
+  const g = await w.start({ animations: false });
+  await until(() => g.marks().length);
+  const marks = g.marks();
+  const { part, seen } = pageOf(pane);
+  const whole = () => {
+    const [view, box] = [rect(part), rect(pane)];
+    return box.top >= view.top && box.bottom <= view.bottom;
+  };
+  await userEvent.keyboard("{PageDown}");
+  await drawnAgain(1);
+  // (a marker goes with its control: none hangs where the control was)
+  expect([seen(), g.marks().includes(1)]).toEqual([false, false]);
+  await userEvent.click(g.own("play"));
+  await drawnAgain();
+  expect([whole(), g.marks()]).toEqual([true, marks]);
+});
+
+test("window: with Windows' animation effects off, a marker that the card or the open step list is over isn't drawn; the card, placed again, goes off the marker, and the list closed shows it again", async () => {
+  const w = await eqPage();
+  const g = await w.start({ animations: false });
+  await until(() => g.marks().length === 3);
+  const mark = middle(g.q("[data-marker='1']")!);
+  g.guide.card = { x: mark.x - 200, y: mark.y - 60 };
+  g.guide.mark();
+  await drawnAgain(1);
+  expect(g.marks()).not.toContain(1);
+  g.guide.place();
+  await drawnAgain(1);
+  expect([g.marks(), shared(rect(g.card()), rect(g.q("[data-marker='1']")!))]).toEqual([[1, 2, 3], 0]);
+  g.guide.openList();
+  const list = g.q(".guide-steps")!;
+  list.style.translate = `${mark.x - middle(list).x}px ${mark.y - middle(list).y}px`;
+  g.guide.mark();
+  await drawnAgain(1);
+  expect(g.marks()).not.toContain(1);
+  g.guide.closeList();
+  await drawnAgain(1);
+  expect(g.marks()).toEqual([1, 2, 3]);
+});
+
+test("the list of steps closes when Windows' colours change, and the Guide goes on", async () => {
+  const w = await eqPage();
+  const g = await w.start({ still: true });
+  g.guide.openList();
+  await commands.colorScheme("dark");
+  await until(() => !g.guide.listOpen);
+  expect(g.guide.open).toBe(true);
+});
+
 test("guide: the checker lets the page settle after each step's preparation and again before it measures the step's control", async () => {
   const w = await eqPage();
   const events: string[] = [];
