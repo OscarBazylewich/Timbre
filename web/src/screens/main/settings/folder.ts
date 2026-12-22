@@ -6,7 +6,7 @@ import { call } from "../../../lib/api";
 import type { Moved } from "../../../lib/api/types/Moved.gen";
 import { TITLE, movedWords, moveWords, offerWords, useWords } from "../../../lib/forms/your-files";
 import { wordsOf, type Shell } from "../shell.svelte";
-import { restart } from "./restart";
+import { restart, windowCloses } from "./restart";
 import { savesDone } from "./saves";
 import { question, Talk, told } from "./talk.svelte";
 
@@ -99,19 +99,24 @@ export async function offerMove(documents: string): Promise<boolean> {
     width: 520,
   });
   let again = false;
+  // (once the folder is changed, a box can't hold the restart up past the window's close: the page goes 30 s later)
+  let closed: Promise<unknown> = new Promise(() => {});
   try {
     const other = answer === "other" ? await choose(talk, documents) : null;
     if (answer === "move" || other) {
       // (the folder is yours before the move: files of a move that stops halfway are then in a folder the app reads)
-      if (other) again = (await call("files_folder_change", { folder: other, move: false })).restart;
+      if (other) {
+        again = (await call("files_folder_change", { folder: other, move: false })).restart;
+        if (again) closed = windowCloses();
+      }
       const to = other ? { folder: other } : {};
       const done = await call("files_move_old", { choice: "move", ...to }).catch((e: unknown) => {
         throw new Error(notAll(wordsOf(e)));
       });
-      await sayMoved(talk, done, done.folder);
+      await Promise.race([sayMoved(talk, done, done.folder), closed]);
     }
   } catch (e) {
-    await talk.say(told(TITLE, wordsOf(e)));
+    await Promise.race([talk.say(told(TITLE, wordsOf(e))), closed]);
   }
   if (again) {
     await restart(talk);

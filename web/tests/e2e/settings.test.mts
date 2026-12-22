@@ -1,13 +1,13 @@
 // Settings on the test build (W3): what its commands change is this run's own (first of all, before anything is
 // changed), a call with nothing in it changes nothing, each switch and hotkey is saved and kept at a new start, Set up
 // adds AutoEQ Studio to a stand-in Equalizer APO that lacks it and Remove takes it out, a backup is saved, read and put
-// back, and your files move to another folder, each with the restart asked for. Two starts of the test build: the
-// second one opens on the settings that the first one saved. Windows' file dialogs are stood in for in the
-// page before the first click.
+// back, and your files move to another folder, each with the restart asked for, also when the main window is closed
+// instead of its last box. Four starts of the test build: the second one opens on the settings that the first one saved.
+// Windows' file dialogs are stood in for in the page before the first click.
 
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { Page } from "playwright";
 import { Checks, Run, TIME_FACTOR, endChecks, inside } from "./harness.mts";
@@ -16,6 +16,8 @@ const KEY = "Headset|EarPods";
 const EQ = "Preamp: -3 dB\r\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\r\n";
 const CONFIG = "Preamp: -6 dB\r\nInclude: Bass.txt\r\n# Include: Treble.txt\r\n";
 const [F15, F16] = [0x7e, 0x7f];
+/** How long the test build keeps the closed main window's web view (30 s in the app). */
+const LIFE_MS = 1000;
 
 interface App {
   offline: boolean;
@@ -130,16 +132,18 @@ function realRunKey(): string {
   });
 }
 
-async function start(text: string, apoConfig: string, more: Record<string, string> = {}): Promise<void> {
+async function start(text: string, apoConfig: string, env: Record<string, string> = {}): Promise<void> {
   // (a run that a failed check left open)
   await run?.stop();
   run = await Run.start({
+    env,
     files: {
       [SETTINGS]: text,
       "apo\\config\\config.txt": apoConfig,
       "apo\\config\\Bass.txt": EQ,
       "apo\\config\\Treble.txt": EQ,
-      ...more,
+      // (only its name is looked at: starting it is a stand-in's)
+      "apo\\DeviceSelector.exe": "",
     },
   });
   main = await run.window("main");
@@ -324,11 +328,18 @@ others on again; the profiles stay",
     await ctl("apo-folder").click();
     await ctl("files-open").click();
     const { asked } = await poll(standIns, (s) => s.asked.length === before + 2);
+    await ctl("apo-configurator").click();
+    const started = (await poll(standIns, (s) => s.asked.length === before + 3)).asked.at(-1)!;
     c.check(
       "SH-SE-07, SH-SE-11: Equalizer APO's config folder and your files' folder are asked of Windows (a stand-in here), and \
 your files' folder is there",
       asked.length === before + 2 && asked.at(-2)!.includes("config") && existsSync((await app()).files_folder),
       asked,
+    );
+    c.check(
+      "SH-SE-08, SW-008: Open APO's Configurator asks Windows to start the one in Equalizer APO's folder (a stand-in here)",
+      started.includes("DeviceSelector.exe") && started.includes(basename(run.session)),
+      started,
     );
     c.done();
   });
@@ -446,6 +457,68 @@ moves your files, and one of the same name is kept beside the other",
     await run.logLine((l) => l === "AutoEQ Studio ended");
     c.check("EW-Y07: then the app starts again", again === "The app starts again, with its window", again);
     endChecks(c, await run.stop(true));
+    c.done();
+  });
+
+  /** The app starts again by itself, once, in the tray (its window was closed), and this copy ends. */
+  async function againInTheTray(): Promise<{ lines: string[]; ended: boolean }> {
+    await run.logLine((l) => l.startsWith("The app starts again"));
+    const ended = (await run.logLine((l) => l === "AutoEQ Studio ended", 5_000 * TIME_FACTOR)) !== undefined;
+    return { lines: run.appLog().filter((l) => l.startsWith("The app starts again")), ended };
+  }
+  const inTheTray = (a: { lines: string[]; ended: boolean }) => a.ended && a.lines.join() === "The app starts again, with no window";
+
+  it("a main window closed at the last box of a restore starts the app again all the same", async () => {
+    const c = new Checks("settings: a main window closed at the last box of a restore starts the app again all the same");
+    await start(saved, CONFIG, { AUTOEQSTUDIO_WEBVIEW_LIFE_MS: String(LIFE_MS) });
+    const zip = at("my backup.zip");
+    await run.invoke(main, "backup_save", { args: { path: zip } });
+    await run.invoke(main, "app_set_notify", { args: { on: true } });
+    await pickers({ open: zip });
+    await ctl("backup-load").click();
+    await ctl("talk-yes").click();
+    await ctl("talk-ok").waitFor();
+    await run.fire(main, "post_close", { label: "main" });
+    const again = await againInTheTray();
+    c.check(
+      "SH-SE-15: the main window closed (Alt+F4) while the box says what was restored: the app starts again at once, \
+in the tray, and nothing is written over what was put back",
+      inTheTray(again) && settings().notify === false,
+      { again, notify: settings().notify },
+    );
+    endChecks(c, await run.stop(again.ended));
+    c.done();
+  });
+
+  it("a move of your files that ends after the main window has closed starts the app again", async () => {
+    const c = new Checks("settings: a move of your files that ends after the main window has closed starts the app again");
+    await start(saved, CONFIG, { AUTOEQSTUDIO_WEBVIEW_LIFE_MS: String(LIFE_MS) });
+    const from = (await app()).files_folder;
+    mkdirSync(join(from, "Targets"), { recursive: true });
+    writeFileSync(join(from, "Targets", "My target.csv"), "frequency,raw\n20,0\n20000,0\n");
+    await run.invoke(main, "win_open", { args: { label: "tracer" } });
+    const tracer = await run.window("tracer");
+    await run.invoke(tracer, "post_close", { label: "main" });
+    const gone = await poll(() => run.wins(), (w) => !w.windows.main, LIFE_MS + 5_000 * TIME_FACTOR);
+    // (from another window's page, as Settings' page went with its window: the answer's end alone is what counts)
+    const used = await run.attempt(tracer, "files_folder_change", { args: { folder: at("another folder"), move: false } });
+    const waits = await run.attempt(tracer, "files_folder_count", { args: { folder: at("moved files") } });
+    c.check(
+      "SH-SE-13: a folder used with nothing moved leaves the restart to the page, which may have files to move into it \
+first (Make an EQ's first opening)",
+      !gone.windows.main && (used.ok as { restart: boolean })?.restart === true && waits.error === undefined &&
+        !run.appLog().some((l) => l.startsWith("The app starts again")),
+      { used, waits },
+    );
+    await run.fire(tracer, "files_folder_change", { args: { folder: at("moved files"), move: true } });
+    const again = await againInTheTray();
+    c.check(
+      "SH-SE-13, EW-Y07: a move that ends with the main window's page gone: your files are in the new folder, it is \
+saved, and the app starts again by itself, in the tray",
+      inTheTray(again) && settings().files_folder === at("moved files") && existsSync(at("moved files\\Targets\\My target.csv")),
+      { again, folder: settings().files_folder, to: Object.keys(files(at("moved files"))) },
+    );
+    endChecks(c, await run.stop(again.ended));
     c.done();
   });
 });

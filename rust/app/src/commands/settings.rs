@@ -4,12 +4,40 @@
 //! studio reads a call whose parts are missing or wrong as its type's default ("" as the hotkey takes it off, false
 //! deletes Start with Windows' value): such a call is refused here (`whole`), before it changes anything.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use serde::de::DeserializeOwned;
 use studio::contract::{CmdError, Stub};
 use studio::settings::{FeaturesArgs, FolderArgs, FolderChange, OnOff, SetHotkey, SetMatched};
-use tauri::AppHandle;
+use tauri::{AppHandle, Listener};
 
 use super::{internal, studio};
+use crate::{events, running, win, windows};
+
+/// The restart is under way: OK and the main window's close in the same moment start one new copy.
+static AGAIN: AtomicBool = AtomicBool::new(false);
+
+/// What a restore or a move saved counts only once the app has started again (until then a restored app saves nothing,
+/// and a moved one uses the emptied folder), and the page asks for that at its last box's OK. A main window that closes
+/// takes that box with it: the app then starts again by itself, or now when the window has closed already. Looked at on
+/// the windows' thread, where the close runs too, so neither can miss the other.
+pub(super) fn starts_again(app: &AppHandle) {
+    let app = app.clone();
+    let _ = app.clone().run_on_main_thread(move || {
+        if windows::hwnd_of(&app, "main").is_some_and(|h| win::shown(win::hwnd(h))) {
+            let closed = app.clone();
+            app.once_any(events::WINDOW_HIDING, move |_| again(&closed));
+        } else {
+            again(&app);
+        }
+    });
+}
+
+fn again(app: &AppHandle) {
+    if !AGAIN.swap(true, Ordering::SeqCst) {
+        running::restart(app);
+    }
+}
 
 /// The call has each of `parts`, and reads as a `T`.
 pub(super) fn whole<T: DeserializeOwned>(args: &Stub, parts: &[&str]) -> Result<(), CmdError> {
@@ -64,7 +92,14 @@ pub async fn files_folder_count(app: AppHandle, args: Stub) -> Result<Stub, CmdE
 #[tauri::command]
 pub async fn files_folder_change(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
     whole::<FolderChange>(&args, &["folder"])?;
-    studio(&app, "files_folder_change", args).await
+    let moves = args["move"] == true;
+    let done = studio(&app, "files_folder_change", args).await?;
+    // (with nothing moved, the page asks for the restart by itself: Change at once, and Make an EQ's first opening once
+    // it has moved an older copy's files into the folder, which a restart now would cut short)
+    if moves && done["restart"] == true {
+        starts_again(&app);
+    }
+    Ok(done)
 }
 
 #[tauri::command]
@@ -81,7 +116,14 @@ pub async fn features_set(app: AppHandle, args: Stub) -> Result<Stub, CmdError> 
 /// The app started again: a new copy, then this one quits (running::restart, through studio's Life).
 #[tauri::command]
 pub async fn app_restart(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
-    studio(&app, "app_restart", args).await
+    if AGAIN.swap(true, Ordering::SeqCst) {
+        return Ok(Stub::Null);
+    }
+    let asked = studio(&app, "app_restart", args).await;
+    if asked.is_err() {
+        AGAIN.store(false, Ordering::SeqCst);
+    }
+    asked
 }
 
 #[cfg(test)]

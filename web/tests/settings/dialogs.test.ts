@@ -12,8 +12,9 @@ import { bubbleLayer, closeBubble } from "../../src/lib/ui";
 import { boxes } from "../../src/screens/main/boxes.svelte";
 import { offerMove } from "../../src/screens/main/settings/folder";
 import { savesDone, savesWait } from "../../src/screens/main/settings/saves";
+import { openSetUp } from "../../src/screens/main/settings/setup";
 import { also, called, cmdError, conventionProblems, dialogs, useKit } from "../kit";
-import { BANNERS } from "../main/fixture";
+import { BANNERS, fromRust, open as openWindow } from "../main/fixture";
 import { DOCUMENTS, FILES, Rust, SETUP, SETUP_FULL, apoState, settings } from "./fixture";
 
 useKit();
@@ -200,6 +201,18 @@ describe("Set up", () => {
     w.ctl("apo-add").click();
     await waitFor(() => expect(dialog()?.ariaLabel).toBe(TITLE));
     expect([document.querySelectorAll("dialog").length, calls("apo_setup_info").length]).toEqual([1, 2]);
+  });
+
+  test("set up: given to the shell as the window opens, the banner's button on Devices opens it before Settings was ever shown", async () => {
+    rust.put({ page: "devices", banner: BANNERS.setup });
+    const w = await openWindow();
+    w.shell.onSetUp(() => void openSetUp(w.shell));
+    await fireEvent.click(w.q(".infobar .btn"));
+    await waitFor(() => expect(dialog()?.ariaLabel).toBe(TITLE));
+    const at = [w.shown(), w.c.querySelectorAll(".slot[data-screen='settings']").length];
+    await click("Add to APO");
+    await closed();
+    expect([at, w.shown(), w.c.querySelectorAll(".infobar").length]).toEqual([[["devices"], 0], ["devices"], 0]);
   });
 
   test("set up: the banner's button on Devices opens it over that screen once Settings has been shown", async () => {
@@ -402,6 +415,38 @@ describe("your files' folder", () => {
         ["files_folder_change", "files_move_old", "app_restart"],
         [{ folder: NEW, move: false }],
         [{ choice: "move", folder: NEW }],
+      ]);
+    });
+
+    test("your files: the main window closed while they move, or at the box that says what moved, starts the app again once they have moved", async () => {
+      dialogs.answer("folder", NEW);
+      const seen: unknown[] = [];
+      for (const when of ["while they move", "at the box"]) {
+        let moved!: () => void;
+        also({
+          files_move_old: () =>
+            new Promise((r) => {
+              moved = () => r({ folder: NEW, moved: 2, renamed: 0, highest: 0 });
+            }),
+        });
+        const [asked, moves] = [calls("app_restart").length, calls("files_move_old").length];
+        const opened = offerMove(DOCUMENTS);
+        await click("Select a different folder");
+        await waitFor(() => expect(calls("files_move_old").length).toBe(moves + 1));
+        if (when === "while they move") await fromRust("window-hiding");
+        const early = calls("app_restart").length - asked;
+        moved();
+        if (when === "at the box") {
+          await asks();
+          await fromRust("window-hiding");
+        }
+        seen.push([when, early, await opened, calls("app_restart").length - asked]);
+        // (the talk's box stays until the copy ends)
+        document.querySelectorAll("dialog").forEach((d) => d.parentElement?.remove());
+      }
+      expect(seen).toEqual([
+        ["while they move", 0, false, 1],
+        ["at the box", 0, false, 1],
       ]);
     });
 
