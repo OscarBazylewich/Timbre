@@ -24,7 +24,8 @@ pub const LIMIT_ONE: usize = 400;
 /// The words of a row's marks and buttons (picker.py's _add_row).
 pub const DOWNLOAD_TIP: &str = "Downloads when you click Use or Preview";
 pub const TRACE_WORDS: &str = "trace from website ↗";
-pub const TRACE_TIP: &str = "This site blocks direct downloads. Click Use to open it and trace a graph screenshot.";
+/// (1.7.17's name Use: the row's button is Trace now, the owner's decision of 2026-12-18)
+pub const TRACE_TIP: &str = "This site blocks direct downloads. Click Trace to open it and trace a graph screenshot.";
 pub const PREVIEW_TIP: &str = "Show as a dotted line on the graph without selecting it";
 pub const FILE_TIP: &str = "Include in average";
 pub const LOADING: &str = "Loading online lists…";

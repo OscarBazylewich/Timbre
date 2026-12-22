@@ -1,7 +1,8 @@
 <!-- What the page kit draws, for its pictures (tests\kit\pictures.mjs): the settings boxes in a Settings fold (tags
      "default" and "custom ↺", a "from … to" pair, a wrong value's red box, Adjust's arrows, tick boxes); pairs with two
      tags in cells too narrow for them side by side (two columns of 478 px; one of 400 px; one of 300 px); and controls
-     to show the focus ring on (the accent button, a push button, a ✕ button, a tick box, a drop-down, flush tabs). -->
+     to show the focus ring on (the accent button, a push button, a ✕ button, a tick box, a drop-down, flush tabs); and
+     every kind of button as it is and, below, as it is pointed at. -->
 <script lang="ts">
   import Fold from "../../src/lib/ui/Fold.svelte";
   import Button from "../../src/lib/ui/Button.svelte";
@@ -130,6 +131,20 @@
       </div>
     {/each}
   </section>
+  <section class="card" data-part="buttons">
+    {#each ["still", "pointed"] as at (at)}
+      <div class={["buttons", at]}>
+        <Button kind="accent">Calculate</Button>
+        <Button>Find</Button>
+        <Button kind="quiet" icon="undo">Undo</Button>
+        <Button kind="danger">Delete</Button>
+        <Button pressed>On</Button>
+        <Button disabled>Off</Button>
+        <Button icon="more" tooltip="More actions" />
+        <Button kind="quiet" icon="close" tooltip="Remove" />
+      </div>
+    {/each}
+  </section>
   <section class="card" data-part="ring">
     <div class="buttons">
       <Button kind="accent">Calculate</Button>
@@ -167,6 +182,9 @@
     display: flex;
     align-items: center;
     gap: 12px;
+  }
+  .pointed {
+    margin-top: 12px;
   }
   .flush-row {
     display: flex;

@@ -19,7 +19,7 @@ import Dialog from "../../src/lib/ui/Dialog.svelte";
 import Menu from "../../src/lib/ui/Menu.svelte";
 import Select from "../../src/lib/ui/Select.svelte";
 import { contrast, looks, over, parse, type Rgba } from "../theme/colour";
-import { apart, computed, drawn, hexOf, nextFrame, windowColour } from "./drawn";
+import { apart, computed, drawn, hexOf, nextFrame, pixelsOf, windowColour } from "./drawn";
 
 const sheet = looks(tokensCss);
 const words = (text: string) => createRawSnippet(() => ({ render: () => `<span>${text}</span>` }));
@@ -228,6 +228,48 @@ test(
     expect({ states, answers }).toEqual({ states: ["No", "No", "No"], answers: ["No"] });
   },
 );
+
+// (a test for each theme: a picture for each button takes seconds while the other files' tests run beside it)
+test.each(["light", "dark"] as const)("contrast: every kind of button shows a fill of its own while it is pointed at, its words still 4.5:1 on it, and one that is off shows none, in a %s contrast theme", async (scheme) => {
+  const shown = [
+    { kind: "plain" }, { kind: "accent" }, { kind: "quiet" }, { kind: "danger" }, { kind: "plain", pressed: true },
+    { kind: "plain", icon: "close" }, { kind: "quiet", icon: "close" }, { kind: "plain", disabled: true },
+  ] as const;
+  const h = document.createElement("div");
+  document.body.append(h);
+  h.id = "buttons";
+  h.style.cssText = "display: flex; gap: 8px";
+  for (const props of shown) {
+    render(Button, { target: h, props: { ...props, ...("icon" in props ? { tooltip: "Close" } : { children: words("Close") }) } });
+  }
+  const buttons = [...h.querySelectorAll<HTMLElement>(".btn")];
+  for (const b of buttons) b.style.transition = "none";
+  await commands.forcedColors(true);
+  const bad: unknown[] = [];
+  await commands.pointerAway();
+  await look(scheme);
+  // (in from the button's left edge, on its middle: no words there)
+  const fills = async () => {
+    const at = await pixelsOf(await commands.picture("#buttons"));
+    const from = h.getBoundingClientRect();
+    return buttons.map((b) => at(Math.round(b.getBoundingClientRect().left - from.left) + 6, Math.round(from.height / 2)));
+  };
+  const still = await fills();
+  for (const [i, b] of buttons.entries()) {
+    await userEvent.hover(b, { force: true });
+    await nextFrame();
+    const pointed = (await fills())[i];
+    const ink = drawn(getComputedStyle(b).color);
+    const off = b.matches(":disabled");
+    if (apart(still[i], pointed) > 4 === off || (!off && contrast(ink, pointed) < 4.5)) {
+      bad.push([shown[i], hexOf(still[i]), hexOf(pointed), hexOf(ink)]);
+    }
+  }
+  await commands.colorScheme("light");
+  await commands.forcedColors(false);
+  await commands.pointerAway();
+  expect(bad).toEqual([]);
+});
 
 test(
   "contrast: with a Windows contrast theme on, the page takes its colours (window, text, highlight, the text on a " +

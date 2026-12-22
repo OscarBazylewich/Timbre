@@ -5,6 +5,7 @@
 // pairs with two tags in cells too narrow for them side by side; then the ring on the accent button, on a tick box
 // and on a tab with no padding at its sides; last, a dialog opened with Enter from a dialog: no ring in it until a
 // key is pressed in it, then the ring on its Cancel and on its tab with no padding at its sides (Shift+Tab each).
+// And every kind of button, as it is and as it is pointed at (all of them at once), in a contrast theme too.
 
 import { mkdirSync } from "node:fs";
 import { resolve } from "node:path";
@@ -50,11 +51,21 @@ try {
       ["flush", (p) => p.getByRole("button", { name: "Automatic" })],
     ]) {
       await page.locator("[data-part='ring']").click({ position: { x: 900, y: 10 } });
-      await locate(page).focus();
+      await locate(page.locator("[data-part='ring']")).focus();
       await page.keyboard.press("Shift+Tab");
       await page.keyboard.press("Tab");
       await shot(page, "ring", `kit-ring-${name}-${look}`);
     }
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("DOM.enable");
+    await cdp.send("CSS.enable");
+    const { root } = await cdp.send("DOM.getDocument");
+    const { nodeIds } = await cdp.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: ".pointed .btn" });
+    for (const nodeId of nodeIds) await cdp.send("CSS.forcePseudoState", { nodeId, forcedPseudoClasses: ["hover"] });
+    await shot(page, "buttons", `kit-buttons-${look}`);
+    await page.emulateMedia({ forcedColors: "active" });
+    await shot(page, "buttons", `kit-buttons-contrast-${look}`);
+    await page.emulateMedia({ forcedColors: "none" });
     // (the window as it shows: the dialogs are in the page's top layer, over everything)
     const whole = async (name) => {
       const path = `${out}\\${name}.png`;

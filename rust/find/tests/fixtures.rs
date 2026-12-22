@@ -139,6 +139,19 @@ fn ask_of(v: &Value) -> FindAsk {
     }
 }
 
+/// A recorded line with the one word the owner changed: Trace on the rows without a download (2026-12-18), which 1.7.17's
+/// tooltip calls Use.
+fn with_trace(line: &Value) -> Value {
+    match line {
+        Value::Str(t) if t.starts_with("This site blocks direct downloads.") => {
+            s(&t.replace("Click Use", "Click Trace"))
+        }
+        Value::List(l) => Value::List(l.iter().map(with_trace).collect()),
+        Value::Dict(d) => Value::Dict(d.iter().map(|(k, v)| (k.to_owned(), with_trace(v))).collect::<Dict>()),
+        other => other.clone(),
+    }
+}
+
 /// What differs between Find…'s answer and the recorded window, in words ([] when nothing).
 fn differences(a: &FindAnswer, case: &Value) -> Vec<String> {
     let mut out = Vec::new();
@@ -148,7 +161,8 @@ fn differences(a: &FindAnswer, case: &Value) -> Vec<String> {
         out.push(format!("{} lines, not {}", got.len(), want.len()));
     }
     for (i, (g, w)) in got.iter().zip(want).enumerate() {
-        if g != w {
+        let w = with_trace(w);
+        if *g != w {
             out.push(format!("line {i}: {g:?}\n  not {w:?}"));
             break;
         }
