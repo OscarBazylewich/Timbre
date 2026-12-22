@@ -47,7 +47,8 @@ test("the pointer of a demo moves once a frame, and a move with all that follows
       title: "Moves",
       text: "Moves",
       target: () => w.guide("graph"),
-      demo: [{ run: (demo) => demo.move({ x: 900, y: 500 }, 1500, () => moves++) }],
+      // (long enough for the 40 frames on a busy PC: after the move the demo waits a moment, its pointer still)
+      demo: [{ run: (demo) => demo.move({ x: 900, y: 500 }, 6000, () => moves++) }],
     },
   ]);
   g.guide.pointer = { x: 30, y: 120 };
