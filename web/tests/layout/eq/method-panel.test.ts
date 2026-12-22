@@ -1,0 +1,280 @@
+// EQ method as Edge lays it out in the panel: what fits at the window's smallest size, on laptops at 150 % and 175 %
+// and at the size it opens at, real clicks and keys, and its colours. Ported from tests\eq_screen\test_make_way.py,
+// test_page.py, test_settings_folds.py, test_settings_places.py, test_settings_sections.py, test_eq_app_list.py,
+// test_custom_tag_keeps_the_page.py and test_run_keeps_the_page.py (names kept).
+
+import { cleanup } from "@testing-library/svelte";
+import { afterEach, expect, test } from "vitest";
+import { commands, page, userEvent } from "vitest/browser";
+import { standInOff } from "../../../src/lib/api/mock";
+import type { AppState } from "../../../src/lib/api/types/AppState.gen";
+import { settled } from "../../../src/lib/forms";
+import { closeBubble, inView } from "../../../src/lib/ui";
+import { runsOf } from "../../../src/screens/eq/method/runs.svelte";
+import { contrast } from "../../theme/colour";
+import { openMethod, type Page } from "../../eq-method/fixture";
+import { settle } from "../../eq-method/settle";
+import { MethodStudio, peak, profileRow, RESULT } from "../../eq-method/studio";
+import { computed, drawn, nextFrame } from "../drawn";
+
+afterEach(async () => {
+  closeBubble("say");
+  closeBubble("tell");
+  cleanup();
+  standInOff();
+  document.body.querySelectorAll(":scope > div").forEach((d) => d.remove());
+  await commands.colorScheme("light");
+  await page.viewport(1040, 760);
+});
+
+/** The window's inner sizes: its smallest, a 1920 x 1200 laptop at 175 % and at 150 %, and how it opens. */
+const SIZES = [
+  [680, 420],
+  [1077, 529],
+  [1200, 632],
+  [1200, 760],
+] as const;
+const HAND = { ui: { graph: { view: "abs", y: "auto", channels: false, hidden: [] }, make_way: "hand" } } as unknown as Partial<AppState>;
+
+const rect = (el: Element) => el.getBoundingClientRect();
+const frames = async () => {
+  await nextFrame();
+  await nextFrame();
+};
+async function size(width: number, height: number): Promise<void> {
+  await page.viewport(width, height);
+  await frames();
+}
+async function at(width: number, height: number, studio = new MethodStudio(), app: Partial<AppState> = {}): Promise<Page> {
+  await page.viewport(width, height);
+  const host = document.createElement("div");
+  host.style.cssText = "position: fixed; inset: 0";
+  document.body.append(host);
+  const w = await openMethod({ studio, app, target: host });
+  await frames();
+  return w;
+}
+const panel = (w: Page) => w.root.closest<HTMLElement>(".panel")!;
+const settings = async (w: Page) => {
+  await userEvent.click(w.guide("eq-settings")!.querySelector("summary")!);
+  await frames();
+};
+
+/** What of EQ method is wider than the panel, or cut without "…". */
+function problems(w: Page): string[] {
+  const out: string[] = [];
+  const within = rect(panel(w));
+  for (const el of w.root.querySelectorAll<HTMLElement>("*")) {
+    if (!el.checkVisibility() || el.closest("svg")) continue;
+    const r = rect(el);
+    const name = el.dataset.guide ?? (el.className.toString() || el.tagName);
+    if (r.width && (r.left < within.left - 0.5 || r.right > within.right + 0.5)) out.push(`${name}: out of the panel`);
+    const css = getComputedStyle(el);
+    // (a box you type in scrolls its own text)
+    const typed = el.matches("input, textarea");
+    if (!typed && el.scrollWidth > el.clientWidth + 1 && css.overflowX !== "visible" && css.textOverflow !== "ellipsis") {
+      out.push(`${name}: ${el.scrollWidth} px in ${el.clientWidth}`);
+    }
+  }
+  const p = panel(w);
+  if (p.scrollWidth > p.clientWidth) out.push("the panel scrolls sideways");
+  return out;
+}
+
+test("EQ method: each way, its Settings, a calculation and an EQ made by hand fit the panel at each size of the window", async () => {
+  const studio = new MethodStudio().with({ eq_app: "hiby", "best_fit.layout": "bands" });
+  studio.profiles = [profileRow("p", "A profile with a name that is much too long for the panel of this window", "Headphones, Speakers")];
+  const w = await at(1200, 760, studio);
+  await settings(w);
+  await userEvent.click(w.guide("calculate")!);
+  await studio.progress(35, 36, "35 of 36 EQs", 199);
+  const seen: unknown[] = [];
+  for (const [width, height] of SIZES) {
+    await size(width, height);
+    seen.push([width, "automatic", problems(w)]);
+  }
+  w.way("Manual");
+  runsOf(w.eq).begin({ filters: [peak(1000, 3)], source: "from a test" });
+  await settle();
+  for (const [width, height] of SIZES) {
+    await size(width, height);
+    seen.push([width, "manual", problems(w)]);
+  }
+  expect(seen).toEqual(["automatic", "manual"].flatMap((way) => SIZES.map(([width]) => [width, way, []])));
+});
+
+test("make the EQ: with Pasted filters in the smallest window (841 px) the page has no sideways scroll, and the Filters box ends inside the card", async () => {
+  const w = await at(841, 600, undefined, HAND);
+  await userEvent.click(w.guide("hand-source")!);
+  await userEvent.click(page.getByRole("option", { name: "Pasted filters" }));
+  const seen: unknown[] = [];
+  for (const width of [841, 680]) {
+    await size(width, 600);
+    const [text, card] = [rect(w.guide("hand-paste")!), rect(panel(w))];
+    const page_ = document.scrollingElement!;
+    seen.push([problems(w), page_.scrollWidth <= page_.clientWidth, text.right <= card.right - 18, text.height]);
+  }
+  expect(seen).toEqual([[[], true, true, 110], [[], true, true, 110]]);
+});
+
+test("the row of Your EQ app is as high with its ⓘ as without", async () => {
+  const w = await at(1200, 760);
+  const top = () => rect(w.guide("make-way")!).top;
+  const before = top();
+  w.eq.set({ eq_app: "peace" });
+  await frames();
+  expect([!!w.guide("eq-app-about"), top()]).toEqual([true, before]);
+});
+
+test("look: a placeholder longer than a list of names' room makes the list no wider (it ends in “…”)", async () => {
+  const w = await at(680, 420);
+  const words = w.guide("eq-app")!.querySelector<HTMLElement>(".shown")!;
+  const before = rect(w.guide("eq-app")!).width;
+  words.textContent = "Select your EQ app, or the one that is the most like it if yours isn't here";
+  await frames();
+  expect(rect(w.guide("eq-app")!).width).toBe(before);
+  expect([words.scrollWidth > words.clientWidth, getComputedStyle(words).textOverflow]).toEqual([true, "ellipsis"]);
+});
+
+test("look: a choice too long for its drop-down (Your EQ app's longest) ends in “…”, never cut off part-way; one that fits shows whole", async () => {
+  const w = await at(680, 420);
+  const words = () => w.guide("eq-app")!.querySelector<HTMLElement>(".shown")!;
+  const seen: unknown[] = [];
+  for (const key of ["fiio", "fxsound"]) {
+    w.eq.set({ eq_app: key });
+    await frames();
+    const el = words();
+    seen.push([el.scrollWidth > el.clientWidth, getComputedStyle(el).textOverflow, rect(el).right < rect(w.guide("eq-app")!).right - 20]);
+  }
+  expect(seen).toEqual([[true, "ellipsis", true], [false, "ellipsis", true]]);
+});
+
+test("settings: open, the Settings row has Revert to defaults after its title and no fit range; closed, the fit range and no button", async () => {
+  const w = await at(1200, 760);
+  const fold = w.guide("eq-settings")!;
+  const look = () => {
+    const title = rect(fold.querySelector(".strong")!);
+    const [button, range] = [w.guide("eq-settings-revert")!, fold.querySelector<HTMLElement>(".when-closed")!];
+    return [button.checkVisibility() && rect(button).left - title.right > 0 && rect(button).left - title.right < 40, range.checkVisibility()];
+  };
+  const closed = look();
+  await settings(w);
+  expect([closed, look()]).toEqual([[false, true], [true, false]]);
+});
+
+test("Settings: each label is above its box, the labels and boxes start in one line, and the sections' headings are semibold", async () => {
+  const w = await at(1200, 760);
+  await settings(w);
+  const shown = [...w.root.querySelectorAll<HTMLElement>(".settings-grid .field")].filter((f) => f.checkVisibility());
+  const seen = shown.map((f) => {
+    const [label, box] = [f.querySelector<HTMLElement>(".label"), f.querySelector<HTMLElement>("[data-guide^='box:']")!];
+    if (!label?.textContent) return true;
+    const place = box.closest<HTMLElement>(".numberbox, .combo, label") ?? box;
+    return rect(label).bottom <= rect(place).top && Math.abs(rect(label).left - rect(place).left) < 1;
+  });
+  expect(seen).toEqual(shown.map(() => true));
+  const heads = [...w.root.querySelectorAll(".settings-grid h3")].map((h) => getComputedStyle(h).fontWeight);
+  expect(heads).toEqual(["600", "600", "600", "600"]);
+});
+
+test("settings: no tick box's words are cut", async () => {
+  const w = await at(680, 420);
+  await settings(w);
+  const labels = [...w.root.querySelectorAll<HTMLElement>(".settings-grid label")].filter((l) => l.checkVisibility());
+  expect(labels.length).toBeGreaterThanOrEqual(9);
+  const within = rect(panel(w)).right;
+  expect(labels.filter((l) => l.scrollWidth > l.clientWidth + 1 || rect(l).right > within)).toEqual([]);
+});
+
+test("settings boxes: a list longer than its box shows its start", async () => {
+  const freqs = Array.from({ length: 31 }, (_, i) => 20 + i * 600);
+  const w = await at(1200, 760, new MethodStudio().with({ "best_fit.layout": "bands", "best_fit.bands.freqs": freqs }));
+  await settings(w);
+  const box = w.input("best_fit.bands.freqs");
+  expect([box.scrollWidth > box.clientWidth, box.scrollLeft, box.value.startsWith("20, 620")]).toEqual([true, 0, true]);
+});
+
+test("settings: Space on a setting's “custom ↺” tag makes the value automatic, the page stays where it is, and the focus goes to the value's box beside the tag, in sight (the page scrolled to the next setting, 121 px)", async () => {
+  const w = await at(1200, 632, new MethodStudio().with({ "auto.manual": ["scoring.ear_db"], "scoring.ear_db": 0.4 }));
+  await settings(w);
+  const tag = w.guide("box-tag:scoring.ear_db")!;
+  tag.scrollIntoView({ block: "center" });
+  tag.focus({ preventScroll: true });
+  const before = panel(w).scrollTop;
+  await userEvent.keyboard(" ");
+  await settled();
+  await settle();
+  await frames();
+  const box = w.input("scoring.ear_db");
+  expect([panel(w).scrollTop, document.activeElement === box, inView(box), w.tag("scoring.ear_db")]).toEqual([before, true, true, "default"]);
+});
+
+test("eq page: a click on Calculate leaves the page where it was while the run goes on (it went to the page's top, to the Target row's Adjust…)", async () => {
+  const w = await at(1200, 632);
+  w.guide("calculate")!.scrollIntoView({ block: "nearest" });
+  const before = panel(w).scrollTop;
+  await userEvent.click(w.guide("calculate")!);
+  await settle();
+  await frames();
+  expect([panel(w).scrollTop, document.activeElement === w.guide("cancel"), inView(w.guide("cancel")!)]).toEqual([before, true, true]);
+  await w.studio.ends("cancelled");
+  await frames();
+  expect([panel(w).scrollTop, document.activeElement === w.guide("calculate")]).toEqual([before, true]);
+});
+
+test("eq page: Space on Calculate (the focus put there with Tab) leaves the page where it was, and the focus goes to Cancel, in sight", async () => {
+  const w = await at(1200, 632);
+  w.guide("eq-settings")!.querySelector("summary")!.focus();
+  await userEvent.keyboard("{Tab}");
+  expect(document.activeElement).toBe(w.guide("calculate"));
+  const before = panel(w).scrollTop;
+  await userEvent.keyboard(" ");
+  await settle();
+  await frames();
+  expect([panel(w).scrollTop, document.activeElement === w.guide("cancel"), inView(w.guide("cancel")!)]).toEqual([before, true, true]);
+});
+
+test("Tab goes through Manual in its order, Settings and its buttons last", async () => {
+  const w = await at(1200, 760, undefined, HAND);
+  runsOf(w.eq).finished(RESULT, false);
+  runsOf(w.eq).begin({ filters: [], source: "from a test" });
+  await frames();
+  w.guide("eq-app")!.focus();
+  const order: (string | undefined)[] = [];
+  for (let i = 0; i < 7; i++) {
+    await userEvent.keyboard("{Tab}");
+    const el = document.activeElement as HTMLElement;
+    order.push(el.dataset.guide ?? el.closest<HTMLElement>("[data-guide]")?.dataset.guide);
+  }
+  expect(order).toEqual(["make-way", "hand-source-about", "hand-source", "eq-settings", "hand-start", "hand-add", "hand-close"]);
+});
+
+test("settings: Tab goes from Sample rate to CPU cores, the last box (its place in the Tab sequence follows the box)", async () => {
+  const w = await at(1200, 760);
+  await settings(w);
+  w.guide("box:site.sample_rate")!.focus();
+  await userEvent.keyboard("{Tab}");
+  expect(document.activeElement).toBe(w.input("performance.cores"));
+});
+
+test("look: the accent's text colour, which the “custom ↺” tags have, and the graph's legend, the axes' grey: each 4.5:1 on its card, light and dark", async () => {
+  const w = await at(1200, 760, new MethodStudio().with({ "auto.manual": ["scoring.ear_db"], "scoring.ear_db": 0.4 }));
+  await settings(w);
+  const read: Record<string, number> = {};
+  for (const scheme of ["light", "dark"] as const) {
+    await commands.colorScheme(scheme);
+    await frames();
+    const under = computed("var(--bg)");
+    const parts = {
+      tag: w.guide("box-tag:scoring.ear_db")!,
+      default: w.guide("box-tag:best_fit.filter_counts")!,
+      name: w.c.querySelector("[data-guide='curve-names'] .name")!,
+      axis: w.c.querySelector("[data-guide='graph'] .axis-y .num")!,
+      line: w.root.querySelector(".tries")!,
+    };
+    for (const [name, el] of Object.entries(parts)) {
+      read[`${name}, ${scheme}`] = contrast(drawn(getComputedStyle(el).color, under), drawn(under));
+    }
+  }
+  expect(Object.entries(read).filter(([, c]) => c < 4.5)).toEqual([]);
+});
