@@ -18,6 +18,12 @@ export function fixed(v: number, places: number): string {
   return v.toFixed(places);
 }
 
+/** The pre-amp as it is saved: rounded down to 0.1 dB. */
+export function preampText(raw: number): string {
+  const down = Math.floor(raw * 10 + 1e-9) / 10;
+  return (down === 0 ? 0 : down).toFixed(1);
+}
+
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? "" : "s"}`;
 /** "6 filters"; a graphic EQ's are bands. */
 export const countWords = (n: number, engine?: unknown): string => plural(n, engine === "graphic" ? "band" : "filter");

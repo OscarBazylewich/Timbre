@@ -1,7 +1,7 @@
 // The app's shell on its test build (plan 3.4, G5): the hidden start and the page that says ready, every folder in the
-// session, the log's start line, a command not built yet, a window that blocks the others opening and closing, Help
-// over it, a message between windows, what Windows is told at each place of the main window (the Tauri trial's 13
-// checks), the window menu on a right-click of the title bar, and the end. One start of the test build for the file.
+// session, the log's start line, a window that blocks the others opening and closing, Help over it, a message between
+// windows, what Windows is told at each place of the main window (the Tauri trial's 13 checks), the window menu on a
+// right-click of the title bar, and the end. One start of the test build for the file.
 
 import { after, before, describe, it } from "node:test";
 import type { Page } from "playwright";
@@ -90,18 +90,6 @@ the test app id (Windows has it as the process's own), never 1.7.17's",
 says the version, from its folder, and APO's config folder",
       log.some((l) => /^AutoEQ Studio \d+\.\d+\.\d+ started \(from its folder; APO config folder: (.+)\)$/.test(l) && l.endsWith(`${apoFolder})`)),
       log,
-    );
-    c.done();
-  });
-
-  it("a command not built yet says so", async () => {
-    const c = new Checks("shell: a command not built yet says so");
-    const got = await run.attempt(main, "cmp_query", { args: {} });
-    c.check(
-      "contract: a command of a part not built yet answers an internal error \"<command>: not built yet\", never a call \
-that hangs",
-      JSON.stringify(got) === JSON.stringify({ error: { kind: "internal", words: "cmp_query: not built yet" } }),
-      got,
     );
     c.done();
   });

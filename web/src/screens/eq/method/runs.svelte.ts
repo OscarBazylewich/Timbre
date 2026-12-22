@@ -81,6 +81,7 @@ const MODES: Readonly<Record<string, string>> = {
   site_single: "Website AutoEQ",
   site_sweep: "Website best settings",
   best_fit: "Best fit",
+  autoeq: "AutoEq",
   manual: "Manual",
 };
 export const modeName = (mode: string): string => MODES[mode] ?? mode;

@@ -8,6 +8,7 @@ import type { EqFilter } from "../../../lib/api/types/EqFilter.gen";
 import type { HistAdded } from "../../../lib/api/types/HistAdded.gen";
 import type { JsonValue } from "../../../lib/api/types/JsonValue.gen";
 import type { LiveWrite } from "../../../lib/api/types/LiveWrite.gen";
+import type { Message } from "../../../lib/api/types/Message.gen";
 import type { Numbers } from "../../../lib/api/types/Numbers.gen";
 import { settled } from "../../../lib/forms";
 import { tell, type MenuItem } from "../../../lib/ui";
@@ -111,6 +112,7 @@ export class YourResult {
       eq.shell.keep("eq-result", () => this.#kept()),
       eq.on("ShowResult", ({ id }) => this.runs.select(id)),
       eq.on("ShowHistoryEntry", ({ entry }) => void this.showEntry(entry as HistoryEntry)),
+      eq.on("KeepToCompare", (kept) => void this.#keepFromHistory(kept)),
       on("live-edit", ({ id, words: say, undo }) => this.#wrote({ say, undo }, id)),
     ];
   }
@@ -183,7 +185,9 @@ export class YourResult {
     if (!run || !result) return;
     const results = run.results.map(({ filters: _filters, ...about }) => about);
     const { mode, n, pick, best, ear_db } = run;
-    void this.eq.open("results", { mode, n, pick, best, ear_db, results, shown: result.id } as unknown as JsonValue);
+    const count = results.length;
+    const args = { count, run: n, mode, pick, best, ear_db, results, shown: result.id };
+    void this.eq.open("results", args as unknown as JsonValue);
   }
 
   // ---------------------------------------------------------------- the EQ at a click
@@ -412,6 +416,17 @@ export class YourResult {
 
   keep(at: HTMLElement | null): Promise<void> {
     return this.#with("EQs to compare", () => listenOf(this.eq).compared.addSelected(at));
+  }
+
+  /** History's Keep to compare, which that window has said: added here, in the list's own turn, so that no change of
+   * the list made meanwhile takes it away again. */
+  async #keepFromHistory({ device, name, note, filters, engine }: Extract<Message, { type: "KeepToCompare" }>) {
+    const say = (words: string) => this.eq.say(words);
+    await listenOf(this.eq).compared.add(name, filters as unknown as EqFilter[], note, {
+      engine: engine ?? undefined,
+      device,
+      say,
+    });
   }
 
   // ---------------------------------------------------------------- Use on device

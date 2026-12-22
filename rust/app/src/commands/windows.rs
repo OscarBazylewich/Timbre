@@ -71,6 +71,7 @@ pub async fn sw_compare_toggle(app: AppHandle, args: Stub) -> Result<Stub, CmdEr
 #[tauri::command]
 pub async fn win_open(app: AppHandle, window: WebviewWindow, args: WinOpen) -> Result<Opened, CmdError> {
     let from = window.label().to_owned();
+    super::compare::hears_grid(&app);
     apart("win_open", move || {
         let opened = windows::open(&app, args.label.as_str(), &from, args.args.unwrap_or_else(|| json!({})))
             .map_err(internal)?;

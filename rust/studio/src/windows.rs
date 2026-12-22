@@ -189,10 +189,22 @@ pub enum Message {
     ShowHistoryEntry {
         entry: Stub,
     },
-    /// History's Keep to compare: Listen reads its list again.
+    /// History's Keep to compare: this EQ into the device's EQs to compare. The main window's page adds it, in its turn
+    /// with that list's other changes: it saves the list whole, and would write over an EQ that another window saved.
+    KeepToCompare {
+        device: String,
+        name: String,
+        note: String,
+        filters: Stub,
+        /// "graphic": the filters are a graphic EQ's bands
+        engine: Option<String>,
+    },
+    /// Another window saved the device's EQs to compare: Listen reads them again.
     ListenChanged {
         device: String,
     },
+    /// EQs went out of History, or are back in it: its line under Measurement.
+    HistoryChanged,
     /// Sources, History's keeps, Adjust the target: the settings changed.
     SettingsChanged,
     /// The tracer added a file.

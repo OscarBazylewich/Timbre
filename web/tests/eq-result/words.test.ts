@@ -63,11 +63,12 @@ test("an EQ kept from the website's two ways still has its name and its line", (
   const r = { n_filters: 2, rows: 2, freq_low: 20, freq_high: 10000, gain_min: -12, gain_max: 6, q_min: 0.2, q_max: 6 };
   expect(line(r, { mode: "site_sweep" })).toBe("2 rows · 20–10000 Hz · -12 to 6 dB · Q 0.2–6");
   expect(line({ ...r, rows: 1 }, { mode: "site_single" })).toMatch(/^1 row · /);
-  expect(["site_single", "site_sweep", "best_fit", "manual"].map(modeName)).toEqual([
+  expect(["site_single", "site_sweep", "best_fit", "manual", "autoeq"].map(modeName)).toEqual([
     "Website AutoEQ",
     "Website best settings",
     "Best fit",
     "Manual",
+    "AutoEq",
   ]);
 });
 
@@ -91,4 +92,8 @@ test("ui: the message line after Save filters gives a note with no period one wh
 test("a number that is exactly in the middle of two goes to the even digit, as in the files and in 1.7.17", () => {
   expect([0.125, 0.375, -0.125, 2.5, 0.126, 2.675].map((v) => w.fixed(v, 2))).toEqual(["0.12", "0.38", "-0.12", "2.50", "0.13", "2.67"]);
   expect([0.25, 0.75, -6.25, 5.85].map((v) => w.fixed(v, 1))).toEqual(["0.2", "0.8", "-6.2", "5.8"]);
+});
+
+test("a pre-amp's words are what is saved: rounded down to 0.1 dB, never “-0.0”", () => {
+  expect([-6.63, -6.6, -0.04, 0, -0, 1.29, -5.300000000000001].map(w.preampText)).toEqual(["-6.7", "-6.6", "-0.1", "0.0", "0.0", "1.2", "-5.3"]);
 });

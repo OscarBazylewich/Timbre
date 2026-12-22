@@ -650,7 +650,7 @@ export class MakeEq {
 
   /** `fn` with each message of a type that isn't this unit's (ShowResult, ShowHistoryEntry, ListenChanged). Returns
    * what ends it. */
-  on<T extends "ShowResult" | "ShowHistoryEntry" | "ListenChanged">(type: T, fn: (m: Told<T>) => void): () => void {
+  on<T extends "ShowResult" | "ShowHistoryEntry" | "KeepToCompare" | "ListenChanged">(type: T, fn: (m: Told<T>) => void): () => void {
     this.#listeners.set(type, fn as (m: never) => void);
     const mine = this.#waiting.filter((m) => m.type === type);
     if (this.ready && mine.length) {
@@ -701,6 +701,9 @@ export class MakeEq {
       case "SettingsChanged":
         void this.reload();
         break;
+      case "HistoryChanged":
+        void this.#readHistory();
+        break;
       case "PreviewAdd": {
         const { key, name, vals, body } = m;
         const others = this.previews.filter((p) => p.key !== key);
@@ -742,10 +745,15 @@ export class MakeEq {
     return this.open("history", { device: this.curves?.name ?? null, only_device: onlyThis });
   }
 
-  /** History's window can take EQs out of it, and it is closed when this one has the focus again. */
+  /** This window has the focus again: History's tells what it changed (HistoryChanged), but one closed in the middle of
+   * a removal told nothing. */
   async historyAgain(): Promise<void> {
     if (!this.#historyOpened) return;
     this.#historyOpened = false;
+    await this.#readHistory();
+  }
+
+  async #readHistory(): Promise<void> {
     try {
       const { entries } = await call("hist_list");
       if (!this.#ended) this.history = entries;

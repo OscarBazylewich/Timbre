@@ -4,6 +4,7 @@
 
 import { beforeEach, expect, test } from "vitest";
 import type { Message } from "../../src/lib/api/types/Message.gen";
+import { listenOf } from "../../src/screens/eq/listen/listen.svelte";
 import { whenOf } from "../../src/screens/eq/result/words";
 import { savesDone } from "../../src/screens/main/settings/saves";
 import { inSight } from "../eq-method/sight";
@@ -175,4 +176,66 @@ test("a time of History: its weekday within a week, else its day and month, with
   expect(at(2026, 11, 18, 14, 5)).toBe("Friday 14:05");
   expect(at(2026, 10, 3, 9, 30)).toBe("3 November 09:30");
   expect(at(2025, 11, 3, 9, 30)).toBe("3 December 2025 09:30");
+});
+
+// ---------------------------------------------------------------- History's Keep to compare (its window: tests\history)
+
+const compare = { compare: () => import("../../src/screens/eq/listen/Compare.svelte") };
+/** What History's window sends for an EQ of one filter at `freq`. */
+const keep = (freq: number, more: Record<string, unknown> = {}) =>
+  ({ type: "KeepToCompare", device: "HD 600", name: `From History ${freq}`, note: "from History", filters: [peak(freq, 2)], engine: null, ...more }) as unknown as Message;
+const names = (w: ResultPage, device = "HD 600") => (w.studio.lists[device] ?? []).map((e) => e.name);
+const kept = (freq: number, more: Record<string, unknown> = {}) =>
+  ({ key: `k${freq}`, name: `Kept ${freq}`, filters: [peak(freq, 1)], shown: true, color: 0, note: "", ...more });
+
+test("an EQ that History's window keeps to compare comes into the list in sight and is saved, with its note and engine; this window says nothing, History's did", async () => {
+  const w = await openResult({ parts: compare });
+  w.eq.told(keep(500, { engine: "graphic" }));
+  await settle();
+  expect(w.studio.lists["HD 600"]).toMatchObject([{ name: "From History 500", note: "from History", engine: "graphic", shown: true }]);
+  expect([w.guide<HTMLInputElement>("compare-name:1")!.value, line()]).toEqual(["From History 500", ""]);
+});
+
+test("an EQ kept from History while the page reads its list again, or saves a change of it, isn't written over by the page's own save, and the change stays too", async () => {
+  const studio = new ResultStudio();
+  studio.lists["HD 600"] = [kept(100), kept(200, { color: 1 })];
+  const w = await openResult({ studio, parts: compare });
+  const { compared } = listenOf(w.eq);
+  const now = studio.handlersNow();
+  // (the list is on its way from Rust: a change of it, History's EQ, another change)
+  const read = held<void>();
+  also({ listen_list: ((a: unknown) => read.answer.then(() => (now.listen_list as (a: unknown) => unknown)(a))) as never });
+  w.eq.told({ type: "ListenChanged", device: "HD 600" });
+  await settle();
+  compared.show("k100", false);
+  w.eq.told(keep(500));
+  compared.rename("k200", "Mine");
+  read.give();
+  await compared.idle();
+  await settle();
+  const list = () => studio.lists["HD 600"].map((e) => [e.name, e.shown]);
+  expect(list()).toEqual([["Kept 100", false], ["Mine", true], ["From History 500", true]]);
+  // (a save on its way: two from History, one removed in between)
+  const save = held<void>();
+  also({ listen_save: ((a: unknown) => save.answer.then(() => (now.listen_save as (a: unknown) => unknown)(a))) as never });
+  compared.show("k100", true);
+  w.eq.told(keep(600));
+  const gone = compared.remove("k200");
+  w.eq.told(keep(700));
+  save.give();
+  await gone;
+  await compared.idle();
+  await settle();
+  expect(list()).toEqual([["Kept 100", true], ["From History 500", true], ["From History 600", true], ["From History 700", true]]);
+  expect(compared.list.map((e) => e.name)).toEqual(names(w));
+});
+
+test("an EQ kept from History goes to the list of the measurement that its window named, also when another one is chosen meanwhile; one there already isn't added twice", async () => {
+  const w = await openResult({ parts: compare });
+  await w.measure("IE 900.txt");
+  w.eq.told(keep(500));
+  w.eq.told(keep(500));
+  await settle();
+  await listenOf(w.eq).compared.idle();
+  expect([names(w), names(w, "IE 900")]).toEqual([["From History 500"], []]);
 });
