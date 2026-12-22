@@ -2,10 +2,11 @@
 // Ported from tests\ui\test_opening_in_steps.py, test_opening.py, test_page.py and test_your_files_words.py (names
 // kept). Not here: the page made in steps and ahead of time (plan T4), and Qt's own windows.
 
-import { waitFor } from "@testing-library/svelte";
+import { fireEvent, waitFor } from "@testing-library/svelte";
 import { emit } from "@tauri-apps/api/event";
 import { tick } from "svelte";
 import { beforeEach, expect, test } from "vitest";
+import { bubbleWords, closeBubble } from "../../src/lib/ui/bubbles.svelte";
 import { NO_PICTURE } from "../../src/screens/eq/layout/pictures";
 import { boxes } from "../../src/screens/main/boxes.svelte";
 import { fromRust, LOG } from "../main/fixture";
@@ -16,6 +17,7 @@ import { giveParts } from "./parts";
 beforeEach(() => {
   giveParts();
   boxes.clear();
+  closeBubble("say"); // (it is the program's, not the page's)
 });
 
 test("ui: the EQ screen opens with the app's files and draws them (the curves, the automatic settings)", async () => {
@@ -60,6 +62,31 @@ test("eq page: once first shown, what it kept is said: the files set aside (one 
   );
   press(box("AutoEQ Studio")!, "OK");
   await tick();
+  expect(boxes.shown).toBeUndefined();
+});
+
+test("eq page: made while you're on another screen, it says nothing there; what it kept is said once it shows", async () => {
+  const curves = held<void>();
+  const studio = new Studio();
+  studio.notices = { imported: "Imported 3 files from AutoEQ Local.", set_aside: ["Couldn't read settings.json."] };
+  also(studio.handlers());
+  also({ eq_curves: async (a) => (await curves.answer, studio.curves(a.settings ?? {}, a.seq ?? null)) });
+  const w = await openEq({ waits: false });
+  await waitFor(() => expect(count("eq_curves")).toBe(1));
+  w.shell.show("devices");
+  curves.give();
+  await waitFor(() => expect(w.shell.eq).toBe("ready"));
+  w.eq.say("Said by a part");
+  await frame();
+  expect([boxes.shown, bubbleWords("say")]).toEqual([undefined, ""]);
+  w.shell.show("eq");
+  await waitFor(() => expect(boxes.shown?.words).toBe("Couldn't read settings.json."));
+  await waitFor(() => expect(bubbleWords("say")).toContain("Said by a part"));
+  // (once it has been seen, it says what it has to say at once, on another screen too)
+  boxes.clear();
+  w.shell.show("devices");
+  w.eq.say("Later");
+  await waitFor(() => expect(bubbleWords("say")).toContain("Later"));
   expect(boxes.shown).toBeUndefined();
 });
 
@@ -261,4 +288,69 @@ test("hidden values: Simple shows the graph as at the start, and ends the blind 
   await fromRust("switcher", { what: "settings" });
   await waitFor(() => expect(w.unit()).toBe("dB"));
   await waitFor(() => expect(w.eq.setting("eq_app")).toBe(""));
+});
+
+/** Rust's side of Settings › Features and of the graph's views: the selection now, and "graph" of settings.json. */
+function withFeatures(studio: Studio, shown: string[], view: string) {
+  const rust = {
+    features: { mode: "custom", on: shown, defaults: true, shown },
+    graph: { view, y: "auto", channels: false, hidden: [] as string[] },
+  };
+  const { app_state } = studio.handlers();
+  also({
+    app_state: (a) =>
+      ({ ...(app_state as (a: unknown) => object)(a), features: rust.features, ui: { graph: rust.graph } }) as never,
+    app_set_ui: (a) => {
+      if (a.key === "graph") rust.graph = { ...rust.graph, ...(a.value as object) };
+      return null;
+    },
+  });
+  return rust;
+}
+
+test("hidden values: a view that Settings › Features put aside isn't saved again by a later click on a curve's name", async () => {
+  const studio = new Studio();
+  also(studio.handlers());
+  const rust = withFeatures(studio, ["graph_views"], "abs");
+  const w = await openEq();
+  w.eq.setView({ view: "rel" });
+  await waitFor(() => expect(rust.graph.view).toBe("rel"));
+  rust.features = { mode: "simple", on: [], defaults: true, shown: [] };
+  rust.graph = { ...rust.graph, view: "abs" };
+  await fromRust("switcher", { what: "settings" });
+  await waitFor(() => expect(w.unit()).toBe("dB"));
+  await fireEvent.click(w.name("Target"));
+  await waitFor(() => expect(rust.graph.hidden).toEqual(["target"]));
+  expect([rust.graph.view, argsOf("app_set_ui").at(-1)!.value]).toEqual(["abs", { hidden: ["target"] }]);
+});
+
+test("hidden values: a page that opens in Simple with a view put aside as it opens shows the graph as at the start", async () => {
+  const studio = new Studio();
+  also(studio.handlers());
+  const rust = withFeatures(studio, [], "rel");
+  also({
+    features_set: (a) => {
+      rust.graph = { ...rust.graph, view: "abs" };
+      return { features: rust.features, settings: a.settings!, changed: ["eq graph"] };
+    },
+  });
+  const w = await openEq();
+  expect([w.unit(), w.eq.view.view, w.guide("graph-view")]).toEqual(["dB", "abs", null]);
+});
+
+test("hidden values: Settings › Features changed while the page opens: it opens with what is in sight then", async () => {
+  const curves = held<void>();
+  const studio = new Studio();
+  also(studio.handlers());
+  const rust = withFeatures(studio, ["graph_views"], "rel");
+  also({ eq_curves: async (a) => (await curves.answer, studio.curves(a.settings ?? {}, a.seq ?? null)) });
+  const w = await openEq({ waits: false });
+  await waitFor(() => expect(count("eq_curves")).toBe(1));
+  rust.features = { mode: "simple", on: [], defaults: true, shown: [] };
+  rust.graph = { ...rust.graph, view: "abs" };
+  await fromRust("switcher", { what: "settings" });
+  await waitFor(() => expect(w.shell.app.features.mode).toBe("simple"));
+  curves.give();
+  await waitFor(() => expect(w.shell.eq).toBe("ready"));
+  await waitFor(() => expect([w.unit(), count("eq_state")]).toEqual(["dB", 1]));
 });

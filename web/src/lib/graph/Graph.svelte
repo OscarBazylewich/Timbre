@@ -41,7 +41,7 @@
   {#if drawing.spread}
     <path class="spread" d={area(drawing.f, drawing.spread[1], drawing.spread[0], drawing.range)} />
   {/if}
-  {#each drawing.curves as c (c.key)}
+  {#each drawing.curves as c (c.id)}
     {#if !c.hidden}
       <path
         class="curve"

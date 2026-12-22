@@ -235,7 +235,9 @@ export async function openEq(o: { target?: HTMLElement; waits?: boolean } = {}) 
   return {
     ...w,
     /** The page's state. */
-    eq: stand.eq!,
+    get eq() {
+      return stand.eq!;
+    },
     guide: <T extends HTMLElement = HTMLElement>(name: string) => box.querySelector<T>(`[data-guide='${name}']`),
     words: (name: string) => box.querySelector(`[data-guide='${name}']`)?.textContent?.trim() ?? null,
     title: () => (box.querySelector(".title")?.textContent ?? "").trim().replace(/\s+/g, " "),

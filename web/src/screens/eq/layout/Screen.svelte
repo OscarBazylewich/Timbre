@@ -63,6 +63,10 @@
     untrack(() => eq.featuresChanged(features));
   });
 
+  $effect(() => {
+    if (eq.ready && shown) untrack(() => eq.seen());
+  });
+
   // (This PC is searched once the page has been seen: a frame after it is drawn)
   let searched = false;
   $effect(() => {

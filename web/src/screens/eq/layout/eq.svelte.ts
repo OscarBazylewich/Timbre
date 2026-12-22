@@ -8,7 +8,8 @@
 //   feature in sight (studio's FEATURES)?
 // - eq.curves (null: none, eq.note says why), eq.inputs (your files), eq.history, eq.shown (the EQ shown) and
 //   eq.numbers (what it does). All are replaced, never changed in place: follow one with $derived or $effect.
-// - eq.say(words, { ms, undo }): the main window's message. eq.pane: "choose" or "result", the panel's tab in front.
+// - eq.say(words, { ms, undo }): the main window's message, kept until the page is first seen. eq.pane: "choose" or
+//   "result", the panel's tab in front.
 // - eq.on("ShowResult", fn): a message from another window (plan 2.10); one that came before `fn` is given to it.
 // - eq.open("history", args): a window of the app, once what the page saves is saved.
 // - eq.shell.keep("eq-<part>", ...) and kept: what a part keeps while the page's web view is gone (shell.svelte.ts).
@@ -20,10 +21,11 @@
 // W6 (screens\eq\method, screens\adjust): set() and setting(); replace(settings) for a whole new set (Revert to
 //   defaults, Undo). A run's result goes to W7's eq.showEq. W6 brings Choose to the front with eq.pane.
 // W7 (screens\eq\result): showEq({ id, filters, preamp }) for the EQ on the card (null: none), its id "<result>#<n>" or
-//   "profile:<id>:<n>", a new one for each EQ shown; it listens to ShowResult and ShowHistoryEntry; it sets
+//   "profile:<id>:<n>", a new one for each EQ shown (an edit's last step still goes to Rust, with the id it was made
+//   with, when another EQ shows before it went); it listens to ShowResult and ShowHistoryEntry; it sets
 //   eq.history after hist_add. It follows eq.curves (another measurement: another result).
 // W8 (screens\eq\listen): eq.pins (its EQs to compare, with their gains at eq.curves.f, from eq_numbers), eq.onUnpin
-//   (the ✕ of such a name on the graph), eq.marker (the frequency playing, Hz); it listens to ListenChanged.
+//   (the ✕ of such a name on the graph, by its name: give each a name of its own), eq.marker (the frequency playing, Hz); it listens to ListenChanged.
 // W9, W10 (the windows): what they are opened with is in open's callers below; they answer with win_tell's messages.
 // W14 (the Guide): eq.guide = { start, shows }; eq.staged: views of the graph for a demo, not saved.
 // W3: await savesDone() (saves.ts) before the app restarts.
@@ -54,13 +56,13 @@ import {
   PIN,
   PREVIEW,
   PREVIEWS,
+  type Curve,
   type Drawing,
   type Pin,
   type Preview,
 } from "../../../lib/graph/drawing";
 import { eqTop, type Range } from "../../../lib/graph/scales";
 import { boxes } from "../../main/boxes.svelte";
-import { newestLast } from "../../main/newest";
 import type { Shell } from "../../main/shell.svelte";
 import { devicesOf, deviceInUse, excludedFor, NO_FILES, targetItems } from "./files";
 import { previously, type HistoryEntry } from "./history";
@@ -80,6 +82,14 @@ export interface FindPreview extends Preview {
 }
 
 type Told<T extends Message["type"]> = Extract<Message, { type: T }>;
+
+/** What was changed on the page while an answer of reload() is on its way. */
+interface Since {
+  changes: ((settings: Settings) => Settings)[];
+  inputs: InputsRigs | null;
+  /** the answer is in, or it failed */
+  over: Promise<void>;
+}
 
 /** While a handle is held, eq_edit goes at most this often (ms). */
 export const EDIT_MS = 30;
@@ -156,18 +166,24 @@ export class MakeEq {
     (this.shown?.filters ?? []).filter((f) => f.freq).map((f) => (f.type === "PK" ? f.gain : f.gain / 2)),
   );
 
-  #saves = new Saves(() => call("eq_save_settings", { settings: this.settings }));
+  #saves = new Saves(async () => {
+    if (this.#since) await this.#since.over;
+    return call("eq_save_settings", { settings: this.settings });
+  });
   #seq = 0;
-  #reloads = 0;
+  #choices = 0;
+  #since: Since | null = null;
+  #wanted: { files: boolean } | null = null;
+  #reloading: Promise<void> | null = null;
+  /** What there is to say until the page is first seen (null: it has been). */
+  #unsaid: (() => void)[] | null = [];
   #ended = false;
   #listeners = new Map<Message["type"], (m: never) => void>();
   #waiting: Message[] = [];
   #offs: (() => void)[] = [];
+  /** The views chosen that aren't on their way to Rust yet. */
   #viewsChanged: Partial<GraphViews> = {};
-  #saveViews = newestLast<Partial<GraphViews>>(
-    (value) => call("app_set_ui", { key: "graph", value }).catch((e: unknown) => this.say(words(e))),
-    this.#viewsChanged,
-  );
+  #savingViews = false;
   #historyOpened = false;
 
   constructor(shell: Shell) {
@@ -196,8 +212,23 @@ export class MakeEq {
     if (this.#ended) return;
     this.ready = true;
     this.#hear();
-    if (opened.notices.set_aside.length) boxes.say(opened.notices.set_aside.join("\n\n"));
-    if (opened.notices.imported) this.say(opened.notices.imported, { ms: 12000 });
+    const { set_aside, imported } = opened.notices;
+    if (set_aside.length) this.#onceSeen(() => boxes.say(set_aside.join("\n\n")));
+    if (imported) this.say(imported, { ms: 12000 });
+    // (Settings › Features changed while the page opened)
+    this.featuresChanged(this.shell.app.features);
+  }
+
+  /** The page shows, whole: what it had to say before that is said now. */
+  seen(): void {
+    const unsaid = this.#unsaid ?? [];
+    this.#unsaid = null;
+    for (const say of unsaid) say();
+  }
+
+  #onceSeen(say: () => void): void {
+    if (this.#unsaid) this.#unsaid.push(say);
+    else say();
   }
 
   end(): void {
@@ -223,8 +254,13 @@ export class MakeEq {
   async #settleFeatures(): Promise<void> {
     this.#features = JSON.stringify(this.shell.app.features);
     try {
-      const { settings } = await call("features_set", { settings: this.settings });
-      if (settings && !this.#ended) this.settings = settings;
+      const { settings, changed } = await call("features_set", { settings: this.settings });
+      if (this.#ended) return;
+      if (settings) this.settings = settings;
+      if (!changed.includes("eq graph")) return;
+      // (the views that the page was made with are the ones from before)
+      await this.shell.refresh();
+      this.views = this.shell.app.ui.graph;
     } catch (e) {
       fault("Couldn't put the hidden features' values aside", e);
     }
@@ -267,35 +303,65 @@ export class MakeEq {
     return this.shell.app.features.shown.includes(feature);
   }
 
+  /** Every change of the settings made here. One made while another window's are on their way goes over them too. */
+  #change(change: (settings: Settings) => Settings, inputs?: InputsRigs): void {
+    this.settings = change(this.settings);
+    if (inputs) this.inputs = inputs;
+    if (!this.#since) return;
+    this.#since.changes.push(change);
+    if (inputs) this.#since.inputs = inputs;
+  }
+
   /** Settings that you changed: { "scoring.band_hz": [20, 10000] }. */
   set(changes: Readonly<Record<string, unknown>>): void {
-    let settings = this.settings;
-    for (const [path, value] of Object.entries(changes)) settings = withValue(settings, path, value);
-    this.replace(settings, Object.keys(changes).some(needsCurves));
+    this.#change((settings) =>
+      Object.entries(changes).reduce((s, [path, value]) => withValue(s, path, value), settings),
+    );
+    this.#save(Object.keys(changes).some(needsCurves));
   }
 
   /** All of the settings, as Revert to defaults or an Undo gives them. */
   replace(settings: Settings, curves = true): void {
-    this.settings = settings;
+    this.#change(() => settings);
+    this.#save(curves);
+  }
+
+  #save(curves: boolean): void {
     this.#saves.save().catch((e: unknown) => this.say(`Couldn't save settings: ${words(e)}`, { ms: 8000 }));
     if (curves) void this.loadCurves();
     else if (this.shown) void this.#countAgain();
   }
 
   /** The settings and your files as Rust has them. files: only the files, the page's other settings stay (another
-   * window works from the saved ones). */
-  async reload(only: { files?: boolean } = {}): Promise<void> {
-    const mine = ++this.#reloads;
-    try {
+   * window works from the saved ones). One asked for during another comes after it. */
+  reload(only: { files?: boolean } = {}): Promise<void> {
+    this.#wanted = { files: !!only.files && (this.#wanted?.files ?? true) };
+    return (this.#reloading ??= this.#reloadNow().finally(() => (this.#reloading = null)));
+  }
+
+  async #reloadNow(): Promise<void> {
+    while (this.#wanted && !this.#ended) {
       await this.saved();
-      const state = await call("eq_state");
-      if (this.#ended || mine !== this.#reloads) return;
-      this.state = state;
-      this.settings = only.files ? withValue(this.settings, "files", state.settings.files) : state.settings;
-      this.inputs = state.inputs;
-      await this.loadCurves();
-    } catch (e) {
-      this.say(words(e));
+      const { files } = this.#wanted;
+      this.#wanted = null;
+      let over = () => {};
+      const since: Since = { changes: [], inputs: null, over: new Promise((done) => (over = done)) };
+      const was = this.settings;
+      this.#since = since;
+      try {
+        const state = await call("eq_state");
+        if (this.#ended) return;
+        const now = files ? withValue(was, "files", state.settings.files) : state.settings;
+        this.state = state;
+        this.settings = since.changes.reduce((settings, change) => change(settings), now);
+        this.inputs = since.inputs ?? state.inputs;
+        void this.loadCurves();
+      } catch (e) {
+        this.say(words(e));
+      } finally {
+        this.#since = null;
+        over();
+      }
     }
   }
 
@@ -315,11 +381,11 @@ export class MakeEq {
   }
 
   async #choose(choice: FileChoice): Promise<void> {
-    this.settings = withValue(this.settings, "files", { ...filesOf(this.settings), ...choice });
-    const mine = ++this.#reloads;
+    this.#change((settings) => withValue(settings, "files", { ...filesOf(settings), ...choice }));
+    const mine = ++this.#choices;
     try {
       const { inputs } = await this.#saves.save();
-      if (this.#ended || mine !== this.#reloads) return;
+      if (this.#ended || mine !== this.#choices) return;
       this.inputs = inputs;
       await this.loadCurves();
     } catch (e) {
@@ -329,9 +395,8 @@ export class MakeEq {
 
   /** An answer of Rust's with files in use: they are, and the page's other settings stay. */
   take(answer: { settings: Record<string, unknown>; inputs: InputsRigs }): Promise<void> {
-    this.#reloads++;
-    this.settings = withValue(this.settings, "files", answer.settings.files);
-    this.inputs = answer.inputs;
+    this.#choices++;
+    this.#change((settings) => withValue(settings, "files", answer.settings.files), answer.inputs);
     return this.loadCurves();
   }
 
@@ -354,7 +419,7 @@ export class MakeEq {
   async #undoUse(answer: FilesUsed, asMade: () => boolean, before: FileChoice): Promise<void> {
     // (the choice goes back first: never a moment with nothing chosen)
     const choice = asMade() ? before : {};
-    this.settings = withValue(this.settings, "files", { ...filesOf(this.settings), ...choice });
+    this.#change((settings) => withValue(settings, "files", { ...filesOf(settings), ...choice }));
     if (answer.created.length) {
       await call("files_remove", { kind: answer.kind, names: answer.created, settings: this.settings }).catch(
         (e: unknown) => boxes.say(words(e), "Undo"),
@@ -422,14 +487,14 @@ export class MakeEq {
   #asked = 0;
   #answered = 0;
   #editing = false;
-  #edited: ShownEq | null = null;
+  /** The newest step of each edit that isn't on its way to Rust yet, the oldest edit first. */
+  #edits: ShownEq[] = [];
   #editAt = -Infinity;
   #editTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** The EQ on the card (null: none). */
   showEq(shown: ShownEq | null): void {
     this.shown = shown;
-    this.#edited = null;
     this.held = null;
     if (shown) void this.#countAgain();
     else {
@@ -463,13 +528,14 @@ export class MakeEq {
   edit(filters: readonly EqFilter[], preamp?: number): void {
     if (!this.shown) return;
     this.shown = { id: this.shown.id, filters, preamp };
-    this.#edited = this.shown;
+    if (this.#edits.at(-1)?.id === this.shown.id) this.#edits.pop();
+    this.#edits.push(this.shown);
     this.#sendEdit();
   }
 
   /** One eq_edit at a time, EDIT_MS apart, the newest edit last. */
   #sendEdit(): void {
-    if (this.#editing || !this.#edited || this.#ended) return;
+    if (this.#editing || !this.#edits.length || this.#ended) return;
     const wait = this.#editAt + EDIT_MS - performance.now();
     if (wait > 0) {
       clearTimeout(this.#editTimer);
@@ -477,11 +543,10 @@ export class MakeEq {
       return;
     }
     this.#editing = true;
-    void this.#editNow(this.#edited).finally(() => {
+    void this.#editNow(this.#edits.shift()!).finally(() => {
       this.#editing = false;
       this.#sendEdit();
     });
-    this.#edited = null;
   }
 
   async #editNow({ id, filters, preamp }: ShownEq): Promise<void> {
@@ -513,7 +578,19 @@ export class MakeEq {
   setView(change: Partial<GraphViews>): void {
     this.views = { ...this.views, ...change };
     this.#viewsChanged = { ...this.#viewsChanged, ...change };
-    this.#saveViews(this.#viewsChanged);
+    if (!this.#savingViews) void this.#saveViews();
+  }
+
+  /** One call at a time, each with only what changed since the one before: Settings › Features can put a view chosen
+   * earlier aside, and sent again it would come back. */
+  async #saveViews(): Promise<void> {
+    this.#savingViews = true;
+    while (Object.keys(this.#viewsChanged).length) {
+      const value = this.#viewsChanged;
+      this.#viewsChanged = {};
+      await call("app_set_ui", { key: "graph", value }).catch((e: unknown) => this.say(words(e)));
+    }
+    this.#savingViews = false;
   }
 
   /** A click on a curve's name: out of the graph, or in it again. The key of a curve that is gone goes. */
@@ -525,12 +602,13 @@ export class MakeEq {
   }
 
   /** The ✕ of a name: that preview, or that EQ to compare, off the graph. */
-  removeCurve(key: string): void {
+  removeCurve({ id, key }: Curve): void {
     if (key.startsWith(PIN)) this.onUnpin?.(key.slice(PIN.length));
     if (!key.startsWith(PREVIEW)) return;
-    // (not hidden any more either: it shows when it is added again)
-    if (this.views.hidden.includes(key)) this.setView({ hidden: this.views.hidden.filter((k) => k !== key) });
-    this.previews = this.previews.filter((p) => PREVIEW + p.name !== key);
+    this.previews = this.previews.filter((p) => PREVIEW + p.key !== id);
+    // (not hidden any more either: it shows when it is added again. Another with its name is still hidden)
+    if (!this.views.hidden.includes(key) || this.previews.some((p) => PREVIEW + p.name === key)) return;
+    this.setView({ hidden: this.views.hidden.filter((k) => k !== key) });
   }
 
   showFile(name: string, on: boolean): void {
@@ -634,7 +712,7 @@ export class MakeEq {
   // ----------------------------------------------------------------
 
   say(said: string, o: { ms?: number | null; undo?: () => void } = {}): void {
-    if (!this.#ended) this.shell.say(said, o);
+    if (!this.#ended) this.#onceSeen(() => this.shell.say(said, o));
   }
 
   /** The words in the middle of the graph with nothing selected. */

@@ -13,6 +13,7 @@ import type { InputsRigs } from "../../../src/lib/api/types/InputsRigs.gen";
 import { F, FILES, FILTERS, measured, NOTHING_YET, openEq, POINTS, Studio, told } from "../../eq/fixture";
 import { giveParts } from "../../eq/parts";
 import { timeLimit } from "../../kit/time";
+import { contrast } from "../../theme/colour";
 import { apart, computed, drawn, nextFrame, pixelsOf } from "../drawn";
 
 afterEach(async () => {
@@ -301,6 +302,25 @@ test("review: the EQ screen switches to the dark theme and back (the graph follo
   await nextFrame();
   expect(seen()).toEqual(light);
   for (const [i, colour] of dark.entries()) expect(colour).not.toBe(light[i]);
+});
+
+test("in a contrast theme, light or dark, every curve stands out from the theme's own ground (3:1), its name in the theme's colour for words", async () => {
+  const w = await at(1200, 760);
+  for (const name of ["HD 650", "K 702", "DT 880", "R70x"]) await preview(name);
+  w.eq.showEq({ id: "1#1", filters: FILTERS });
+  await waitFor(() => expect(w.curves()).toHaveLength(7));
+  await commands.forcedColors(true);
+  for (const scheme of ["light", "dark"] as const) {
+    await commands.colorScheme(scheme);
+    await nextFrame();
+    const ground = drawn(computed("Canvas"));
+    const faint = [...w.c.querySelectorAll("[data-curve]")]
+      .map((p) => getComputedStyle(p).stroke)
+      .filter((stroke) => contrast(drawn(stroke), ground) < 3);
+    const words = getComputedStyle(w.name("Target")).color;
+    expect([scheme, faint, words]).toEqual([scheme, [], computed("CanvasText", "color")]);
+  }
+  await commands.forcedColors(false);
 });
 
 test(`speed: with eight curves of ${POINTS} points, a move of the pointer and a step of a handle are drawn within one frame (16 ms)`, async () => {

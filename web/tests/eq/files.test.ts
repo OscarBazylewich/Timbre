@@ -123,6 +123,15 @@ test("make an EQ: Add of one file with too few points names the file one time", 
     [{ paths: ["C:\\short.txt", "C:\\big.txt"], kind: "target", settings: expect.any(Object) }],
   ]);
   press(box("Add")!, "OK");
+  // (Windows' file window begins in your user folder, with the kinds of files Rust reads)
+  expect(argsOf("plugin:dialog|open")[0].options).toMatchObject({
+    multiple: true,
+    defaultPath: "C:\\Users\\you",
+    filters: [
+      { name: "Frequency response", extensions: ["txt", "csv", "frd", "tsv"] },
+      { name: "All files", extensions: ["*"] },
+    ],
+  });
 });
 
 test("make an EQ: Add of two measurement files, one with too few points: the message names the two files that were not added, then the file with the problem", async () => {

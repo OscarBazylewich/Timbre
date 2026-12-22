@@ -11,7 +11,7 @@
   interface Props extends DataAttributes {
     curves: readonly Curve[];
     ontoggle: (key: string) => void;
-    onremove?: (key: string) => void;
+    onremove?: (curve: Curve) => void;
     /** what the names of its controls begin with, for the Guide: the floating copy has its own */
     guide?: string;
   }
@@ -47,7 +47,7 @@
 </script>
 
 <div class="names" role="group" aria-label="Curves" {...data}>
-  {#each curves as c (c.key)}
+  {#each curves as c (c.id)}
     <span class="one" class:off={c.hidden}>
       <button
         type="button"
@@ -77,7 +77,7 @@
           aria-label={`${c.remove}: ${c.name}`}
           use:tip={c.remove}
           data-guide={`${guide}-remove:${named(c.key)}`}
-          onclick={() => onremove(c.key)}><Icon name="close" /></button
+          onclick={() => onremove(c)}><Icon name="close" /></button
         >
       {/if}
     </span>

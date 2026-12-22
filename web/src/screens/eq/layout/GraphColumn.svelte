@@ -73,7 +73,7 @@
     <CurveNames
       curves={eq.drawing.curves}
       ontoggle={(key) => eq.toggleCurve(key)}
-      onremove={(key) => eq.removeCurve(key)}
+      onremove={(curve) => eq.removeCurve(curve)}
       data-guide="curve-names"
       data-help="#curve-names"
     />

@@ -125,6 +125,15 @@ test("graph: outside the fit range it is shaded, on each side that has something
   expect(draw({ given: { band: [30, 20000] } }).shades).toEqual([[20, 30]]);
 });
 
+test("graph: two previews with one name (a model from two databases), and two EQs to compare with one, are curves of their own", () => {
+  const previews = ["db:crinacle|HD 650|", "db:oratory1990|HD 650|"].map((key) => ({ key, name: "HD 650", vals: given.meas }));
+  const pin = { name: "Mine", gain: [1, 0, 0, 0, 0], colour: "var(--g-c4)", shown: true };
+  const d = draw({ previews, pins: [pin, pin], withEq: given.meas });
+  expect(new Set(d.curves.map((c) => c.id)).size).toBe(7);
+  // (what settings.json holds of a hidden one is its name, as in 1.7.17)
+  expect(d.curves.slice(2, 6).map((c) => c.key)).toEqual(["preview:HD 650", "preview:HD 650", "pin:Mine", "pin:Mine"]);
+});
+
 test("graph: previews are dotted in turn, EQs to compare dashed in their own colours over the measurement, those of other curves left out", () => {
   const preview = (name: string, vals = given.meas) => ({ key: name, name, vals });
   const d = draw({

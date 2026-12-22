@@ -72,7 +72,10 @@ test("graph views: Relative to target (the target at 0 dB, the axis Δ dB), a 30
   plot.getBoundingClientRect = () => new DOMRect(100, 0, 900, 300);
   await fireEvent.pointerMove(plot, { clientX: 100 + 900 / 3 });
   expect(w.words("graph-values")).toMatch(/^201 Hz {2}· {2}Target \+0\.0 dB {2}· {2}Measurement [+-]\d+\.\d dB$/);
-  await waitFor(() => expect(argsOf("app_set_ui").at(-1)).toMatchObject({ key: "graph", value: { view: "rel", y: "30" } }));
+  await waitFor(() => expect(argsOf("app_set_ui")).toEqual([
+    { key: "graph", value: { view: "rel" } },
+    { key: "graph", value: { y: "30" } },
+  ]));
 });
 
 test("graph: the pointer out of the graph, the line of its values is empty", async () => {
@@ -101,6 +104,19 @@ test("graph: a click on a curve's name (above the graph, or on the copy of the g
   await waitFor(() => expect(argsOf("app_set_ui").at(-1)).toMatchObject({ value: { hidden: ["target"] } }));
   await fireEvent.click(w.name("Target"));
   expect([w.curves(), w.names()]).toEqual([["target", "meas"], { Target: true, Measurement: true }]);
+});
+
+test("graph: a target converted for another rig has a light band around it and its rig in its name; outside the fit range the graph is shaded, and follows it", async () => {
+  const studio = new Studio();
+  studio.rig = { ...studio.rig, applied: true, meas_rig: "5128", uncertainty: F.map(() => 2) };
+  also(studio.handlers());
+  const w = await openEq();
+  const seen = () => [w.c.querySelectorAll(".spread").length, [...w.c.querySelectorAll(".band")].map((b) => Number(b.getAttribute("x")).toFixed(0))];
+  expect([seen(), Object.keys(w.names())[0]]).toEqual([[1, ["900"]], "Target (for the 5128)"]);
+  await fireEvent.click(w.name("Target (for the 5128)"));
+  w.eq.set({ "scoring.band_hz": [200, 20000] });
+  await tick();
+  expect(seen()).toEqual([0, ["0"]]);
 });
 
 test("graph: the space of the line that has no name does nothing when clicked", async () => {
@@ -161,6 +177,26 @@ test("graph: each preview's name has a ✕ (no other name has one); a click on a
   expect(w.curves()).toContain("preview:HD 650");
   await told({ type: "PreviewRemove", key: "a" });
   expect(w.curves()).not.toContain("preview:HD 650");
+});
+
+test("graph: the same model previewed from two databases shows both curves; a click on the name hides both, a ✕ takes off its own only", async () => {
+  also(new Studio().handlers());
+  const w = await openEq();
+  await preview("db:crinacle|HD 650|", "HD 650");
+  await preview("db:oratory1990|HD 650|", "HD 650");
+  const both = ["target", "meas", "preview:HD 650", "preview:HD 650"];
+  expect([w.shell.eq, w.curves(), w.c.querySelector("[role='alert']")]).toEqual(["ready", both, null]);
+  await fireEvent.click(w.name("HD 650 (preview)"));
+  expect([w.curves(), w.eq.views.hidden]).toEqual([["target", "meas"], ["preview:HD 650"]]);
+  await fireEvent.click(removeOf(w, "HD 650 (preview)")!);
+  // (the one left is still hidden: they share what settings.json holds)
+  expect([w.eq.previews.map((p) => p.key), w.eq.views.hidden]).toEqual([["db:oratory1990|HD 650|"], ["preview:HD 650"]]);
+  await fireEvent.click(removeOf(w, "HD 650 (preview)")!);
+  expect([w.eq.previews, w.eq.views.hidden]).toEqual([[], []]);
+  const pin: Pin = { name: "Mine", gain: F.map(() => 3), colour: "var(--g-c4)", shown: true };
+  w.eq.pins = [pin, pin];
+  await tick();
+  expect([w.shell.eq, w.curves().slice(2)]).toEqual(["ready", ["pin:Mine", "pin:Mine"]]);
 });
 
 test("graph: four previews at most, the oldest goes; they are worked out again with the settings", async () => {
@@ -240,6 +276,39 @@ test("a handle held: the graphs change with each step while their scales stay, R
   w.eq.letGo();
   await tick();
   expect(scales()).not.toEqual(before);
+});
+
+test("the last step of an edit reaches Rust when another EQ shows while it still waits, and its answer changes nothing of the EQ shown now", async () => {
+  const studio = new Studio();
+  also(studio.handlers());
+  const w = await openEq();
+  const first = held<void>();
+  const sent: [string, number][] = [];
+  also({
+    eq_edit: async (a) => {
+      sent.push([a.id!, a.filters![1].gain]);
+      if (sent.length === 1) await first.answer;
+      return { ...studio.numbers(a.filters!), live: null };
+    },
+  });
+  const step = (gain: number) => w.eq.edit(FILTERS.map((f, i) => (i === 1 ? { ...f, gain } : f)));
+  w.eq.showEq({ id: "profile:p:1", filters: FILTERS });
+  for (const gain of [4, 5, 6]) step(gain);
+  w.eq.showEq({ id: "2#1", filters: FILTERS.slice(0, 1) });
+  const wide = () => w.eq.numbers?.n;
+  await waitFor(() => expect(wide()).toBe(1));
+  first.give();
+  await waitFor(() => expect(sent).toHaveLength(2));
+  expect(sent).toEqual([["profile:p:1", 4], ["profile:p:1", 6]]);
+  await tick();
+  expect(wide()).toBe(1);
+  // (with no EQ shown after it too)
+  w.eq.showEq({ id: "profile:p:2", filters: FILTERS });
+  step(7);
+  step(8);
+  w.eq.showEq(null);
+  await waitFor(() => expect(sent.at(-1)).toEqual(["profile:p:2", 8]));
+  expect(w.eq.numbers).toBeNull();
 });
 
 test("answers overtaken are dropped: older curves, and the numbers of an EQ that no longer shows", async () => {

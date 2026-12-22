@@ -6,6 +6,8 @@
 import { autoRange, EMPTY_DB, fixedRange, HIGH, LOW, middleOf, nearest, type Range, type Values } from "./scales";
 
 export interface Curve {
+  /** its own among the graph's curves (two previews can have one name: a model from two databases) */
+  id: string;
   /** "target", "meas", "with", "preview:<name>" or "pin:<name>": what "hidden" of settings.json holds. */
   key: string;
   name: string;
@@ -114,8 +116,8 @@ export function drawingOf({ given, views, withEq, previews, pins, filesOff }: Pa
   const hidden = new Set(views.hidden);
   const curves: Curve[] = [];
   const readings: Reading[] = [];
-  const add = (c: Omit<Curve, "vals" | "hidden">, vals: Values, read?: string) => {
-    const curve = { ...c, vals: seen(vals), hidden: hidden.has(c.key) };
+  const add = (c: Omit<Curve, "id" | "vals" | "hidden"> & { id?: string }, vals: Values, read?: string) => {
+    const curve = { id: c.key, ...c, vals: seen(vals), hidden: hidden.has(c.key) };
     curves.push(curve);
     if (read && !curve.hidden) readings.push({ name: read, vals: curve.vals });
   };
@@ -125,15 +127,15 @@ export function drawingOf({ given, views, withEq, previews, pins, filesOff }: Pa
   previews.forEach((p, i) => {
     if (p.vals.length !== f.length) return;
     const colour = PREVIEW_COLOURS[i % PREVIEW_COLOURS.length];
-    const key = PREVIEW + p.name;
-    add({ key, name: `${p.name} (preview)`, colour, width: 1.6, dash: "1.6 3.2", remove: "Remove preview" }, p.vals);
+    const [id, key] = [PREVIEW + p.key, PREVIEW + p.name];
+    add({ id, key, name: `${p.name} (preview)`, colour, width: 1.6, dash: "1.6 3.2", remove: "Remove preview" }, p.vals);
   });
-  for (const p of pins) {
-    if (!p.shown || p.gain.length !== f.length) continue;
-    const key = PIN + p.name;
+  pins.forEach((p, i) => {
+    if (!p.shown || p.gain.length !== f.length) return;
+    const [id, key] = [`${PIN}${i}:${p.name}`, PIN + p.name];
     const remove = "Remove from EQs to compare";
-    add({ key, name: p.name, colour: p.colour, width: 1.6, dash: "6 4", remove }, plus(meas, p.gain));
-  }
+    add({ id, key, name: p.name, colour: p.colour, width: 1.6, dash: "6 4", remove }, plus(meas, p.gain));
+  });
   if (withEq) add({ key: "with", name: "With the EQ", colour: "var(--g-with)", width: 2.6 }, withEq, "With the EQ");
 
   const named = given.channelNames.length === given.channels.length;

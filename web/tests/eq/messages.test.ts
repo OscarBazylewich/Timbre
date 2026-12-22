@@ -127,6 +127,81 @@ test("files changed by another window are the files in use at once; the settings
   await waitFor(() => expect(w.guide<HTMLInputElement>("rig-change")!.checked).toBe(false));
 });
 
+/** Adjust or History's keeps saved a setting, and its message is in; Rust's answer with it comes when the test lets it. */
+async function changedElsewhere(studio: Studio, change: Record<string, unknown>) {
+  const answer = held<void>();
+  studio.settings = { ...studio.settings, ...change };
+  const then = studio.state();
+  also({ eq_state: async () => (await answer.answer, then) });
+  await told({ type: "SettingsChanged" });
+  await waitFor(() => expect(count("eq_state")).toBe(1));
+  also({ eq_state: () => studio.state() });
+  return answer.give as () => void;
+}
+const ADJUSTED = { target_adjust: { tilt: 2, bass_gain: 0 } };
+
+test("a setting changed here while the ones of another window are on their way stays, and so does the other window's, on the page and saved", async () => {
+  const studio = new Studio();
+  also(studio.handlers());
+  const w = await openEq();
+  const answer = await changedElsewhere(studio, ADJUSTED);
+  w.eq.set({ "history.eqd_before": false });
+  const both = () => [w.eq.setting("history.eqd_before"), w.eq.setting("target_adjust.tilt")];
+  expect(both()).toEqual([false, 0]); // (shown at once)
+  // (saved now, the page's older settings would go over the other window's)
+  await tick();
+  expect(count("eq_save_settings")).toBe(0);
+  answer();
+  await waitFor(() => expect(both()).toEqual([false, 2]));
+  await w.eq.saved();
+  const kept = { history: { eqd_before: false, keep: "saved" }, ...ADJUSTED };
+  expect(studio.settings).toMatchObject(kept);
+  w.eq.set({ eq_app: "a" });
+  await w.eq.saved();
+  expect(studio.settings).toMatchObject({ ...kept, eq_app: "a" });
+});
+
+test("a target selected while the settings of another window are on their way stays selected, with the other window's settings", async () => {
+  const studio = new Studio();
+  also(studio.handlers());
+  const w = await openEq();
+  const answer = await changedElsewhere(studio, ADJUSTED);
+  w.eq.chooseTarget("Flat.txt");
+  answer();
+  await waitFor(() => expect(w.title()).toBe("HD 600 → Flat"));
+  await w.eq.saved();
+  expect([w.eq.target, w.eq.setting("target_adjust.tilt")]).toEqual(["Flat.txt", 2]);
+  expect(studio.settings).toMatchObject({ files: { active_target: "Flat.txt" }, ...ADJUSTED });
+});
+
+test("the settings of another window are taken when a change of the files follows them at once, and what is saved goes on after an answer that failed", async () => {
+  const studio = new Studio();
+  also(studio.handlers());
+  const w = await openEq();
+  const answer = await changedElsewhere(studio, ADJUSTED);
+  studio.settings = { ...studio.settings, rig_convert: { enabled: false } };
+  await told({ type: "SettingsChanged" });
+  await told({ type: "InputsChanged" });
+  answer();
+  await waitFor(() => expect(w.eq.setting("rig_convert.enabled")).toBe(false));
+  await w.eq.saved();
+  const gate = held<void>();
+  also({
+    eq_state: async () => {
+      await gate.answer;
+      throw cmdError("words", "the disk is full");
+    },
+  });
+  const before = count("eq_state");
+  await told({ type: "SettingsChanged" });
+  await waitFor(() => expect(count("eq_state")).toBe(before + 1));
+  w.eq.set({ eq_app: "b" });
+  gate.give();
+  await waitFor(() => expect(line()).toContain("the disk is full"));
+  await w.eq.saved();
+  expect(studio.settings).toMatchObject({ eq_app: "b", rig_convert: { enabled: false } });
+});
+
 test("a message for a part that isn't there yet waits for it, and so does one that comes while the page opens", async () => {
   also(new Studio().handlers());
   const { eq_curves } = new Studio().handlers();
