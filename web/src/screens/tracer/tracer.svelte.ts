@@ -13,9 +13,10 @@ import { studioError } from "../../lib/api/errors";
 import type { Answer, Args } from "../../lib/api/maps";
 import type { TraceAnswer } from "../../lib/api/types/TraceAnswer.gen";
 import type { TraceBox } from "../../lib/api/types/TraceBox.gen";
+import type { TraceSave } from "../../lib/api/types/TraceSave.gen";
 import type { TraceState } from "../../lib/api/types/TraceState.gen";
 import type { TraceTags } from "../../lib/api/types/TraceTags.gen";
-import { tell } from "../../lib/ui/bubbles.svelte";
+import { say, tell } from "../../lib/ui/bubbles.svelte";
 import { isShown } from "../../lib/ui/dom";
 import type { LineKey } from "./draw";
 import { View } from "./view.svelte";
@@ -70,6 +71,15 @@ export type Drag =
 
 const IMAGES = ["png", "jpg", "jpeg", "jfif", "webp", "bmp", "gif", "tif", "tiff"];
 
+/** What the tracer's Guide shows of the side in place of the tracer's own (lib\guide\steps\tracer): never sent. */
+export interface Staged {
+  /** the tab you had: its part stays on the page, out of sight, with what you typed and the focus's place in it */
+  yours: number;
+  tab: number;
+  /** 3 Save with another type of graph */
+  save?: Partial<TraceSave>;
+}
+
 interface Job {
   name: Step;
   args: Record<string, unknown>;
@@ -100,6 +110,11 @@ export class Tracer {
   /** Why the window has nothing to show: its first state didn't come. */
   failed = $state("");
   question = $state.raw<Question | null>(null);
+
+  /** While the Guide shows. */
+  staged = $state.raw<Staged | null>(null);
+  /** The tab in sight: 0, 1 or 2. */
+  readonly tab = $derived(this.staged?.tab ?? this.state?.tab ?? 0);
 
   readonly view = new View();
   drag = $state.raw<Drag | null>(null);
@@ -230,6 +245,11 @@ export class Tracer {
 
   #say(boxes: TraceBox[]): void {
     if (boxes.length) this.boxes = [...this.boxes, ...boxes];
+  }
+
+  /** The Guide couldn't open: Make an EQ says it of its own in the same words (lib\guide\MakeEq.svelte). */
+  noGuide(): void {
+    say(`Couldn't open the Guide. Check ${this.state?.log || "app.log"} for details.`);
   }
 
   boxRead(): void {

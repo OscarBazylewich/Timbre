@@ -68,6 +68,8 @@ pub struct TraceState {
     pub save: TraceSave,
     /// Where the dialog of Open image starts: your user folder.
     pub home: String,
+    /// The app's log, which the page names where the Guide can't open.
+    pub log: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
@@ -310,6 +312,7 @@ impl Inner {
             redo: !t.redo_stack.is_empty(),
             traced: t.curves.get(t.cur).is_some_and(|c| c.has_data()),
             home: self.home.clone(),
+            log: self.log.clone(),
             save: TraceSave {
                 choices: Shows::ALL
                     .iter()

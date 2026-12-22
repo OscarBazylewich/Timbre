@@ -353,13 +353,15 @@ fn the_entry_after_a_close_an_add_or_remove_image() {
     let with = has_entry(&k);
     k.remove();
     let removed = has_entry(&k);
+    // (the sample opens only with no picture)
     k.traced(Reads::Good { target: false });
+    k.remove();
     k.go("trace_keep", json!({}));
-    k.go("trace_sample", json!({}));
+    let guides = k.go("trace_sample", json!({}))["state"]["name"].take();
     c.check(
         "website flow: Remove image and the Guide's sample clear the entry",
-        with && !removed && !has_entry(&k),
-        &(with, removed),
+        with && !removed && guides == "Sample graph" && !has_entry(&k),
+        &(with, removed, guides),
     );
     k.go("trace_put_back", json!({}));
     // (closed while the read runs)

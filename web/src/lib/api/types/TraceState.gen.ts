@@ -81,4 +81,8 @@ traced: boolean, save: TraceSave,
 /**
  * Where the dialog of Open image starts: your user folder.
  */
-home: string, };
+home: string, 
+/**
+ * The app's log, which the page names where the Guide can't open.
+ */
+log: string, };

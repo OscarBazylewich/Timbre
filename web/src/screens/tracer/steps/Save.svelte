@@ -13,7 +13,7 @@
 
   let { tracer }: { tracer: Tracer } = $props();
   const s = $derived(tracer.state);
-  const save = $derived(s?.save);
+  const save = $derived(s && { ...s.save, ...tracer.staged?.save });
   const what = newId("trace-what");
   const PPO = [12, 24, 48, 96].map((n) => ({ text: String(n), value: n }));
 </script>

@@ -102,12 +102,14 @@ pub enum Entry {
     Kept(Dict),
     /// The entry just chosen in Find….
     New(Dict),
+    /// The Guide's sample graph, which closes with the Guide.
+    Sample,
 }
 
 impl Entry {
     fn dict(self) -> Option<Dict> {
         match self {
-            Entry::None => None,
+            Entry::None | Entry::Sample => None,
             Entry::Kept(e) | Entry::New(e) => Some(e),
         }
     }
@@ -192,6 +194,10 @@ struct Edited {
 struct Kept {
     tracer: Tracer,
     tab: usize,
+    /// "The graph shows": the sample graph opens as a measurement (select_shows).
+    shows: Shows,
+    /// The closes of the window (Session's `closes`) then: more now, and the Guide went with its window.
+    closes: u64,
 }
 
 /// A picture ready to go into the window: its mark, and its tracer (or why its axes stopped the reader).
@@ -253,6 +259,8 @@ pub(crate) struct Inner {
     boxes: Vec<String>,
     /// Your user folder.
     pub home: String,
+    /// The app's log.
+    pub log: String,
 }
 
 impl Inner {
@@ -293,6 +301,7 @@ impl Inner {
             saved: None,
             boxes: Vec::new(),
             home: String::new(),
+            log: String::new(),
         }
     }
 
@@ -387,10 +396,11 @@ impl Inner {
     }
 
     /// The curves with points that the user traced or changed and didn't add (unadded_curves): the automatic read's
-    /// own, unchanged, don't count.
+    /// own, unchanged, don't count, nor do the Guide's on its sample graph.
     fn unadded_curves(&self) -> usize {
         let n = self.t.curves.iter().filter(|c| c.has_data()).count();
-        if n == 0 || self.added || (self.entry.is_some() && self.read_ok.is_some() && !self.users_work()) {
+        if n == 0 || self.sample || self.added || (self.entry.is_some() && self.read_ok.is_some() && !self.users_work())
+        {
             return 0;
         }
         n
@@ -531,7 +541,7 @@ pub struct Session {
 impl Session {
     /// `log`: the app's log, which the message about a graph with no axes names; `home`: where Open image starts.
     pub fn new(steps: Steps, log: PathBuf, home: String) -> Session {
-        let inner = Inner { home, ..Inner::new() };
+        let inner = Inner { home, log: log.display().to_string(), ..Inner::new() };
         Session { inner: Mutex::new(inner), closes: AtomicU64::new(0), moved: Condvar::new(), steps, log }
     }
 
@@ -544,8 +554,15 @@ impl Session {
         })
     }
 
+    /// (A window closed while the Guide showed took the Guide with it, and its page may not have said so: the tracer is
+    /// then put back first, whatever is asked.)
     pub(crate) fn lock(&self) -> MutexGuard<'_, Inner> {
-        lock(&self.inner)
+        let mut s = lock(&self.inner);
+        if s.kept.as_ref().is_some_and(|k| k.closes != self.closes()) {
+            s.rev += 1;
+            s.put_back();
+        }
+        s
     }
 
     /// A change of the session: `f` makes it, then a page that waits hears of it.
@@ -682,7 +699,7 @@ impl Session {
             other => other,
         };
         let shown = match &entry {
-            Entry::None => name.to_owned(),
+            Entry::None | Entry::Sample => name.to_owned(),
             Entry::Kept(e) | Entry::New(e) => Inner::entry_name(e),
         };
         let large = pixels > SYNC_PIXELS as u64;
@@ -782,7 +799,7 @@ impl Session {
             return s.say(HAS_PICTURE);
         }
         s.mark = Some(ready.mark);
-        s.sample = false;
+        s.sample = entry == Entry::Sample;
         s.entry = entry.dict();
         s.read_target = false;
         s.select_shows();
@@ -815,10 +832,35 @@ impl Session {
         if s.entry.is_none() { self.start_labels(s) } else { self.start_read(s) }
     }
 
-    /// The Guide's sample graph, as a picture of the user's with no wait (GH-S06).
+    /// The Guide's sample graph, as a picture of the user's with no wait (GH-S06), after `keep`. Only into a tracer
+    /// with no picture: one of the user's that came meanwhile, or still loads, stays.
     pub fn load_sample(self: &Arc<Self>) {
-        self.load(Source::Bytes(SAMPLE.to_vec()), SAMPLE_NAME, false, Entry::None, Unread::Say);
-        self.change(|s| s.sample = s.t.has_image());
+        let free = |s: &Inner| s.kept.is_some() && !s.t.has_image() && !s.busy();
+        let base = {
+            let s = self.lock();
+            if !free(&s) {
+                return;
+            }
+            s.values()
+        };
+        let Ok(Ok(rgb)) = self.opened_picture(Source::Bytes(SAMPLE.to_vec())) else { return };
+        let Ok(ready) = self.ready(rgb, &base, SAMPLE_NAME, false) else { return };
+        self.change(|s| {
+            if free(s) {
+                self.take_picture(s, ready, Entry::Sample, self.closes());
+            }
+        });
+    }
+
+    /// The sample graph's two curves traced for the Guide's steps, once; no other picture is ever traced by it.
+    pub fn trace_sample(&self) {
+        self.change(|s| {
+            if s.sample && !s.busy() && !s.t.curves.iter().any(|c| c.has_data()) {
+                s.t.auto_trace();
+                s.t.auto_trace();
+                s.changed();
+            }
+        });
     }
 
     // ------------------------------------------------------------ the axis labels
@@ -933,9 +975,13 @@ impl Session {
         self.closes.fetch_add(1, Ordering::SeqCst);
     }
 
-    /// A page of the tracer's window opened: a read that waited behind a question the window closed with goes in.
+    /// A page of the tracer's window opened: a read that waited behind a question the window closed with goes in, and
+    /// what a Guide of the page before kept comes back (a page made again has no Guide).
     pub fn opened(self: &Arc<Self>) {
-        self.change(|s| self.take_late(s));
+        self.change(|s| {
+            s.put_back();
+            self.take_late(s);
+        });
     }
 
     /// The picture's pixels for the page, 4 bytes each (red, green, blue, 255), rows from the top; None when another
@@ -1038,39 +1084,46 @@ impl Session {
     /// The tracer's values and settings, and its tab, kept for the end of the Guide (trace_keep).
     pub fn keep(&self) {
         self.change(|s| {
-            let tracer = Tracer { v: s.t.v.clone(), ta: s.t.ta.clone(), ..Tracer::new() };
-            s.kept = Some(Kept { tracer, tab: s.tab });
+            s.kept = Some(Kept { tracer: s.values(), tab: s.tab, shows: s.shows, closes: self.closes() });
         });
     }
 
-    /// The end of the Guide (trace_put_back): the sample graph goes, with the values of before it (a picture opened
-    /// meanwhile stays), and the tab comes back.
+    /// The end of the Guide (trace_put_back).
     pub fn put_back(&self) {
-        self.change(|s| {
-            let Some(kept) = s.kept.take() else { return };
-            if std::mem::take(&mut s.sample) {
-                s.t.unload();
-                (s.t.v, s.t.ta) = (kept.tracer.v, kept.tracer.ta);
-                s.graph += 1;
-                (s.reading_graph, s.reading_labels) = (false, false);
-                s.picture = 0;
-                s.mark = None;
-                s.changed();
-                s.status.clear();
-            }
-            s.tab = kept.tab;
-        });
+        self.change(Inner::put_back);
     }
 }
 
 impl Inner {
+    /// The sample graph goes, with the values of before it (a picture opened meanwhile stays), and the tab comes back.
+    fn put_back(&mut self) {
+        let Some(kept) = self.kept.take() else { return };
+        if std::mem::take(&mut self.sample) {
+            self.t.unload();
+            (self.t.v, self.t.ta, self.shows) = (kept.tracer.v, kept.tracer.ta, kept.shows);
+            self.graph += 1;
+            (self.reading_graph, self.reading_labels) = (false, false);
+            self.picture = 0;
+            self.mark = None;
+            self.changed();
+            // (a picture that loads meanwhile says so on)
+            self.status = self.wait_words().to_owned();
+        }
+        self.tab = kept.tab;
+    }
+
+    /// A tracer with this one's values and settings, and no picture.
+    fn values(&self) -> Tracer {
+        Tracer { v: self.t.v.clone(), ta: self.t.ta.clone(), ..Tracer::new() }
+    }
+
     /// A load starts: the newest one wins. Its token, and a tracer with this one's values for the slow part.
     fn begin_load(&mut self) -> (u64, Tracer) {
         self.load += 1;
         if !self.loading {
             self.status_kept = if self.status == self.said { String::new() } else { self.status.clone() };
         }
-        (self.load, Tracer { v: self.t.v.clone(), ta: self.t.ta.clone(), ..Tracer::new() })
+        (self.load, self.values())
     }
 
     /// The same for a load on a thread: the status line says so until it ends.
