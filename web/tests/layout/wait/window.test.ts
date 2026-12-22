@@ -5,7 +5,7 @@
 import { listen } from "@tauri-apps/api/event";
 import { render } from "@testing-library/svelte";
 import { afterEach, expect, test } from "vitest";
-import { commands, page, userEvent } from "vitest/browser";
+import { cdp, commands, page, userEvent } from "vitest/browser";
 import type { WaitWindow } from "../../../src/lib/api/types/WaitWindow.gen";
 import { called, cmdError, standIn, standInOff } from "../../../src/lib/api/mock";
 import { shownTip } from "../../../src/lib/ui/tooltip";
@@ -82,6 +82,34 @@ test("website flow: the wait window is as high as its words need at its width wh
     }
   }
   expect(seen).toEqual(Array(6).fill([true, true, true, []]));
+});
+
+// (a 1920 x 1080 laptop's room above the taskbar at each of Windows' scales, less the title bar's 32 px)
+const ROOMS = { "100 %": [1, 1032], "125 %": [1.25, 825], "150 %": [1.5, 672], "175 %": [1.75, 569] } as const;
+
+/** The page drawn with this many of the screen's pixels to one of its own, as at Windows' scales. */
+async function drawnAt(ratio: number) {
+  // (cleared first: page.viewport takes it back to 1, and the same one sent again would do nothing)
+  await cdp().send("Emulation.clearDeviceMetricsOverride");
+  await cdp().send("Emulation.setDeviceMetricsOverride", { width: 0, height: 0, deviceScaleFactor: ratio, mobile: false });
+  for (let i = 0; i < 100 && devicePixelRatio !== ratio; i++) await nextFrame();
+  await nextFrame();
+}
+
+test("website flow: the wait window is not wider with that sentence, no word is cut and it is in the room of its screen at 100 %, 125 %, 150 % and 175 %", async () => {
+  const seen = [];
+  const plain = { ...WORDS, steps: [WORDS.steps[0].slice(WORDS.steps[0].indexOf("If this entry")), WORDS.steps[1]] };
+  for (const [scale, [ratio, room]] of Object.entries(ROOMS)) {
+    for (const words of [plain, WORDS]) {
+      // (with its note: the highest form of the window)
+      const w = await open(words, { note: true });
+      await drawnAt(ratio);
+      seen.push([scale, devicePixelRatio, w.main.clientWidth, w.main.scrollHeight <= w.main.clientHeight, w.height + 32 <= room, wrong(w.host)]);
+      w.host.remove();
+    }
+  }
+  await drawnAt(1);
+  expect(seen).toEqual(Object.entries(ROOMS).flatMap(([scale, [ratio]]) => Array(2).fill([scale, ratio, WIDTH, true, true, []])));
 });
 
 test("website flow: on a screen with too little room, the words scroll and the two buttons stay in sight", async () => {

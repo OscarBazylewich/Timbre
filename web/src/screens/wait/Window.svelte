@@ -60,7 +60,7 @@
     void tick().then(tellHeight);
   });
 
-  // (the font that comes after the words can give them more lines)
+  // (another width or a scale of Windows can give the words more lines)
   $effect(() => {
     if (!main || typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(tellHeight);
@@ -70,8 +70,12 @@
 
   onMount(() => {
     const stop = on("wait", close);
+    // (the window shows with its first words: in another font they can have a line less, and the window then grew
+    // under your eyes, no longer in the middle of its owner)
+    const font = Promise.all([400, 500, 600].map((w) => document.fonts?.load(`${w} 13px Poppins`))).catch(() => {});
     call("win_args")
       .then(async (args) => {
+        await font;
         words = args as unknown as WaitWindow;
         await tick();
         paste?.focus({ preventScroll: true });

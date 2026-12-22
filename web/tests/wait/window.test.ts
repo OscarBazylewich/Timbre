@@ -126,6 +126,25 @@ test("website flow: a long name and a long site have their whole words as toolti
   expect([whole, lines?.includes(LONG.target_note as string), document.querySelector(".path")]).toEqual([[LONG.name_tip, LONG.site_tip, null], true, null]);
 });
 
+test("wait: the words show once the page's font is there (each weight), so the window is as high as they need from its first moment", async () => {
+  const asked: string[] = [];
+  let come = () => {};
+  const loaded = new Promise<void>((done) => (come = done));
+  Object.defineProperty(document, "fonts", { configurable: true, value: { load: (font: string) => (asked.push(font), loaded) } });
+  try {
+    also({ win_args: WORDS as never });
+    render(Window);
+    await waitFor(() => expect(called().map((c) => c.name)).toContain("win_args"));
+    await new Promise((r) => setTimeout(r));
+    const before = document.querySelector("[role='dialog']");
+    come();
+    await waitFor(() => expect(document.querySelector("h1")?.textContent).toBe(WORDS.heading));
+    expect([before, asked]).toEqual([null, ["400 13px Poppins", "500 13px Poppins", "600 13px Poppins"]]);
+  } finally {
+    Reflect.deleteProperty(document, "fonts");
+  }
+});
+
 test("website flow: the wait window tells Rust its height when it opens and after the note", async () => {
   const heights: unknown[] = [];
   const stop = await listen("wait-height", (e) => heights.push(e.payload));

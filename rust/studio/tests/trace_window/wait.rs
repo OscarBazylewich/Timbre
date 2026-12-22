@@ -1,6 +1,7 @@
 //! The wait for a website's picture joined to the tracer (studio's tracer_wait.rs): your work in the tracer stops a new
 //! one, and its picture goes into the tracer with its entry and its automatic read. The windows are stood in.
 
+use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 
 use serde_json::{Value as J, json};
@@ -60,6 +61,7 @@ struct Flow {
     s: Arc<Session>,
     app: Arc<App>,
     id: String,
+    folder: PathBuf,
 }
 
 fn flow(name: &str) -> Flow {
@@ -76,7 +78,7 @@ fn flow(name: &str) -> Flow {
     for _ in 0..2 {
         tracer_wait::wire(&studio, Arc::new(Windows(app.clone())));
     }
-    Flow { studio, clipboard: t.clipboard, shell: t.shell, stand, s, app, id }
+    Flow { studio, clipboard: t.clipboard, shell: t.shell, stand, s, app, id, folder: t.folder }
 }
 
 impl Flow {
@@ -214,6 +216,52 @@ fn a_name_box_you_go_to_keeps_the_note() {
             && chosen["cur"] == 1
             && chosen["save"]["note"] != saved["save"]["note"],
         &(&saved["save"]["note"], &typed["save"]["note"], &chosen["save"]["note"]),
+    );
+    c.done();
+}
+
+/// The JPEG and the PNG that python-final wrote for the wait's looks.
+fn recorded(name: &str) -> Vec<u8> {
+    let path = testkit::project().join("rust/studio/tests/fixtures/service_windows.json");
+    let all = testkit::fixture(&path);
+    let hex = all.get("looks").and_then(|l| l.get("pictures")).and_then(|p| p.get(name)).and_then(|h| h.as_str());
+    let hex = hex.unwrap_or_else(|| panic!("the fixture has no picture {name}"));
+    (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect()
+}
+
+#[test]
+fn jpeg_marks_of_files_and_copies() {
+    let mut c = testkit::checks();
+    let f = flow("wait jpeg marks");
+    let (jpg, png) = (recorded("graph.jpg"), recorded("graph.png"));
+    let folder = f.folder.join("Pictures");
+    base::files::make_folder(&folder).unwrap();
+    let mut wrong = Vec::new();
+    for (name, bytes, jpeg) in
+        [("a.jpeg", &jpg, true), ("b.jfif", &jpg, true), ("c.JPG", &jpg, true), ("d.PNG", &png, false)]
+    {
+        let mut look = wait::Look::at(&folder);
+        base::files::write_atomic(&folder.join(name), bytes).unwrap();
+        let looks = [look.new_picture(&folder), look.new_picture(&folder)].map(|p| p.map(|(_, jpeg)| jpeg));
+        if looks != [None, Some(jpeg)] {
+            wrong.push((name, looks));
+        }
+    }
+    c.check(
+        "website flow: new .jpeg, .jfif and .JPG files in the Downloads folder are read as JPEG, a .PNG file as not \
+         JPEG",
+        wrong.is_empty(),
+        &wrong,
+    );
+    f.start();
+    f.clipboard.copy_files(&[&folder.join("c.JPG").to_string_lossy()]);
+    let came = f.app.came();
+    f.settle();
+    let read: Vec<bool> = f.stand.calls.lock().unwrap().iter().map(|c| c.jpeg).collect();
+    c.check(
+        "website flow: a .jpg file copied in File Explorer is read as JPEG",
+        came == ["find"] && read == [true],
+        &(&came, &read),
     );
     c.done();
 }

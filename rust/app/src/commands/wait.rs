@@ -51,10 +51,11 @@ async fn on_studio<T: Send + 'static>(
 pub async fn wait_start(app: AppHandle, window: WebviewWindow, mut args: WaitArgs) -> Result<WaitStart, CmdError> {
     let from = args.from.as_ref().and_then(Value::as_str).unwrap_or(window.label()).to_owned();
     args.from = Some(Value::from(from.clone()));
+    // (before any wait window's page can tell its height)
+    listen_for_height(&app);
     on_studio(app.clone(), "wait_start", move |s| {
         let _one = STARTS.lock().unwrap_or_else(|e| e.into_inner());
         tracer_wait::wire(s, Arc::new(ToTracer(app.clone())));
-        listen_for_height(&app);
         if !wait::waiting(s) {
             WAIT.fetch_add(1, Ordering::SeqCst);
         }
@@ -190,25 +191,39 @@ fn listen_for_height(app: &AppHandle) {
     });
 }
 
+/// When the wait window whose height was set last was made (the shell's clock): its next height isn't its first.
+static FITTED: Mutex<Option<f64>> = Mutex::new(None);
+
 /// The wait window as high as its words need at its width, never higher than its screen (picture_wait.fit_height):
-/// centred over its owner before it shows; later it grows downward, and moves up when its bottom would be off the
-/// screen.
+/// centred over its owner at its first height; later it grows downward, and moves up when its bottom would be off the
+/// screen. One step on the window thread, so the first height is in before the page's "ready" shows the window; on a
+/// busy PC it can come after that, and the window is centred all the same.
 fn fit_height(app: &AppHandle, height: f64) {
-    let Some(w) = app.get_webview_window("wait") else { return };
-    let (Ok(scale), Ok(Some(monitor))) = (w.scale_factor(), w.current_monitor()) else { return };
-    let room = monitor.work_area();
-    let mut area =
-        Rect { x: room.position.x, y: room.position.y, w: room.size.width as i32, h: room.size.height as i32 };
-    if let Some((w, h)) = shell(app).st().stand_in {
-        (area.w, area.h) = ((w * scale).round() as i32, (h * scale).round() as i32);
-    }
+    let handle = app.clone();
     on_main(app, move || {
+        let Some(w) = handle.get_webview_window("wait") else { return };
+        let (Ok(scale), Ok(Some(monitor))) = (w.scale_factor(), w.current_monitor()) else { return };
+        let room = monitor.work_area();
+        let mut area =
+            Rect { x: room.position.x, y: room.position.y, w: room.size.width as i32, h: room.size.height as i32 };
+        let (stand_in, made) = {
+            let s = shell(&handle);
+            let s = s.st();
+            (s.stand_in, s.open.get("wait").and_then(|o| o.created_ms))
+        };
+        if let Some((w, h)) = stand_in {
+            (area.w, area.h) = ((w * scale).round() as i32, (h * scale).round() as i32);
+        }
+        let first = {
+            let mut fitted = FITTED.lock().unwrap_or_else(|e| e.into_inner());
+            std::mem::replace(&mut *fitted, made) != made
+        };
         let Ok(h) = w.hwnd().map(raw) else { return };
         let (frame, whole, (wide, high)) = (win::frame(hwnd(h)), win::window_rect(hwnd(h)), win::client_size(hwnd(h)));
         let want = inner_height(height * scale, frame.h - high, area.h);
         let _ = w.set_size(PhysicalSize::new(wide.max(0) as u32, want.max(0) as u32));
         let size = (frame.w, frame.h - high + want);
-        let (x, y) = match win::owner(hwnd(h)).filter(|_| !win::shown(hwnd(h))) {
+        let (x, y) = match win::owner(hwnd(h)).filter(|_| first || !win::shown(hwnd(h))) {
             Some(o) => rules::place(win::frame(o), size, area),
             None => (frame.x, lifted(frame.y, size.1, area)),
         };
