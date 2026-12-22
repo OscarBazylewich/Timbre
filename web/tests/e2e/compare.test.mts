@@ -61,7 +61,7 @@ before(async () => {
   await run.invoke(main, "files_add", { args: { paths: paths("Test 5128 target.txt"), kind: "target" } });
   await run.invoke(main, "files_add", { args: { paths: paths("Truthear Gate - B&K 5128 L.txt", "Truthear Gate - B&K 5128 R.txt"), kind: "measurement" } });
   await run.invoke(main, "win_tell", { args: { to: "main", message: { type: "InputsChanged" } } });
-  await main.locator("[data-curve='meas']").waitFor({ state: "attached" });
+  await main.locator("[data-guide='measurement-list'] .shown", { hasText: ENTRY }).waitFor();
 });
 after(async () => {
   await run?.stop();
