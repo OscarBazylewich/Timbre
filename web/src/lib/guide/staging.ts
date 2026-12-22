@@ -67,10 +67,29 @@ export class Stage implements Staging {
     const el = one(box);
     const input = el instanceof HTMLInputElement ? el : el?.querySelector("input");
     if (!input) return;
+    if (input.type === "radio") return this.#stageRadio(input, on);
     this.stage(
       () => input.checked,
       (v) => (input.checked = v),
       on,
+    );
+  }
+
+  /** What is staged is which button of the group is on: the browser turns the others off by itself. */
+  #stageRadio(input: HTMLInputElement, on: boolean): void {
+    const group = () =>
+      input.name
+        ? [...(input.getRootNode() as ParentNode).querySelectorAll<HTMLInputElement>("input[type=radio]")].filter(
+            (r) => r.name === input.name && r.form === input.form,
+          )
+        : [input];
+    const chosen = () => group().find((r) => r.checked) ?? null;
+    this.stage<HTMLInputElement | null>(
+      chosen,
+      (v) => {
+        for (const r of group()) r.checked = r === v;
+      },
+      on ? input : input.checked ? null : chosen(),
     );
   }
 

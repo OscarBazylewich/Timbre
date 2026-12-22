@@ -28,6 +28,9 @@
 //   - `before` gets a Staging and a demo a Demo: each keeps a stack of undos. They run last first when the step is
 //     left, or the demo ends or is stopped: also at Esc, when another step is chosen, when an action throws, when the
 //     window goes to the tray or its page goes. One that throws is logged and skipped.
+//   - A step that is passed over before its turn comes runs no `before`.
+//   - eq.pane is kept by the main window as it hides (shell.svelte.ts), before the Guide hears of it: a step that shows
+//     the other tab then keeps that one, until the shell lets the Guide end first.
 //   - Register an undo BEFORE the change it takes back, and before any await. (stage() does both; `then` may do a
 //     change at once and return its undo.)
 //   - stage() puts the old value back only if the staged one is still there: a value the app changed meanwhile stays.

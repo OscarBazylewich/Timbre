@@ -87,7 +87,7 @@ async function begin(steps: Step[], host: string, { at = 0, still, ...options }:
   await guide.settled;
   if (at) await guide.go(at);
   if (still) {
-    // (its start is waited for by a timer: Stop demo ends that too)
+    // (before its own start: Stop demo ends the wait for that too)
     guide.stopDemo();
     await drawnAgain(1);
   }

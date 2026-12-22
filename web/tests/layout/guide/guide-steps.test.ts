@@ -2,10 +2,12 @@
 // the checker. On Make an EQ's page and the tracer's window. Ported from tests\eq_screen\test_guide.py and
 // tests\eq_screen\test_focus_frame_page.py (names kept).
 
-import { afterEach, expect, test } from "vitest";
+import { emit } from "@tauri-apps/api/event";
+import { afterEach, expect, test, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { DATA } from "../../../src/lib/help";
-import { eqGraph, named, problems, type Action, type Step } from "../../../src/lib/guide";
+import { eqGraph, named, openGuide, problems, type Action, type Guide, type Step } from "../../../src/lib/guide";
+import { held } from "../../eq/fixture";
 import { conventionProblems } from "../../kit/conventions";
 import { atOnce, drawnAgain, eqPage, inside, putBack, rect, shared, tracerPage, until } from "../../guide/laid";
 import { eqSteps } from "../../guide/steps";
@@ -73,6 +75,103 @@ test("the keys: Enter and Space go on, ← goes back, R plays, P pauses, Esc clo
   await go("{Escape}");
   expect(g.guide.open).toBe(false);
   window.removeEventListener("keydown", hear);
+});
+
+const QUICK: Record<string, { go: (g: Guide) => unknown; shown: number[] }> = {
+  "→ three times, then the Guide's end": { go: () => userEvent.keyboard("{ArrowRight}{ArrowRight}{ArrowRight}"), shown: [0, 1, 3] },
+  "→ twice, then Esc": { go: () => userEvent.keyboard("{ArrowRight}{ArrowRight}{Escape}"), shown: [0, 1] },
+  "→ twice, then the window hides": {
+    go: async () => (await userEvent.keyboard("{ArrowRight}{ArrowRight}"), emit("window-hiding", null)),
+    shown: [0, 1],
+  },
+  "→ twice, then the page goes": {
+    go: async () => (await userEvent.keyboard("{ArrowRight}{ArrowRight}"), window.dispatchEvent(new Event("pagehide"))),
+    shown: [0, 1],
+  },
+  "three steps chosen at once": { go: (g) => (void g.go(1), void g.go(2), void g.go(3)), shown: [0, 3] },
+  "a step chosen and the Guide closed at once": { go: (g) => (void g.go(1), void g.end()), shown: [0] },
+};
+
+test("steps chosen quickly, or the Guide's end while one is made ready: only a step still asked for changes the page, and each change goes back", async () => {
+  const w = await eqPage();
+  const before = w.now();
+  let log: string[] = [];
+  let rust = held<void>();
+  const steps = [0, 1, 2, 3].map((k) =>
+    step(`S${k}`, "graph", {
+      before: async (staging) => {
+        log.push(`before ${k}`);
+        staging.undo(() => void log.push(`undo ${k}`));
+        staging.stage<number | null>(() => w.eq.marker, (v) => (w.eq.marker = v), 1000 + k);
+        if (k) await rust.answer;
+        staging.stage<typeof w.eq.pane>(() => w.eq.pane, (v) => (w.eq.pane = v), "result");
+      },
+    }),
+  );
+  for (const [how, { go, shown }] of Object.entries(QUICK)) {
+    log = [];
+    rust = held<void>();
+    const { guide } = await w.start({}, steps);
+    await go(guide);
+    rust.give();
+    await guide.settled;
+    await guide.end();
+    await drawnAgain(1);
+    expect(log, how).toEqual(shown.flatMap((k) => [`before ${k}`, `undo ${k}`]));
+    expect(w.now(), how).toEqual(before);
+  }
+  // (closed in the moment it opens: its first step changes nothing)
+  log = [];
+  const guide = openGuide(steps, { host: ".make-eq" });
+  void guide.end(true);
+  await guide.settled;
+  await drawnAgain(1);
+  expect([log, w.now()]).toEqual([[], before]);
+});
+
+test("R, Play demo or Play all steps while the next step is made ready: the demo of the step before doesn't play on it, its own does", async () => {
+  const w = await eqPage();
+  const WAYS: Record<string, (g: Awaited<ReturnType<typeof w.start>>) => unknown> = {
+    R: () => userEvent.keyboard("r"),
+    "Play demo": (g) => g.own("play").click(),
+    "Play all steps": (g) => g.guide.setAll(true),
+  };
+  for (const demo of [true, false]) {
+    for (const [how, press] of Object.entries(WAYS)) {
+      if (!demo && how === "Play demo") continue;
+      const played: string[] = [];
+      const plays = (name: string): Action[] => [{ say: name, run: (d) => (played.push(name), d.wait(1e6)) }];
+      const rust = held<void>();
+      const ready = vi.fn(() => rust.answer);
+      const g = await w.start({ still: true }, [
+        step("One", "graph", demo ? { demo: plays("One") } : {}),
+        step("Two", "graph", { before: ready, demo: plays("Two") }),
+        step("Three", "graph"),
+      ]);
+      atOnce(g.guide);
+      await userEvent.keyboard("{ArrowRight}");
+      await press(g);
+      await drawnAgain();
+      expect([played, g.guide.playing], how).toEqual([[], false]);
+      rust.give();
+      await until(() => g.guide.playing);
+      expect([g.title(), played, ready.mock.calls.length], how).toEqual(["Two", ["Two"], 1]);
+      g.guide.setAll(false);
+      await g.guide.end();
+    }
+  }
+});
+
+test("Stop demo before the demo has started: it doesn't start by itself any more", async () => {
+  const w = await eqPage();
+  const g = await w.start({ still: true }, [step("One", "graph", { demo: [{ wait: 1e6 }] })]);
+  atOnce(g.guide);
+  await g.guide.go(0);
+  g.guide.stopDemo();
+  await drawnAgain(6);
+  expect(g.guide.playing).toBe(false);
+  await g.guide.go(0);
+  await until(() => g.guide.playing);
 });
 
 test("guide: ✕ at the card's top right closes the Guide (Close the Guide is its name for a screen reader), no Close the Guide button at the foot; the Demo words gray under the bar; Play all steps and the speed only in the list of steps, and a step clicked there clears Play all steps", async () => {
@@ -287,6 +386,58 @@ test("Play all steps goes through the steps and their demos to the last one", as
   expect(seen).toContain("Two");
   await drawnAgain(10);
   expect([g.title(), g.guide.open]).toEqual(["Three", true]);
+});
+
+test("Play all steps: the next step 0.9 s after a demo or Stop demo, after 1.2 s and 0.2 s a word (2.6 s at least) with none, after 2.6 s and 1.2 s a marker, all by the speed; none after the last", async () => {
+  const w = await eqPage();
+  const words = (n: number) => Array(n).fill("word").join(" ");
+  const look = { say: "Look", at: () => named("graph") };
+  let demo: Action[] = [{ wait: 1 }];
+  const steps = [
+    step("Short", "graph", { text: words(5) }),
+    step("Long", "graph", { text: words(20) }),
+    step("Demo", "graph", { demo: () => demo }),
+    step("Last", "graph"),
+  ];
+  const timer = vi.spyOn(window, "setTimeout");
+  /** (the Guide's own waits for a step: its card is placed 120 ms after a move) */
+  const waits = () => timer.mock.calls.map(([, ms]) => ms).filter((ms) => ms && ms >= 300);
+  try {
+    let g = await w.start({ still: true }, steps);
+    g.guide.setAll(true);
+    expect(waits().at(-1)).toBe(2600);
+    await g.guide.go(1);
+    expect(waits().at(-1)).toBe(5200);
+    g.guide.setSpeed(3);
+    await g.guide.go(1);
+    expect(waits().at(-1)).toBe(2600);
+    // (500 times as fast: a demo's end, and what comes after it)
+    atOnce(g.guide);
+    timer.mockClear();
+    await g.guide.go(2);
+    await until(() => g.title() === "Last");
+    expect(timer.mock.calls.map(([, ms]) => ms)).toContain(900 / 500);
+    demo = [look, look];
+    g.guide.setSpeed(2);
+    await g.guide.go(2);
+    g.guide.play();
+    await drawnAgain(1);
+    timer.mockClear();
+    g.own("stop").click();
+    expect(waits()).toEqual([900]);
+    await until(() => g.title() === "Last");
+    expect(g.guide.open).toBe(true);
+    timer.mockClear();
+    g.guide.setAll(true);
+    expect(waits()).toEqual([]);
+    await g.guide.end();
+    g = await w.start({ at: 2, still: true, animations: false }, steps);
+    timer.mockClear();
+    g.guide.setAll(true);
+    expect([g.marks().length, waits()]).toEqual([2, [5000]]);
+  } finally {
+    timer.mockRestore();
+  }
 });
 
 test("review: Tab stays in the Guide (the controls under it can't be reached)", async () => {

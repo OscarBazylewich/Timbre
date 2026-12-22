@@ -108,6 +108,33 @@ test("words, a tick, a box's value and a slider's: shown without an event, then 
   document.body.innerHTML = "";
 });
 
+test("a round button staged on or off: afterwards the one of its group that was on is on again, and no other group changes", () => {
+  document.body.innerHTML = `<input type="radio" name="g" id="a" checked><label id="l"><input type="radio" name="g" id="b"></label>
+    <input type="radio" name="g" id="c"><form><input type="radio" name="g" id="other" checked></form>
+    <input type="radio" name="none" id="n"><input type="radio" id="alone">`;
+  const box = (id: string) => document.getElementById(id) as HTMLInputElement;
+  const on = () => [...document.querySelectorAll<HTMLInputElement>("input")].filter((r) => r.checked).map((r) => r.id);
+  const staged = (...all: [string, boolean][]) => {
+    const stage = new Stage();
+    for (const [id, to] of all) stage.stageTicked(box(id), to);
+    return { stage, now: on() };
+  };
+  const seen: string[][] = [];
+  for (const all of [[["l", true]], [["l", true], ["c", true]], [["a", false]], [["c", false]], [["n", true]], [["alone", true]]] as [string, boolean][][]) {
+    const { stage, now } = staged(...all);
+    seen.push(now);
+    void stage.putBack();
+    expect(on(), String(all)).toEqual(["a", "other"]);
+  }
+  expect(seen).toEqual([["b", "other"], ["c", "other"], ["other"], ["a", "other"], ["a", "other", "n"], ["a", "other", "alone"]]);
+  // (the app turned another on meanwhile: that stays)
+  const { stage } = staged(["l", true]);
+  box("c").checked = true;
+  void stage.putBack();
+  expect(on()).toEqual(["c", "other"]);
+  document.body.innerHTML = "";
+});
+
 test("after: at once with nothing to wait for, else then", async () => {
   const seen: string[] = [];
   void after(undefined, () => void seen.push("at once"));

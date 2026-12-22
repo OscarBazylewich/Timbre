@@ -137,6 +137,8 @@ export class Guide {
 
   #busy: Promise<void> = Promise.resolve();
   #turn = 0;
+  /** the turn whose step shows */
+  #shown = 0;
   #plays = 0;
   #heading = 0;
   #step: Stage | null = null;
@@ -189,7 +191,8 @@ export class Guide {
     listen(window, "scroll", () => this.follow(), { capture: true, passive: true });
     listen(matchMedia("(prefers-color-scheme: dark)"), "change", () => (this.listOpen = false));
     listen(matchMedia("(forced-colors: active)"), "change", () => (this.listOpen = false));
-    // (the window goes to the tray, or its page goes: what a step staged is put back before the page's state is kept)
+    // (the window goes to the tray, or its page goes: the page made again doesn't have what a step staged. The main
+    // window hears window-hiding first, and keeps its page's state then: index.ts, eq.pane)
     this.#offs.push(on("window-hiding", () => this.end(true)));
     listen(window, "pagehide", () => this.end(true));
     const timer = setInterval(() => {
@@ -239,8 +242,12 @@ export class Guide {
     return this.#busy;
   }
 
+  /** Is the step asked for still being made ready? The card and #actions are the last one's until then. */
+  get #changing(): boolean {
+    return this.#shown !== this.#turn;
+  }
+
   #leave(now = false): Promise<void> | void {
-    clearTimeout(this.#startTimer);
     clearTimeout(this.#nextTimer);
     this.listOpen = false;
     const step = this.#step;
@@ -271,6 +278,9 @@ export class Guide {
   }
 
   async #show(i: number, way: number, turn: number): Promise<void> {
+    // (another step was chosen, or the Guide ended, while this one waited for its turn: its `before` must not run,
+    // because nothing would put it back)
+    if (turn !== this.#turn || !this.open) return;
     let k = i;
     let found: Prepared | null = null;
     for (; !found && k >= 0 && k < this.steps.length; k += way) {
@@ -301,6 +311,7 @@ export class Guide {
       text: said(found.alt && s.altText !== undefined ? s.altText : s.text),
       lines: this.#actions.length ? this.#lines() : null,
     };
+    this.#shown = turn;
     flushSync();
     this.follow();
     this.place(false);
@@ -335,7 +346,7 @@ export class Guide {
     if (!on) return;
     this.listOpen = false;
     this.focus();
-    if (this.playing) return;
+    if (this.playing || this.#changing) return;
     if (this.#actions.length) this.play();
     else this.#planNext();
   }
@@ -357,10 +368,9 @@ export class Guide {
   }
 
   // ---------------------------------------------------------------- the demo
-  /** The step's demo from its start, or its markers. */
+  /** The step's demo from its start, or its markers. (A step still being made ready starts its own.) */
   play(): void {
-    if (!this.open || !this.#actions.length) return;
-    clearTimeout(this.#startTimer);
+    if (!this.open || this.#changing || !this.#actions.length) return;
     clearTimeout(this.#nextTimer);
     const left = this.#stop();
     const play = this.#plays;
@@ -398,7 +408,7 @@ export class Guide {
     });
   }
 
-  /** The card's Stop demo. */
+  /** The card's Stop demo; before the demo has started, it doesn't start by itself. */
   stopDemo(): void {
     const plays = this.#plays + 1;
     void after(this.#stop(), () => {
@@ -409,8 +419,9 @@ export class Guide {
     });
   }
 
-  /** The demo over, and all it showed put back. */
+  /** The demo over (or not to start), and all it showed put back. */
   #stop(now = false): Promise<void> | void {
+    clearTimeout(this.#startTimer);
     this.#plays++;
     this.#clock?.stop();
     const back = this.#demo?.putBack(now);

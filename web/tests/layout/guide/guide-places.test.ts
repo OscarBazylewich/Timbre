@@ -13,6 +13,17 @@ import { USUAL, SMALL } from "../tracer/open";
 
 afterEach(putBack);
 
+test("the window still moves by its top bar during a Guide: only the Guide's card and its list of steps take the pointer from the bar", async () => {
+  const w = await eqPage();
+  const g = await w.start({ still: true });
+  g.guide.openList();
+  const moves = (el: Element) => getComputedStyle(el).getPropertyValue("app-region");
+  const bar = document.querySelector(".topbar")!;
+  expect(moves(bar)).toBe("drag");
+  expect([g.guide.root!, g.q(".shade")!].map(moves)).not.toContain("no-drag");
+  expect([g.card(), g.q(".guide-steps")!].map(moves)).toEqual(["no-drag", "no-drag"]);
+});
+
 type Guided = Awaited<ReturnType<Awaited<ReturnType<typeof eqPage>>["start"]>>;
 const SHOWN = "list,menu,window,note,picture".split(",");
 
