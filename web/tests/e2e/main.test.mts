@@ -1,14 +1,14 @@
 // The main window on the test build (W1): its page over the one Studio, whose tray, hotkeys, devices, registry and
 // sound are stand-ins: the banner, the compare bar from the on/off hotkey to "Enable it again", a message near the
-// button that asked, the screens and where the tray sends you, F1, the close to the tray, and the page made again as
-// it was. Ported from tests\ui\test_window.py, test_onoff_hotkey.py and test_window_eq_opening.py (names kept). One
+// button that asked, the screens and where the tray sends you, F1, the page's faults in the log, the close to the tray
+// (Listen stops), and the page made again as it was. Ported from tests\ui\test_window.py, test_onoff_hotkey.py and test_window_eq_opening.py (names kept). One
 // start of the test build for the file.
 
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { Page } from "playwright";
-import { Checks, Run, TIME_FACTOR, endChecks } from "./harness.mts";
+import { Checks, Run, TIME_FACTOR, endChecks, heard, listen } from "./harness.mts";
 
 const LIFE_MS = 1500;
 const KEY = "Headset|EarPods";
@@ -212,6 +212,35 @@ dragged); the bar is the title bar again when the bubble closes, and under the G
     c.done();
   });
 
+  it("a fault of the page is in app.log, with its details", async () => {
+    const c = new Checks("main: a fault of the page is in app.log, with its details");
+    const main = await run.window("main");
+    await main.evaluate(() => {
+      const redraw = () => {
+        throw new Error("PAGE-FAULT-1");
+      };
+      setTimeout(redraw);
+      setTimeout(redraw);
+      void Promise.reject(new Error("PAGE-FAULT-2"));
+    });
+    await run.logLine((l) => l.includes("PAGE-FAULT-1"));
+    await run.logLine((l) => l.includes("PAGE-FAULT-2"));
+    const log = run.appLog();
+    const [one, two] = ["Error: PAGE-FAULT-1", "Error: PAGE-FAULT-2"].map((e) => log.indexOf(e));
+    c.check(
+      "SH-WN-10: a fault of the page is in app.log with its window and its stack, one that comes again only once: \
+“Check … for details.” sends you there",
+      one > 0 &&
+        two > 0 &&
+        log[one - 1] === "A fault in the page of the window main: A fault nothing caught" &&
+        log[one + 1].startsWith("    at redraw") &&
+        log[two - 1] === "A fault in the page of the window main: A promise's fault nothing caught" &&
+        log.filter((l) => l.includes("PAGE-FAULT-1")).length === 1,
+      log.slice(-12),
+    );
+    c.done();
+  });
+
   it("closed to the tray, it says so once, and comes back as it was", async () => {
     const c = new Checks("main: closed to the tray and back");
     const main = await run.window("main");
@@ -219,8 +248,17 @@ dragged); the bar is the title bar again when the bubble closes, and under the G
     tracer = await run.window("tracer");
     // (kept by the page before this one: a screen not made since keeps it through each hide)
     await run.invoke(main, "session_save", { args: { eq: { run: 7 } } });
+    await listen(tracer, "audio-state");
+    await run.call("play");
+    const plays = await poll(() => heard(tracer, "audio-state"), (s) => s.length > 0);
     await main.locator(".topbar").getByRole("button", { name: "Close", exact: true }).click();
     await run.until((w) => w.windows.main?.shown === false);
+    const stopped = await poll(() => heard(tracer, "audio-state"), (s) => s.length > 1);
+    c.check(
+      "SH-WN-05, EQ-PRE-07: Listen stops as the window closes to the tray",
+      JSON.stringify([plays, stopped]) === JSON.stringify([[true], [true, false]].map((all) => all.map((playing) => ({ playing, error: null })))),
+      { plays, stopped },
+    );
     const said = await poll(inTheTray, (b) => b.length > 0);
     const gone = await run.until((w) => !w.windows.main, LIFE_MS + 5_000 * TIME_FACTOR);
     c.check(
@@ -260,6 +298,14 @@ through its own hide; the notification isn't said again",
 
   it("the run ends cleanly", async () => {
     const c = new Checks("main: the run ends cleanly");
+    await run.call("restart");
+    const said = await run.logLine((l) => l.startsWith("The app starts again"));
+    await run.logLine((l) => l === "AutoEQ Studio ended");
+    c.check(
+      "SH-ST-20: a restart asked for while the window is hidden starts a new copy with no window, then this one quits",
+      said === "The app starts again, with no window",
+      said,
+    );
     endChecks(c, await run.stop());
     c.done();
   });

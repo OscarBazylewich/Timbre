@@ -31,7 +31,7 @@ use winsys::instance::{Asked, Channel, Heard, MutexName, Word, ask_running, chan
 use crate::names::{self, Identity};
 use crate::parts::{self, Parts};
 use crate::windows::Shell;
-use crate::{commands, life, process, running, titlebar, windows};
+use crate::{commands, faults, life, process, running, titlebar, windows};
 
 /// The start options (start.py reads sys.argv itself).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -271,6 +271,7 @@ fn run_app(
         .setup(move |app| {
             let handle = app.handle().clone();
             titlebar::set_app(&handle);
+            faults::to_the_log(&handle);
             let running = making.wait()?;
             let tray = running.parts.tray.there();
             app.manage(running);

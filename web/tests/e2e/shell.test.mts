@@ -5,7 +5,7 @@
 
 import { after, before, describe, it } from "node:test";
 import type { Page } from "playwright";
-import { Checks, type Ended, Run, TIME_FACTOR, endChecks, inside } from "./harness.mts";
+import { Checks, type Ended, Run, TIME_FACTOR, endChecks, heard, inside, listen } from "./harness.mts";
 
 let run: Run;
 let main: Page;
@@ -27,26 +27,6 @@ async function poll<T>(get: () => Promise<T>, ok: (v: T) => boolean, ms = 5_000 
     if (ok(v) || performance.now() > deadline) return v;
     await new Promise((r) => setTimeout(r, 10));
   }
-}
-
-/** Listens in a page for an event from Rust (Tauri's own event channel, as the page's on() does), keeping each payload
- * in window.__events[name]. */
-async function listen(page: Page, name: string): Promise<void> {
-  await page.evaluate(async (event) => {
-    type Internals = {
-      transformCallback: (f: (e: { payload: unknown }) => void) => number;
-      invoke: (cmd: string, args: unknown) => Promise<unknown>;
-    };
-    const w = window as unknown as { __TAURI_INTERNALS__: Internals; __events?: Record<string, unknown[]> };
-    const events = (w.__events ??= {});
-    events[event] = [];
-    const handler = w.__TAURI_INTERNALS__.transformCallback((e) => events[event].push(e.payload));
-    await w.__TAURI_INTERNALS__.invoke("plugin:event|listen", { event, target: { kind: "Any" }, handler });
-  }, name);
-}
-
-function heard(page: Page, name: string): Promise<unknown[]> {
-  return page.evaluate((n) => (window as unknown as { __events: Record<string, unknown[]> }).__events[n] ?? [], name);
 }
 
 describe("the shell", () => {
@@ -303,6 +283,14 @@ it from Windows)",
 
   it("the run ends cleanly", async () => {
     const c = new Checks("shell: the run ends cleanly");
+    await run.fire(main, "restart");
+    const said = await run.logLine((l) => l.startsWith("The app starts again"));
+    await run.logLine((l) => l === "AutoEQ Studio ended");
+    c.check(
+      "SH-ST-20: a restart asked for while the window shows starts a new copy that shows its window, then this one quits",
+      said === "The app starts again, with its window",
+      said,
+    );
     const end: Ended = await run.stop();
     endChecks(c, end);
     c.done();

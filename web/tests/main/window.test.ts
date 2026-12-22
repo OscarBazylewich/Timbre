@@ -6,15 +6,19 @@
 // Not ported (plan T4: a page of its own process, nothing loaded ahead): the checks of Make an EQ made ahead and of its
 // code's import.
 
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, onTestFinished, test, vi } from "vitest";
 import { cleanup, fireEvent, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { bubbleLayer, closeBubble } from "../../src/lib/ui";
+import { StudioError } from "../../src/lib/api/errors";
+import { on } from "../../src/lib/api/events";
+import type { PageFault } from "../../src/lib/api/faults";
 import { openWindow } from "../../src/lib/api/windows";
 import { EQ_AGAIN_MS, GUIDE_WAITS, type EqPage } from "../../src/screens/main/shell.svelte";
 import { screenCode, slotPath } from "../../src/screens/main/screens";
 import { also, called, cmdError, conventionProblems, redraws, useKit } from "../kit";
 import { BANNERS, COMPARE, LOG, RUST, appState, fromRust, open } from "./fixture";
+import Broken from "./Broken.svelte";
 import StandIn from "./StandIn.svelte";
 
 useKit(RUST);
@@ -26,6 +30,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+/** What the page tells for app.log, from now on in this test. */
+function faults(): PageFault[] {
+  const told: PageFault[] = [];
+  onTestFinished(on("page-fault", (f) => told.push(f)));
+  return told;
+}
 const calls = (name: string) => called().filter((c) => c.name === name).map((c) => c.args);
 const bubble = () => document.querySelector(".bubble .words")?.textContent?.trim() ?? "";
 const words = (el: Element) => (el.textContent ?? "").replace(/\s+/g, " ").trim();
@@ -305,6 +315,7 @@ describe("Make an EQ opening", () => {
   test("window: Make an EQ's code that can't be loaded (a damaged copy) is said where Make an EQ shows (“Couldn't open Make an EQ: …”, then the full path of the log), not “Opening Make an EQ…” for ever; nothing raises and the Guide doesn't wait", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     also({ app_state: () => appState({ page: "eq" }) });
+    const told = faults();
     const w = await open({ code: () => Promise.reject(new Error("a part is missing")) });
     await waitFor(() => expect(w.shell.eq).toBe("failed"));
     await fireEvent.click(w.q("[data-guide='guide']"));
@@ -312,6 +323,42 @@ describe("Make an EQ opening", () => {
     expect([w.q(".middle").textContent, bubble()]).toEqual([
       `Couldn't open Make an EQ: a part is missing\nCheck ${LOG} for details.`,
       "",
+    ]);
+    // (what "for details" promises: the error with its stack, which Rust writes there)
+    expect(told).toEqual([
+      { window: "main", what: "Couldn't open Make an EQ", error: expect.stringMatching(/^Error: a part is missing\n\s+at /) },
+    ]);
+  });
+
+  test("SH-WN-10: every screen that can't open says so where it would be and has its details in the log: one whose code can't be loaded, one that fails while it draws, and Make an EQ saying so itself", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const told = faults();
+    const w = await open({
+      code: async (screen) => {
+        if (screen === "devices") throw new Error("the code of Devices is missing");
+        if (screen === "profiles") return Broken;
+        return StandIn;
+      },
+    });
+    await waitFor(() => expect(w.shell.errors.devices).toBeDefined());
+    await fireEvent.click(w.tab("Profiles"));
+    await waitFor(() => expect(w.shell.errors.profiles).toBeDefined());
+    await fireEvent.click(w.tab("Make an EQ"));
+    w.shell.eqFailed(new StudioError("words", "Couldn't read settings.json", "eq_open"));
+    await waitFor(() => expect(told).toHaveLength(3));
+    const said = [...w.c.querySelectorAll("[role='alert']")].map((p) => p.textContent?.split("\n")[0]);
+    expect({ said: said.sort(), eq: w.shell.eq, told: told.map((f) => f.what) }).toEqual({
+      said: [
+        "Couldn't open Devices: the code of Devices is missing",
+        "Couldn't open Make an EQ: Couldn't read settings.json",
+        "Couldn't open Profiles: a fault while it draws",
+      ],
+      eq: "failed",
+      told: ["Couldn't open Devices", "Couldn't open Profiles", "Couldn't open Make an EQ"],
+    });
+    expect([told[1].error, told[2].error]).toEqual([
+      expect.stringMatching(/^Error: a fault while it draws\n\s+at [^]*Broken/),
+      expect.stringMatching(/^StudioError: Couldn't read settings\.json\n[^]*\n\(the command eq_open\)$/),
     ]);
   });
 
@@ -364,6 +411,7 @@ describe("what is kept and said", () => {
   test("window: as it hides, the page's parts are kept (session_save), one not made this time as it was; a page made again gets them back", async () => {
     also({ session_load: { eq: { run: 7 }, profiles: "as it was" } });
     vi.spyOn(console, "error").mockImplementation(() => {});
+    const told = faults();
     const w = await open();
     const got = [w.shell.kept("eq"), w.shell.kept("devices")];
     w.shell.keep("eq", () => ({ run: 8 }));
@@ -377,6 +425,7 @@ describe("what is kept and said", () => {
       [{ run: 7 }, undefined],
       [{ eq: { run: 8 }, profiles: "as it was" }],
     ]);
+    await waitFor(() => expect(told.map((f) => f.what)).toEqual(["Couldn't keep the part settings for the page made again"]));
   });
 
   test("SH-ON-03: a screen's message shows at the button that asked, with Undo; Ctrl+Z does the same as Undo, once, and closes it", async () => {

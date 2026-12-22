@@ -1,8 +1,8 @@
 //! The test build's own commands, for the e2e harness (web\tests\e2e): what Windows says of every window, the shell's
 //! record, real Windows input (keys posted as Windows delivers them), stand-ins for the monitor's room and the
-//! person's pointer, what Windows is told at points of a window, and the tray's Open and Exit. Not part of the
-//! contract: each refuses unless the program is the test build (test-build.txt beside it) on a Windows desktop of its
-//! own, where nothing reaches the owner's screen, keys or pointer (spikes\S6-modal's rule 11).
+//! person's pointer, what Windows is told at points of a window, the tray's Open and Exit, the restart, and Listen's
+//! Play. Not part of the contract: each refuses unless the program is the test build (test-build.txt beside it) on a
+//! Windows desktop of its own, where nothing reaches the owner's screen, keys or pointer (spikes\S6-modal's rule 11).
 
 use std::sync::OnceLock;
 
@@ -366,6 +366,22 @@ pub fn quit(app: AppHandle) -> Result<(), String> {
     refused(&app)?;
     running::quit(&app);
     Ok(())
+}
+
+/// The restart that Load a backup and a new folder for your files ask for (the new copy is only asked for: programs
+/// are stand-ins here).
+#[tauri::command]
+pub fn restart(app: AppHandle) -> Result<(), String> {
+    refused(&app)?;
+    running::restart(&app);
+    Ok(())
+}
+
+/// Listen's Play, on the silent stand-in for the sound card.
+#[tauri::command]
+pub async fn play(app: AppHandle) -> Result<Value, String> {
+    refused(&app)?;
+    super::studio(&app, "audio_play", json!({"source": "pink"})).await.map_err(|e| format!("{e:?}"))
 }
 
 /// The stand-ins of this copy's parts (parts.rs): whether every part is one, the tray's icon, tooltip and menu as the

@@ -240,6 +240,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         test::hit_test,
         test::show_main,
         test::quit,
+        test::restart,
+        test::play,
         test::stand_ins,
         test::stand_in_devices,
         test::stand_in_idle,

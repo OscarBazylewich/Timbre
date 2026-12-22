@@ -495,6 +495,27 @@ export class Run {
   }
 }
 
+/** Listens in a page for an event from Rust (Tauri's own event channel, as the page's on() does), keeping each payload
+ * in window.__events[name]. */
+export async function listen(page: Page, name: string): Promise<void> {
+  await page.evaluate(async (event) => {
+    type Internals = {
+      transformCallback: (f: (e: { payload: unknown }) => void) => number;
+      invoke: (cmd: string, args: unknown) => Promise<unknown>;
+    };
+    const w = window as unknown as { __TAURI_INTERNALS__: Internals; __events?: Record<string, unknown[]> };
+    const events = (w.__events ??= {});
+    events[event] = [];
+    const handler = w.__TAURI_INTERNALS__.transformCallback((e) => events[event].push(e.payload));
+    await w.__TAURI_INTERNALS__.invoke("plugin:event|listen", { event, target: { kind: "Any" }, handler });
+  }, name);
+}
+
+/** What listen() kept of an event so far. */
+export function heard(page: Page, name: string): Promise<unknown[]> {
+  return page.evaluate((n) => (window as unknown as { __events: Record<string, unknown[]> }).__events[n] ?? [], name);
+}
+
 /** Whether a path is inside a folder (Windows: any case, either slash). */
 export function inside(path: string, folder: string): boolean {
   const norm = (p: string) => resolve(p).replaceAll("/", "\\").toLowerCase().replace(/\\+$/, "");

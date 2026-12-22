@@ -258,22 +258,29 @@ pub fn quit(app: &AppHandle) {
     });
 }
 
+/// A new copy started, which waits for this one to end; then this one quits, also when the new one couldn't start
+/// (1.7.17's: the settings on disk aren't this copy's any more). Its window comes back only if it shows now.
+pub fn restart(app: &AppHandle) {
+    let app = app.clone();
+    named("restart", move || {
+        let shows = windows::hwnd_of(&app, "main").is_some_and(|h| win::shown(win::hwnd(h)));
+        let r = running(&app);
+        let exe = std::env::current_exe().unwrap_or_default();
+        log::say(if shows { "The app starts again, with its window" } else { "The app starts again, with no window" });
+        if let Err(e) = winsys::programs::restart(&*r.parts.programs, &exe, !shows) {
+            log::say(&format!("The app couldn't start again: {e}"));
+        }
+        quit(&app);
+    });
+}
+
 struct AppLife;
 
 impl Life for AppLife {
-    /// A new copy started, which waits for this one to end; then this one quits, also when the new one couldn't start
-    /// (1.7.17's: the settings on disk aren't this copy's any more). Its window comes back only if it shows now.
     fn restart(&self) {
-        let Some(app) = start::app().cloned() else { return };
-        named("restart", move || {
-            let shows = windows::hwnd_of(&app, "main").is_some_and(|h| win::shown(win::hwnd(h)));
-            let r = running(&app);
-            let exe = std::env::current_exe().unwrap_or_default();
-            if let Err(e) = winsys::programs::restart(&*r.parts.programs, &exe, !shows) {
-                log::say(&format!("The app couldn't start again: {e}"));
-            }
-            quit(&app);
-        });
+        if let Some(app) = start::app() {
+            restart(app);
+        }
     }
 
     fn stop_sound(&self) {

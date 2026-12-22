@@ -9,11 +9,14 @@
 // - shell.keep("eq", () => what to keep) and shell.kept("eq"): what the page keeps when its web view goes, 30 s after
 //   the window closes to the tray (session_save);
 // - shell.eqReady({ guide }) once Make an EQ shows its first state, shell.eqFailed(error) when it can't;
-//   shell.whenEqOpens(fn, said) for what waits for it (Profiles' Edit in Make an EQ).
+//   shell.whenEqOpens(fn, said) for what waits for it (Profiles' Edit in Make an EQ);
+// - fault("Couldn't ...", error) of lib\api\faults.ts for a caught fault whose details belong in app.log, never
+//   console.error, which nobody sees in the installed app. What nothing catches goes there by itself (App.svelte).
 
 import { untrack } from "svelte";
 import { call, on } from "../../lib/api";
 import { studioError } from "../../lib/api/errors";
+import { fault } from "../../lib/api/faults";
 import { message } from "../../lib/api/message";
 import type { AppState } from "../../lib/api/types/AppState.gen";
 import type { JsonValue } from "../../lib/api/types/JsonValue.gen";
@@ -174,12 +177,13 @@ export class Shell {
     return SCREENS.find((s) => s.value === screen)?.text ?? screen;
   }
 
-  /** A screen's code that can't be loaded, or a fault while it draws: said where it would be. */
+  /** A screen's code that can't be loaded, or a fault while it draws: said where it would be, with its details in
+   * the log that the words there name. */
   failed(screen: Screen, e: unknown): void {
-    console.error(e);
+    fault(`Couldn't open ${this.name(screen)}`, e);
     if (this.#ended) return;
-    if (screen === "eq") this.eqFailed(wordsOf(e));
-    else this.errors = { ...this.errors, [screen]: wordsOf(e) };
+    this.errors = { ...this.errors, [screen]: wordsOf(e) };
+    if (screen === "eq") this.eq = "failed";
   }
 
   /** A message of the main window, near the control you used last (lib\api\message.ts). */
@@ -253,11 +257,11 @@ export class Shell {
         const v = save();
         if (v !== undefined) all[name] = v;
       } catch (e) {
-        console.error(e); // (the others are still kept)
+        fault(`Couldn't keep the part ${name} for the page made again`, e); // (the others are still kept)
       }
     }
     this.#kept = all;
-    call("session_save", all).catch((e: unknown) => console.error(e));
+    call("session_save", all).catch((e: unknown) => fault("Couldn't keep what the page showed", e));
   }
 
   // -------------------------------------------------------------- Make an EQ opening, and its Guide
@@ -267,9 +271,9 @@ export class Shell {
     this.eq = "ready";
   }
 
-  eqFailed(error: string): void {
-    this.errors = { ...this.errors, eq: error };
-    this.eq = "failed";
+  /** Make an EQ can't open: its error itself, so the log has its details. */
+  eqFailed(error: unknown): void {
+    this.failed("eq", error);
   }
 
   /** fn once Make an EQ has opened, while it is the screen shown; `said` in a message meanwhile. Given up on another
