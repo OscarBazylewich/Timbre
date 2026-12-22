@@ -58,6 +58,7 @@ tauri-plugin-dialog = "2.9.0"
 curves = { path = "curves" }
 base = { path = "base" }
 testkit = { path = "testkit" }
+check = { path = "check" }
 eqset = { path = "eqset" }
 eqtext = { path = "eqtext" }
 store = { path = "store" }

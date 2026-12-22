@@ -26,4 +26,22 @@ describe("a failed start", () => {
     endChecks(c, end, false);
     c.done();
   });
+
+  it("on a PC without WebView2 says what to install", async () => {
+    const c = new Checks("failed start: on a PC without WebView2 it says what to install");
+    const run = await Run.start({ noWebview2: true });
+    const log = run.appLog();
+    const end = await run.stop();
+    c.check(
+      "start: without WebView2 the app ends with exit code 1 and says what to install (the installer brings no WebView2)",
+      run.first.event === "exited" &&
+        run.first.exit_code === 1 &&
+        log.includes(
+          "The start failed: Microsoft Edge WebView2 Runtime isn't installed. Download it from Microsoft's website, then start AutoEQ Studio again.",
+        ),
+      { first: run.first, log },
+    );
+    endChecks(c, end, false);
+    c.done();
+  });
 });

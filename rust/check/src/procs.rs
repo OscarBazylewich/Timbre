@@ -169,7 +169,12 @@ pub struct Started {
 /// `command` started, its input empty, no window, in a job of its own before it runs: made suspended, put in the
 /// job, then let go. (Its output goes where the command says.)
 pub fn start(command: &mut Command) -> io::Result<Started> {
-    command.stdin(Stdio::null()).creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
+    start_with_input(command.stdin(Stdio::null()))
+}
+
+/// `start`, its input where the command says.
+pub fn start_with_input(command: &mut Command) -> io::Result<Started> {
+    command.creation_flags(CREATE_SUSPENDED | CREATE_NO_WINDOW);
     let mut child = command.spawn()?;
     let (job, job_error) = match Job::new().and_then(|job| job.add(&child).map(|()| job)) {
         Ok(job) => (Some(job), None),

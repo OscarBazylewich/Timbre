@@ -186,6 +186,7 @@ version = "0.1.0"
 dependencies = [
  "audio",
  "base",
+ "check",
  "mimalloc",
  "net",
  "serde",

@@ -37,10 +37,13 @@
 //! object of its own, so nothing a test starts outlives its part, nor the runner; a test program or page script
 //! still running after --timeout minutes (30; none for the bench tests unless given) is ended with everything it
 //! started.
+//!
+//! `cargo run -p check --release -- installer` makes AutoEQ Studio's installer and its test build (installer.rs).
 
 pub mod changes;
 pub mod chooser;
 pub mod cli;
+pub mod installer;
 pub mod page;
 pub mod procs;
 pub mod report;

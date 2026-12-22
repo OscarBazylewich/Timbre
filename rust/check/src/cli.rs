@@ -28,7 +28,31 @@ AutoEQ Studio's checks in one command. From the rust folder:
 --ci            for GitHub: each FAIL line also as an error on the run's page, the summary on its summary page
 --root DIR      the project to check (default: the one this program was built from)
 
+    cargo run -p check --release -- installer [options]
+
+makes AutoEQ Studio's installer (installer --help lists its options)
+
 Exit code: 0 when everything that ran passed, 1 when something failed, 2 for a wrong command line.";
+
+/// The first word of the command that makes the installer.
+pub const INSTALLER: &str = "installer";
+
+/// What installer --help prints.
+pub const INSTALLER_USAGE: &str = "\
+AutoEQ Studio's installer in one command (needs Inno Setup 6). From the rust folder:
+
+    cargo run -p check --release -- installer [options]
+
+It runs the quick checks, builds the app and makes releases\\AutoEQ Studio Setup <version>.exe.
+
+--test-build    the same as \"AutoEQ Studio (test)\", with names of its own: installing and uninstalling it never
+                touches your own installation
+--out DIR       put the installer in DIR (else the project's releases folder)
+--no-test       leave out the quick checks
+--try           make the test build in a temporary folder, install, start, update and uninstall it there, and say
+                what was right; no installer is left (half a minute once the app is built)
+
+Exit code: 0 when the installer was made (or tried and right), 1 when not, 2 for a wrong command line.";
 
 /// Minutes a test program or a page script may run before it is ended (--timeout), but in a run of the bench tests.
 pub const DEFAULT_TIMEOUT: f64 = 30.0;
@@ -139,6 +163,41 @@ pub fn parse(args: &[String]) -> Result<Options, String> {
     }
     if o.bench && o.quick {
         return Err("--bench runs only the bench tests, which --quick would leave out: give one of them".to_owned());
+    }
+    Ok(o)
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct InstallerOptions {
+    pub test_build: bool,
+    pub out: Option<PathBuf>,
+    pub no_test: bool,
+    pub try_it: bool,
+    pub help: bool,
+}
+
+/// The installer command's options (after its name), or what is wrong with them, in words.
+pub fn parse_installer(args: &[String]) -> Result<InstallerOptions, String> {
+    let mut o = InstallerOptions::default();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--test-build" => o.test_build = true,
+            "--no-test" => o.no_test = true,
+            "--try" => o.try_it = true,
+            "--help" | "-h" => o.help = true,
+            "--out" => match rest.next() {
+                Some(dir) if !dir.starts_with("--") => o.out = Some(PathBuf::from(dir)),
+                _ => return Err("--out needs a folder for the installer".to_owned()),
+            },
+            other => match other.strip_prefix("--out=") {
+                Some(dir) if !dir.is_empty() => o.out = Some(PathBuf::from(dir)),
+                _ => return Err(format!("no such option: {other}")),
+            },
+        }
+    }
+    if o.try_it && o.out.is_some() {
+        return Err("--try leaves no installer: give it without --out".to_owned());
     }
     Ok(o)
 }

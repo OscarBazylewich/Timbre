@@ -391,7 +391,18 @@ fn use_preview_and_save_as_a_target() {
     c.check(
         "use: a This PC row or a database entry no longer in the lists says what to do",
         pc.as_ref().is_err_and(|e| e == library::NOT_IN_LIST) && db.as_ref().is_err_and(|e| e == databases::NOT_FOUND),
-        &(pc, db),
+        &(&pc, &db),
+    );
+    c.check(
+        "texts: they name Find, Sources and This PC as the page's controls are named, with no \"…\"",
+        pc == Err("File not in the This PC list. Run Search again in Find › Sources › This PC, then retry.".to_owned())
+            && db
+                == Err(
+                    "Entry not found in the database lists. Click Update the lists in Find › Sources, then try again."
+                        .to_owned(),
+                )
+            && databases::NO_DATA == "Database data is missing. Click Update the lists in Find › Sources.",
+        &(pc, db, databases::NO_DATA),
     );
     t.studio.lists.refresh_now(&t.studio.lists.sites_for(&s_value(&s)), false);
     let entry = t.studio.lists.items().iter().find(|e| e.link.as_deref().is_some_and(|l| !l.is_empty())).cloned();

@@ -59,10 +59,12 @@ fn error_of(e: &DownloadError) -> (String, String, Option<String>) {
     }
 }
 
-/// 1.7.17's words with the one word the owner changed: Trace on the rows without a download (2026-12-18), which 1.7.17's
-/// words call Use.
-fn with_trace(words: &str) -> String {
-    words.replace("blocks direct downloads. Click Use to open", "blocks direct downloads. Click Trace to open")
+/// 1.7.17's words with what the owner changed in them: Trace on the rows without a download (2026-12-18), which
+/// 1.7.17's words call Use; and no "…" after a control's name (Find, Sources).
+fn as_now(words: &str) -> String {
+    words
+        .replace("blocks direct downloads. Click Use to open", "blocks direct downloads. Click Trace to open")
+        .replace("Find… › Sources…", "Find › Sources")
 }
 
 fn same_error(got: &DownloadError, want: &Value) -> bool {
@@ -72,9 +74,7 @@ fn same_error(got: &DownloadError, want: &Value) -> bool {
         "Words" => !matches!(raised, "ListOnly" | "Offline" | "KeyError"),
         other => other == raised,
     };
-    kind_ok
-        && words == with_trace(s(want.get("words").unwrap()))
-        && id.as_deref() == want.get("id").and_then(Value::as_str)
+    kind_ok && words == as_now(s(want.get("words").unwrap())) && id.as_deref() == want.get("id").and_then(Value::as_str)
 }
 
 /// The case's database's list written into the lists file as the recorder wrote it, and loaded.
@@ -359,8 +359,14 @@ fn entries_for_the_wait_as_today() {
                     Value::Dict(d)
                 }
             };
-            if !same(&got, want) {
-                wrong.push(format!("{name}: {} / {}", text(&got), text(want)));
+            let mut want = want.clone();
+            if let Value::Dict(d) = &mut want
+                && let Some(Value::Str(words)) = d.get("error").cloned()
+            {
+                d.insert("error".to_owned(), Value::Str(as_now(&words)));
+            }
+            if !same(&got, &want) {
+                wrong.push(format!("{name}: {} / {}", text(&got), text(&want)));
             }
         }
     }

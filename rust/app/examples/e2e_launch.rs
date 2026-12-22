@@ -1,11 +1,14 @@
 //! e2e_launch: starts one test build of the app for an e2e test (web\tests\e2e\harness.mts starts it, one per test
 //! file), never on the owner's screen (spikes\S1-e2e\DECISION.md's "Rules for G5's harness", S6's launcher):
 //!
-//!     e2e_launch --app <autoeq-studio.exe> --session <folder> [--env NAME=value]... [--arg <app option>]... [--test-copy]
+//!     e2e_launch --app <autoeq-studio.exe> --session <folder> [--env NAME=value]... [--arg <app option>]... [--test-copy | --installed]
 //!
 //! - The test build is a copy of the exe in <session>\program\ with test-build.txt beside it: its own names (the
 //!   test build's channel, mutex and app id, "AutoEQ Studio (test)"), never the owner's app. With --test-copy there is no
 //!   test-build.txt: the app runs as the released one does, its folders in the session all the same (no port then).
+//! - With --installed the exe is one that the test build's installer put inside the session (rust\check's trial of the
+//!   installer): it starts where it is, with its own marks beside it (test-build.txt or no start), and keeps its data
+//!   where an installed app does, in the session's APPDATA and LOCALAPPDATA.
 //! - Every folder the app uses is inside the session (TS-B19): its data, your files, Documents, Downloads, APPDATA,
 //!   LOCALAPPDATA, TEMP, Equalizer APO's config folder (a stand-in, empty) and EQ Switcher's settings; the app's own
 //!   write guard is on for the session (AUTOEQSTUDIO_TEST_ROOTS); it registers no hotkey and shows no message box.
@@ -70,6 +73,8 @@ const WATCH_MS: u64 = 50;
 /// The settings of the test build a test may give (--env): its shorter waits and its fault at the start.
 const TEST_SETTINGS: &[&str] =
     &["AUTOEQSTUDIO_READY_LIMIT_MS", "AUTOEQSTUDIO_WEBVIEW_LIFE_MS", "AUTOEQSTUDIO_FAIL_AT_START"];
+/// --no-webview2: WebView2 looked for in a folder of the session that isn't there, as on a PC without it.
+const BROWSER_FOLDER: &str = "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER";
 /// The app's options a test may give (--arg).
 const APP_OPTIONS: &[&str] = &["--tray", "--restarted", "--quit", "--uninstall"];
 
@@ -82,11 +87,15 @@ struct Args {
     /// A test copy rather than the test build: no test-build.txt, so the app runs as the released one does (its
     /// WEBVIEW2_* variables taken out, no test commands), with every folder in the session all the same.
     test_copy: bool,
+    /// The exe is the test build's as its installer put it in the session.
+    installed: bool,
+    no_webview2: bool,
 }
 
 fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
     let (mut app, mut session) = (None, None);
-    let (mut env, mut app_args, mut test_copy) = (Vec::new(), Vec::new(), false);
+    let (mut env, mut app_args) = (Vec::new(), Vec::new());
+    let (mut test_copy, mut installed, mut no_webview2) = (false, false, false);
     while let Some(k) = it.next() {
         let mut v = || it.next().ok_or_else(|| format!("{k} needs a value"));
         match k.as_str() {
@@ -107,6 +116,8 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
                 }
             }
             "--test-copy" => test_copy = true,
+            "--installed" => installed = true,
+            "--no-webview2" => no_webview2 = true,
             "--arg" => {
                 let a = v()?;
                 if !APP_OPTIONS.contains(&a.as_str()) {
@@ -117,12 +128,17 @@ fn parse_args(mut it: impl Iterator<Item = String>) -> Result<Args, String> {
             _ => return Err(format!("unknown option {k}")),
         }
     }
+    if test_copy && installed {
+        return Err("--test-copy and --installed: give one of them".to_owned());
+    }
     Ok(Args {
         app: app.ok_or("--app is needed")?,
         session: session.ok_or("--session is needed")?,
         env,
         app_args,
         test_copy,
+        installed,
+        no_webview2,
     })
 }
 
@@ -183,10 +199,12 @@ impl Folders {
         ]
     }
 
-    /// Where the test build's browser writes its port: its web view folder (the app's names::webview_folder: a test
-    /// build has no local folder, so its data folder's WebView2).
-    fn port_file(&self) -> PathBuf {
-        self.data.join("WebView2").join("EBWebView").join("DevToolsActivePort")
+    /// Where the test build's browser writes its port: its web view folder (the app's names::webview_folder: in its
+    /// local folder when installed, else in its data folder).
+    fn port_file(&self, installed: bool) -> PathBuf {
+        let local = self.home.join("AppData").join("Local").join(base::places::TEST_NAME);
+        let data = if installed { &local } else { &self.data };
+        data.join("WebView2").join("EBWebView").join("DevToolsActivePort")
     }
 }
 
@@ -207,15 +225,19 @@ const MUST_BE_INSIDE: &[&str] = &[
     "AUTOEQSTUDIO_TEST_ROOTS",
 ];
 
+/// The two of them that an installed app isn't given: it works its folders out from APPDATA, LOCALAPPDATA and Documents.
+const NOT_INSTALLED: &[&str] = &["AUTOEQSTUDIO_DATA", "AUTOEQSTUDIO_ROOT"];
+
+fn is_inside(path: &Path, session: &Path) -> bool {
+    let (p, s) = (base::guard::long_form(path), base::guard::long_form(session));
+    p == s || p.starts_with(&format!("{}\\", s.trim_end_matches('\\')))
+}
+
 /// Why the test build may not start with these variables (None: it may): one of MUST_BE_INSIDE missing or outside the
 /// session (copy_env_problem's successor).
-fn env_problem(vars: &[(String, String)], session: &Path) -> Option<String> {
-    let inside = |v: &str| {
-        let p = base::guard::long_form(Path::new(v));
-        let s = base::guard::long_form(session);
-        p == s || p.starts_with(&format!("{}\\", s.trim_end_matches('\\')))
-    };
-    for name in MUST_BE_INSIDE {
+fn env_problem(vars: &[(String, String)], session: &Path, installed: bool) -> Option<String> {
+    let inside = |v: &str| is_inside(Path::new(v), session);
+    for name in MUST_BE_INSIDE.iter().filter(|n| !installed || !NOT_INSTALLED.contains(n)) {
         match vars.iter().rev().find(|(k, _)| k.eq_ignore_ascii_case(name)) {
             None => return Some(format!("{name} isn't given")),
             Some((_, v)) if !inside(v) => return Some(format!("{name} is outside the session: {v}")),
@@ -691,7 +713,17 @@ fn contain(job: HANDLE, pi: &PROCESS_INFORMATION) -> Result<(), String> {
 
 /// The test build in the session: a copy of the exe in program\ with test-build.txt beside it, and the session's
 /// folders made.
-fn prepare(args: &Args, f: &Folders) -> Result<PathBuf, String> {
+fn prepare(args: &Args, f: &Folders, session: &Path) -> Result<PathBuf, String> {
+    if args.installed {
+        let exe = base::guard::long_path(&args.app);
+        if !is_inside(&exe, session) {
+            return Err(format!("--installed starts only an exe inside the session, not {}", exe.display()));
+        }
+        if !exe.with_file_name(base::places::TEST_BUILD_MARK).is_file() {
+            return Err("--installed starts only the test build (no test-build.txt is beside the exe)".to_owned());
+        }
+        return Ok(exe);
+    }
     let name = args.app.file_name().ok_or("the app has no file name")?;
     let exe = f.program.join(name);
     for folder in [
@@ -724,10 +756,16 @@ fn main() {
     let session = base::guard::long_path(&args.session);
     let f = Folders::of(&session);
     let mut set = f.variables(&session);
-    if let Some(why) = env_problem(&set, &session) {
+    if args.installed {
+        set.retain(|(k, _)| !NOT_INSTALLED.contains(&k.as_str()));
+    }
+    if let Some(why) = env_problem(&set, &session, args.installed) {
         fail(format!("not started: {why}"));
     }
-    let exe = prepare(&args, &f).unwrap_or_else(|e| fail(e));
+    if args.no_webview2 {
+        set.push((BROWSER_FOLDER.into(), session.join("no WebView2 here").display().to_string()));
+    }
+    let exe = prepare(&args, &f, &session).unwrap_or_else(|e| fail(e));
     // (held until the launcher ends, however it ends: the next e2e run's sweep never takes the session of a run whose
     // test build may still run, web\tests\e2e\sweep.mts)
     let _held =
@@ -782,7 +820,7 @@ fn main() {
                 false,
                 CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT | CREATE_SUSPENDED,
                 Some(block.as_ptr().cast()),
-                &HSTRING::from(f.program.as_os_str()),
+                &HSTRING::from(exe.parent().unwrap_or(&f.program).as_os_str()),
                 &si,
                 &mut pi,
             )
@@ -814,7 +852,7 @@ fn main() {
 
     // The port of this start (a file from an earlier start in the same folder is older than `since`), or the test
     // build's end (a start with no window, or one that failed).
-    let file = f.port_file();
+    let file = f.port_file(args.installed);
     let mut port = None;
     // (no port comes with --tray, which makes no window, nor from a test copy, which takes WebView2's variables out of
     // its environment as the released app does: it is told started at once; --quit and --uninstall make no window
@@ -982,6 +1020,7 @@ mod tests {
             args(&["--app", "a", "--session", "s", "--arg", "-stylesheet"]),
             args(&["--app"]),
             args(&["--quick"]),
+            args(&["--app", "a", "--session", "s", "--test-copy", "--installed"]),
         ];
         c.check(
             "e2e launcher: its options are read, and a folder, an unknown setting or option is refused",
@@ -1139,7 +1178,7 @@ mod tests {
         let mut c = testkit::checks();
         let session = testkit::session().folder("e2e session");
         let vars = Folders::of(&session).variables(&session);
-        let good = env_problem(&vars, &session);
+        let good = env_problem(&vars, &session, false);
         // (each folder variable in turn pointed outside, then left out: each refused)
         let outside = testkit::session().folder("elsewhere");
         let mut refusals = Vec::new();
@@ -1148,7 +1187,8 @@ mod tests {
             moved.push(((*name).to_owned(), outside.display().to_string()));
             let mut left_out = vars.clone();
             left_out.retain(|(k, _)| k != name);
-            refusals.push((name, env_problem(&moved, &session).is_some(), env_problem(&left_out, &session).is_some()));
+            let refused = |v: &[(String, String)]| env_problem(v, &session, false).is_some();
+            refusals.push((name, refused(&moved), refused(&left_out)));
         }
         c.check(
             "e2e launcher: a test build starts only with its data, your files, APO's config, EQ Switcher's settings, \
@@ -1156,11 +1196,53 @@ mod tests {
             good.is_none() && refusals.iter().all(|(_, moved, left)| *moved && *left),
             &(good, refusals),
         );
+        let mut installed = vars.clone();
+        installed.retain(|(k, _)| !NOT_INSTALLED.contains(&k.as_str()));
+        let mut moved = installed.clone();
+        moved.push(("LOCALAPPDATA".to_owned(), outside.display().to_string()));
+        c.check(
+            "e2e launcher: an installed test build is given no data folder of its own, and starts only with the rest \
+             inside the session",
+            env_problem(&installed, &session, true).is_none()
+                && env_problem(&installed, &session, false).is_some()
+                && env_problem(&moved, &session, true).is_some(),
+            &installed,
+        );
         let named: Vec<&str> = vars.iter().map(|(k, _)| k.as_str()).collect();
         c.check(
             "e2e launcher: the test build registers no hotkey and shows no message box",
             named.contains(&"AUTOEQSTUDIO_NO_HOTKEYS") && named.contains(&"AUTOEQSTUDIO_NO_MESSAGE_BOX"),
             &named,
+        );
+    }
+
+    #[test]
+    fn only_the_installed_test_build_starts_where_it_is() {
+        let mut c = testkit::checks();
+        let session = testkit::session().folder("e2e installed");
+        let f = Folders::of(&session);
+        let asked = |app: &Path| Args {
+            app: app.to_path_buf(),
+            session: session.clone(),
+            env: Vec::new(),
+            app_args: Vec::new(),
+            test_copy: false,
+            installed: true,
+            no_webview2: false,
+        };
+        let exe = session.join("Programs").join("runtime").join("AutoEQ Studio.exe");
+        files::make_folder(exe.parent().unwrap()).unwrap();
+        let unmarked = prepare(&asked(&exe), &f, &session);
+        files::write_atomic(&exe.with_file_name("test-build.txt"), b"a test build\r\n").unwrap();
+        let marked = prepare(&asked(&exe), &f, &session);
+        let elsewhere = testkit::session().folder("e2e elsewhere").join("AutoEQ Studio.exe");
+        files::write_atomic(&elsewhere.with_file_name("test-build.txt"), b"a test build\r\n").unwrap();
+        let outside = prepare(&asked(&elsewhere), &f, &session);
+        c.check(
+            "e2e launcher: an installed app is started only inside the session and with test-build.txt beside it: \
+             never the owner's",
+            unmarked.is_err() && outside.is_err() && marked.as_ref().is_ok_and(|p| p.ends_with("AutoEQ Studio.exe")),
+            &(unmarked, marked, outside),
         );
     }
 

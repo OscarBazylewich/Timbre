@@ -14,6 +14,7 @@
   },
   "bundle": {
     "active": false,
+    "publisher": "AutoEQ Studio",
     "icon": ["icons/icon.ico"]
   }
 }

@@ -106,6 +106,8 @@ export interface StartOptions {
   /** A test copy rather than the test build: no test-build.txt, so the app runs as the released one does (no test
    * commands, no debugging port: only the launcher's measures and the app's log tell of it). */
   testCopy?: boolean;
+  /** As on a PC without WebView2. */
+  noWebview2?: boolean;
   /** Files put in the session before the start, by their path in it ("studio\\data\\settings.json"). */
   files?: Record<string, string>;
 }
@@ -269,6 +271,7 @@ export class Run {
     for (const [k, v] of Object.entries(o.env ?? {})) args.push("--env", `${k}=${v}`);
     for (const a of o.args ?? []) args.push("--arg", a);
     if (o.testCopy) args.push("--test-copy");
+    if (o.noWebview2) args.push("--no-webview2");
     // (the launcher's own write guard follows AUTOEQSTUDIO_TEST_ROOTS: a run's session is its own)
     const env = { ...process.env };
     delete env.AUTOEQSTUDIO_TEST_ROOTS;

@@ -20,6 +20,7 @@ use base::places::{Env, Facts, Places};
 use crate::changes;
 use crate::chooser::{self, BUILD, CLIPPY, E2E, FMT, LAYOUT, PAGE_PARTS};
 use crate::cli::{self, Options};
+use crate::installer;
 use crate::page::{self, NotReady};
 use crate::procs;
 use crate::report::{self, CheckLog, End, LeftOut, PartResult, shown};
@@ -28,6 +29,9 @@ use crate::workspace::{Page, Workspace};
 
 /// The program's whole run from its arguments (without its name): the exit code.
 pub fn main_with(args: &[String]) -> i32 {
+    if args.first().is_some_and(|a| a == cli::INSTALLER) {
+        return installer::main_with(&args[1..]);
+    }
     let options = match cli::parse(args) {
         Ok(o) => o,
         Err(e) => {

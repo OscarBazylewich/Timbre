@@ -1,0 +1,257 @@
+; AutoEQ Studio's installer (Inno Setup 6), built by "cargo run -p check --release -- installer" from the rust folder
+; (rust\check\src\installer.rs), which passes every name below, the version, the staged files and where the installer
+; goes: the app's names are in one place there.
+;
+; Installed for the current Windows user only, with no administrator prompt (Equalizer APO lets every user change its
+; config folder, so nothing needs more): the program in %LOCALAPPDATA%\Programs\AutoEQ Studio, a Start menu shortcut (a
+; desktop one if ticked), listed in Windows' Installed apps with its version and an uninstaller. Your files aren't in
+; the program's folder: an update replaces the program and keeps them. Uninstalling takes AutoEQ Studio out of
+; Equalizer APO and Start with Windows (--uninstall), and asks before deleting the settings, History and downloaded
+; curves; your targets, measurements and saved EQs in Documents\AutoEQ Studio always stay.
+;
+; It installs over 1.7.17 (the Python app) in place, and 1.7.17's installer over it: the same app id, the program at
+; the same path (runtime\AutoEQ Studio.exe), and shortcuts with the same target, arguments and taskbar id, so a pin on
+; the taskbar and Start with Windows keep working both ways. The program passes over the argument app\start.py, an
+; empty file here: 1.7.17's installer looks for it before it asks the program to quit.
+
+#define Needed(str Name) Error("Build it with: cargo run -p check --release -- installer (no " + Name + " was given)")
+#ifndef AppName
+  #expr Needed("AppName")
+#endif
+#ifndef AppGuid
+  #expr Needed("AppGuid")
+#endif
+#ifndef TaskbarId
+  #expr Needed("TaskbarId")
+#endif
+#ifndef Mutex
+  #expr Needed("Mutex")
+#endif
+#ifndef ExeName
+  #expr Needed("ExeName")
+#endif
+#ifndef IconName
+  #expr Needed("IconName")
+#endif
+#ifndef AppVersion
+  #expr Needed("AppVersion")
+#endif
+#ifndef Stage
+  #expr Needed("Stage")
+#endif
+#ifndef OutDir
+  #expr Needed("OutDir")
+#endif
+
+#define Exe "{app}\runtime\" + ExeName
+; (start.py's path in quotes, written for inside a quoted parameter: "" is one ")
+#define Start '""{app}\app\start.py""'
+; (the test build, --test-build: every name is its own, so installing and uninstalling it never touches your own
+; installation. Its shortcuts can also be sent to a folder of the test's, not your Start menu and desktop)
+#ifdef TestBuild
+  #define Programs "{param:PROGRAMS|{autoprograms}}"
+  #define Desktop "{param:DESKTOP|{autodesktop}}"
+#else
+  #define Programs "{autoprograms}"
+  #define Desktop "{autodesktop}"
+#endif
+
+[Setup]
+; (the app's id for Windows: never changed, or an update would install a second copy)
+AppId={{{#AppGuid}}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppVerName={#AppName} {#AppVersion}
+AppPublisher={#AppName}
+AppComments=Makes EQs for headphones and IEMs, and gives each playback device an EQ with Equalizer APO
+VersionInfoVersion={#AppVersion}.0
+VersionInfoDescription={#AppName} Setup
+DefaultDirName={autopf}\{#AppName}
+DefaultGroupName={#AppName}
+DisableProgramGroupPage=yes
+DisableDirPage=auto
+UsePreviousAppDir=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+WizardStyle=modern dynamic
+SetupIconFile={#Stage}\{#IconName}
+UninstallDisplayIcon={app}\{#IconName}
+UninstallDisplayName={#AppName}
+OutputDir={#OutDir}
+OutputBaseFilename={#AppName} Setup {#AppVersion}
+Compression=lzma2/max
+SolidCompression=yes
+; (a running copy is asked to quit by the [Code] below, not by Windows' Restart Manager)
+CloseApplications=no
+RestartApplications=no
+
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+
+[InstallDelete]
+; (an update: the old program goes first, so no file of the old version is left behind, 1.7.17's Python among them)
+Type: filesandordirs; Name: "{app}\app"
+Type: filesandordirs; Name: "{app}\runtime"
+Type: filesandordirs; Name: "{app}\samples"
+Type: filesandordirs; Name: "{app}\first-start"
+
+[Files]
+Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{#Programs}\{#AppName}"; Filename: "{#Exe}"; Parameters: "{#Start}"; WorkingDir: "{app}"; \
+  IconFilename: "{app}\{#IconName}"; AppUserModelID: "{#TaskbarId}"; \
+  Comment: "Makes EQs for headphones and IEMs, and gives each playback device an EQ"
+Name: "{#Desktop}\{#AppName}"; Filename: "{#Exe}"; Parameters: "{#Start}"; WorkingDir: "{app}"; \
+  IconFilename: "{app}\{#IconName}"; AppUserModelID: "{#TaskbarId}"; Tasks: desktopicon
+
+[Run]
+Filename: "{#Exe}"; Parameters: "{#Start}"; WorkingDir: "{app}"; Description: "{cm:LaunchProgram,{#AppName}}"; \
+  Flags: nowait postinstall skipifsilent
+
+[UninstallRun]
+; (quits a running copy, takes AutoEQ Studio out of Equalizer APO's config.txt and this copy's Start with Windows.
+; Windows keeps one list of what to undo for every version installed here: with 1.7.17's own RunOnceId, word for word,
+; its entry and this one run once together)
+Filename: "{#Exe}"; Parameters: "{#Start} --uninstall"; WorkingDir: "{app}"; Flags: waituntilterminated runhidden; \
+  RunOnceId: "TakeOutOfApo"
+
+[UninstallDelete]
+; (what the program wrote in its own folder while it ran: 1.7.17's compiled Python files)
+Type: filesandordirs; Name: "{app}\app"
+Type: filesandordirs; Name: "{app}\runtime"
+Type: dirifempty; Name: "{app}"
+
+[Code]
+const
+  Mutex = '{#Mutex}';  { (the program holds it while it runs) }
+
+{ Ask the installed copy to quit (--quit waits until it has), 1.7.17 as this version: its launcher is at the same path
+  and needs start.py's. False when it isn't there to ask. }
+function QuitInstalled(Dir: String): Boolean;
+var
+  Code, Waited: Integer;
+begin
+  Result := FileExists(Dir + '\runtime\{#ExeName}') and FileExists(Dir + '\app\start.py');
+  if Result then
+  begin
+    Exec(Dir + '\runtime\{#ExeName}', AddQuotes(Dir + '\app\start.py') + ' --quit', Dir, SW_HIDE,
+         ewWaitUntilTerminated, Code);
+    { (it lets go of the mutex as its last step, a moment after it has answered) }
+    Waited := 0;
+    while (Code = 0) and CheckForMutexes(Mutex) and (Waited < 5000) do
+    begin
+      Sleep(50);
+      Waited := Waited + 50;
+    end;
+  end;
+end;
+
+{ The app running: close it (the installed copy is asked to quit; another copy, e.g. one run from its own folder, is
+  quit by you from its tray icon), or stop. }
+function CloseRunning(Dir: String; Silent: Boolean): Boolean;
+begin
+  Result := True;
+  while CheckForMutexes(Mutex) do
+  begin
+    if Silent then
+      QuitInstalled(Dir)
+    else if MsgBox('{#AppName} is open. Close it and continue?' + #13#10#13#10 +
+                   '(If it does not close, right-click its icon in the tray. Then click "Exit {#AppName}".)',
+                   mbConfirmation, MB_OKCANCEL) = IDOK then
+      QuitInstalled(Dir)
+    else
+    begin
+      Result := False;
+      Exit;
+    end;
+    if Silent and CheckForMutexes(Mutex) then
+    begin
+      Result := False;
+      Exit;
+    end;
+  end;
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  if not CloseRunning(ExpandConstant('{app}'), WizardSilent) then
+    Result := '{#AppName} is open. Stop it from its icon in the tray. Then start Setup again.';
+end;
+
+{ Windows' 260-character limit on paths: rust\check holds the program's deepest file to it (installer.rs, MOST_BELOW). }
+function NextButtonClick(CurPageID: Integer): Boolean;
+begin
+  Result := True;
+  if (CurPageID = wpSelectDir) and (Length(WizardDirValue) > 130) then
+  begin
+    { (a silent run logs it and stops) }
+    SuppressibleMsgBox('This folder''s path is too long for {#AppName}''s files (the maximum in Windows is 260 ' +
+                       'characters). Select a shorter path.', mbError, MB_OK, IDOK);
+    Result := False;
+  end;
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  Result := CloseRunning(ExpandConstant('{app}'), UninstallSilent);
+end;
+
+function EnvDir(Name, Fallback: String): String;
+{ (APPDATA or LOCALAPPDATA as the app reads them, so the folders deleted are the ones it used) }
+begin
+  Result := GetEnv(Name);
+  if Result = '' then
+    Result := ExpandConstant(Fallback);
+  Result := AddBackslash(Result) + '{#AppName}';
+end;
+
+{ Whether the settings, History and downloaded curves go too: your answer; a silent uninstall keeps them. }
+function DeleteData(): Boolean;
+begin
+  if UninstallSilent then
+  begin
+    Result := False;
+#ifdef TestBuild
+    { (the test's answer) }
+    Result := ExpandConstant('{param:DELETEDATA|no}') = 'yes';
+#endif
+  end
+  else
+    Result := MsgBox('Also delete your {#AppName} settings, History and downloaded curves?' + #13#10#13#10 +
+                     'Your targets, measurements and saved EQs stay in Documents\{#AppName}.',
+                     mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Local: String;
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    Local := EnvDir('LOCALAPPDATA', '{localappdata}');
+    { (the browser part's working files, made again at each install: nothing of yours) }
+    DelTree(Local + '\WebView2', True, True, True);
+    if DeleteData() then
+    begin
+      DelTree(EnvDir('APPDATA', '{userappdata}'), True, True, True);
+      { (only the installed app's own parts of it: a copy of 1.7.17 run from a long folder keeps its Python environment
+        in venv there) }
+      DelTree(Local + '\cache', True, True, True);
+      DelTree(Local + '\downloads', True, True, True);
+    end;
+    { (only when nothing is left in it) }
+    RemoveDir(Local);
+  end;
+end;
+
+{ (what the compiler read, every name put in: rust\check's tests compare the test build's with the real one's) }
+#ifdef Written
+  #expr SaveToFile(Written)
+#endif

@@ -55,7 +55,15 @@ windows = { version = "=0.62.2", features = [
 ] }
 
 [dev-dependencies]
+# (its reader of a built exe)
+check = { workspace = true }
 testkit = { workspace = true }
+
+# The exe's version resource (tauri-build adds ProductName, FileDescription and CompanyName from tauri.conf.json, and
+# the version from this file).
+[package.metadata.tauri-winres]
+InternalName = "AutoEQ Studio"
+OriginalFilename = "AutoEQ Studio.exe"
 
 [features]
 # The page built into the exe (web\dist), as every release and the e2e tests' test build have it; without it the
