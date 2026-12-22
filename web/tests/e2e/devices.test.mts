@@ -87,7 +87,7 @@ describe("Devices and Profiles", () => {
     const off = await poll(playing, (p) => p.includes("Headset (EarPods): off"));
     const row = await poll(rows, (r) => r[0].includes("EQ off"));
     c.check(
-      "SH-DV-12, SH-DV-13: a profile's round button and Off write switcher.txt in the \
+      "SH-DV-13: a profile's round button and Off write switcher.txt in the \
 session's own Equalizer APO folder, and the list says the EQ",
       card === "Headset (EarPods)" && night.includes("Headset (EarPods): Night") && included && off.includes("Headset (EarPods): off") && row[0].includes("EQ off"),
       { card, night, included, off, row },
@@ -123,7 +123,7 @@ session's own Equalizer APO folder, and the list says the EQ",
     const back = await poll(rows, (r) => r.length === before.length);
     const plays = await poll(playing, (p) => p.length === 2);
     c.check(
-      "SH-DV-09, SH-DV-10: Remove tells at the button why a connected device stays; one that is away goes from the \
+      "SH-DV-09, SH-DV-10, SH-DV-11: Remove tells at the button why a connected device stays; one that is away goes from the \
 list and from switcher.txt, and Undo puts it back as it was",
       why.trim() === "Disconnect this device before removing it" &&
         less.length === 1 &&
@@ -157,7 +157,7 @@ list and from switcher.txt, and Undo puts it back as it was",
     }
     const want = ["Headset (EarPods): off", "Removed “Day” from this device", "Headset (EarPods): Day", "dev-profile:p1,dev-profile:p2"];
     c.check(
-      "SH-DV-16, SH-MS-02: a profile's Remove takes it off the device and says so with Undo; Undo, by its button and \
+      "SH-DV-18, SH-MS-02: a profile's Remove takes it off the device and says so with Undo; Undo, by its button and \
 by Ctrl+Z, puts it back in its place, playing",
       JSON.stringify(seen) === JSON.stringify([want, want]),
       seen,

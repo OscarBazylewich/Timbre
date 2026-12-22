@@ -148,3 +148,16 @@ test("devices: the empty list's line is in the list's middle, inside it", async 
   const [list, line] = [rect(w.q(".list")), rect(w.q("[data-empty]"))];
   expect([Math.abs(line.left + line.width / 2 - list.left - list.width / 2) < 8, line.right <= list.right, problems(w.q(".devices"))]).toEqual([true, true, []]);
 });
+
+test("devices: a round button chosen with ↑ ↓ sets the device's EQ at once and keeps the focus when the card is drawn again, though the list was clicked last", async () => {
+  const w = await at("devices", stand, [1040, 760]);
+  await userEvent.click(w.q(".list-row"));
+  const seen = [w.focus()];
+  w.by("dev-profile:p1").focus();
+  for (const [key, says] of [["{ArrowDown}", "EQ: Samson"], ["{ArrowUp}", "EQ: EarPods"], ["{ArrowUp}", "EQ off"]]) {
+    await userEvent.keyboard(key);
+    await expect.poll(() => w.rows()[0][1]).toBe(`Active · ${says}`);
+    seen.push(w.focus());
+  }
+  expect(seen).toEqual(["dev-list", "dev-profile:p2", "dev-profile:p1", "dev-off"]);
+});
