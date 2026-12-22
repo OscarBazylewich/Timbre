@@ -9,12 +9,13 @@ import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { Page } from "playwright";
 import { Checks, RUST, Run, TIME_FACTOR, endChecks } from "./harness.mts";
+import { ENTRY_NAME, LISTS, copyPicture, startWait } from "./website.mts";
 
 let run: Run;
 let main: Page;
 
 before(async () => {
-  run = await Run.start();
+  run = await Run.start({ files: LISTS });
   main = await run.window("main");
 });
 
@@ -23,9 +24,6 @@ after(async () => {
 });
 
 const TOLD = "tracer told of its close";
-/** The entry of the website's pictures here, as the tracer names it. */
-const ENTRY = "Truthear Gate";
-const ENTRY_NAME = `${ENTRY} (Site 5128)`;
 
 interface TraceState {
   name: string;
@@ -73,6 +71,14 @@ async function openTracer(): Promise<Page> {
   const page = await run.window("tracer");
   await run.until((w) => w.windows.tracer?.shown === true);
   return page;
+}
+
+/** A picture from a website, by the wait itself: the entry asked for on Make an EQ, then a picture copied. */
+async function fromWebsite(blue: number): Promise<void> {
+  await startWait(run, main);
+  await copyPicture(run, blue);
+  await run.window("tracer");
+  await run.until((w) => !w.windows.wait && w.windows.tracer?.shown === true && w.active === "tracer");
 }
 
 async function closeTracer(): Promise<void> {
@@ -127,9 +133,8 @@ image yet",
 
   it("a website's entry isn't kept for a picture of yours after the tracer closed", async () => {
     const c = new Checks("tracer: a website's entry isn't kept for a picture of yours after the tracer closed");
-    // (the test build's website_picture is what the wait does with its picture; the automatic read finds no graph)
-    await run.call("website_picture", { path: picture("from the web", 120, 80, 60), name: ENTRY });
-    await openTracer();
+    // (the automatic read finds no graph in it)
+    await fromWebsite(60);
     const website = await settled();
     const yours = async (name: string, blue: number) => {
       const got = await trace("trace_load", { from: "drop", path: picture(name, 120, 80, blue), away: true });
@@ -163,8 +168,7 @@ own picture, with its own name, not the website's entry; with the tracer still o
         await open();
       },
       "a picture from a website": async () => {
-        await run.call("website_picture", { path: picture("web", 90, 60, ++blue), name: ENTRY });
-        await open();
+        await fromWebsite(++blue);
       },
     };
     const seen: Record<string, [boolean, boolean, boolean, boolean, string]> = {};

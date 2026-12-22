@@ -1,18 +1,19 @@
 //! The test build's own commands, for the e2e harness (web\tests\e2e): what Windows says of every window, the shell's
 //! record, real Windows input (keys posted as Windows delivers them), stand-ins for the monitor's room and the
 //! person's pointer, what Windows is told at points of a window, the tray's Open and Exit, the restart, Listen's Play,
-//! a picture from a website in the tracer, and a hold on a moment of the main window's life. Not part of the contract:
+//! the wait for a website's picture on stand-ins, and a hold on a moment of a window's life. Not part of the contract:
 //! each refuses unless the program is the test build (test-build.txt beside it) on a Windows desktop of its own, where
 //! nothing reaches the owner's screen, keys or pointer (spikes\S6-modal's rule 11).
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use ::windows::Win32::UI::WindowsAndMessaging::{SC_CLOSE, WM_SYSCOMMAND};
-use base::pyjson::Dict;
 use serde_json::{Value, json};
-use studio::tracer_session::Session;
+use studio::wait::{self, WaitTimes};
 use switcher::devices::{ACTIVE, Endpoint};
 use tauri::{AppHandle, LogicalSize, Manager};
+use winsys::clipboard::Data;
 use winsys::hotkey::Which;
 use winsys::tray::{Action, TrayState, menu};
 
@@ -471,36 +472,66 @@ pub async fn hotkey(app: AppHandle, which: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || running::hotkey(&app, which)).await.map_err(|e| e.to_string())
 }
 
-/// A picture file as a picture from a website for the entry `name` (what the wait hands the tracer, W12): the tracer's
-/// session loads it and reads it by itself. The tracer's window isn't opened.
+/// The list of one database read from this copy's cache, where the test put it (nothing is downloaded: the tests' guard
+/// lets the app reach this PC only): each entry's id and name.
 #[tauri::command]
-pub async fn website_picture(app: AppHandle, path: String, name: String) -> Result<(), String> {
+pub async fn lists_kept(app: AppHandle, url: String) -> Result<Vec<(String, String)>, String> {
     refused(&app)?;
-    let bytes = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
-    let picture = studio::wait::picture_of(&bytes).ok_or_else(|| format!("no picture: {path}"))?;
-    let parts = [
-        ("name", name.as_str()),
-        ("tag", "Site 5128"),
-        ("site", "A site of the tests"),
-        ("site_url", "https://example.invalid/"),
-        ("link", "https://example.invalid/graph"),
-        ("kind", "measurement"),
-    ];
-    let entry: Dict = parts.into_iter().map(|(k, v)| (k.to_owned(), v.to_owned().into())).collect();
     tauri::async_runtime::spawn_blocking(move || {
-        Session::of(&running(&app).studio).load_website(picture.rgb, false, entry);
+        let lists = &running(&app).studio.lists;
+        let site = lists.find_site(&url).ok_or_else(|| format!("no database {url}"))?;
+        lists.refresh_now(&[site], false);
+        Ok(lists.items().iter().map(|e| (e.id.clone(), e.name.clone())).collect())
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?
 }
 
-/// Holds one of the moments that `Shell::moment` names until the next call (none: lets go).
+/// A program copies something on the stand-in clipboard: a picture (a PNG file's), or some text.
+#[tauri::command]
+pub async fn copy(app: AppHandle, png: Option<String>) -> Result<(), String> {
+    refused(&app)?;
+    let picture = png.map(|p| std::fs::read(&p).map_err(|e| format!("{p}: {e}"))).transpose()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let s = running(&app).parts.stand_ins.clone().ok_or("this copy has the real parts")?;
+        match picture {
+            Some(bytes) => s.clipboard.copy_picture(Data::Png(bytes), 0),
+            None => s.clipboard.copy_text("some text"),
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// The wait for a website's picture now: whether one runs, and how many listen to the (stand-in) clipboard. `look`:
+/// how often the next wait looks at Downloads (ms). `listed`: answered once the wait has listed the old files there.
+#[tauri::command]
+pub async fn wait_now(app: AppHandle, look: Option<u64>, listed: Option<bool>) -> Result<Value, String> {
+    refused(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let r = running(&app);
+        let s = r.parts.stand_ins.as_ref().ok_or("this copy has the real parts")?;
+        if let Some(ms) = look {
+            r.studio.put(Arc::new(WaitTimes { look: Duration::from_millis(ms), ..WaitTimes::default() }));
+        }
+        let listed = listed == Some(true) && wait::listed_old_files(&r.studio, Duration::from_secs(30));
+        Ok(json!({"waiting": wait::waiting(&r.studio), "listens": s.clipboard.listeners(), "listed": listed}))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Holds one of the moments given to `Shell::moment` until the next call (none: lets go).
 #[tauri::command]
 pub fn hold(app: AppHandle, at: Option<String>) -> Result<(), String> {
     refused(&app)?;
     let at = match at {
         None => None,
-        Some(a) => Some(*life::MOMENTS.iter().find(|m| **m == a).ok_or_else(|| format!("no moment {a}"))?),
+        Some(a) => {
+            let mut moments = life::MOMENTS.iter().chain(&super::wait::MOMENTS);
+            Some(*moments.find(|m| **m == a).ok_or_else(|| format!("no moment {a}"))?)
+        }
     };
     shell(&app).hold(at);
     Ok(())

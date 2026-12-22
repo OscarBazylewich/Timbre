@@ -249,7 +249,9 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         test::poll_now,
         test::tray,
         test::hotkey,
-        test::website_picture,
+        test::lists_kept,
+        test::copy,
+        test::wait_now,
         test::hold,
     ]
 }
