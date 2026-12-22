@@ -1,0 +1,29 @@
+//! A made-up test program that says what ran beside it: a file "<name>.now" in the logs' folder while it runs, one
+//! "<name>.came" for good, and a line in turns.txt as it ends.
+
+/// Runs as `name`: until the program `meets` came too (10 s at most), else for a moment.
+#[cfg(test)]
+fn turn(name: &str, meets: Option<&str>) {
+    use std::io::Write;
+    use std::time::{Duration, Instant};
+
+    let out = std::path::PathBuf::from(std::env::var("AUTOEQSTUDIO_TEST_OUT").expect("the runner names its folder"));
+    let mine = format!("{name}.now");
+    let beside = || -> Vec<String> {
+        let names = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap());
+        names.filter(|n| n.ends_with(".now") && *n != mine).collect()
+    };
+    std::fs::write(out.join(&mine), "").unwrap();
+    let mut seen = beside();
+    std::fs::write(out.join(format!("{name}.came")), "").unwrap();
+    let end = Instant::now() + Duration::from_millis(if meets.is_some() { 10_000 } else { 100 });
+    while Instant::now() < end && !meets.is_some_and(|other| out.join(format!("{other}.came")).exists()) {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    seen.extend(beside());
+    let seen = if seen.is_empty() { "nothing".to_owned() } else { seen.join(" ") };
+    let factor = std::env::var("AUTOEQSTUDIO_TIME_FACTOR").unwrap_or("none".to_owned());
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(out.join("turns.txt")).unwrap();
+    file.write_all(format!("{name}: beside {seen}, time factor {factor}\n").as_bytes()).unwrap();
+    std::fs::remove_file(out.join(&mine)).unwrap();
+}

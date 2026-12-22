@@ -1,6 +1,7 @@
 //! The search over every online entry (about 55,000): the model's words are made once per search and each entry's
 //! name read once, so a search finds its candidates at once (measured on this PC, 2026-12-21: about 31 ms, three runs;
-//! making the test's lists takes about 0.6 s).
+//! making the test's lists takes about 0.6 s). A test program of its own: the runner runs each crate's `speed` with
+//! nothing beside it.
 
 mod common;
 

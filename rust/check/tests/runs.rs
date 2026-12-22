@@ -664,6 +664,124 @@ fn the_page_s_scripts_run_through_npm() {
     c.check(names[2], starts == [1, 1, 1], &starts);
 }
 
+/// A project of its own whose programs say what ran beside them (tests\fixtures\turns.rs.txt, turns.js.txt): the crates
+/// one and two, each with a test in its library, which waits for the other crate's, and a test program `speed`; and a
+/// page with e2e tests and the script that builds their test build (`build`: whether that works).
+fn project_of_turns(top: &Path, build: bool) {
+    let (rust, web) = (top.join("rust"), top.join("web"));
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures");
+    let ours = testkit::project().join("rust");
+    files::make_folder(&rust).unwrap();
+    let workspace = "[workspace]\nmembers = [\"*\"]\nexclude = [\"target\"]\nresolver = \"3\"\n";
+    files::write_atomic(&rust.join("Cargo.toml"), workspace.as_bytes()).unwrap();
+    files::copy_atomic(&ours.join("rust-toolchain.toml"), &rust.join("rust-toolchain.toml"), 0).unwrap();
+    let turns = files::read(&fixtures.join("turns.rs.txt")).unwrap();
+    for (name, other) in [("one", "two"), ("two", "one")] {
+        let dir = rust.join(name);
+        for folder in ["src", "tests"] {
+            files::make_folder(&dir.join(folder)).unwrap();
+        }
+        let manifest =
+            format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2024\"\npublish = false\n");
+        files::write_atomic(&dir.join("Cargo.toml"), manifest.as_bytes()).unwrap();
+        let test = |call: &str| format!("{turns}\n#[test]\nfn runs() {{\n    {call}\n}}\n");
+        let lib = test(&format!("turn(\"{name}\", Some(\"{other}\"));"));
+        files::write_atomic(&dir.join("src").join("lib.rs"), lib.as_bytes()).unwrap();
+        let speed = test(&format!("turn(\"{name}'s speed\", None);"));
+        files::write_atomic(&dir.join("tests").join("speed.rs"), speed.as_bytes()).unwrap();
+    }
+    files::make_folder(&web.join("node_modules")).unwrap();
+    files::make_folder(&web.join("tests").join("e2e")).unwrap();
+    files::write_atomic(&web.join("package.json"), b"{\"scripts\": {\"e2e\": \"node turns.js\"}}\n").unwrap();
+    files::copy_atomic(&fixtures.join("turns.js.txt"), &web.join("turns.js"), 0).unwrap();
+    let script = format!(
+        "import {{ writeFileSync }} from \"node:fs\";\nwriteFileSync(\"built.txt\", \"\");\nprocess.exit({});\n",
+        i32::from(!build)
+    );
+    files::write_atomic(&web.join("tests").join("e2e").join("build.mts"), script.as_bytes()).unwrap();
+}
+
+/// The runner on a project of turns, 4 parts at a time: what it said, and each program's line ("<name>: beside
+/// <names>, time factor <n>, test build <yes or no>"), in the order they ended.
+fn run_turns(name: &str, build: bool, only: &str) -> (Said, Vec<String>) {
+    let top = session().folder(&format!("turns {name}"));
+    project_of_turns(&top, build);
+    let out = session().folder(&format!("logs turns {name}"));
+    let npm_files = session().folder("npm files");
+    let said = runner_with(
+        None,
+        &top,
+        &["--only", only, "--jobs", "4", "--out", out.to_str().unwrap()],
+        &session().folder(&format!("tmp turns {name}")),
+        &[("npm_config_cache", &npm_files), ("npm_config_update_notifier", Path::new("false"))],
+        &["AUTOEQSTUDIO_TIME_FACTOR"],
+    );
+    let turns = files::read(&out.join("turns.txt")).unwrap_or_default().lines().map(str::to_owned).collect();
+    (said, turns)
+}
+
+#[test]
+fn speed_tests_run_with_nothing_beside_them() {
+    let mut c = checks();
+    let (said, turns) = run_turns("speed", true, "one,two");
+    let find = |name: &str| turns.iter().position(|t| t.starts_with(&format!("{name}: ")));
+    let speeds = ["one's speed", "two's speed"].map(find);
+    c.check(
+        "runner: a crate's test program named speed runs with nothing beside it, after the others, and gets no longer \
+         time for its checks; the other programs run side by side, with twice the time",
+        said.code == Some(0)
+            && turns.len() == 4
+            && turns[..2].iter().any(|t| !t.contains("beside nothing,"))
+            && turns[..2].iter().all(|t| t.contains(", time factor 2"))
+            && speeds
+                .iter()
+                .all(|at| at.is_some_and(|at| at >= 2 && turns[at].ends_with(": beside nothing, time factor none"))),
+        &(&turns, &said.text),
+    );
+    c.check(
+        "runner: a part with a speed test says one ok line with all its tests, and the totals count each once",
+        said.starts("ok   one: 2 tests (")
+            && said.starts("ok   two: 2 tests (")
+            && said.starts("0 checks, 4 tests, 3 parts, "),
+        &said.text,
+    );
+}
+
+#[test]
+fn e2e_tests_run_with_nothing_beside_them() {
+    let mut c = checks();
+    let names = [
+        "runner: the e2e tests run with nothing beside them, after the other parts, and find their test build built \
+         (its script ran before, beside the other parts)",
+        "runner: when the e2e tests' test build doesn't build, the part is one FAIL line that names its log, and the \
+         tests don't start",
+    ];
+    if !on_path("npm.cmd") {
+        c.skipped("npm isn't installed here (it comes with Node, from nodejs.org)", &names);
+        return;
+    }
+    let (said, turns) = run_turns("e2e", true, "one,two,e2e");
+    c.check(
+        names[0],
+        said.code == Some(0)
+            && turns.len() == 5
+            && turns.iter().any(|t| t == "e2e: beside nothing, time factor 2, test build yes")
+            && turns[..2].iter().all(|t| t.starts_with("one: ") || t.starts_with("two: "))
+            && said.starts("ok   e2e: passed ("),
+        &(&turns, &said.text),
+    );
+    let (said, turns) = run_turns("e2e fails", false, "e2e");
+    c.check(
+        names[1],
+        said.code == Some(1)
+            && turns.is_empty()
+            && said.lines.iter().filter(|l| l.starts_with("FAIL ")).count() == 1
+            && said.starts("FAIL e2e: the test build that the e2e tests start didn't build (exit code 1); see ")
+            && said.last() == "1 check(s) failed.",
+        &(&turns, &said.text),
+    );
+}
+
 #[test]
 fn wrong_command_lines_exit_with_2() {
     let mut c = checks();
