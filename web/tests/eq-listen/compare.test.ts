@@ -109,6 +109,14 @@ describe("adding", () => {
     expect(bubbleWords("tell")).toBe("EQs to compare is full (max 3). Remove one first.");
   });
 
+  test("a list edited by hand, with keys that the bar has already or that come twice: every EQ shows, each with a key of its own", async () => {
+    const list = pins(4).map((p, i) => ({ ...p, key: ["off", "sel", "a", "a"][i] }));
+    const w = await openListen(also, { list });
+    const keys = w.listen.compared.list.map((p) => p.key);
+    expect([keys[2], new Set([...keys, "off", "sel"]).size]).toEqual(["a", 6]);
+    expect(w.texts().slice(2)).toEqual(list.map((p, i) => `${i + 3} ${p.name}`));
+  });
+
   test("with no measurement chosen yet, an EQ to add says to select one first", async () => {
     const w = await openRows({ list: pins(1) });
     const { compared } = w.listen;

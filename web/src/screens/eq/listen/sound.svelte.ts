@@ -94,6 +94,8 @@ export class Sound {
   #steps: Step[] = [];
   #busy: Promise<void> | null = null;
   #file = 0;
+  /** How often the window has gone to the tray. */
+  #hides = 0;
 
   constructor(eq: MakeEq, versions: () => AudioArgs, choices: Partial<ListenChoices> = {}, before: KeptSound | null = null) {
     this.eq = eq;
@@ -121,6 +123,11 @@ export class Sound {
         if (!playing) this.#sweep = null;
       }),
       on("audio-marker", ({ hz }) => (this.#sweep = hz)),
+      // (Rust stops the sound that plays: this is for one that was still to start)
+      on("window-hiding", () => {
+        this.#hides++;
+        this.stop();
+      }),
     ];
     return () => offs.forEach((off) => off());
   }
@@ -287,6 +294,7 @@ export class Sound {
       return;
     }
     const mine = ++this.#file;
+    const hides = this.#hides;
     const name = fileName(path);
     this.line = `${name} (loading…)`;
     try {
@@ -300,7 +308,7 @@ export class Sound {
       }
       this.read = true;
       this.#begun = true;
-      const plays = this.playing || then;
+      const plays = this.playing || (then && hides === this.#hides);
       this.source = "file";
       this.save({ src: "file" });
       if (plays) this.play();

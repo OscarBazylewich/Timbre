@@ -47,6 +47,8 @@ declare module "./maps" {
     "told": Told;
     "nav": Nav;
     "window-hiding": null;
+    "quitting": null;
+    "saves-done": null;
     "pointer-pressed": PointerPressed | null;
     "max-button": MaxButton;
     "page-fault": PageFault;

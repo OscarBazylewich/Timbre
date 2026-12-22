@@ -5,6 +5,7 @@
 import { waitFor } from "@testing-library/svelte";
 import { afterEach, expect, test } from "vitest";
 import { commands, userEvent } from "vitest/browser";
+import { closeBubble, say } from "../../../src/lib/ui/bubbles.svelte";
 import { shownTip } from "../../../src/lib/ui/tooltip";
 import { drawnAgain, putBack, rect, SIZES } from "../../eq-filters/laid";
 import { focused, pin, pins } from "../../eq-listen/fixture";
@@ -28,6 +29,38 @@ function wrong(w: Laid) {
   const cut = all.filter((el) => el.matches("button:not([role='radio'])") && el.scrollWidth > el.clientWidth);
   return [...over, ...out, ...cut].map((el) => el.dataset.guide);
 }
+
+test("the chosen sound's name shows whole in a large window, and where the bar has two lines", async () => {
+  const w = await laidOut(1440, 860, { list: pins(1) });
+  await w.sound("tone");
+  const whole = () => {
+    const name = w.guide("listen-sound")!.querySelector<HTMLElement>(".shown")!;
+    return [name.textContent!.trim(), name.scrollWidth <= name.clientWidth];
+  };
+  const large = whole();
+  await w.size(900, 700);
+  expect([w.bar().querySelector(".two") !== null, large, whole()]).toEqual([
+    true,
+    ["Tone (select a frequency)", true],
+    ["Tone (select a frequency)", true],
+  ]);
+});
+
+test("a message at the window's bottom shows over the bar, not on it, also as the bar grows; with no bar it is at the bottom", async () => {
+  const w = await laidOut(1200, 760, { list: pins(1) });
+  const message = () => rect(document.querySelector("[data-bubble='say']")!);
+  say("Added “Forum EQ” to EQs to compare");
+  await w.drawn();
+  const one = message().bottom;
+  expect(one).toBeLessThanOrEqual(rect(w.bar()).top);
+  await w.sound("tone");
+  await expect.poll(() => message().bottom <= rect(w.bar()).top && message().bottom < one).toBe(true);
+  w.eq.curves = null;
+  w.eq.showEq(null);
+  await expect.poll(() => w.c.querySelector("[data-guide='listen-play']")).toBeNull();
+  await expect.poll(() => 760 - message().bottom).toBeLessThan(40);
+  closeBubble("say");
+});
 
 test("the bar fits every window size with each sound, the blind test and many versions: nothing is cut, lies over another control or goes past its sides, and it leaves room for the page", async () => {
   const list = [...pins(8), pin("long", LONG, { color: 3 })];

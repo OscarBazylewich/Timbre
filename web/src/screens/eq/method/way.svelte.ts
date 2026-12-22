@@ -14,6 +14,7 @@ import { inView, tell } from "../../../lib/ui";
 import { boxes } from "../../main/boxes.svelte";
 import { editingOf } from "../filters/editing.svelte";
 import { words, type MakeEq } from "../layout/eq.svelte";
+import { listenOf } from "../listen/listen.svelte";
 import { Auto } from "./auto.svelte";
 import { Job, type End } from "./job.svelte";
 import { MODE_SHORT, runsOf, type Begun, type Runs } from "./runs.svelte";
@@ -81,11 +82,16 @@ export class Method {
     ];
     this.#off = () => offs.forEach((off) => off());
     editingOf(eq).beginManual = (source) => this.#begin({ filters: [], source });
+    untrack(() => listenOf(eq)).card = () => {
+      const { run, result, edited } = this.runs;
+      return run && { n: run.n, mode: run.mode, edited, engine: result?.engine as string | undefined };
+    };
     void this.job.resume().catch((e: unknown) => fault("Couldn't read the calculation", e));
   }
 
   end(): void {
     editingOf(this.eq).beginManual = null;
+    listenOf(this.eq).card = null;
     this.#off();
     this.auto.end();
     this.job.end();

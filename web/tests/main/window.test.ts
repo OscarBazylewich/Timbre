@@ -18,6 +18,7 @@ import { openWindow } from "../../src/lib/api/windows";
 import { EQ_AGAIN_MS, GUIDE_WAITS, LATE_MS, type EqPage } from "../../src/screens/main/shell.svelte";
 import { newestLast } from "../../src/screens/main/newest";
 import { screenCode, slotPath } from "../../src/screens/main/screens";
+import { saving } from "../../src/screens/main/settings/saves";
 import { also, called, cmdError, conventionProblems, redraws, useKit } from "../kit";
 import { BANNERS, COMPARE, LOG, RUST, appState, fromRust, open } from "./fixture";
 import Broken from "./Broken.svelte";
@@ -192,6 +193,7 @@ describe("the screens", () => {
     tell(90);
     tell(0);
     expect([held, then, sent]).toEqual([[70], [70, 90], [70, 90, 0]]);
+    answers[2]();
   });
 
   test("window: the screen asked for last while it was hidden is the one it shows (the tray's Add a profile… showed Make an EQ when that had been asked for before)", async () => {
@@ -569,6 +571,29 @@ describe("what is kept and said", () => {
       [{ eq: { run: 8 }, profiles: "as it was" }],
     ]);
     await waitFor(() => expect(told.map((f) => f.what)).toEqual(["Couldn't keep the part settings for the page made again"]));
+  });
+
+  test("a quit waits for the page's saves: told once the last change is saved, also when a save fails", async () => {
+    await open();
+    const ended = vi.fn();
+    onTestFinished(on("saves-done", ended));
+    const answers: (() => void)[] = [];
+    const sent: number[] = [];
+    const save = newestLast<number>((v) => {
+      sent.push(v);
+      return new Promise<void>((r) => answers.push(r));
+    }, 0);
+    save(1);
+    save(2);
+    saving(Promise.reject(new Error("the disk is full")));
+    await fromRust("quitting");
+    const early = [ended.mock.calls.length, sent.length];
+    answers[0]();
+    await waitFor(() => expect(sent).toEqual([1, 2]));
+    const between = ended.mock.calls.length;
+    answers[1]();
+    await waitFor(() => expect(ended).toHaveBeenCalledTimes(1));
+    expect([early, between]).toEqual([[0, 1], 0]);
   });
 
   test("SH-ON-03: a screen's message shows at the button that asked, with Undo; Ctrl+Z does the same as Undo, once, and closes it", async () => {

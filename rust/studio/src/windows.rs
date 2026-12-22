@@ -264,6 +264,8 @@ pub const EVENTS: &[Event] = &[
     Event::new::<Told>("told"),
     Event::new::<Nav>("nav"),
     Event::new::<()>("window-hiding"),
+    Event::new::<()>("quitting"),
+    Event::new::<()>("saves-done"),
     Event::new::<Option<PointerPressed>>("pointer-pressed"),
     Event::new::<MaxButton>("max-button"),
     Event::new::<PageFault>("page-fault"),

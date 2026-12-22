@@ -104,6 +104,8 @@ button, and Your result comes to the front",
       tab === "Your result" && /^Done in [\d.]+ s$/.test(said) && /Filters\s*[123] · Pre-amp/.test(filters) && points === 480,
       { tab, said, filters, points },
     );
+    const version = (await by("listen-version:sel").innerText()).replace(/\s+/g, " ").trim();
+    c.check("EW-L14: Listen names the selected EQ by its number", version === "2 Selected EQ (#1)", version);
     c.done();
   });
 

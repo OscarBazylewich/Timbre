@@ -416,8 +416,9 @@ describe("the tone", () => {
     await leave(w, "from");
     await w.type("listen-tone-to", "5000,7");
     await leave(w, "to");
-    expect([box(w, "from").value, box(w, "to").value]).toEqual(["100", "5000"]);
-    expect(argsOf("app_set_ui").at(-1)).toEqual({ key: "listen", value: { tone_from: 100, tone_to: 5000 } });
+    expect([box(w, "from").value, box(w, "to").value]).toEqual(["100", "5001"]);
+    await said("Adjusted to 5001 (allowed: 20 to 20000 Hz)");
+    expect(argsOf("app_set_ui").at(-1)).toEqual({ key: "listen", value: { tone_from: 100, tone_to: 5001 } });
   });
 
   test("listen: Tone from and to as the other number boxes: a value that isn't a number is red with “Enter a number”, From above To red with “Must be at most …”, neither used; a value past a limit is red with “Allowed: 20 to 20000 Hz”, and on leaving moves to the limit with “Adjusted to 20 (allowed: 20 to 20000 Hz)”", async () => {
@@ -428,7 +429,7 @@ describe("the tone", () => {
     await leave(w, "from");
     expect([box(w, "from").value, ...shows()]).toEqual(["abc", true, "Enter a number", 20]);
     await w.type("listen-tone-from", "2000");
-    expect(shows()).toEqual([true, "Must be at most 1000", 20]);
+    expect(shows()).toEqual([true, "Must be at most 1000 Hz", 20]);
     // (To higher: From is right now, and used)
     await w.type("listen-tone-to", "3000");
     expect(shows()).toEqual([false, "", 2000]);
@@ -475,6 +476,36 @@ describe("your audio file", () => {
     await w.sound("file");
     await waitFor(() => expect(w.player.playing).toBe(false));
     expect(play(w).textContent!.trim()).toBe("Play");
+  });
+
+  test("the window closed to the tray while the file is read, or while the music is made: nothing plays there", async () => {
+    const w = await openListen(also);
+    const music = held<null>();
+    const made = w.player.play.bind(w.player);
+    also({ audio_play: (args) => music.answer.then(() => made(args)) as never });
+    play(w).click();
+    await waitFor(() => expect(count("audio_play")).toBe(1));
+    await emit("window-hiding", null);
+    music.give(null);
+    await w.done();
+    expect(w.player.asked.map(([what]) => what)).toEqual(["play", "stop"]);
+    expect([w.player.playing, play(w).textContent!.trim()]).toEqual([false, "Play"]);
+    await w.sound("file");
+    const file = held<null>();
+    const read = { name: "a.mp3", words: "a.mp3 (3 s, loops)", read: true, seconds: 3 };
+    also({ audio_open_file: () => file.answer.then(() => read) as never });
+    dialogs.answer("open", "D:\\a.mp3");
+    await w.click("listen-play");
+    await waitFor(() => expect(line(w)).toBe("a.mp3 (loading…)"));
+    await emit("window-hiding", null);
+    file.give(null);
+    await waitFor(() => expect(line(w)).toBe("a.mp3 (3 s, loops)"));
+    await w.done();
+    expect([w.player.count("play"), play(w).textContent!.trim()]).toEqual([1, "Play"]);
+    // (shown again: its Play plays it)
+    also({ audio_play: made });
+    await w.click("listen-play");
+    await waitFor(() => expect(w.player.last("play")).toMatchObject({ source: "file" }));
   });
 
   test("a file that can't be read says so in its row, and nothing plays", async () => {

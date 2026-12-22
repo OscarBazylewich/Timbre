@@ -2,7 +2,7 @@
 // opens none: rust\app\src\parts.rs). It plays and marks the graph, says why a sound can't play, and what you chose
 // last and your EQs to compare are in their files though the app quits at once. One start of the test build.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { Page } from "playwright";
@@ -75,6 +75,53 @@ tells each version's level, and Stop takes the mark away",
         read.words === "Couldn't read Not a sound.mp3. Use an MP3, FLAC, WAV, or OGG file.",
       { none, read },
     );
+    c.done();
+  });
+
+  it("checks the tone's range and reads pasted filters", async () => {
+    const c = new Checks("Listen: checks the tone's range and reads pasted filters");
+    await at("listen-sound").click();
+    await main.getByRole("option", { name: "Tone (select a frequency)" }).click();
+    const [from, to] = [at("listen-tone-from"), at("listen-tone-to")];
+    const tip = async (box: typeof from, words: string) => {
+      await main.waitForFunction(([guide, words]) => (document.querySelector(`[data-guide='${guide}']`)?.getAttribute("aria-description") ?? "") === words, [
+        await box.getAttribute("data-guide"),
+        words,
+      ]);
+      return words;
+    };
+    await from.fill("5000,7");
+    const part = await tip(from, "Integers only: 20 to 20000 Hz");
+    await from.press("Tab");
+    await main.getByText("Adjusted to 5001 (allowed: 20 to 20000 Hz)").first().waitFor();
+    const left = await from.inputValue();
+    await to.fill("100");
+    const pair = await tip(to, "Must be at least 5001 Hz");
+    await to.fill("9000");
+    await tip(to, "");
+    await main.getByRole("tab", { name: "Your result" }).click();
+    await at("compare-add-paste").click();
+    await at("listen-paste-name").fill("Forum EQ");
+    await at("listen-paste-filters").fill("Preamp: -3 dB\nFilter 1: ON PK Fc 100 Hz Gain 3 dB Q 1\n2000 -2.5 1.4");
+    await at("listen-paste-add").click();
+    await main.locator("[data-curve='pin:Forum EQ']").waitFor({ state: "attached" });
+    // (on the graph at once; in the file as Rust answers)
+    const file = join(run.session, "studio", "data", "eq", "listen.json");
+    const deadline = performance.now() + 5_000 * TIME_FACTOR;
+    while (!existsSync(file) && performance.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+    const kept = data("eq", "listen.json")[DEVICE]?.eqs[0];
+    c.check(
+      "EW-L11: the tone's From and To follow the app's own rules: a part of a number and a To under From are red with why, and leaving a box moves its value",
+      [part, left, pair].join() === "Integers only: 20 to 20000 Hz,5001,Must be at least 5001 Hz",
+      { part, left, pair },
+    );
+    c.check(
+      "EW-L33: pasted filters are read by the app and added to EQs to compare, on the graph and in the list's file",
+      kept?.name === "Forum EQ" && kept.filters.length >= 1 && kept.filters[0].freq === 100 && kept.filters[0].gain === 3,
+      kept,
+    );
+    await at("listen-sound").click();
+    await main.getByRole("option", { name: "Sweep 20 Hz-20 kHz" }).click();
     c.done();
   });
 

@@ -49,7 +49,15 @@ export interface Adding {
 }
 
 type Raw = Record<string, unknown>;
-const asKept = (eqs: Raw[]): Kept[] => eqs as unknown as Kept[];
+/** The list as Rust has it, each EQ with a key of its own: a file edited by hand may repeat one, or use the bar's. */
+function asKept(eqs: Raw[]): Kept[] {
+  const used = new Set(["off", "sel"]);
+  return (eqs as unknown as Kept[]).map((p) => {
+    const mine = used.has(p.key) ? { ...p, key: newKey() } : p;
+    used.add(mine.key);
+    return mine;
+  });
+}
 
 export class Compared {
   readonly eq: MakeEq;

@@ -107,7 +107,8 @@ export class Player {
       const [low, high] = path === "tone.from" ? [20, tone.to] : [tone.from, 20000];
       const past = v !== null && (v < 20 || v > 20000);
       const pair = v !== null && !past && (v < low || v > high);
-      return { tone, v, past, pair, low, high, key: path!.slice(5) as "from" | "to", empty: !words };
+      const part = v !== null && !past && !Number.isInteger(v);
+      return { tone, v, past, part, pair, low, high, key: path!.slice(5) as "from" | "to", empty: !words };
     };
     return {
       listen_list: ({ device }) => ({ eqs: structuredClone(this.lists[device!] ?? []) as never, max: this.max }),
@@ -138,17 +139,19 @@ export class Player {
         return { filters: [], preamp: null, left_out: [], format: "", ...found } as never;
       },
       form_typed: (a) => {
-        const { v, past, pair, low, high, key } = form(a);
+        // (the rules and words of rust\eqset\src\forms.rs)
+        const { v, past, part, pair, low, high, key } = form(a);
         if (v === null) return { do: "bad", words: "Enter a number" };
         if (past) return { do: "bad", words: "Allowed: 20 to 20000 Hz" };
-        if (pair) return { do: "bad", words: key === "from" ? `Must be at most ${high}` : `Must be at least ${low}` };
-        return { do: "use", value: Math.trunc(v) };
+        if (part) return { do: "bad", words: "Integers only: 20 to 20000 Hz" };
+        if (pair) return { do: "bad", words: key === "from" ? `Must be at most ${high} Hz` : `Must be at least ${low} Hz` };
+        return { do: "use", value: v };
       },
       form_left: (a) => {
-        const { v, past, empty, tone, key, low, high } = form(a);
+        const { v, past, part, empty, tone, key, low, high } = form(a);
         if (empty) return { value: null, show: String(tone[key]), say: null };
-        if (!past) return { value: null, show: null, say: null };
-        const to = within(v!, 20, 20000);
+        if (!past && !part) return { value: null, show: null, say: null };
+        const to = Math.round(within(v!, 20, 20000));
         if (to < low || to > high) return { value: null, show: null, say: null };
         return { value: to, show: String(to), say: `Adjusted to ${to} (allowed: 20 to 20000 Hz)` };
       },

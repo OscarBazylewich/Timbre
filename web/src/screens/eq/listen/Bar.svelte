@@ -120,7 +120,7 @@
 
 <svelte:window onkeydown={keys} />
 
-<div class="bar" bind:this={bar}>
+<div class="bar" bind:this={bar} data-foot>
   {#if device}
     <div class="infobar">
       <Icon name="warning" said="Warning" />
@@ -332,6 +332,17 @@
   }
   .said {
     overflow-wrap: anywhere;
+  }
+  /* (where there is room for the longest sound's name) */
+  @media (min-width: 1400px) {
+    .with > :global(.combo) {
+      width: 220px;
+    }
+  }
+  @media (min-width: 800px) {
+    .two .with > :global(.combo) {
+      width: 220px;
+    }
   }
   @media (max-width: 1180px) {
     .bar {

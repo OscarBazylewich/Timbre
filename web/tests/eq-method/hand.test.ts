@@ -6,6 +6,7 @@ import { beforeEach, expect, test } from "vitest";
 import type { EqFilter } from "../../src/lib/api/types/EqFilter.gen";
 import type { EqText } from "../../src/lib/api/types/EqText.gen";
 import { editingOf } from "../../src/screens/eq/filters/editing.svelte";
+import { listenOf } from "../../src/screens/eq/listen/listen.svelte";
 import { runsOf } from "../../src/screens/eq/method/runs.svelte";
 import { FILTERS, argsOf, box, count } from "../eq/fixture";
 import { also, cmdError, dialogs } from "../kit";
@@ -359,4 +360,14 @@ test("the newest 20 of the EQs made are kept", async () => {
   const runs = runsOf(w.eq);
   for (let i = 0; i < 23; i++) runs.finished(RESULT, false);
   expect([runs.list.length, runs.list[0].n, runs.list.at(-1)!.n]).toEqual([20, 4, 23]);
+});
+
+test("Listen is told which EQ is on the card: its number, whether it was made by hand or calculated, and whether it was edited", async () => {
+  const w = await calculated();
+  const card = () => listenOf(w.eq).card?.();
+  expect(card()).toEqual({ n: 1, mode: "best_fit", edited: false, engine: runsOf(w.eq).result!.engine });
+  await w.click("hand-start");
+  expect(card()).toMatchObject({ n: 2, mode: "manual", edited: false });
+  runsOf(w.eq).show(null);
+  expect(card()).toBeNull();
 });
