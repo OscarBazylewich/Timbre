@@ -597,3 +597,51 @@ pub fn auto_words(auto_note: &str, as_target: bool, line: bool) -> String {
     };
     format!("{auto_note}{add}{more}")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A look-alike read once with no text reader, its dB axis typed in and "Save from" at 15 kHz.
+    fn saved_from_15_khz(file: &str, want: Want) -> AutoRead {
+        let path = testkit::project().join("rust/tracer/tests/fixtures").join(file);
+        let img = image::open(&path).expect("a look-alike").to_rgb8();
+        let rgb = Rgb::new(img.width() as usize, img.height() as usize, img.into_raw());
+        let mut p = prepare(&rgb, None, false, "", want, &Rules::default(), None);
+        (p.tracer.v.d1, p.tracer.v.d2) = ("90".into(), "40".into());
+        p.tracer.v.fmin = "15000".into();
+        read_once(&p, Way::default()).result
+    }
+
+    #[test]
+    fn a_line_with_too_few_points_to_save_fails_the_read_with_the_save_s_own_words() {
+        // (no picture found gives so few points, so the values of the read's Tracer are changed here: 48 points per
+        // octave from 15 kHz up to 20 kHz, or to the line's end)
+        let mut c = testkit::checks();
+        for (what, file, want) in [
+            ("a measurement", "auto/w1000.png", Want::Any),
+            ("a target line alone", "read/alone-solid-1000.png", Want::Target),
+        ] {
+            let r = saved_from_15_khz(file, want);
+            let said: Vec<&Check> = r.checks.iter().filter(|c| c.name == "trace_points").collect();
+            let own = r.tracer.points(&r.tracer.curves[0].ys, None).err();
+            c.check(
+                &format!(
+                    "automatic read: {what} with too few points to save fails trace_points with the save's own words \
+                     (\"Only 20 points (32 min)…\"), and gives no points"
+                ),
+                !r.ok
+                    && r.target_only == (want == Want::Target)
+                    && r.points.is_none()
+                    && matches!(said[..], [one] if !one.ok
+                    && Some(&one.reason) == own.as_ref()
+                    && one.reason.starts_with("Only ")
+                    && one.reason.ends_with(
+                        " points (32 min). Trace more of the curve or increase points per octave."
+                    )),
+                &(said, own, r.target_only),
+            );
+        }
+        c.done();
+    }
+}

@@ -175,6 +175,21 @@ fn least_number_of_points_is_one_number() {
 }
 
 #[test]
+fn a_file_over_3_mb_is_no_curve() {
+    let mut c = checks();
+    let folder = session().folder("3 MB");
+    // (the same curve in both, a comment line after its rows up to the size)
+    let points = [3_000_000, 3_000_001].map(|size| {
+        let path = folder.join(format!("{size}.txt"));
+        let rows = curve();
+        write(&path, &(rows.clone() + &"#".repeat(size - rows.len())));
+        assert_eq!(std::fs::metadata(&path).map(|m| m.len()).ok(), Some(size as u64));
+        library::sniff(&path).map(|s| s.points)
+    });
+    c.check("This PC: a file of 3 MB is read, one a byte larger is not", points == [Some(80), None], &points);
+}
+
+#[test]
 fn the_search_of_this_pc_follows_no_link() {
     // (junctions back to the folder above made the search go round, 3^16 folders; a link was read where it pointed)
     let mut c = checks();

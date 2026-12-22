@@ -159,13 +159,20 @@ fn close_whole(app: &AppHandle, label: &str) {
     on_main(app, || ());
 }
 
-/// Is a window of this app the one in use? (GetActiveWindow wouldn't say: a window this app opened behind the browser
-/// is active for its own thread.)
-fn in_use() -> bool {
+/// The program (its process id) whose window is the one in use, 0 for none. (GetActiveWindow wouldn't say: a window
+/// this app opened behind the browser is active for its own thread.)
+fn in_use() -> u32 {
     let mut of = 0;
     // SAFETY: plain calls; Windows checks the handle itself.
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut of)) };
-    of == std::process::id()
+    of
+}
+
+/// What a picture does before the tracer opens, for a wait asked from the window `from` while the program `used` is
+/// in use and this app is the program `me`: the windows that close, in order, and whether a message says where the
+/// picture is (the person is in another program).
+fn arrives(from: &str, used: u32, me: u32) -> (Vec<&str>, bool) {
+    (if from == "main" { vec!["wait"] } else { vec!["wait", from] }, used != me)
 }
 
 struct ToTracer(AppHandle);
@@ -175,16 +182,15 @@ impl Opens for ToTracer {
         let (app, from) = (self.0.clone(), from.to_owned());
         // (off the clipboard's thread, which told the wait of the picture)
         std::thread::spawn(move || {
-            let used = in_use();
-            close_whole(&app, "wait");
-            if from != "main" {
-                close_whole(&app, &from);
+            let (closing, says) = arrives(&from, in_use(), std::process::id());
+            for label in closing {
+                close_whole(&app, label);
             }
             if let Err(e) = windows::open(&app, "tracer", "main", serde_json::json!({})) {
                 base::log::say(&format!("The tracer didn't open for the website's picture: {e}"));
                 return;
             }
-            if !used {
+            if says {
                 // (the taskbar has its button once it shows)
                 until_shown(&app, "tracer");
                 notice();
@@ -267,6 +273,27 @@ fn lifted(top: i32, high: i32, area: Rect) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_closes_the_wait_and_says_where_it_is_only_to_a_person_in_another_program() {
+        let mut c = testkit::checks();
+        let (me, browser) = (7, 8);
+        // (0: no window is in use)
+        let got = [arrives("main", browser, me), arrives("find", browser, me), arrives("find", me, me)];
+        let nothing_in_use = arrives("main", 0, me);
+        c.check(
+            "website flow: a picture closes the wait and then the window that asked for it, never the main window",
+            got.iter().map(|g| &g.0).eq([&vec!["wait"], &vec!["wait", "find"], &vec!["wait", "find"]]),
+            &got,
+        );
+        c.check(
+            "website flow: the message that the picture is in the tracer comes while another program (or none) is in \
+             use, not while AutoEQ Studio is",
+            got.iter().map(|g| g.1).eq([true, true, false]) && nothing_in_use.1,
+            &(got, nothing_in_use),
+        );
+        c.done();
+    }
 
     #[test]
     fn the_wait_window_stays_on_its_screen() {

@@ -287,6 +287,267 @@ fn the_script_compiles_and_the_test_build_shares_no_name() {
     );
 }
 
+/// The script's text with the released app's names in it, version 2.0.0, and its continued lines joined. (Inno Setup
+/// isn't needed: the test above holds what its compiler reads to the same names.)
+fn released_script() -> String {
+    let start = r#"""{app}\app\start.py"""#;
+    let exe = format!(r"{{app}}\runtime\{}", installer::exe_name());
+    let (exe_name, icon_name) = (installer::exe_name(), installer::icon_name());
+    let names = [
+        ("AppName", RELEASED.app),
+        ("AppGuid", RELEASED.guid),
+        ("TaskbarId", RELEASED.taskbar_id),
+        ("Mutex", RELEASED.mutex),
+        ("ExeName", &exe_name),
+        ("IconName", &icon_name),
+        ("AppVersion", "2.0.0"),
+        ("Exe", &exe),
+        ("Start", start),
+        ("Programs", "{autoprograms}"),
+        ("Desktop", "{autodesktop}"),
+    ];
+    let text = read(&installer::script(&project())).replace("\r\n", "\n").replace("\\\n  ", "");
+    names.iter().fold(text, |text, (name, value)| text.replace(&format!("{{#{name}}}"), value))
+}
+
+/// The entries of a section of the script, a line each, less its comments.
+fn section<'a>(script: &'a str, name: &str) -> Vec<&'a str> {
+    let from = script.split(&format!("\n[{name}]\n")).nth(1).unwrap_or_default();
+    code(from.split("\n[").next().unwrap_or_default())
+}
+
+/// A function or procedure of the script's [Code], less its comments, its spaces and line breaks one space each, and
+/// each text in one piece with its line breaks as \n.
+fn body(script: &str, name: &str) -> String {
+    let from = script.split(&format!(" {name}(")).nth(1).unwrap_or_default().split("\nend;").next().unwrap_or_default();
+    // (a comment starts with "{ ": "{app}" is a folder)
+    let mut parts = from.split("{ ");
+    let mut code = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        code.push_str(part.split_once('}').map_or("", |(_, after)| after));
+    }
+    let code = code.split_whitespace().collect::<Vec<_>>().join(" ");
+    code.replace("' + #13#10#13#10 + '", r"\n\n").replace("' + '", "")
+}
+
+/// The first of these parts that isn't in the text after the ones before it.
+fn missing<'a>(text: &str, parts: &[&'a str]) -> Option<&'a str> {
+    let mut rest = text;
+    parts.iter().copied().find(|part| match rest.split_once(*part) {
+        Some((_, after)) => {
+            rest = after;
+            false
+        }
+        None => true,
+    })
+}
+
+#[test]
+fn the_script_s_shortcuts_entry_in_windows_and_start_after_setup() {
+    let mut c = checks();
+    let script = released_script();
+    let setup = section(&script, "Setup");
+    let shortcuts = section(&script, "Icons");
+    let of = |name: &str, more: &str| {
+        format!(
+            "Name: \"{name}\\AutoEQ Studio\"; Filename: \"{{app}}\\runtime\\AutoEQ Studio.exe\"; \
+             Parameters: \"\"\"{{app}}\\app\\start.py\"\"\"; WorkingDir: \"{{app}}\"; \
+             IconFilename: \"{{app}}\\AutoEQ Studio.ico\"; AppUserModelID: \"AutoEQStudio.AutoEQStudio\"; {more}"
+        )
+    };
+    c.check(
+        "installer: a shortcut in your Start menu's Programs folder, in no group, with the app's comment, and one on \
+         the desktop only when you tick it (off at first); both start the program in its folder, with the app's icon \
+         and taskbar id",
+        shortcuts
+            == [
+                of(
+                    "{autoprograms}",
+                    "Comment: \"Makes EQs for headphones and IEMs, and gives each playback device an EQ\"",
+                ),
+                of("{autodesktop}", "Tasks: desktopicon"),
+            ]
+            && section(&script, "Tasks")
+                == ["Name: \"desktopicon\"; Description: \"{cm:CreateDesktopIcon}\"; \
+                     GroupDescription: \"{cm:AdditionalIcons}\"; Flags: unchecked"]
+            && setup.contains(&"DisableProgramGroupPage=yes"),
+        &(&shortcuts, section(&script, "Tasks")),
+    );
+    let wanted = [
+        "AppId={{0D3FC27C-1B63-4214-80B6-48E182589F07}",
+        "AppName=AutoEQ Studio",
+        "AppVersion=2.0.0",
+        "AppPublisher=AutoEQ Studio",
+        "AppComments=Makes EQs for headphones and IEMs, and gives each playback device an EQ with Equalizer APO",
+        "UninstallDisplayName=AutoEQ Studio",
+        "UninstallDisplayIcon={app}\\AutoEQ Studio.ico",
+    ];
+    let lost: Vec<&str> = wanted.into_iter().filter(|w| !setup.contains(w)).collect();
+    c.check(
+        "installer: its entry in Windows' Installed apps has the app's name, version, publisher, icon and comment, an \
+         uninstaller, and the app id that never changes",
+        // (Inno Setup makes the entry and the uninstaller unless one of these two says not to)
+        lost.is_empty()
+            && !setup.iter().any(|l| l.starts_with("Uninstallable=") || l.starts_with("CreateUninstallReg")),
+        &lost,
+    );
+    let run = section(&script, "Run");
+    c.check(
+        "installer: Setup ends with a ticked box that starts AutoEQ Studio; a silent Setup starts nothing",
+        run == ["Filename: \"{app}\\runtime\\AutoEQ Studio.exe\"; Parameters: \"\"\"{app}\\app\\start.py\"\"\"; \
+                 WorkingDir: \"{app}\"; Description: \"{cm:LaunchProgram,AutoEQ Studio}\"; \
+                 Flags: nowait postinstall skipifsilent"],
+        &run,
+    );
+}
+
+#[test]
+fn the_script_closes_a_running_app_and_asks_before_it_deletes_your_data() {
+    let mut c = checks();
+    let script = released_script();
+    let setup = section(&script, "Setup");
+    let close = body(&script, "CloseRunning");
+    let lost = missing(
+        &close,
+        &[
+            "Result := True; while CheckForMutexes(Mutex) do begin",
+            "if Silent then QuitInstalled(Dir) else if MsgBox('AutoEQ Studio is open. Close it and continue?\\n\\n(If it \
+             does not close, right-click its icon in the tray. Then click \"Exit AutoEQ Studio\".)', mbConfirmation, \
+             MB_OKCANCEL) = IDOK then QuitInstalled(Dir) else begin Result := False; Exit; end;",
+            "if Silent and CheckForMutexes(Mutex) then begin Result := False; Exit; end; end;",
+        ],
+    );
+    c.check(
+        "installer: while AutoEQ Studio runs, Setup asks to close it, and again until it is closed or you cancel; a \
+         silent one asks the app to quit once, then stops",
+        lost.is_none() && script.contains("\n  Mutex = 'AutoEQStudioRunning';"),
+        &(lost, &close),
+    );
+    let quit = body(&script, "QuitInstalled");
+    let prepare = body(&script, "PrepareToInstall");
+    let lost = [
+        missing(
+            &quit,
+            &[
+                "Exec(Dir + '\\runtime\\AutoEQ Studio.exe', AddQuotes(Dir + '\\app\\start.py') + ' --quit', Dir, SW_HIDE, \
+               ewWaitUntilTerminated, Code);",
+            ],
+        ),
+        missing(
+            &prepare,
+            &[
+                "if not CloseRunning(ExpandConstant('{app}'), WizardSilent) then Result := 'AutoEQ Studio is open. Stop \
+               it from its icon in the tray. Then start Setup again.';",
+            ],
+        ),
+    ];
+    c.check(
+        "installer: the installed copy is closed with its --quit, not by Windows' Restart Manager; a Setup that can't \
+         close it stops and says how",
+        lost == [None, None] && setup.contains(&"CloseApplications=no") && setup.contains(&"RestartApplications=no"),
+        &(lost, &quit, &prepare),
+    );
+    let uninstall = section(&script, "UninstallRun");
+    let removed = section(&script, "UninstallDelete");
+    c.check(
+        "installer: Uninstall closes AutoEQ Studio as Setup does, runs its --uninstall and waits for it, then removes \
+         app, runtime, and the folder when it is empty",
+        body(&script, "InitializeUninstall")
+            .ends_with("Result := CloseRunning(ExpandConstant('{app}'), UninstallSilent);")
+            && uninstall
+                == ["Filename: \"{app}\\runtime\\AutoEQ Studio.exe\"; \
+                     Parameters: \"\"\"{app}\\app\\start.py\"\" --uninstall\"; WorkingDir: \"{app}\"; \
+                     Flags: waituntilterminated runhidden; RunOnceId: \"TakeOutOfApo\""]
+            && removed
+                == [
+                    "Type: filesandordirs; Name: \"{app}\\app\"",
+                    "Type: filesandordirs; Name: \"{app}\\runtime\"",
+                    "Type: dirifempty; Name: \"{app}\"",
+                ],
+        &(body(&script, "InitializeUninstall"), &uninstall, &removed),
+    );
+    let asks = body(&script, "DeleteData");
+    // (MB_DEFBUTTON2: the second button, No, is the one that Enter presses)
+    let lost = missing(
+        &asks,
+        &[
+            "if UninstallSilent then begin Result := False;",
+            "end else Result := MsgBox('Also delete your AutoEQ Studio settings, History and downloaded curves?\\n\\nYour \
+             targets, measurements and saved EQs stay in Documents\\AutoEQ Studio.', mbConfirmation, MB_YESNO or \
+             MB_DEFBUTTON2) = IDYES;",
+        ],
+    );
+    c.check(
+        "installer: Uninstall asks whether your settings, History and downloaded curves go too, with No the default; a \
+         silent one keeps them",
+        lost.is_none(),
+        &(lost, &asks),
+    );
+    let step = body(&script, "CurUninstallStepChanged");
+    let lost = missing(
+        &step,
+        &[
+            "Local := EnvDir('LOCALAPPDATA', '{localappdata}');",
+            "if DeleteData() then begin DelTree(EnvDir('APPDATA', '{userappdata}'), True, True, True); \
+             DelTree(Local + '\\cache', True, True, True); DelTree(Local + '\\downloads', True, True, True); end;",
+            "RemoveDir(Local);",
+        ],
+    );
+    // (the only other folder deleted: the browser part's working files)
+    let deletes: Vec<&str> = step.split("DelTree(").skip(1).filter_map(|d| d.split(", True").next()).collect();
+    c.check(
+        "installer: Yes deletes AutoEQ Studio's folder in AppData, and of its local one only the cache and the \
+         downloads, then that folder only when it is empty",
+        lost.is_none()
+            && deletes
+                == [
+                    "Local + '\\WebView2'",
+                    "EnvDir('APPDATA', '{userappdata}')",
+                    "Local + '\\cache'",
+                    "Local + '\\downloads'",
+                ]
+            && body(&script, "EnvDir").ends_with("Result := AddBackslash(Result) + 'AutoEQ Studio';"),
+        &(lost, &step),
+    );
+}
+
+#[test]
+fn what_making_the_installer_says() {
+    let mut c = checks();
+    let iscc = || Some(PathBuf::from(r"C:\Inno Setup 6\ISCC.exe"));
+    let mut tested = false;
+    let no_inno = installer::can_make(None, || {
+        tested = true;
+        true
+    });
+    let failed = installer::can_make(iscc(), || false);
+    let good = installer::can_make(iscc(), || true);
+    c.check(
+        "installer: without Inno Setup 6 it says how to install it, before the self-test runs",
+        no_inno
+            == Err(
+                "Inno Setup 6 is not installed. To install it, type: winget install JRSoftware.InnoSetup --scope user"
+                    .to_owned(),
+            )
+            && !tested,
+        &(&no_inno, tested),
+    );
+    c.check(
+        "installer: a self-test that found errors stops it, in words",
+        failed == Err("The tool made no installer, because the self-test found errors.".to_owned())
+            && good.ok() == iscc(),
+        &failed,
+    );
+    let said = installer::made_words(Path::new(r"C:\x\AutoEQ Studio Setup 2.0.0.exe"), 15_400_000, "2.0.0", 4.2);
+    c.check(
+        "installer: its last words name the file, its size and version, and what to click when Windows warns of it",
+        said.starts_with("Result: C:\\x\\AutoEQ Studio Setup 2.0.0.exe (15 MB, version 2.0.0; Inno Setup took 4 s).\n")
+            && said.contains("If Windows shows \"Windows protected your PC\"")
+            && said.ends_with("click \"More info\". Then click \"Run anyway\"."),
+        &said,
+    );
+}
+
 #[test]
 fn the_installer_s_names_are_the_app_s() {
     let mut c = checks();

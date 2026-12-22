@@ -18,7 +18,7 @@ use common::*;
 use switcher::compare::Toggled;
 use switcher::devices::{ACTIVE, NOT_PRESENT};
 use switcher::{Apo, COMPARE_FILE, Endpoint, StandIn, Switcher, Told, What, shown};
-use testkit::checks;
+use testkit::{checks, session};
 
 /// Every change the switcher tells, kept.
 fn listen(sw: &mut Switcher) -> Arc<Mutex<Vec<Told>>> {
@@ -794,7 +794,20 @@ fn a_switcher_txt_that_cannot_be_written_is_logged_and_told() {
     let told = listen(&mut sw);
     let own = sw.apo().own();
     let before = bytes(&own.join("switcher.txt"));
+    // (one log for the whole test program: the other tests' lines go there too, so its line is found by its folder)
+    let log = session().folder("the log of core").join("app.log");
+    base::log::install(base::log::Log::open(&log, testkit::clock_at(2026, 12, 22, 10, 20, 30)).unwrap());
     let switched = testkit::power_cut(&own, || sw.set_active(EP, None));
+    let logged: Vec<String> = String::from_utf8_lossy(&bytes(&log))
+        .lines()
+        .filter(|l| l.contains(&own.display().to_string()))
+        .map(str::to_owned)
+        .collect();
+    c.check(
+        "switcher.txt: one that can't be written is a line in the log: the file and the error",
+        logged == [format!("2026-12-22 10:20:30  Couldn't write {}\\switcher.txt: power cut (test)", own.display())],
+        &logged,
+    );
     let said = told.lock().unwrap().clone();
     let error = said.iter().find(|t| t.what == What::Apo).and_then(|t| t.error.clone());
     c.check(

@@ -299,6 +299,19 @@ fn moved_value_note_names_the_setting_and_the_values() {
         )) && name == Some("Fit up to"),
         &last,
     );
+    // (the other side: "Gain from", automatic, under your lowest "to" value. The limits of today keep "to" at 0 dB or
+    // more and "Gain from" at -6 dB or less, so no settings of a person get here: the value is put past the limits)
+    let mut cfg = with_auto(r#"{"mode": "best_fit", "auto": {"manual": ["best_fit.gain_max"]}}"#);
+    set_path(&mut cfg, "best_fit.gain_max", v("[-10, 6]"));
+    let p = plan(&cfg, &an("{}"));
+    let last = p.notes.last().map(|n| (n.path.as_str(), n.text.as_str()));
+    c.check(
+        "automatic settings: a value moved under your own “to” value: its note gives the new value and your maximum \
+         with their unit",
+        last == Some(("best_fit.gain_min", "Auto-adjusted Gain from: -11 dB (your maximum is -10 dB)"))
+            && p.values.get("best_fit.gain_min") == Some(&Value::Int(-11)),
+        &(last, p.values.get("best_fit.gain_min")),
+    );
 }
 
 #[test]
