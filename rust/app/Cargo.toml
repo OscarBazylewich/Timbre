@@ -29,6 +29,7 @@ winsys = { workspace = true }
 tauri = { workspace = true }
 tauri-plugin-dialog = { workspace = true }
 mimalloc = { workspace = true }
+tokio = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 # Windows' own calls of the windows (owners, input, the title bar, the window menu) and the web view's keys: the

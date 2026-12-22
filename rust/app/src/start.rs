@@ -259,6 +259,10 @@ fn run_app(
     let hidden_life = test_ms(test_build, "AUTOEQSTUDIO_WEBVIEW_LIFE_MS", Duration::from_secs(30));
     let (making, tray_events) = running::make_apart(&places, env, exe);
     let shell = Shell::new(places, identity, webview, ready_limit, hidden_life);
+    if let Err(e) = process::few_workers() {
+        // (Tauri then makes its own, one per processor: more memory, nothing else)
+        log::say(&format!("The threads for the page's calls weren't set: {e}"));
+    }
     let built = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(shell)
