@@ -487,16 +487,17 @@ pub async fn lists_kept(app: AppHandle, url: String) -> Result<Vec<(String, Stri
     .map_err(|e| e.to_string())?
 }
 
-/// A program copies something on the stand-in clipboard: a picture (a PNG file's), or some text.
+/// A program copies something on the stand-in clipboard: a picture (a PNG file's), a file, or some text.
 #[tauri::command]
-pub async fn copy(app: AppHandle, png: Option<String>) -> Result<(), String> {
+pub async fn copy(app: AppHandle, png: Option<String>, file: Option<String>) -> Result<(), String> {
     refused(&app)?;
     let picture = png.map(|p| std::fs::read(&p).map_err(|e| format!("{p}: {e}"))).transpose()?;
     tauri::async_runtime::spawn_blocking(move || {
         let s = running(&app).parts.stand_ins.clone().ok_or("this copy has the real parts")?;
-        match picture {
-            Some(bytes) => s.clipboard.copy_picture(Data::Png(bytes), 0),
-            None => s.clipboard.copy_text("some text"),
+        match (picture, file) {
+            (Some(bytes), _) => s.clipboard.copy_picture(Data::Png(bytes), 0),
+            (None, Some(path)) => s.clipboard.copy_files(&[&path]),
+            (None, None) => s.clipboard.copy_text("some text"),
         }
         Ok(())
     })
@@ -505,15 +506,23 @@ pub async fn copy(app: AppHandle, png: Option<String>) -> Result<(), String> {
 }
 
 /// The wait for a website's picture now: whether one runs, and how many listen to the (stand-in) clipboard. `look`:
-/// how often the next wait looks at Downloads (ms). `listed`: answered once the wait has listed the old files there.
+/// how often the next wait looks at Downloads (ms); `limit`: how long it may last (ms); with either, the other is the
+/// app's own. `listed`: answered once the wait has listed the old files there.
 #[tauri::command]
-pub async fn wait_now(app: AppHandle, look: Option<u64>, listed: Option<bool>) -> Result<Value, String> {
+pub async fn wait_now(
+    app: AppHandle,
+    look: Option<u64>,
+    limit: Option<u64>,
+    listed: Option<bool>,
+) -> Result<Value, String> {
     refused(&app)?;
     tauri::async_runtime::spawn_blocking(move || {
         let r = running(&app);
         let s = r.parts.stand_ins.as_ref().ok_or("this copy has the real parts")?;
-        if let Some(ms) = look {
-            r.studio.put(Arc::new(WaitTimes { look: Duration::from_millis(ms), ..WaitTimes::default() }));
+        if look.is_some() || limit.is_some() {
+            let own = WaitTimes::default();
+            let ms = |given: Option<u64>, own| given.map_or(own, Duration::from_millis);
+            r.studio.put(Arc::new(WaitTimes { look: ms(look, own.look), limit: ms(limit, own.limit) }));
         }
         let listed = listed == Some(true) && wait::listed_old_files(&r.studio, Duration::from_secs(30));
         Ok(json!({"waiting": wait::waiting(&r.studio), "listens": s.clipboard.listeners(), "listed": listed}))
@@ -533,6 +542,10 @@ pub fn hold(app: AppHandle, at: Option<String>) -> Result<(), String> {
             Some(*moments.find(|m| **m == a).ok_or_else(|| format!("no moment {a}"))?)
         }
     };
+    if at.is_none() {
+        // (before it: what was held can go on at once)
+        shell(&app).note(json!({"event": "let go"}));
+    }
     shell(&app).hold(at);
     Ok(())
 }

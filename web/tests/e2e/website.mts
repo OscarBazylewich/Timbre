@@ -66,12 +66,17 @@ export interface WaitNow {
   listed: boolean;
 }
 
-export const waitNow = (run: Run, args: { look?: number; listed?: boolean } = {}) => run.call<WaitNow>("wait_now", args);
+export const waitNow = (run: Run, args: { look?: number; limit?: number; listed?: boolean } = {}) => run.call<WaitNow>("wait_now", args);
 
-/** Use on the entry, from this window's page: the wait's window, once it shows and takes the keys. */
-export async function startWait(run: Run, from: Page): Promise<Page> {
+/** Use on the entry, from this window's page: wait_start's answer. */
+export async function useEntry(run: Run, from: Page): Promise<unknown> {
   const [[id]] = await run.call<[string, string][]>("lists_kept", { url: SITE });
-  const answer = await run.invoke(from, "wait_start", { args: { id } });
+  return run.invoke(from, "wait_start", { args: { id } });
+}
+
+/** useEntry, and the wait's window, once it shows and takes the keys. */
+export async function startWait(run: Run, from: Page): Promise<Page> {
+  const answer = await useEntry(run, from);
   const page = await run.window("wait");
   const w = await run.until((x) => x.active === "wait" && x.windows.wait?.shown === true);
   if (w.active !== "wait") throw new Error(`the wait's window didn't show: ${JSON.stringify([answer, w.stack, w.active])}`);

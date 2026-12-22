@@ -10,8 +10,12 @@ import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { BrowserContext, Page } from "playwright";
 import { WORDS } from "../wait/words.ts";
-import { Checks, Run, type WinState, endChecks } from "./harness.mts";
-import { ENTRY, ENTRY_NAME, LISTS, copyPicture, downloads, png, startWait, stopped, until, waitNow } from "./website.mts";
+import { Checks, Run, TIME_FACTOR, type WinState, endChecks, heard, listen } from "./harness.mts";
+import { ENTRY, ENTRY_NAME, LISTS, copyPicture, downloads, png, startWait, stopped, until, useEntry, waitNow } from "./website.mts";
+
+/** "At once" (ms) for the tracer after the wait window went: more on a slow PC, yet always less than the 2 s that the
+ * app gives a window to close (wait.rs's CLOSE_LIMIT, which no time factor makes longer). */
+const AT_ONCE = Math.min(500 * TIME_FACTOR, 1_500);
 
 let run: Run;
 let main: Page;
@@ -206,6 +210,8 @@ name",
     const w = await run.until((x) => !x.windows.find && x.windows.tracer?.shown === true && x.active === "tracer");
     const log = await run.log();
     const at = (event: string, window: string) => log.findLastIndex((e) => e.event === event && e.window === window);
+    // (by the shell's clock, from the hold's end to the tracer asked for: no time of the test's own is in it)
+    const took = (log[at("request", "tracer")]?.ms as number) - (log.findLast((e) => e.event === "let go")?.ms as number);
     c.check(
       "website flow: the wait window's page closes it by itself just before the app does: the app sees that it is gone \
 and opens the tracer at once, not after its limit for a close",
@@ -214,8 +220,10 @@ and opens the tracer at once, not after its limit for a close",
         !between.windows.wait &&
         !early.tracer &&
         w.active === "tracer" &&
+        took >= 0 &&
+        took < AT_ONCE &&
         !log.some((e) => e.event === "not gone for the picture"),
-      { found, open: Object.keys(open), early: Object.keys(early), active: w.active, log: log.slice(-12) },
+      { took, found, open: Object.keys(open), early: Object.keys(early), active: w.active, log: log.slice(-12) },
     );
     c.check(
       "website flow: the wait window and Find… are gone before the tracer is asked for (it would open under a window \
@@ -264,6 +272,57 @@ that blocks it)",
       { still, windows: Object.keys(w.windows) },
     );
     await run.window("tracer");
+    await run.call("post_close", { label: "tracer" });
+    await run.until((x) => !x.windows.tracer);
+    find = await openFind();
+    c.done();
+  });
+
+  it("the time limit, and a copied picture file", async () => {
+    const c = new Checks("wait: the time limit, and a copied picture file");
+    await listen(find, "wait");
+    // (long enough for the wait window to show first)
+    await waitNow(run, { limit: 1_000 * TIME_FACTOR });
+    const before = (await run.log()).length;
+    await useEntry(run, find);
+    const since = async () => (await run.log()).slice(before).filter((e) => e.window === "wait").map((e) => e.event);
+    const over = await until(async () => (await since()).includes("gone"));
+    const w = await goes();
+    const events = await since();
+    const now = await stopped(run);
+    const news = await heard(find, "wait");
+    c.check(
+      "TR-1114: at its time limit the wait stops and its window closes; the window that asked is told the words for its \
+line, takes input again, and no tracer opens",
+      over &&
+        events.includes("shown") &&
+        !now.waiting &&
+        now.listens === 0 &&
+        !w.windows.wait &&
+        !w.windows.tracer &&
+        w.windows.find?.enabled === true &&
+        JSON.stringify(news) ===
+          JSON.stringify([
+            { got: "timeout", from: "find", words: "Timed out after 10 minutes without a screenshot. Select the entry again." },
+          ]),
+      { events, now, news, stack: w.stack },
+    );
+    // (the app's own time limit again)
+    await waitNow(run, { look: 20 });
+    await startWait(run, find);
+    const path = join(run.session, "graph from the website.png");
+    writeFileSync(path, png(40));
+    await run.call("copy", { file: path });
+    const end = await run.until((x) => !x.windows.wait && !x.windows.find && x.active === "tracer");
+    const tracer = await run.window("tracer");
+    await tracer.locator(".stage canvas").waitFor();
+    const name = await tracer.locator("h1.name").getAttribute("aria-label");
+    c.check(
+      "TR-1111: a picture file copied on the clipboard ends the wait too: both windows close, and the tracer opens with \
+it under the entry's name",
+      !end.windows.wait && !end.windows.find && end.windows.tracer?.shown === true && name === ENTRY_NAME,
+      { name, windows: Object.keys(end.windows) },
+    );
     await run.call("post_close", { label: "tracer" });
     await run.until((x) => !x.windows.tracer);
     find = await openFind();
