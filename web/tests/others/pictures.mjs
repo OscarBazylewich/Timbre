@@ -24,6 +24,8 @@ const OTHERS_SMALL = { width: 700, height: 690 };
 // (the room of a 1920 x 1080 laptop at 175 %, less its title bar)
 const OTHERS_LOW = { width: 940, height: 537 };
 const RESULTS = { width: 940, height: 720 };
+// (as wide as its grid of nine filter counts by six maximum Qs asks for: rust\app\src\commands\compare.rs)
+const RESULTS_WIDE = { width: 1150, height: 720 };
 const RESULTS_SMALL = { width: 720, height: 560 };
 const HISTORY = { width: 760, height: 640 };
 const HISTORY_SMALL = { width: 520, height: 380 };
@@ -44,7 +46,7 @@ const SHOTS = [
   ["results", RESULTS, "results", true],
   ["results-sorted", RESULTS, "results-sorted"],
   ["results-bands", RESULTS, "results-bands", true],
-  ["results-wide", RESULTS, "results-wide"],
+  ["results-wide", RESULTS_WIDE, "results-wide"],
   ["results-small", RESULTS_SMALL, "results-wide"],
   ["history", HISTORY, "history", true],
   ["history-only", HISTORY, "history-only"],

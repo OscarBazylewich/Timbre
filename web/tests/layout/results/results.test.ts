@@ -2,6 +2,7 @@
 // tests\eq_screen\test_all_results.py (names kept); its words and what it does: tests\results.
 
 import { afterEach, expect, test } from "vitest";
+import { listen } from "@tauri-apps/api/event";
 import { commands, userEvent } from "vitest/browser";
 import Window from "../../../src/screens/results/Window.svelte";
 import type { Given } from "../../../src/screens/results/results";
@@ -33,6 +34,34 @@ test("all results: opens within a laptop's screen at 150 % and 175 % (above the 
     await closed();
   }
   expect(bad).toEqual({});
+});
+
+test("all results: opened, its whole grid is in sight when the screen has room (nine filter counts by six Q limits scrolled sideways)", async () => {
+  // (the width that the page asks for: Rust gives it, at most 90 % of the screen's, tests\e2e\results.test.mts)
+  const asked: number[] = [];
+  const opened = async (given: Given) => {
+    asked.length = 0;
+    const args = async () => {
+      await listen<number>("results-width", (e) => void asked.push(e.payload));
+      return given as never;
+    };
+    await openWindow(Window, { win_args: args, win_tell: null, win_close: null, help_hover: null }, 940, 720);
+    await expect.poll(() => all(".table tbody tr").length).toBe(given.results.length);
+    await still();
+    return [...asked];
+  };
+  const sideways = () => q(".grid-box").scrollWidth - q(".grid-box").clientWidth;
+  const wide = await opened(run(NINE_BY_SIX));
+  expect([wide.length, wide[0] > 940, wide[0] < 1300, sideways() > 0]).toEqual([1, true, true, true]);
+  await size(wide[0], 720);
+  expect([sideways(), all(".grid tbody th").map((t) => t.textContent).filter((_, i) => i % 8 === 0)]).toEqual([0, ["2 filters", "up to 10 filters"]]);
+  // (the result shown is in bold: whichever it is, the grid stays whole)
+  for (const cell of cells().slice(-6)) {
+    await userEvent.click(cell);
+    expect(sideways()).toBe(0);
+  }
+  await closed();
+  expect(await opened(RUN)).toEqual([]);
 });
 
 test("all results: a cell that sounds the same as the target is shaded in the theme's colour for “good” (the others not), light and dark: taken as it's drawn, so it follows the theme", async () => {

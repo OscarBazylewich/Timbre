@@ -1,9 +1,11 @@
 // All results on the test build (W10): a run with several filter counts and maximum Qs, every result of it in the
-// window, one shown in Make an EQ by a click while the window stays, and Esc. One start of the test build.
+// window, one shown in Make an EQ by a click while the window stays, and Esc; and how wide it opens. One start of the
+// test build.
 
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { Page } from "playwright";
+import { EIGHTEEN, NINE_BY_SIX, run as made } from "../results/given.ts";
 import { Checks, Run, TIME_FACTOR, endChecks } from "./harness.mts";
 import { until } from "./website.mts";
 
@@ -43,6 +45,44 @@ after(async () => {
 const by = (name: string) => main.locator(`[data-guide="${name}"]`);
 
 describe("All results", () => {
+  it("opens wide enough for its whole grid when the screen has room", { timeout: 60_000 * TIME_FACTOR }, async () => {
+    const c = new Checks("All results: how wide it opens");
+    /** Opened with a run made up, on a screen with this room (logical pixels). */
+    const opened = async (results: typeof EIGHTEEN, room: [number, number], wide: boolean) => {
+      await run.call("stand_in", { size: room });
+      await run.invoke(main, "win_open", { args: { label: "results", args: made(results) } });
+      const page = await run.window("results");
+      const s = await run.until((w) => w.active === "results" && (!wide || w.windows.results.inner[0] > 940));
+      const w = s.windows.results;
+      const sideways = await page.locator(".grid-box").evaluate((box) => box.scrollWidth - box.clientWidth);
+      const middle = ([x, , width]: number[]) => x + width / 2;
+      const right = w.frame[0] + w.frame[2] - (w.area?.[0] ?? 0);
+      const off = middle(w.frame) - middle(s.windows.main.frame);
+      void page.keyboard.press("Escape").catch(() => {});
+      await run.until((x) => !x.windows.results && x.active === "main");
+      return { inner: w.inner, smallest: w.smallest_inner, sideways, off, right: right / w.scale };
+    };
+    const big = await opened(NINE_BY_SIX, [1920, 1032], true);
+    c.check(
+      "EW-R02: All results opens wider than 940 px for a grid of nine filter counts by six maximum Qs when the screen has \
+room, all of the grid in sight, in the middle of Make an EQ; its height (720) and its smallest size (720 x 560) stay",
+      big.inner[0] > 940 && big.sideways === 0 && Math.abs(big.off) <= 2 && Math.abs(big.inner[1] - 720) <= 1 &&
+        Math.abs(big.smallest[0] - 720) <= 1 && Math.abs(big.smallest[1] - 560) <= 1,
+      big,
+    );
+    const laptop = await opened(NINE_BY_SIX, [1097, 569], true);
+    c.check(
+      "EW-R02: on a laptop's screen at 175 % it opens at most 90 % as wide as the screen, all of it on the screen, and the \
+grid scrolls sideways",
+      Math.abs(laptop.inner[0] - 1097 * 0.9) <= 1 && laptop.sideways > 0 && laptop.right <= 1098,
+      laptop,
+    );
+    const small = await opened(EIGHTEEN, [1920, 1032], false);
+    await run.call("stand_in", {});
+    c.check("EW-R02: a grid with room at 940 px opens the window at 940 px", Math.abs(small.inner[0] - 940) <= 1 && small.sideways === 0, small);
+    c.done();
+  });
+
   it("every result of a run, one shown in Make an EQ by a click", { timeout: 120_000 * TIME_FACTOR }, async () => {
     const c = new Checks("All results: every result of a run, one shown in Make an EQ by a click");
     await by("calculate").click();

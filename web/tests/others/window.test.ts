@@ -518,6 +518,21 @@ test("a website that refuses the download: said in the line, and the same Use go
   expect(uses()[0].disabled).toBe(false);
 });
 
+test("the fold under the list says how the measurements are ranked, in 1.7.17's words", async () => {
+  await open();
+  expect([said(q("[data-guide='others-ranked'] summary")), all("[data-guide='others-ranked'] .lines p").map(said)]).toEqual([
+    "How they're ranked",
+    [
+      "Rig (max 40): Matches your target's rig, or how accurately it can be compensated.",
+      "Consensus (max 25): How closely it matches other measurements on the same rig.",
+      "Bass (max 15): Lower bass than others may indicate a seal leak.",
+      "Averaging (max 10): Multiple seatings and both channels.",
+      "Data (max 10): Frequency range, point density, and stereo (L/R) channels.",
+      "Unit variation, fit, and ear tips also affect results.",
+    ],
+  ]);
+});
+
 test("Esc closes the window; an open list takes it first", async () => {
   await open();
   await fireEvent.click(guide("others-rig"));

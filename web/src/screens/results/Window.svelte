@@ -1,9 +1,11 @@
 <!-- All results of a run: the grid of the lowest error for each filter count and maximum Q (shaded: it sounds the same as
      the target), over a table of every result (demo J's), sorted by a click on a heading. A click on a result shows it
-     in Your result, and the window stays. Its title bar is Windows' (its X closes it, as Esc does). -->
+     in Your result, and the window stays. It opens as wide as its grid needs when the screen has room. Its title bar is
+     Windows' (its X closes it, as Esc does). -->
 <script lang="ts">
-  import { onMount } from "svelte";
-  import { call } from "../../lib/api/call";
+  import { emit } from "@tauri-apps/api/event";
+  import { onMount, tick } from "svelte";
+  import { call, connected } from "../../lib/api/call";
   import { studioError } from "../../lib/api/errors";
   import { anyPopupOpen, Icon } from "../../lib/ui";
   import { boxes } from "../main/boxes.svelte";
@@ -13,17 +15,34 @@
   let given = $state.raw<Given | null>(null);
   let shown = $state(-1);
   let sort = $state.raw(LOWEST_FIRST);
+  let gridBox = $state<HTMLElement>();
 
   const grid = $derived(given && gridOf(given));
   const columns = $derived(given ? columnsOf(given) : []);
   const rows = $derived(given ? tableOf(given, sort) : []);
 
+  /** The window as wide as its whole grid needs, once as it opens (commands\compare.rs makes it so). */
+  function tellWidth() {
+    const table = gridBox?.querySelector("table");
+    if (!gridBox || !table || !connected()) return;
+    // (the result shown is in bold: each column has room for it)
+    table.style.fontWeight = "600";
+    const over = table.getBoundingClientRect().width - gridBox.clientWidth;
+    table.style.fontWeight = "";
+    if (over > 0) emit("results-width", Math.ceil(innerWidth + over)).catch(() => {});
+  }
+
   onMount(() => {
     boxes.clear();
+    // (the window shows with its grid measured in its own font: else it grew under your eyes)
+    const font = Promise.all([400, 500, 600].map((w) => document.fonts?.load(`${w} 13px Poppins`))).catch(() => {});
     call("win_args").then(
-      (args) => {
+      async (args) => {
+        await font;
         given = args as unknown as Given;
         shown = given.shown;
+        await tick();
+        tellWidth();
       },
       (e: unknown) => boxes.say(studioError(e, "").words, "All results"),
     );
@@ -51,14 +70,14 @@
 
 <svelte:window onkeydown={keydown} />
 
-<main class="results">
-  <div class="win-body">
-    {#if given}
+{#if given}
+  <main class="results">
+    <div class="win-body">
       <p class="muted">Click a result to show it in Your result</p>
       {#if grid}
         <h2 class="strong">{grid.title}</h2>
         <!-- svelte-ignore a11y_no_static_element_interactions -->
-        <div class="grid-box" data-guide="results-grid" onmousedown={still}>
+        <div class="grid-box" data-guide="results-grid" bind:this={gridBox} onmousedown={still}>
           <table class="grid" aria-label="Error by filter count and maximum Q">
             <thead>
               <tr>
@@ -133,9 +152,9 @@
           </tbody>
         </table>
       </div>
-    {/if}
-  </div>
-</main>
+    </div>
+  </main>
+{/if}
 {#if boxes.shown}
   {#key boxes.shown}
     <MessageBox title={boxes.shown.title} words={boxes.shown.words} onok={() => boxes.closed()} />
