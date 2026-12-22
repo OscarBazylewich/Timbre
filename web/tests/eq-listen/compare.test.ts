@@ -3,6 +3,7 @@
 // are in tests\layout\eq\listen-names.test.ts; Your result's and History's Keep to compare are those screens' own.
 
 import { fireEvent, waitFor } from "@testing-library/svelte";
+import { emit } from "@tauri-apps/api/event";
 import { tick } from "svelte";
 import { beforeEach, describe, expect, test } from "vitest";
 import type { EqFilter } from "../../src/lib/api/types/EqFilter.gen";
@@ -337,6 +338,20 @@ describe("the rows", () => {
 });
 
 describe("the list of each IEM", () => {
+  test("Undo of ✕ says that the list is full when an EQ of another window took the place", async () => {
+    const player = new Player(pins(3));
+    player.max = 3;
+    const w = await openRows({ player });
+    await w.click("compare-remove:1");
+    player.lists[HD600].push(pin("h", "From History"));
+    await told({ type: "ListenChanged", device: HD600 });
+    await waitFor(() => expect(names(w)).toHaveLength(3));
+    (document.activeElement as HTMLElement).blur();
+    await undo(w);
+    await says("EQs to compare is full (max 3). Remove one first.");
+    expect(kept(w)).toEqual(["oratory1990", "My warm one", "From History"]);
+  });
+
   test("another measurement shows its own list, and its curves only over its own graph", async () => {
     const w = await openRows({ list: pins(2) });
     await waitFor(() => expect(w.eq.pins).toHaveLength(2));
@@ -462,6 +477,38 @@ describe("the names", () => {
     w.eq.showEq({ id: "another", filters: FILTERS.slice(1) });
     await w.done();
     expect([name.value, document.activeElement, w.guide("compare-name:1")]).toEqual(["", name, name]);
+  });
+
+  test("a new name is recorded as the main window hides, in the box as typed, also after a row above it went", async () => {
+    const w = await openRows({ list: pins(3) });
+    await w.click("compare-remove:1");
+    const name = w.guide<HTMLInputElement>("compare-name:2")!;
+    name.focus();
+    await fireEvent.input(name, { target: { value: "Typed " } });
+    await emit("window-hiding", null);
+    await w.done();
+    expect([name.value, document.activeElement, kept(w)]).toEqual(["Typed ", name, ["oratory1990", "Typed"]]);
+  });
+
+  test("a new name that can't be saved while a mouse button is still down: the box shows the name as it is kept", async () => {
+    const w = await openRows({ list: pins(2) });
+    also({ listen_save: () => Promise.reject(cmdError("words", "Couldn't save: the disk is full")) as never });
+    await fireEvent.pointerDown(document.body);
+    const name = await rename(w, 1, "New name", "blur");
+    await boxSays("Couldn't save: the disk is full");
+    await waitFor(() => expect(name.value).toBe("Crinacle's EQ"));
+    await fireEvent.pointerUp(document.body);
+    await w.done();
+    expect([names(w), w.texts()[2]]).toEqual([["Crinacle's EQ", "oratory1990"], "3 Crinacle's EQ"]);
+  });
+
+  test("a new name is on the version's button only once the mouse button is up, also when its save is over before", async () => {
+    const w = await openRows({ list: pins(2) });
+    await fireEvent.pointerDown(document.body);
+    await rename(w, 1, "New name", "blur");
+    expect([kept(w)[0], w.texts()[2]]).toEqual(["New name", "3 Crinacle's EQ"]);
+    await fireEvent.pointerUp(document.body);
+    await waitFor(() => expect(w.texts()[2]).toBe("3 New name"));
   });
 
   test("a name recorded while another window reads the list again stays, with what is typed after it", async () => {

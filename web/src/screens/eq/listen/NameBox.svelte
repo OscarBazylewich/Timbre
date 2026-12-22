@@ -1,22 +1,6 @@
-<!-- The name of an EQ to compare: recorded at Enter and as you leave the box, which shows the name as it is recorded
-     then. Your text, its caret and Ctrl+Z stay otherwise: also while another program has the focus. -->
-<script lang="ts" module>
-  /** A mouse button is down: what a click is on must not move under it. */
-  let down = false;
-  const waiting = new Set<() => void>();
-  const release = () => {
-    down = false;
-    for (const go of waiting) go();
-    waiting.clear();
-  };
-  if (typeof window !== "undefined") {
-    window.addEventListener("pointerdown", () => (down = true), true);
-    // (a click comes after its pointerup)
-    for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, () => setTimeout(release), true);
-  }
-  const whenUp = (go: () => void) => (down ? void waiting.add(go) : go());
-</script>
-
+<!-- The name of an EQ to compare: recorded at Enter, as the box loses the keyboard, and as the window hides (Compare
+     tells it then). The box shows the name as it is recorded, but not while another program has the keyboard: your
+     text, its caret and Ctrl+Z stay. -->
 <script lang="ts">
   import { untrack } from "svelte";
   import { Field } from "../../../lib/ui";
@@ -61,9 +45,9 @@
   const record = () => {
     if (el && el.value !== was) show(onname(el.value));
   };
-  function leave(): void {
-    // (another program: the box keeps its text for when you come back)
-    if (document.hasFocus()) whenUp(record);
+  /** What is typed so far is recorded; the box keeps its text for when you come back. */
+  export function keep(): void {
+    if (el && el.value !== was) onname(el.value);
   }
 </script>
 
@@ -72,7 +56,7 @@
   value={untrack(() => name)}
   name={`Name of ${name}`}
   data-guide={guide}
-  onblur={leave}
+  onblur={() => (document.hasFocus() ? record() : keep())}
   onkeydown={(e) => {
     if (e.key === "Enter") record();
   }}

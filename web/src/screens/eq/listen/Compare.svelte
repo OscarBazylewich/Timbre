@@ -2,6 +2,7 @@
      it is, Graph and ✕, and the three ways to add one. -->
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
+  import { on } from "../../../lib/api";
   import { Button, Check, Icon } from "../../../lib/ui";
   import type { MakeEq } from "../layout/eq.svelte";
   import { listenOf } from "./listen.svelte";
@@ -14,6 +15,7 @@
   const compared = untrack(() => listenOf(eq)).compared;
 
   let rows = $state<HTMLElement>();
+  const names = $state<(NameBox | null)[]>([]);
   let selected = $state<HTMLButtonElement>();
   let file = $state<HTMLButtonElement>();
   let paste = $state<HTMLButtonElement>();
@@ -29,9 +31,13 @@
   });
   onMount(() => {
     eq.onUnpin = (name) => compared.removeNamed(name);
-    const off = eq.on("ListenChanged", ({ device }) => compared.changed(device));
+    const offs = [
+      eq.on("ListenChanged", ({ device }) => compared.changed(device)),
+      // (the box is told nothing when no other window takes the keyboard)
+      on("window-hiding", () => names.forEach((n) => n?.keep())),
+    ];
     return () => {
-      off();
+      for (const off of offs) off();
       eq.onUnpin = null;
     };
   });
@@ -59,7 +65,12 @@
       {#each compared.list as p, i (p.key)}
         <div class="row" role="group" aria-label={p.name}>
           <span class="mark" style:background={colourOf(p)} aria-hidden="true"></span>
-          <NameBox name={p.name} guide={`compare-name:${i + 1}`} onname={(text) => compared.rename(p.key, text)} />
+          <NameBox
+            bind:this={names[i]}
+            name={p.name}
+            guide={`compare-name:${i + 1}`}
+            onname={(text) => compared.rename(p.key, text)}
+          />
           <div class="what">
             <span class="muted about" use:whole={about(p)}>{about(p)}</span>
             <Check

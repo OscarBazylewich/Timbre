@@ -10,6 +10,7 @@ import { tell } from "../../../lib/ui";
 import { boxes } from "../../main/boxes.svelte";
 import { saving } from "../../main/settings/saves";
 import { words, type MakeEq } from "../layout/eq.svelte";
+import { whenUp } from "./mouse";
 import {
   baseName,
   colourOf,
@@ -53,7 +54,10 @@ const asKept = (eqs: Raw[]): Kept[] => eqs as unknown as Kept[];
 export class Compared {
   readonly eq: MakeEq;
   readonly #card: () => Card | null;
+  /** The list as it shows. */
   list = $state.raw<readonly Kept[]>([]);
+  /** The list as it is: with a name typed that shows only when the mouse button is up. */
+  #now: readonly Kept[] = [];
   /** The IEM or headphone whose list it is (null: none yet). */
   device = $state<string | null>(null);
   /** The most EQs a list holds, as Rust gave it. */
@@ -109,22 +113,31 @@ export class Compared {
       const newer = changes !== this.#changes && device === this.device && !refused;
       if (device === this.#wanted && !newer) {
         this.device = device;
-        this.list = asKept(answer?.eqs ?? []);
+        this.list = this.#now = asKept(answer?.eqs ?? []);
         this.max = answer?.max ?? this.max;
       }
     }
   }
 
-  /** The list as it now is, shown at once. Whether it was saved. */
-  #keep(next: readonly Kept[]): Promise<boolean> {
+  #showWhenUp(): void {
+    whenUp(() => (this.list = this.#now));
+  }
+
+  /** The list as it now is, shown at once (`later`: when the mouse button is up). Whether it was saved. */
+  #keep(next: readonly Kept[], later = false): Promise<boolean> {
     const { device } = this;
     if (device === null) return Promise.resolve(false);
-    this.list = next;
+    this.#now = next;
+    if (later) this.#showWhenUp();
+    else this.list = next;
     const change = ++this.#changes;
     const saved = this.#inTurn(async () => {
       try {
         const { eqs } = await call("listen_save", { device, eqs: next as unknown as Raw[] });
-        if (change === this.#changes && device === this.device) this.list = asKept(eqs);
+        if (change === this.#changes && device === this.device) {
+          this.#now = asKept(eqs);
+          this.#showWhenUp();
+        }
         return true;
       } catch (e) {
         boxes.say(words(e), BOX);
@@ -136,28 +149,31 @@ export class Compared {
     return saved;
   }
 
-  #change(key: string, part: Partial<Kept>): Promise<boolean> {
-    return this.#keep(this.list.map((p) => (p.key === key ? { ...p, ...part } : p)));
+  #change(key: string, part: Partial<Kept>, later = false): Promise<boolean> {
+    return this.#keep(
+      this.#now.map((p) => (p.key === key ? { ...p, ...part } : p)),
+      later,
+    );
   }
 
   show(key: string, shown: boolean): void {
     void this.#change(key, { shown });
   }
 
-  /** A name typed: the EQ's name then (an empty one: its name stays). */
+  /** A name typed, recorded at once: the EQ's name then (an empty one: its name stays). */
   rename(key: string, text: string): string {
-    const was = this.list.find((p) => p.key === key)?.name ?? "";
+    const was = this.#now.find((p) => p.key === key)?.name ?? "";
     const name = recorded(text) || was;
-    if (name !== was) void this.#change(key, { name });
+    if (name !== was) void this.#change(key, { name }, true);
     return name;
   }
 
   // ---------------------------------------------------------------- off the list, and back
 
   async remove(key: string): Promise<void> {
-    const [{ device }, gone] = [this, this.list.find((p) => p.key === key)];
+    const [{ device }, gone] = [this, this.#now.find((p) => p.key === key)];
     if (!gone || device === null) return;
-    if (!(await this.#keep(this.list.filter((p) => p !== gone)))) return;
+    if (!(await this.#keep(this.#now.filter((p) => p !== gone)))) return;
     this.eq.say(`Removed “${gone.name}” from EQs to compare`, { undo: () => void this.#putBack(device, gone) });
   }
 
@@ -195,9 +211,12 @@ export class Compared {
     { engine, at = null, say, quiet = false }: Adding & { quiet?: boolean } = {},
   ): Promise<boolean> {
     await this.#last; // (the list of the measurement shown is in by then)
-    const { device, list } = this;
+    const { device } = this;
+    const list = this.#now;
     const refused = (why: string) => {
-      tell(at, why);
+      // (Undo has no button of its own to point at: its answer takes its message's place)
+      if (quiet) this.eq.say(why);
+      else tell(at, why);
       return false;
     };
     if (device === null) return refused(NO_DEVICE);

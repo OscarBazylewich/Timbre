@@ -1,8 +1,9 @@
 // The name boxes of Your EQs to compare with real clicks and keys in Edge: what a click does after a new name, the
 // caret, the selection and Ctrl+Z. Ported from tests\listen\test_listen_keeps_the_focus.py (names kept).
 
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { userEvent } from "vitest/browser";
+import { bubbleWords } from "../../../src/lib/ui/bubbles.svelte";
 import { drawnAgain, putBack, rect } from "../../eq-filters/laid";
 import { focused, HD600, pin, pins } from "../../eq-listen/fixture";
 import { laidOut, type Laid } from "../../eq-listen/laid";
@@ -39,9 +40,12 @@ const click = async (w: Laid, guide: string) => {
 async function away(box: HTMLInputElement, meanwhile: () => Promise<void> | void) {
   const has = document.hasFocus;
   document.hasFocus = () => false;
-  box.dispatchEvent(new FocusEvent("blur"));
-  await meanwhile();
-  document.hasFocus = has;
+  try {
+    box.dispatchEvent(new FocusEvent("blur"));
+    await meanwhile();
+  } finally {
+    document.hasFocus = has;
+  }
   box.dispatchEvent(new FocusEvent("focus"));
 }
 
@@ -90,6 +94,21 @@ test("a new name, then ✕ of its own row removes that EQ, with its new name in 
   await typedNew(w);
   await click(w, "compare-remove:1");
   expect(kept(w)).toEqual(["oratory1990", "My warm one"]);
+  await vi.waitFor(() => expect(bubbleWords("say")).toContain(`Removed “${NEW}” from EQs to compare`));
+  await userEvent.click(document.querySelector(".bubble .undo")!);
+  await w.drawn();
+  expect(bubbleWords("say")).toContain(`Restored “${NEW}” to EQs to compare for HD 600`);
+  expect(kept(w)).toEqual(["oratory1990", "My warm one", NEW]);
+});
+
+test("a new name is recorded as another program takes the keyboard, so that a quit from the tray keeps it, and the list and its version show it", async () => {
+  const w = await open();
+  const box = await typedNew(w);
+  await away(box, async () => {
+    await w.drawn();
+    expect([box.value, kept(w)[0], w.texts()[2]]).toEqual([NEW, NEW, `3 ${NEW}`]);
+  });
+  expect([focused(), caret(box)]).toEqual(["compare-name:1", [NEW.length, NEW.length]]);
 });
 
 test("listen: after a new name in the name box of an EQ to compare, a mouse click on a version's button records the name and selects that version; the button of the EQ shows the new name", async () => {
@@ -242,7 +261,7 @@ test("listen: text typed in the name box of an EQ to compare, then a different p
       if (text) document.execCommand("insertText", false, text);
       else await userEvent.keyboard("{Delete}");
       await away(box, w.drawn);
-      expect(box.value).toBe(text);
+      expect([box.value, kept(w)[0]]).toEqual([text, recorded]);
       if (then === "Tab") await type(w, "{Tab}");
       else await click(w, "compare-name:2");
       expect([box.value, kept(w)[0]]).toEqual([recorded, recorded]);
@@ -290,8 +309,10 @@ test("listen: a word and a space typed in the name box of an EQ to compare, then
   const box = await at(w, 1, 0, 99);
   await userEvent.keyboard("Two ");
   await away(box, w.drawn);
-  expect(box.value).toBe("Two ");
-  await type(w, "words{Enter}");
+  expect([box.value, caret(box), kept(w)[0]]).toEqual(["Two ", [4, 4], "Two"]);
+  await userEvent.keyboard("words");
+  expect([box.value, kept(w)[0]]).toEqual(["Two words", "Two"]);
+  await type(w, "{Enter}");
   expect(kept(w)[0]).toBe("Two words");
 });
 

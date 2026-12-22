@@ -78,6 +78,39 @@ tells each version's level, and Stop takes the mark away",
     c.done();
   });
 
+  it("stops as the window hides, and keeps the name being typed", async () => {
+    const c = new Checks("Listen: stops as the window hides, and keeps the name being typed");
+    const eqs = [{ key: "typed", name: "Before", note: "pasted", filters: [{ ...peak, freq: 500 }], shown: true, color: 0 }];
+    await run.invoke(main, "listen_save", { args: { device: DEVICE, eqs } });
+    await run.invoke(main, "win_tell", { args: { to: "main", message: { type: "ListenChanged", device: DEVICE } } });
+    await at("listen-version:typed").waitFor();
+    await main.getByRole("tab", { name: "Your result" }).click();
+    await at("listen-play").click();
+    await at("listen-play").getByText("Stop").waitFor();
+    await at("compare-name:1").click();
+    await main.keyboard.type(" and");
+    await run.call("post_close", { label: "main" });
+    const hidden = await run.until((w) => w.windows.main?.shown === false);
+    const now = () => main.evaluate(() => document.querySelector("[data-guide='listen-play']")?.textContent?.trim());
+    const name = () => data("eq", "listen.json")[DEVICE]?.eqs[0].name as string;
+    const deadline = performance.now() + 5_000 * TIME_FACTOR;
+    while (((await now()) !== "Play" || name() === "Before") && performance.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    c.check("EW-L38: the sound stops when the main window closes to the tray", (await now()) === "Play", {
+      hidden: hidden.windows.main,
+      play: await now(),
+    });
+    c.check(
+      "EW-L28: a name still being typed in its box is in its file once the window is in the tray (a quit from there keeps it)",
+      name().includes(" and") && (await at("compare-name:1").inputValue()) === name(),
+      { kept: name(), box: await at("compare-name:1").inputValue() },
+    );
+    await run.call("show_main");
+    await run.until((w) => w.windows.main?.shown === true);
+    c.done();
+  });
+
   it("keeps the EQs to compare and the choices of the last moment", async () => {
     const c = new Checks("Listen: keeps the EQs to compare and the choices of the last moment");
     // (as History's window adds one)
