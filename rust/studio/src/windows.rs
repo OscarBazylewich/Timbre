@@ -112,6 +112,13 @@ pub struct MaxRect {
     pub h: f64,
 }
 
+/// win_bars' argument: how high the bars over the main window's screens (the banner, the compare bar) are at the
+/// window's smallest width, in the page's CSS pixels (0: none). The window's smallest height grows by it (SH-WN-01).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
+pub struct WinBars {
+    pub h: f64,
+}
+
 /// What the window over Maximize tells the page, so its button looks pointed at or pressed while Windows has the
 /// pointer (SH-TB-08).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -219,6 +226,17 @@ pub struct PointerPressed {
     pub from: String,
 }
 
+/// The `page-fault` event, from a page to Rust: a fault of the page, for the app's log (SH-WN-10).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct PageFault {
+    /// The window whose page it is, by its label.
+    pub window: String,
+    /// What went wrong, in words: "Couldn't open Make an EQ".
+    pub what: String,
+    /// The error with its stack.
+    pub error: String,
+}
+
 pub const COMMANDS: &[Command] = &[
     crate::settings::APP_STATE,
     crate::settings::APP_SET_UI,
@@ -236,6 +254,7 @@ pub const COMMANDS: &[Command] = &[
     Command::new::<WinClose, ()>("win_close"),
     Command::new::<WinCaption, ()>("win_caption"),
     Command::new::<MaxRect, ()>("win_max_rect"),
+    Command::new::<WinBars, ()>("win_bars"),
     Command::new::<WinTell, ()>("win_tell"),
 ];
 
@@ -247,4 +266,5 @@ pub const EVENTS: &[Event] = &[
     Event::new::<()>("window-hiding"),
     Event::new::<Option<PointerPressed>>("pointer-pressed"),
     Event::new::<MaxButton>("max-button"),
+    Event::new::<PageFault>("page-fault"),
 ];

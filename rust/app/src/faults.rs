@@ -3,20 +3,13 @@
 //! the log.
 
 use base::log;
-use serde::Deserialize;
+use studio::windows::PageFault;
 use tauri::{AppHandle, Listener};
 
-/// From a page to here, with a PageFault.
-const PAGE_FAULT: &str = "page-fault";
+use crate::events::PAGE_FAULT;
+
 /// The most of one fault the log takes (characters): a stack is a few thousand at most.
 const LONGEST: usize = 10_000;
-
-#[derive(Deserialize)]
-struct PageFault {
-    window: String,
-    what: String,
-    error: String,
-}
 
 /// Each fault a page tells goes to the log, from now on.
 pub fn to_the_log(app: &AppHandle) {

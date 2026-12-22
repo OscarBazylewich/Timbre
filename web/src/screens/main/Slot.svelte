@@ -74,14 +74,4 @@
   .unseen {
     visibility: hidden;
   }
-  .middle {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    padding: 0 var(--page-pad);
-    text-align: center;
-    white-space: pre-line;
-    overflow-wrap: anywhere;
-  }
 </style>

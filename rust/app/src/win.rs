@@ -21,16 +21,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnableMenuItem, EnumChildWindows, EnumWindows, GA_ROOT, GUITHREADINFO, GW_CHILD, GW_HWNDNEXT, GW_HWNDPREV,
-    GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GWLP_HWNDPARENT, GetAncestor, GetClassNameW, GetClientRect, GetCursorPos,
-    GetGUIThreadInfo, GetSystemMenu, GetWindow, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
-    IsWindowVisible, IsZoomed, MENU_ITEM_FLAGS, MF_BYCOMMAND, MF_ENABLED, MF_GRAYED, MINMAXINFO, PostMessageW,
-    SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW, SetForegroundWindow, SetWindowLongPtrW, SetWindowPos,
-    TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WA_INACTIVE, WINDOWPOS, WM_ACTIVATE, WM_APP, WM_CHAR, WM_DEADCHAR,
-    WM_GETMINMAXINFO, WM_KEYDOWN, WM_KEYUP, WM_NCHITTEST, WM_SYSCHAR, WM_SYSCOMMAND, WM_SYSDEADCHAR, WM_SYSKEYDOWN,
-    WM_SYSKEYUP, WM_WINDOWPOSCHANGED, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME,
-    WindowFromPoint,
+    EnableMenuItem, EnumChildWindows, EnumWindows, GA_ROOT, GUI_INMOVESIZE, GUITHREADINFO, GW_CHILD, GW_HWNDNEXT,
+    GW_HWNDPREV, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GWLP_HWNDPARENT, GetAncestor, GetClassNameW, GetClientRect,
+    GetCursorPos, GetGUIThreadInfo, GetSystemMenu, GetWindow, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, MENU_ITEM_FLAGS, MF_BYCOMMAND, MF_ENABLED,
+    MF_GRAYED, MINMAXINFO, PostMessageW, SC_CLOSE, SC_MAXIMIZE, SC_MINIMIZE, SC_MOVE, SC_RESTORE, SC_SIZE,
+    SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageW,
+    SetForegroundWindow, SetWindowLongPtrW, SetWindowPos, TPM_RETURNCMD, TPM_RIGHTBUTTON, TrackPopupMenu, WA_INACTIVE,
+    WINDOWPOS, WM_ACTIVATE, WM_APP, WM_CHAR, WM_DEADCHAR, WM_GETMINMAXINFO, WM_KEYDOWN, WM_KEYUP, WM_NCHITTEST,
+    WM_SYSCHAR, WM_SYSCOMMAND, WM_SYSDEADCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_WINDOWPOSCHANGED, WS_EX_APPWINDOW,
+    WS_EX_TOOLWINDOW, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_THICKFRAME, WindowFromPoint,
 };
 use windows::core::BOOL;
 
@@ -140,6 +140,16 @@ pub fn client_size(h: HWND) -> (i32, i32) {
 /// Moves a window (its whole rectangle's top-left), without activating it or changing its size or place in the order.
 pub fn move_to(h: HWND, x: i32, y: i32) {
     let _ = unsafe { SetWindowPos(h, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE) };
+}
+
+/// Gives a window another size (its whole rectangle's), without moving or activating it.
+pub fn size_to(h: HWND, width: i32, height: i32) {
+    let _ = unsafe { SetWindowPos(h, None, 0, 0, width, height, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE) };
+}
+
+/// Whether the person is moving or sizing a window of `h`'s thread now.
+pub fn in_hand(h: HWND) -> bool {
+    gui(thread_of(h)).is_some_and(|g| g.flags.contains(GUI_INMOVESIZE))
 }
 
 pub fn shown(h: HWND) -> bool {

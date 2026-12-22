@@ -151,6 +151,60 @@ shown, with the key that turns it back on",
     c.done();
   });
 
+  it("at its smallest size the window grows for a bar, so the screen keeps its room", async () => {
+    const c = new Checks("main: at its smallest size the window grows for a bar");
+    const main = await run.window("main");
+    const screen = () => main.evaluate(() => document.querySelector(".screens")!.getBoundingClientRect().height);
+    const size = async (ok: (h: number) => boolean) => {
+      const w = (await run.until((x) => ok(x.windows.main.inner[1]))).windows.main;
+      return { inner: w.inner[1], least: w.smallest_inner[1], maximized: w.maximized };
+    };
+    const seen: Record<string, unknown> = {};
+    // (Make an EQ shows no banner)
+    await tab(main, "Make an EQ").click();
+    const free = (await run.until((x) => x.windows.main.smallest_inner[1] <= 421)).windows.main.smallest_inner[1];
+    await run.call("win_resize", { label: "main", w: 680, h: free });
+    const none = await size((h) => h <= 421);
+    const plain = await screen();
+    await tab(main, "Devices").click();
+    const banner = await size((h) => h > none.inner);
+    const withBanner = await poll(screen, (h) => h >= 360);
+    await run.call("hotkey", { which: "onoff" });
+    await bar(main, "compare").waitFor();
+    const both = await size((h) => h > banner.inner);
+    const withBoth = await poll(screen, (h) => h >= 360);
+    Object.assign(seen, { none, plain, banner, withBanner, both, withBoth });
+    c.check(
+      "SH-WN-01: the screen area is never under 360 px high: at the smallest size with no bar, the banner, or the banner \
+and the compare bar, whose coming makes the window higher",
+      Math.min(plain, withBanner, withBoth) >= 360 && none.inner < banner.inner && banner.inner < both.inner,
+      seen,
+    );
+    // (maximized, a bar that comes or goes leaves the window as it is)
+    await run.call("set_state", { label: "main", state: "maximized" });
+    await bar(main, "compare").getByRole("button", { name: "Enable it again" }).click();
+    await bar(main, "compare").waitFor({ state: "detached" });
+    await run.call("hotkey", { which: "onoff" });
+    await bar(main, "compare").waitFor();
+    const big = await size(() => true);
+    await run.call("set_state", { label: "main", state: "normal" });
+    const back = await size((h) => h === both.inner);
+    await bar(main, "compare").getByRole("button", { name: "Enable it again" }).click();
+    await bar(main, "compare").waitFor({ state: "detached" });
+    const least = await size(() => true);
+    await tab(main, "Make an EQ").click();
+    const small = await poll(async () => (await size(() => true)).least, (h) => h <= none.least);
+    c.check(
+      "SH-WN-01: a bar that comes while the window is maximized leaves it so; when the bars go the window keeps its \
+size and can be made smaller again",
+      big.maximized && !back.maximized && back.inner === both.inner && least.inner === both.inner && small === none.least,
+      { big, back, least, small },
+    );
+    await run.call("win_resize", { label: "main", w: 1200, h: 760 });
+    await tab(main, "Devices").click();
+    c.done();
+  });
+
   it("F1 opens Help over the main window's screens", async () => {
     const c = new Checks("main: F1 opens Help");
     const main = await run.window("main");
@@ -306,7 +360,7 @@ through its own hide; the notification isn't said again",
       said === "The app starts again, with no window",
       said,
     );
-    endChecks(c, await run.stop());
+    endChecks(c, await run.stop(true));
     c.done();
   });
 });

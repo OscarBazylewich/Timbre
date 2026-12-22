@@ -198,6 +198,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         windows::win_close,
         windows::win_caption,
         windows::win_max_rect,
+        windows::win_bars,
         windows::win_tell,
         help::help_open,
         help::help_hover,
@@ -248,6 +249,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         test::poll_now,
         test::tray,
         test::hotkey,
+        test::website_picture,
+        test::hold,
     ]
 }
 

@@ -1,13 +1,16 @@
 //! The test build's own commands, for the e2e harness (web\tests\e2e): what Windows says of every window, the shell's
 //! record, real Windows input (keys posted as Windows delivers them), stand-ins for the monitor's room and the
-//! person's pointer, what Windows is told at points of a window, the tray's Open and Exit, the restart, and Listen's
-//! Play. Not part of the contract: each refuses unless the program is the test build (test-build.txt beside it) on a
-//! Windows desktop of its own, where nothing reaches the owner's screen, keys or pointer (spikes\S6-modal's rule 11).
+//! person's pointer, what Windows is told at points of a window, the tray's Open and Exit, the restart, Listen's Play,
+//! a picture from a website in the tracer, and a hold on a moment of the main window's life. Not part of the contract:
+//! each refuses unless the program is the test build (test-build.txt beside it) on a Windows desktop of its own, where
+//! nothing reaches the owner's screen, keys or pointer (spikes\S6-modal's rule 11).
 
 use std::sync::OnceLock;
 
 use ::windows::Win32::UI::WindowsAndMessaging::{SC_CLOSE, WM_SYSCOMMAND};
+use base::pyjson::Dict;
 use serde_json::{Value, json};
+use studio::tracer_session::Session;
 use switcher::devices::{ACTIVE, Endpoint};
 use tauri::{AppHandle, LogicalSize, Manager};
 use winsys::hotkey::Which;
@@ -466,4 +469,39 @@ pub async fn hotkey(app: AppHandle, which: String) -> Result<(), String> {
         other => return Err(format!("no hotkey {other}")),
     };
     tauri::async_runtime::spawn_blocking(move || running::hotkey(&app, which)).await.map_err(|e| e.to_string())
+}
+
+/// A picture file as a picture from a website for the entry `name` (what the wait hands the tracer, W12): the tracer's
+/// session loads it and reads it by itself. The tracer's window isn't opened.
+#[tauri::command]
+pub async fn website_picture(app: AppHandle, path: String, name: String) -> Result<(), String> {
+    refused(&app)?;
+    let bytes = std::fs::read(&path).map_err(|e| format!("{path}: {e}"))?;
+    let picture = studio::wait::picture_of(&bytes).ok_or_else(|| format!("no picture: {path}"))?;
+    let parts = [
+        ("name", name.as_str()),
+        ("tag", "Site 5128"),
+        ("site", "A site of the tests"),
+        ("site_url", "https://example.invalid/"),
+        ("link", "https://example.invalid/graph"),
+        ("kind", "measurement"),
+    ];
+    let entry: Dict = parts.into_iter().map(|(k, v)| (k.to_owned(), v.to_owned().into())).collect();
+    tauri::async_runtime::spawn_blocking(move || {
+        Session::of(&running(&app).studio).load_website(picture.rgb, false, entry);
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Holds one of the moments that `Shell::moment` names until the next call (none: lets go).
+#[tauri::command]
+pub fn hold(app: AppHandle, at: Option<String>) -> Result<(), String> {
+    refused(&app)?;
+    let at = match at {
+        None => None,
+        Some(a) => Some(*life::MOMENTS.iter().find(|m| **m == a).ok_or_else(|| format!("no moment {a}"))?),
+    };
+    shell(&app).hold(at);
+    Ok(())
 }

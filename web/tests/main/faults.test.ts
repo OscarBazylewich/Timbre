@@ -4,7 +4,8 @@
 import { expect, onTestFinished, test } from "vitest";
 import { StudioError } from "../../src/lib/api/errors";
 import { on } from "../../src/lib/api/events";
-import { details, watchFaults, type PageFault } from "../../src/lib/api/faults";
+import { details, watchFaults } from "../../src/lib/api/faults";
+import type { PageFault } from "../../src/lib/api/types/PageFault.gen";
 
 const turn = () => new Promise((r) => setTimeout(r, 0));
 

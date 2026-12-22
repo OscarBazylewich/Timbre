@@ -274,6 +274,8 @@ fn run_app(
             faults::to_the_log(&handle);
             let running = making.wait()?;
             let tray = running.parts.tray.there();
+            // (the tracer's commands and the watch of its window's close take the Studio itself)
+            app.manage(running.studio.clone());
             app.manage(running);
             // (the app first, then what was heard before: a word heard in between is acted on by the server's thread)
             let _ = APP.set(handle.clone());

@@ -1,5 +1,7 @@
 <!-- The main window (SH-WN): the top bar, the banner and the compare bar, and one screen at a time (screens.ts says
-     where each is and what it gets). Drawn once the app's state is in, so the window shows whole. -->
+     where each is and what it gets). Drawn once the app's state is in, so the window shows whole; with only its top
+     bar when the state can't be had (what went wrong is said where the screen would be) or is long in coming, so the
+     window can always be moved and closed. -->
 <script lang="ts">
   import { invoke, isTauri } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
@@ -7,7 +9,7 @@
   import Bars from "./Bars.svelte";
   import MessageBox from "./MessageBox.svelte";
   import { screenCode } from "./screens";
-  import { Shell } from "./shell.svelte";
+  import { notOpened, Shell } from "./shell.svelte";
   import Slot from "./Slot.svelte";
   import TopBar from "./TopBar.svelte";
 
@@ -20,8 +22,7 @@
   };
 
   onMount(() => {
-    const { loading, stop } = shell.start();
-    void loading;
+    const stop = shell.start();
     void follow();
     window.addEventListener("resize", follow);
     return () => {
@@ -32,7 +33,7 @@
   });
 </script>
 
-{#if shell.loaded}
+{#if shell.loaded || shell.error !== null || shell.late}
   <div class="window">
     <TopBar
       screen={shell.screen}
@@ -40,9 +41,13 @@
       onscreen={(s) => shell.show(s)}
       onguide={() => shell.startGuide()}
     />
-    <Bars {shell} />
+    {#if shell.loaded}<Bars {shell} />{/if}
     <main class="screens">
-      {#each shell.made as screen (screen)}<Slot {shell} {screen} {code} />{/each}
+      {#if shell.loaded}
+        {#each shell.made as screen (screen)}<Slot {shell} {screen} {code} />{/each}
+      {:else if shell.error !== null}
+        <p class="middle muted" role="alert">{notOpened("AutoEQ Studio", shell.error, shell.log)}</p>
+      {/if}
     </main>
   </div>
   {#if boxes.shown}
@@ -59,8 +64,20 @@
     height: 100%;
   }
   .screens {
+    position: relative;
     flex: 1;
     min-height: 0;
+  }
+  /* (words in the place of a screen: here, and in Slot.svelte) */
+  .screens :global(.middle) {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 0 var(--page-pad);
+    text-align: center;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
   }
   /* (demo I's screen: its space round it, scrolling up and down) */
   .screens :global(.screen) {

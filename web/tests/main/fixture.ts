@@ -89,6 +89,7 @@ export const RUST: Handlers = {
   notices_take: [],
   app_set_ui: null,
   win_max_rect: null,
+  win_bars: null,
   app_idle_ms: 0,
 };
 

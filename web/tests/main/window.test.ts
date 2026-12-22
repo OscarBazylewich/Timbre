@@ -12,9 +12,11 @@ import { tick } from "svelte";
 import { bubbleLayer, closeBubble } from "../../src/lib/ui";
 import { StudioError } from "../../src/lib/api/errors";
 import { on } from "../../src/lib/api/events";
-import type { PageFault } from "../../src/lib/api/faults";
+import type { AppState } from "../../src/lib/api/types/AppState.gen";
+import type { PageFault } from "../../src/lib/api/types/PageFault.gen";
 import { openWindow } from "../../src/lib/api/windows";
-import { EQ_AGAIN_MS, GUIDE_WAITS, type EqPage } from "../../src/screens/main/shell.svelte";
+import { EQ_AGAIN_MS, GUIDE_WAITS, LATE_MS, type EqPage } from "../../src/screens/main/shell.svelte";
+import { newestLast } from "../../src/screens/main/newest";
 import { screenCode, slotPath } from "../../src/screens/main/screens";
 import { also, called, cmdError, conventionProblems, redraws, useKit } from "../kit";
 import { BANNERS, COMPARE, LOG, RUST, appState, fromRust, open } from "./fixture";
@@ -147,6 +149,51 @@ describe("the screens", () => {
     });
   });
 
+  test("window: the screen shown last is the one saved, however long each save takes: one save at a time, the newest last", async () => {
+    const answers: (() => void)[] = [];
+    also({ app_set_ui: () => new Promise<null>((r) => answers.push(() => r(null))) });
+    const w = await open();
+    const saves = () => calls("app_set_ui").map((a) => (a as { value: string }).value);
+    for (const name of ["Profiles", "Settings", "Make an EQ", "Devices", "Settings"]) await fireEvent.click(w.tab(name));
+    await new Promise((r) => setTimeout(r, 0));
+    const held = saves();
+    answers[0]();
+    await waitFor(() => expect(answers).toHaveLength(2));
+    // (back on the screen that is being saved: nothing more to save)
+    await fireEvent.click(w.tab("Devices"));
+    await fireEvent.click(w.tab("Settings"));
+    answers[1]();
+    await new Promise((r) => setTimeout(r, 0));
+    const then = saves();
+    await fireEvent.click(w.tab("Profiles"));
+    answers[2]?.();
+    expect([held, then, saves()]).toEqual([
+      ["profiles"],
+      ["profiles", "settings"],
+      ["profiles", "settings", "profiles"],
+    ]);
+  });
+
+  test("window: a value told as it changes: one call at a time, the newest last, a value passed over never sent, and one that is already there not sent again", async () => {
+    const sent: number[] = [];
+    const answers: (() => void)[] = [];
+    const turn = () => new Promise((r) => setTimeout(r, 0));
+    const tell = newestLast<number>((h) => (sent.push(h), new Promise<void>((r) => answers.push(r))), 0);
+    for (const h of [0, 70, 160, 0, 90]) tell(h);
+    const held = [...sent];
+    answers[0]();
+    await turn();
+    const then = [...sent];
+    // (another one and back while it is held)
+    tell(5);
+    tell(90);
+    answers[1]();
+    await turn();
+    tell(90);
+    tell(0);
+    expect([held, then, sent]).toEqual([[70], [70, 90], [70, 90, 0]]);
+  });
+
   test("window: the screen asked for last while it was hidden is the one it shows (the tray's Add a profile… showed Make an EQ when that had been asked for before)", async () => {
     // (a window made for a `nav` has it in what it was opened with; one that shows gets the event)
     also({
@@ -195,6 +242,102 @@ describe("the screens", () => {
       "./profiles/Screen.svelte",
       "./settings/Screen.svelte",
     ]);
+  });
+});
+
+describe("the window's start", () => {
+  const caps = (w: { c: HTMLElement }) => [...w.c.querySelectorAll<HTMLElement>(".captions button")].map((b) => b.ariaLabel);
+  const CAPS = ["Minimize", "Maximize", "Close"];
+
+  test("window: the app's state can't be had at the start: the top bar shows with Minimize, Maximize and Close, what went wrong is said where the screen would be with its details in the log, and the window works once a state comes", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    also({
+      win_caption: null,
+      app_state: () => {
+        throw cmdError("internal", "app_state: the settings went missing");
+      },
+    });
+    const told = faults();
+    const w = await open();
+    await waitFor(() => expect(w.q("[role='alert']")).toBeTruthy());
+    const said = w.q("[role='alert']").textContent;
+    await fireEvent.click(w.q(".captions .x"));
+    await waitFor(() => expect(told).toHaveLength(1));
+    const failed = [caps(w), calls("win_caption"), told.map((f) => f.what), w.q(".slot")];
+    also({ app_state: () => appState({ page: "profiles" }) });
+    await fromRust("switcher", { what: "active", playing_changed: null, key: "k", error: null });
+    await waitFor(() => expect(w.shown()).toEqual(["profiles"]));
+    expect({ said, failed, then: [w.q("[role='alert']"), w.shell.eq] }).toEqual({
+      said: `Couldn't open AutoEQ Studio: app_state: the settings went missing\nCheck ${LOG} for details.`,
+      failed: [CAPS, [{ action: "close" }], ["Couldn't open AutoEQ Studio"], null],
+      then: [null, "opening"],
+    });
+  });
+
+  test("window: what it was opened with, or what the page before it kept, can't be read: the window opens all the same, on its screen, and the log has why", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fails = () => {
+      throw cmdError("internal", "a fault");
+    };
+    also({ win_args: fails, session_load: fails });
+    const told = faults();
+    const w = await open();
+    expect([caps(w), w.shown(), w.q("[role='alert']")]).toEqual([CAPS, ["devices"], null]);
+    await waitFor(() =>
+      expect(told.map((f) => f.what).sort()).toEqual([
+        "Couldn't read what the page kept",
+        "Couldn't read what the window was opened with",
+      ]),
+    );
+    cleanup();
+    // (all three: the log is named without its path)
+    also({ app_state: fails });
+    const v = await open();
+    await waitFor(() => expect(v.q("[role='alert']")).toBeTruthy());
+    expect([caps(v), v.q("[role='alert']").textContent]).toEqual([
+      CAPS,
+      "Couldn't open AutoEQ Studio: a fault\nCheck app.log for details.",
+    ]);
+  });
+
+  test("window: a state that is long in coming: the top bar shows meanwhile, before Rust shows the window without its page; a screen chosen there stays", async () => {
+    let give: ((s: AppState) => void) | undefined;
+    also({ app_state: () => new Promise<AppState>((r) => (give = r)) });
+    // (the page's own wait is held here and ends when the test says so; every other timer runs)
+    const real = globalThis.setTimeout;
+    let ends: (() => void) | undefined;
+    vi.spyOn(globalThis, "setTimeout").mockImplementation(((f: () => void, ms?: number, ...rest: unknown[]) =>
+      ms === LATE_MS ? real((ends = f) && (() => {}), 0) : real(f, ms, ...rest)) as typeof setTimeout);
+    const opening = open();
+    await waitFor(() => expect([ends, give]).not.toContain(undefined));
+    const before = document.querySelector(".topbar");
+    ends?.();
+    const w = await opening;
+    const late = [caps(w), w.q(".slot"), w.q("[role='alert']")];
+    await fireEvent.click(w.tab("Settings"));
+    give?.(appState({ page: "profiles" }));
+    await waitFor(() => expect(w.shown()).toEqual(["settings"]));
+    expect([before, late, LATE_MS < 5000]).toEqual([null, [CAPS, null, null], true]);
+  });
+
+  test("window: a change of the switcher while the window opens: its newer state shows, not the first one's late answer", async () => {
+    const answers: ((s: AppState) => void)[] = [];
+    let args: (() => void) | undefined;
+    also({
+      app_state: () => new Promise<AppState>((r) => answers.push(r)),
+      win_args: () => new Promise((r) => (args = () => r({ log: LOG }))),
+    });
+    const opening = open();
+    await waitFor(() => expect(answers).toHaveLength(1));
+    await fromRust("switcher", { what: "active", playing_changed: null, key: "k", error: null });
+    await waitFor(() => expect(answers).toHaveLength(2));
+    answers[1](appState({ compare: COMPARE, version: "the newer" }));
+    await new Promise((r) => setTimeout(r, 0));
+    answers[0](appState({ version: "the older" }));
+    await new Promise((r) => setTimeout(r, 0));
+    args?.();
+    const w = await opening;
+    expect([w.shell.app.version, !!w.q("[data-bar='compare']")]).toEqual(["the newer", true]);
   });
 });
 

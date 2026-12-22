@@ -6,10 +6,11 @@
 //! - the main window's own messages: a right-click on its title bar (WebView2's drag region passes WM_NCRBUTTONUP
 //!   with HTCAPTION on) opens Windows' window menu; a press there (the right button, or the left as the move WebView2
 //!   asks Windows for) tells every page (`pointer-pressed`), which then shows no focus ring;
+//! - the main window's smallest height, which grows with the bars its page shows over the screens (SH-WN-01);
 //! - every window's Alt+Space: WebView2 keeps it from Windows, so the window menu opens below the window's top-left.
 
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, Ordering};
 
 use tauri::{AppHandle, Emitter, Manager};
 use webview2_com::AcceleratorKeyPressedEventHandler;
@@ -19,15 +20,17 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
 };
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT, TrackMouseEvent, VK_SPACE,
 };
 use windows::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, HTCAPTION, HTMAXBUTTON, HWND_TOP, IDC_ARROW, LWA_ALPHA, LoadCursorW,
-    RegisterClassW, SC_MOVE, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes, SetWindowPos,
-    WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN, WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE,
-    WM_NCRBUTTONUP, WM_SYSCOMMAND, WNDCLASSW, WS_CHILD, WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_VISIBLE,
+    CreateWindowExW, DefWindowProcW, HTCAPTION, HTMAXBUTTON, HWND_TOP, IDC_ARROW, LWA_ALPHA, LoadCursorW, MINMAXINFO,
+    RegisterClassW, SC_MOVE, SIZE_RESTORED, SWP_HIDEWINDOW, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetLayeredWindowAttributes,
+    SetWindowPos, WM_APP, WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_NCHITTEST, WM_NCLBUTTONDBLCLK, WM_NCLBUTTONDOWN,
+    WM_NCLBUTTONUP, WM_NCMOUSELEAVE, WM_NCMOUSEMOVE, WM_NCRBUTTONUP, WM_SIZE, WM_SYSCOMMAND, WNDCLASSW, WS_CHILD,
+    WS_EX_LAYERED, WS_EX_NOREDIRECTIONBITMAP, WS_VISIBLE,
 };
 use windows::core::w;
 
@@ -36,9 +39,13 @@ use studio::windows::MaxButton;
 use crate::{events, win};
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
+/// Posted to the main window when it may be lower than its smallest height with the bars.
+const GROW: u32 = WM_APP + 0x48;
 /// The window over Maximize (0: none yet, or it went with the main window).
 static OVERLAY: AtomicIsize = AtomicIsize::new(0);
 static HOVER: AtomicBool = AtomicBool::new(false);
+/// What the bars over the screens add to the main window's smallest height, in logical pixels.
+static BARS: AtomicI32 = AtomicI32::new(0);
 
 /// The app, for the window procedures here (Windows calls them with no way to hand them anything).
 pub fn set_app(app: &AppHandle) {
@@ -144,6 +151,27 @@ pub fn place_overlay(main: HWND, r: [i32; 4]) {
     let _ = unsafe { SetWindowPos(ov, Some(HWND_TOP), r[0], r[1], r[2], r[3], SWP_NOACTIVATE | shows) };
 }
 
+/// The main window's smallest height is `more` logical pixels higher from now on; lower than it, the window grows. Call
+/// on the window thread.
+pub fn room_for_bars(main: HWND, more: f64) {
+    BARS.store(more.ceil() as i32, Ordering::Relaxed);
+    grow(main);
+}
+
+/// The main window grows to its smallest height with the bars. Not while it is maximized or minimized, or in the hand:
+/// it grows then as it is restored or let go (main_proc). (Windows holds only the person's own sizing to the smallest
+/// size, never a size that a program sets or a restore brings back.)
+fn grow(main: HWND) {
+    if BARS.load(Ordering::Relaxed) == 0 || win::maximized(main) || win::minimized(main) || win::in_hand(main) {
+        return;
+    }
+    let (inside, least) = (win::client_size(main), win::smallest_inside(main));
+    if inside.1 < least.1 {
+        let r = win::window_rect(main);
+        win::size_to(main, r.w, r.h + least.1 - inside.1);
+    }
+}
+
 /// The main window's own messages (its title bar is the page's): a right-click there opens the window menu at the
 /// pointer, and is a press for the pages; so is the left press that starts Windows' move.
 unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM, _id: usize, _data: usize) -> LRESULT {
@@ -159,13 +187,32 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM, _id: 
         // (a left press on the drag region: the move asked for by the mouse on the title bar, SC_MOVE with HTCAPTION;
         // a move chosen with the keys has no HTCAPTION)
         WM_SYSCOMMAND if w.0 & 0xFFFF == (SC_MOVE | HTCAPTION) as usize => tell_pressed(),
+        WM_GETMINMAXINFO if l.0 != 0 => {
+            // (tao's own answer first: the smallest size without the bars)
+            let done = unsafe { DefSubclassProc(h, m, w, l) };
+            let dpi = unsafe { GetDpiForWindow(h) } as i32;
+            unsafe { (*(l.0 as *mut MINMAXINFO)).ptMinTrackSize.y += BARS.load(Ordering::Relaxed) * dpi / 96 };
+            return done;
+        }
+        // (posted, so that Windows ends its own step first)
+        WM_SIZE if w.0 == SIZE_RESTORED as usize => {
+            win::post(h, GROW, 0, 0);
+        }
+        WM_EXITSIZEMOVE => {
+            win::post(h, GROW, 0, 0);
+        }
+        GROW => {
+            grow(h);
+            return LRESULT(0);
+        }
         _ => {}
     }
     unsafe { DefSubclassProc(h, m, w, l) }
 }
 
-/// The main window's messages, as above. Call on the window thread.
+/// The main window's messages, as above, for a window just made: no bar shows yet. Call on the window thread.
 pub fn watch_main(main: HWND) -> bool {
+    BARS.store(0, Ordering::Relaxed);
     unsafe { SetWindowSubclass(main, Some(main_proc), 0x4154, 0) }.as_bool()
 }
 

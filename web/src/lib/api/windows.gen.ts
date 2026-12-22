@@ -10,10 +10,12 @@ import type { OfflineNow } from "./types/OfflineNow.gen";
 import type { OnOff } from "./types/OnOff.gen";
 import type { OpenUrl } from "./types/OpenUrl.gen";
 import type { Opened } from "./types/Opened.gen";
+import type { PageFault } from "./types/PageFault.gen";
 import type { PointerPressed } from "./types/PointerPressed.gen";
 import type { SetAside } from "./types/SetAside.gen";
 import type { SetUi } from "./types/SetUi.gen";
 import type { Told } from "./types/Told.gen";
+import type { WinBars } from "./types/WinBars.gen";
 import type { WinCaption } from "./types/WinCaption.gen";
 import type { WinClose } from "./types/WinClose.gen";
 import type { WinOpen } from "./types/WinOpen.gen";
@@ -36,6 +38,7 @@ declare module "./maps" {
     win_close: { args: WinClose; answer: null };
     win_caption: { args: WinCaption; answer: null };
     win_max_rect: { args: MaxRect; answer: null };
+    win_bars: { args: WinBars; answer: null };
     win_tell: { args: WinTell; answer: null };
   }
   interface Events {
@@ -46,6 +49,7 @@ declare module "./maps" {
     "window-hiding": null;
     "pointer-pressed": PointerPressed | null;
     "max-button": MaxButton;
+    "page-fault": PageFault;
   }
 }
 

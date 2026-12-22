@@ -18,8 +18,15 @@ use crate::{events, process, running, win};
 /// Windows would destroy that window with it.
 const AGAIN: Duration = Duration::from_secs(5);
 
+/// The web view may go: still hidden, and it owns no open window. An Open that comes now keeps it.
+const MAY_GO: &str = "the main web view may go";
+/// Its close is decided and Windows hasn't destroyed it yet. An Open that comes now waits, then makes it again.
+const GOES: &str = "the main web view goes";
+/// The moments the test build can hold (`Shell::moment`).
+pub const MOMENTS: [&str; 2] = [MAY_GO, GOES];
+
 /// The main window, shown and in front: made (hidden until its page is ready) when it isn't there, shown again when
-/// hidden (the tray's Open, a second start's "show", `nav`). A hide's later step is cancelled.
+/// hidden (the tray's Open, a second start's "show", `nav`). A hide's later step is cancelled (windows::open).
 pub fn show_main(app: &AppHandle) -> Result<Opened, String> {
     show_main_at(app, None)
 }
@@ -34,7 +41,6 @@ pub fn show_main_at(app: &AppHandle, to: Option<&Nav>) -> Result<Opened, String>
     {
         let shell = windows::shell(app);
         let mut s = shell.st();
-        s.main_hides += 1;
         s.main_to_front = true;
         if to.is_some()
             && let Some(o) = s.open.get_mut("main").filter(|o| o.ready_ms.is_none())
@@ -64,7 +70,9 @@ pub fn hide_main(app: &AppHandle) {
     later(app.clone(), hide, shell.hidden_life);
 }
 
-/// The hidden main window's web view goes, if this hide is still the last and the window still hidden.
+/// The hidden main window's web view goes, if this hide is still the last and the window still hidden. That it is the
+/// last is asked once more in the step that sets Closing, under the lock in which a request finds the window's phase
+/// (windows::open): one that comes before that step keeps the window, one that comes after waits for it to go.
 fn later(app: AppHandle, hide: u64, after: Duration) {
     std::thread::spawn(move || {
         std::thread::sleep(after);
@@ -83,9 +91,20 @@ fn later(app: AppHandle, hide: u64, after: Duration) {
             later(app.clone(), hide, AGAIN);
             return;
         }
-        if let Some(o) = shell.st().open.get_mut("main") {
-            o.phase = Phase::Closing;
+        shell.moment(MAY_GO);
+        let goes = {
+            let mut s = shell.st();
+            let last = s.main_hides == hide;
+            if let Some(o) = s.open.get_mut("main").filter(|_| last) {
+                o.phase = Phase::Closing;
+            }
+            last
+        };
+        if !goes {
+            shell.note(json!({"event": "main web view stays"}));
+            return;
         }
+        shell.moment(GOES);
         shell.note(json!({"event": "main web view goes"}));
         let _ = main.destroy();
         // (after the destroy, which the window's thread does in its turn: what it freed there is given back there)

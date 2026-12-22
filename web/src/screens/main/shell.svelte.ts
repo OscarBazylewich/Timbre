@@ -23,6 +23,7 @@ import type { JsonValue } from "../../lib/api/types/JsonValue.gen";
 import type { Nav } from "../../lib/api/types/Nav.gen";
 import type { Screen } from "../../lib/api/types/Screen.gen";
 import { boxes } from "./boxes.svelte";
+import { newestLast } from "./newest";
 
 export const SCREENS: readonly { value: Screen; text: string; icon: "eq" | "devices" | "profiles" | "settings" }[] = [
   { value: "eq", text: "Make an EQ", icon: "eq" },
@@ -36,15 +37,19 @@ export const EQ_AGAIN_MS = 300;
 export const EQ_WAIT_SAID_MS = 4000;
 export const GUIDE_WAITS = "Guide will start once Make an EQ loads…";
 
+/** How long the page waits for the app's first state before it shows its top bar without it (ms): less than Rust waits
+ * for the page before it shows the window anyway (5 s: rust\app\src\start.rs). */
+export const LATE_MS = 3000;
+
 /** Equalizer APO's own page: the banner's "Get Equalizer APO". */
 export const APO_PAGE = "https://sourceforge.net/projects/equalizerapo/";
 
 const isScreen = (v: unknown): v is Screen => SCREENS.some((s) => s.value === v);
 
 /** What the message in the place of a screen that couldn't open says, on two lines (window_parts.not_opened): the
- * error as it is, with no period added, then the log's path. */
+ * error as it is, with no period added, then the log's path (its name where the path isn't known). */
 export function notOpened(name: string, error: string, log: string): string {
-  return `Couldn't open ${name}: ${error}\nCheck ${log} for details.`;
+  return `Couldn't open ${name}: ${error}\nCheck ${log || "app.log"} for details.`;
 }
 
 /** An error in words: a command's own words, else what the engine says. */
@@ -67,6 +72,10 @@ export class Shell {
   app = $state.raw<AppState>() as AppState;
   /** The first app_state is in: the window can draw itself. */
   loaded = $state(false);
+  /** Why there is no app_state (null: it is there, or on its way). A later one that comes puts it right. */
+  error = $state<string | null>(null);
+  /** The first app_state is long in coming. */
+  late = $state(false);
   screen = $state<Screen>("eq");
   /** The screens shown since the page began: made when first shown, kept behind the shown one after. */
   made = $state<readonly Screen[]>([]);
@@ -80,25 +89,35 @@ export class Shell {
   #kept: Record<string, JsonValue> = {};
   #keepers = new Map<string, () => JsonValue | undefined>();
   #hidden = false;
+  /** The numbers of the app_state asked last, and of the newest one that is in. */
   #asked = 0;
-  /** The screen saved last (app_set_ui). */
+  #newest = 0;
+  /** Where the window goes as it opens: what it was made for, or the last `nav` before its first state. */
+  #first: Nav | null = null;
+  /** The screen saved, or on its way there. */
   #page = "";
+  #save = newestLast<string>(
+    (value) => call("app_set_ui", { key: "page", value }).catch((e: unknown) => this.say(wordsOf(e))),
+    "",
+  );
   #guideWaits = false;
   #waits = new Set<ReturnType<typeof setTimeout>>();
   #ended = false;
+  /** What the window was opened with, and what was kept for its page, are in. */
+  #begun = false;
 
   /** The first state, the snapshot of the page before this one, and the events from now on. Returns what ends it. */
-  start(): { loading: Promise<void>; stop: () => void } {
+  start(): () => void {
     // (nav first: one that comes while the page begins isn't lost, and the one it was opened with is in win_args)
-    let early: Nav | null = null;
     const offs = [
       on("nav", (n) => {
         if (this.loaded) this.go(n);
-        else early = n;
+        else this.#first = n;
       }),
       on("switcher", () => void this.refresh()),
       on("offline", ({ offline }) => {
         if (this.app) this.app = { ...this.app, offline };
+        else void this.refresh();
       }),
       on("hotkey-note", () => void this.refresh()),
       on("set-aside", () => void this.#notices()),
@@ -111,40 +130,77 @@ export class Shell {
     };
     // (Rust shows the window in front, so its page gets the focus: the folder of Equalizer APO is tried again then)
     window.addEventListener("focus", shown);
-    const loading = (async () => {
-      const [app, args, kept] = await Promise.all([
-        call("app_state", { probe: true }),
-        call("win_args"),
-        call("session_load").catch(() => null),
-      ]);
-      const given = (args ?? {}) as { nav?: Nav; log?: string };
-      this.log = given.log ?? "";
-      if (kept && typeof kept === "object" && !Array.isArray(kept)) this.#kept = kept as Record<string, JsonValue>;
-      this.app = app;
-      this.#page = app.page;
-      const to: Nav | null = early ?? given.nav ?? null;
-      if (to) this.go(to);
-      else this.show(isScreen(app.page) ? app.page : "eq", { remember: false });
-      this.loaded = true;
-      void this.#notices();
-    })();
-    return {
-      loading,
-      stop: () => {
-        this.#ended = true;
-        for (const off of offs) off();
-        window.removeEventListener("focus", shown);
-        for (const t of this.#waits) clearTimeout(t);
-      },
+    const late = setTimeout(() => (this.late = true), LATE_MS);
+    void this.#open().finally(() => clearTimeout(late));
+    return () => {
+      this.#ended = true;
+      clearTimeout(late);
+      for (const off of offs) off();
+      window.removeEventListener("focus", shown);
+      for (const t of this.#waits) clearTimeout(t);
     };
   }
 
-  /** app_state again; of two asked at once, the later one's answer counts. Equalizer APO's folder is tried only while
-   * the window shows. */
-  async refresh(): Promise<void> {
+  /** The window opens. It can do without what it was opened with and without what the page before it kept, but not
+   * without the app's state. */
+  async #open(): Promise<void> {
+    const without = (what: string) => (e: unknown) => {
+      fault(what, e);
+      return null;
+    };
+    const first = this.#ask(true).then(
+      () => null,
+      (e: unknown) => ({ e }),
+    );
+    const [args, kept] = await Promise.all([
+      call("win_args").catch(without("Couldn't read what the window was opened with")),
+      call("session_load").catch(without("Couldn't read what the page kept")),
+    ]);
+    const given = (args ?? {}) as { nav?: Nav; log?: string };
+    this.log = given.log ?? "";
+    this.#first ??= given.nav ?? null;
+    if (kept && typeof kept === "object" && !Array.isArray(kept)) this.#kept = kept as Record<string, JsonValue>;
+    this.#begun = true;
+    const failed = await first;
+    if (this.#ended) return;
+    if (failed && !this.app) {
+      fault("Couldn't open AutoEQ Studio", failed.e);
+      this.error = wordsOf(failed.e);
+      this.eq = "failed";
+      void this.#notices();
+    }
+    this.#shows();
+  }
+
+  /** The app's first state is in: the window shows its screen. */
+  #shows(): void {
+    if (this.loaded || !this.#begun || !this.app) return;
+    if (this.error !== null) {
+      this.error = null;
+      this.eq = "opening";
+    }
+    const { page } = this.app;
+    this.#page ||= page;
+    if (this.#first) this.go(this.#first);
+    // (a tab clicked on the bar that shows without the state: the screen stays)
+    else if (!this.made.length) this.show(isScreen(page) ? page : "eq", { remember: false });
+    this.loaded = true;
+    void this.#notices();
+  }
+
+  /** app_state asked: an answer counts unless a newer one is in already. */
+  async #ask(probe: boolean): Promise<void> {
     const mine = ++this.#asked;
-    const app = await call("app_state", { probe: !this.#hidden }).catch(() => null);
-    if (app && mine === this.#asked && !this.#ended) this.app = app;
+    const app = await call("app_state", { probe });
+    if (this.#ended || mine < this.#newest) return;
+    this.#newest = mine;
+    this.app = app;
+  }
+
+  /** app_state again. Equalizer APO's folder is tried only while the window shows. */
+  async refresh(): Promise<void> {
+    await this.#ask(!this.#hidden).catch(() => {});
+    this.#shows();
   }
 
   // -------------------------------------------------------------- the screens
@@ -157,7 +213,7 @@ export class Shell {
     if (o.device || o.profile) this.goal = { screen, device: o.device ?? null, profile: o.profile ?? null };
     if (o.remember !== false && this.#page !== screen) {
       this.#page = screen;
-      call("app_set_ui", { key: "page", value: screen }).catch((e: unknown) => this.say(wordsOf(e)));
+      this.#save(screen);
     }
   }
 

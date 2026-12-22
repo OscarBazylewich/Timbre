@@ -5,7 +5,7 @@ use serde_json::json;
 use tauri::{AppHandle, Manager, WebviewWindow};
 
 use studio::contract::{CmdError, NoArgs, Stub};
-use studio::windows::{Caption, MaxRect, Opened, WinCaption, WinClose, WinOpen, WinTell};
+use studio::windows::{Caption, MaxRect, Opened, WinBars, WinCaption, WinClose, WinOpen, WinTell};
 
 use super::{apart, guarded, internal, studio};
 use crate::{titlebar, win, windows};
@@ -131,6 +131,15 @@ pub async fn win_max_rect(app: AppHandle, window: WebviewWindow, args: MaxRect) 
         let h = window.hwnd().map(win::raw).map_err(|e| internal(e.to_string()))?;
         let r = [args.x, args.y, args.w, args.h].map(|v| (v * scale).round() as i32);
         windows::on_main(&app, move || titlebar::place_overlay(win::hwnd(h), r));
+        Ok(())
+    })
+}
+
+/// How high the bars over the main window's screens are: its smallest height grows by it.
+#[tauri::command]
+pub async fn win_bars(app: AppHandle, args: WinBars) -> Result<(), CmdError> {
+    guarded("win_bars", || {
+        windows::bars(&app, args.h);
         Ok(())
     })
 }

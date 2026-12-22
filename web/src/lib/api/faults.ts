@@ -1,25 +1,11 @@
 // A page's faults go to the app's log (rust\app\src\faults.rs): in the installed app nobody sees the page's console,
 // and the words on screen send you to app.log for the details ("Check ... for details.", SH-WN-10). They go as the
-// event page-fault, which Rust hears; its payload has its type here, not in Rust's tables of the contract.
+// event page-fault, which Rust hears.
 
 import { windowLabel } from "../../window-label";
 import { StudioError, studioError } from "./errors";
 import { tellAll } from "./events";
-
-export interface PageFault {
-  /** The window whose page it is, by its label. */
-  window: string;
-  /** What went wrong, in words: "Couldn't open Make an EQ". */
-  what: string;
-  /** The error with its stack. */
-  error: string;
-}
-
-declare module "./maps" {
-  interface Events {
-    "page-fault": PageFault;
-  }
-}
+import "./windows.gen";
 
 /** An error with all that is known of it: its words and its stack, and the command it came from. */
 export function details(e: unknown): string {

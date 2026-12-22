@@ -1,8 +1,17 @@
 <!-- What shows over the screens: the banner (Equalizer APO missing, its folder that can't be written, or not loading
      AutoEQ Studio), as Windows 11's warning bar with its plain button; and, on every screen, the compare bar while a
-     device's EQ is off for now, with its way back. -->
+     device's EQ is off for now, with its way back. The window's smallest height grows with them (win_bars), so a
+     screen keeps its room under them (SH-WN-01). -->
+<script lang="ts" module>
+  /** The window's smallest width (rust\app\src\rules.rs): there the bars' words take the most lines. */
+  export const SMALLEST_WIDTH = 680;
+</script>
+
 <script lang="ts">
+  import { call } from "../../lib/api";
   import { Button, Icon, type IconName } from "../../lib/ui";
+  import { fault } from "../../lib/api/faults";
+  import { newestLast } from "./newest";
   import type { Shell } from "./shell.svelte";
 
   let { shell }: { shell: Shell } = $props();
@@ -11,10 +20,29 @@
   const icon = $derived<IconName>(
     banner?.action === "download" ? "download" : banner?.action === "folder" ? "folder" : "tools",
   );
+  let bars = $state<HTMLElement>();
+  const tell = newestLast<number>(
+    (h: number) => call("win_bars", { h }).catch((e: unknown) => fault("Couldn't make room for the bars", e)),
+    0,
+  );
+
+  // (measured at the window's smallest width, whatever its width is: a drag of the window's side changes nothing. The
+  // width is put back before anything is drawn)
+  function high(el: HTMLElement): number {
+    el.style.width = `${SMALLEST_WIDTH}px`;
+    const h = el.offsetHeight;
+    el.style.width = "";
+    return h;
+  }
+
+  $effect(() => {
+    void [banner?.words, banner?.button, compare?.words];
+    tell(bars ? high(bars) : 0);
+  });
 </script>
 
 {#if banner || compare}
-  <div class="bars">
+  <div class="bars" bind:this={bars}>
     {#if banner}
       <div class="infobar" data-bar="banner">
         <Icon name="warning" said="Warning" />

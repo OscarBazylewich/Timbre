@@ -452,10 +452,11 @@ export class Run {
   /** Ends the run: the app is asked to quit (its own quit, through a page), Playwright lets go, the launcher ends
    * what is left and says what it saw; with no page, the launcher ends the run with the job. The session folder goes
    * (kept with AUTOEQSTUDIO_KEEP_TEST_FOLDER=1; a run that never gets here leaves it to the next run's sweep,
-   * sweep.mts). Safe to call twice. */
-  async stop(): Promise<Ended> {
+   * sweep.mts). Safe to call twice. `quits`: the app is quitting already (a restart), so it is only waited for: its
+   * pages may be gone. */
+  async stop(quits = false): Promise<Ended> {
     if (this.ended) return this.ended;
-    const page = this.context?.pages()[0];
+    const page = quits ? undefined : this.context?.pages()[0];
     // (not waited for: the page goes with the program)
     const asked = page
       ? await page
@@ -465,7 +466,7 @@ export class Run {
               .catch(() => {});
           })
           .then(() => true, () => false)
-      : false;
+      : quits;
     await this.browser?.close().catch(() => {});
     this.child.stdin.end(asked ? "stop\n" : "end\n");
     let last: Line;

@@ -33,6 +33,7 @@ const MAIN = [
   ["eq-smallest", 680, 420, "page=eq&bar=compare"],
   ["eq-opening", 1040, 760, "page=eq&eq=opening"],
   ["eq-failed", 1040, 760, "page=eq&eq=failed"],
+  ["start-failed", 1040, 760, "start=failed"],
   ["devices", 1400, 900, "page=devices"],
   ["devices-banner", 1040, 760, "page=devices&bar=setup"],
   ["devices-banner-narrow", 680, 420, "page=devices&bar=download"],

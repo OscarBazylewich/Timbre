@@ -7,8 +7,9 @@
 import { afterEach, expect, test } from "vitest";
 import { cleanup } from "@testing-library/svelte";
 import { commands, page, userEvent } from "vitest/browser";
-import { standIn, standInOff, type Handlers } from "../../../src/lib/api/mock";
+import { called, standIn, standInOff, type Handlers } from "../../../src/lib/api/mock";
 import type { AppState } from "../../../src/lib/api/types/AppState.gen";
+import { SMALLEST_WIDTH } from "../../../src/screens/main/Bars.svelte";
 import { SPARE } from "../../../src/screens/main/TopBar.svelte";
 import { BANNERS, COMPARE, RUST, appState, open } from "../../main/fixture";
 import { apart, computed, drawn, nextFrame } from "../drawn";
@@ -186,6 +187,33 @@ test("window: a screen has the demos' room round it, 15 px under the top bar and
     scroll: [overflowX, overflowY],
     high: rect(small.q(".screen")).height >= 360,
   }).toEqual({ left: 28, under: 15, bars: [[28, 28], [28, 28]], scroll: ["hidden", "auto"], high: true });
+});
+
+test("SH-WN-01: the window makes room for its bars: it tells Rust how high they are at its smallest width, whatever its width is, and only when they change, so a screen is 360 px high or more under them at the smallest size", async () => {
+  const seen: unknown[] = [];
+  for (const banner of [...Object.values(BANNERS), null]) {
+    for (const compare of [null, COMPARE]) {
+      const at1040 = await at(1040, 760, { banner, compare });
+      const told = () => called().filter((c) => c.name === "win_bars").map((c) => (c.args as { h: number }).h);
+      const h = told();
+      await at1040.to(700);
+      await at1040.to(1200);
+      const again = told().length;
+      at1040.shell.show("eq");
+      await nextFrame();
+      const onEq = told().at(-1) ?? 0;
+      cleanup();
+      standInOff();
+      const small = await at(SMALLEST_WIDTH, 420 + (h[0] ?? 0), { banner, compare });
+      const bars = small.q(".bars")?.offsetHeight ?? 0;
+      seen.push([h, again, rect(small.q(".screen")).height >= 360, onEq < (h[0] ?? 1) || !banner]);
+      expect(h).toEqual(bars ? [bars] : []);
+      cleanup();
+      standInOff();
+    }
+  }
+  expect(seen.map((s) => (s as unknown[]).slice(2))).toEqual(Array(8).fill([true, true]));
+  expect(seen.map((s) => (s as [number[], number])[0].length === (s as [number[], number])[1])).toEqual(Array(8).fill(true));
 });
 
 test("window: the banner and the compare bar in the demos' colours, light and dark (the warning sign in the warning colour, the EQ sign in the accent's text colour); Close under the pointer is Windows' red", async () => {
