@@ -459,8 +459,8 @@ export class Run {
   /** Ends the run: the app is asked to quit (its own quit, through a page), Playwright lets go, the launcher ends
    * what is left and says what it saw; with no page, the launcher ends the run with the job. The session folder goes
    * (kept with AUTOEQSTUDIO_KEEP_TEST_FOLDER=1; a run that never gets here leaves it to the next run's sweep,
-   * sweep.mts). Safe to call twice. `quits`: the app is quitting already (a restart), so it is only waited for: its
-   * pages may be gone. */
+   * sweep.mts). Safe to call twice. `quits`: the app is quitting already (a restart, --uninstall), so it is only
+   * waited for: its pages may be gone, and the run would end at once, before the app has. */
   async stop(quits = false): Promise<Ended> {
     if (this.ended) return this.ended;
     const page = quits ? undefined : this.context?.pages()[0];
@@ -582,7 +582,7 @@ export function endChecks(c: Checks, end: Ended, byItself = true): void {
 processes go with it",
       end.ended_by_itself && end.exit_code === 0 && end.ms_all_gone !== null && end.test_build_gone,
       // (what is left first: a check's detail is cut after 300 characters)
-      { left: end.left, exit_code: end.exit_code, ms_to_exit: end.ms_to_exit, went: end.went, by_itself: end.ended_by_itself },
+      { left: end.left, how: end.how, exit_code: end.exit_code, ms_to_exit: end.ms_to_exit, went: end.went },
     );
   }
   c.check(
