@@ -102,3 +102,32 @@ test(
     });
   },
 );
+
+test("menus: a menu with more rows than the window has room for, and its submenu, stay 4 px inside the window and scroll; the keys bring the chosen row into view", async () => {
+  const { inner } = part();
+  const many = (name: string) => Array.from({ length: 60 }, (_, i) => ({ text: `${name} ${i + 1}`, onclick: () => {} }));
+  const button = render(Button, {
+    target: inner,
+    props: { children: words("Use on device"), menu: [{ text: "Update a profile", items: many("Profile") }, ...many("Device")] },
+  }).getByRole("button", { name: "Use on device" });
+  await userEvent.click(button);
+  flushSync();
+  await nextFrame();
+  const seen: unknown[] = [];
+  const look = async (menu: HTMLElement) => {
+    const m = menu.getBoundingClientRect();
+    await userEvent.keyboard("{End}");
+    await nextFrame();
+    const last = menu.querySelector<HTMLElement>(":scope > .mi.active")!;
+    const r = last.getBoundingClientRect();
+    seen.push([m.top >= 4 && m.bottom <= innerHeight - 4, last.textContent?.trim(), r.top >= m.top && r.bottom <= m.bottom]);
+  };
+  const menus = () => [...document.querySelectorAll<HTMLElement>(".menu[role='menu']")];
+  await look(menus()[0]);
+  await userEvent.keyboard("{Home}{ArrowRight}");
+  await expect.poll(() => menus().length).toBe(2);
+  await nextFrame();
+  await look(menus()[1]);
+  await userEvent.keyboard("{Escape}{Escape}");
+  expect(seen).toEqual([[true, "Device 60", true], [true, "Profile 60", true]]);
+});

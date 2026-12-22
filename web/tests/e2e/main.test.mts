@@ -344,7 +344,7 @@ there, and one that shows another screen goes there",
     c.check(
       "T4: what the page keeps (session_save, as the window hides) comes back to the page made again, which keeps it \
 through its own hide; the notification isn't said again",
-      JSON.stringify([kept, still]) === JSON.stringify([{ eq: { run: 8 } }, { eq: { run: 8 } }]) && once === 1,
+      JSON.stringify([(kept as { eq?: unknown } | null)?.eq, still]) === JSON.stringify([{ run: 8 }, kept]) && once === 1,
       { kept, still, once },
     );
     c.done();

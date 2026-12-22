@@ -291,7 +291,7 @@ it from Windows)",
       said === "The app starts again, with its window",
       said,
     );
-    const end: Ended = await run.stop();
+    const end: Ended = await run.stop(true);
     endChecks(c, end);
     c.done();
   });

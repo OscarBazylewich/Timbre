@@ -175,6 +175,9 @@ input.slider::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px
 .menu { position: fixed; inset: auto; margin: 0; padding: 5px; min-width: 190px; overflow: visible; color: var(--ink);
   background: var(--menu); border: 1px solid var(--line); border-radius: var(--radius-pop); box-shadow: var(--shadow-menu);
   font: inherit; outline: none; }
+/* (more rows than the window has room for: the menu scrolls inside, 4 px from the window's edges, as placeMenu
+   puts it; a drop-down's list scrolls its own rows) */
+.menu[role="menu"] { max-height: calc(100vh - 8px); overflow-y: auto; overscroll-behavior: contain; scroll-padding: 5px; }
 .menu .rows { overflow-y: auto; overscroll-behavior: contain; }
 .mi { display: flex; align-items: center; gap: 18px; height: 32px; padding: 0 12px; border-radius: var(--radius-row);
   white-space: nowrap; cursor: default; }

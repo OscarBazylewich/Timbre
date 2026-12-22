@@ -136,7 +136,7 @@ pub struct RestoreDevice {
 pub struct AddToDevice {
     pub key: String,
     pub id: String,
-    /// Switched on (Add a profile: false; a device's only profile is switched on anyway).
+    /// Switched on (Add a profile: true; Undo: as it was; a device's only profile is switched on anyway).
     #[serde(default)]
     #[ts(optional)]
     pub switch_on: Option<bool>,

@@ -147,7 +147,13 @@ export class Devices {
   #focus(place: string): void {
     const controls = this.cardEl?.querySelectorAll<HTMLElement>("[data-guide]") ?? [];
     const to = [...controls].find((c) => c.dataset.guide === place);
-    (to ?? this.listEl)?.focus();
+    if (!to) {
+      this.listEl?.focus();
+      return;
+    }
+    // (in view already: the card stays where it is, without room made for the focus ring)
+    const [row, card] = [to.getBoundingClientRect(), this.cardEl!.getBoundingClientRect()];
+    to.focus({ preventScroll: row.top >= card.top && row.bottom <= card.bottom });
   }
 
   /** `change` after the ones before it; what went wrong is said, and the screen shows what is so now. */

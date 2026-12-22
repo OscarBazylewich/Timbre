@@ -170,13 +170,6 @@
   .add {
     margin-top: var(--s2);
   }
-  /* (many profiles: the menu scrolls inside, 4 px from the window's edges, as placeMenu puts it) */
-  .add > :global(.menu) {
-    max-height: calc(100vh - 8px);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scroll-padding: 5px;
-  }
   .check {
     display: flex;
     align-items: center;

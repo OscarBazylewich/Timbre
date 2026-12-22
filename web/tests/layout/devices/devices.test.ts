@@ -162,6 +162,37 @@ test("devices: a round button chosen with ↑ ↓ sets the device's EQ at once a
   expect(seen).toEqual(["dev-list", "dev-profile:p2", "dev-profile:p1", "dev-off"]);
 });
 
+test("devices: in a card that scrolls, Space on a profile or on a profile's ✕ at the top of the view keeps the card where it is, and the focus in sight (the card scrolled to its end, the focus out of sight)", async () => {
+  const d = stand.device(KEY)!;
+  d.profiles = [];
+  for (let i = 0; i < 14; i++) {
+    stand.profiles.push({ id: `r${i}`, name: `Row ${i}` });
+    d.profiles.push(`r${i}`);
+  }
+  d.on = "r0";
+  const w = await at("devices", stand, [1040, 420]);
+  const card = w.q(".details");
+  const seen: unknown[] = [];
+  for (const [name, done] of [
+    ["dev-profile:r2", () => stand.device(KEY)!.on === "r2"],
+    ["dev-eq-remove:r3", () => !stand.device(KEY)!.profiles.includes("r3")],
+  ] as const) {
+    card.scrollTop += rect(w.by(name)).top - rect(card).top - 4;
+    w.by(name).focus({ preventScroll: true });
+    await nextFrame();
+    const top = card.scrollTop;
+    await userEvent.keyboard(" ");
+    await expect.poll(done).toBe(true);
+    await expect.poll(() => card.contains(document.activeElement)).toBe(true);
+    await nextFrame();
+    await nextFrame();
+    const [f, c] = [rect(document.activeElement!), rect(card)];
+    const most = card.scrollHeight - card.clientHeight;
+    seen.push([top > 0, Math.abs(card.scrollTop - Math.min(top, most)) <= 1, f.top >= c.top && f.bottom <= c.bottom]);
+  }
+  expect(seen).toEqual([[true, true, true], [true, true, true]]);
+});
+
 test("devices: the menu of Add a profile with 80 profiles stays inside the window, at its smallest size and on a laptop's screen at 175 % and 150 %; the wheel and End bring its last rows into view, Home its first, and Import EQ files can be clicked", async () => {
   for (let i = 1; i <= 80; i++) stand.profiles.push({ id: `m${i}`, name: i === 40 ? LONG : `Many ${i}` });
   const seen: unknown[] = [];

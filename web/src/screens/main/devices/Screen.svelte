@@ -92,6 +92,8 @@
   .details {
     padding: 20px var(--page-pad) var(--page-pad) var(--s6);
     overflow: hidden auto;
+    /* (a profile's row taken away at the top of the view: the next one comes into its place, under the pointer) */
+    overflow-anchor: none;
     /* (a control the keyboard goes to scrolls in with its focus ring) */
     scroll-padding: 8px;
   }

@@ -6,7 +6,7 @@
  */
 export type AddToDevice = { key: string, id: string, 
 /**
- * Switched on (Add a profile: false; a device's only profile is switched on anyway).
+ * Switched on (Add a profile: true; Undo: as it was; a device's only profile is switched on anyway).
  */
 switch_on?: boolean, 
 /**
