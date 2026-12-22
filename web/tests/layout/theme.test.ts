@@ -229,7 +229,8 @@ test(
   },
 );
 
-test("contrast: every kind of button shows a fill of its own while it is pointed at, its words still 4.5:1 on it, and one that is off shows none, in a light and a dark contrast theme", async () => {
+// (a test for each theme: a picture for each button takes seconds while the other files' tests run beside it)
+test.each(["light", "dark"] as const)("contrast: every kind of button shows a fill of its own while it is pointed at, its words still 4.5:1 on it, and one that is off shows none, in a %s contrast theme", async (scheme) => {
   const shown = [
     { kind: "plain" }, { kind: "accent" }, { kind: "quiet" }, { kind: "danger" }, { kind: "plain", pressed: true },
     { kind: "plain", icon: "close" }, { kind: "quiet", icon: "close" }, { kind: "plain", disabled: true },
@@ -245,25 +246,23 @@ test("contrast: every kind of button shows a fill of its own while it is pointed
   for (const b of buttons) b.style.transition = "none";
   await commands.forcedColors(true);
   const bad: unknown[] = [];
-  for (const scheme of ["light", "dark"] as const) {
-    await commands.pointerAway();
-    await look(scheme);
-    // (in from the button's left edge, on its middle: no words there)
-    const fills = async () => {
-      const at = await pixelsOf(await commands.picture("#buttons"));
-      const from = h.getBoundingClientRect();
-      return buttons.map((b) => at(Math.round(b.getBoundingClientRect().left - from.left) + 6, Math.round(from.height / 2)));
-    };
-    const still = await fills();
-    for (const [i, b] of buttons.entries()) {
-      await userEvent.hover(b, { force: true });
-      await nextFrame();
-      const pointed = (await fills())[i];
-      const ink = drawn(getComputedStyle(b).color);
-      const off = b.matches(":disabled");
-      if (apart(still[i], pointed) > 4 === off || (!off && contrast(ink, pointed) < 4.5)) {
-        bad.push([scheme, shown[i], hexOf(still[i]), hexOf(pointed), hexOf(ink)]);
-      }
+  await commands.pointerAway();
+  await look(scheme);
+  // (in from the button's left edge, on its middle: no words there)
+  const fills = async () => {
+    const at = await pixelsOf(await commands.picture("#buttons"));
+    const from = h.getBoundingClientRect();
+    return buttons.map((b) => at(Math.round(b.getBoundingClientRect().left - from.left) + 6, Math.round(from.height / 2)));
+  };
+  const still = await fills();
+  for (const [i, b] of buttons.entries()) {
+    await userEvent.hover(b, { force: true });
+    await nextFrame();
+    const pointed = (await fills())[i];
+    const ink = drawn(getComputedStyle(b).color);
+    const off = b.matches(":disabled");
+    if (apart(still[i], pointed) > 4 === off || (!off && contrast(ink, pointed) < 4.5)) {
+      bad.push([shown[i], hexOf(still[i]), hexOf(pointed), hexOf(ink)]);
     }
   }
   await commands.colorScheme("light");

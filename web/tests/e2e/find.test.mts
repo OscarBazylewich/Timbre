@@ -219,7 +219,9 @@ describe("Find and Sources", () => {
     const find = await run.window("find");
     const line = find.locator(".message-line .words");
     const shown = async () => (await run.log()).filter((e) => e.window === "wait" && e.event === "shown").length;
-    await waitNow(run, { limit: 1_000 * TIME_FACTOR });
+    // (time enough for the wait's window to be made and shown while other checks run beside this one: 1 s wasn't)
+    const limit = 4_000 * TIME_FACTOR;
+    await waitNow(run, { limit });
     const seen: Record<string, unknown> = {};
     for (const [name, button, words] of [
       [ENTRY, "Trace", ""],
@@ -230,7 +232,7 @@ describe("Find and Sources", () => {
       await row(find, name).getByRole("button", { name: button, exact: true }).click();
       if (words) await line.filter({ hasText: words }).waitFor();
       const opened = await until(async () => (await shown()) > waits);
-      const back = await run.until((w) => !w.windows.wait && w.windows.find?.enabled === true && w.active === "find");
+      const back = await run.until((w) => !w.windows.wait && w.windows.find?.enabled === true && w.active === "find", limit + 5_000 * TIME_FACTOR);
       await line.filter({ hasText: "Timed out" }).waitFor();
       const { waiting } = await stopped(run);
       seen[name] = { opened, line: await line.innerText(), waiting, windows: Object.keys(back.windows).sort() };
