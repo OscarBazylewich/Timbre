@@ -75,7 +75,7 @@ test("the keys: Enter and Space go on, ← goes back, R plays, P pauses, Esc clo
   window.removeEventListener("keydown", hear);
 });
 
-test("guide: ✕ at the card's top right closes the Guide (Close the Guide is its name for a screen reader), no \"Close the Guide\" button at the foot; the Demo words gray under the bar; Play all steps and the speed only in the list of steps, and a step clicked there clears Play all steps", async () => {
+test("guide: ✕ at the card's top right closes the Guide (Close the Guide is its name for a screen reader), no Close the Guide button at the foot; the Demo words gray under the bar; Play all steps and the speed only in the list of steps, and a step clicked there clears Play all steps", async () => {
   const w = await eqPage();
   const g = await w.start({ still: true });
   const [card, close] = [rect(g.card()), rect(g.own("close"))];
@@ -312,7 +312,7 @@ test("review: Tab stays in the Guide (the controls under it can't be reached)", 
   expect(g.guide.open).toBe(false);
 });
 
-test("guide: while the Guide shows, the page under it has no focus frame, and the Guide's own controls have theirs from Tab", async () => {
+test("the page under the Guide has no focus frame, and the Guide's own controls have theirs from Tab", async () => {
   const w = await eqPage();
   w.guide("target-list")!.focus();
   const g = await w.start({ still: true });
@@ -485,6 +485,47 @@ test("every control of the Guide has a name for a screen reader; the card tells 
   expect(g.q(".progress")!.getAttribute("aria-valuetext")).toBe("2 of 6");
   expect(g.q("[data-pointer]")!.closest("[aria-hidden='true']")).not.toBeNull();
   expect(g.all("[role='option'][aria-selected='true']")).toHaveLength(1);
+});
+
+/** A demo caught in each look, with what is lit, the ring and the trail drawn. */
+async function drawnIn(look: "light" | "dark") {
+  const w = await eqPage();
+  await commands.colorScheme(look);
+  const g = await w.start({ still: true }, [
+    step("A drag", "graph", { demo: [{ drag: () => named("graph"), from: [0.3, 0.5], to: [0.6, 0.5], hold: 60_000, say: "Drag" }] }),
+  ]);
+  return g;
+}
+
+test("guide: what's lit, what a demo points at and a drag's trail are drawn in the accent (Windows' own colour, no longer the graph's pink), the card's “Demo” tag in gray, and Complete the demo a quiet button as the app's others (no longer a link's look, the control audit of 2026-11-27), light and dark", async () => {
+  for (const look of ["light", "dark"] as const) {
+    const g = await drawnIn(look);
+    g.own("play").click();
+    await until(() => g.q("line"));
+    const accent = computed("var(--accent)", "color");
+    const colour = (s: string, prop: "color" | "stroke" | "borderTopColor" | "backgroundColor") => getComputedStyle(g.q(s)!)[prop];
+    expect([colour(".lit", "color"), colour("line", "stroke"), colour(".ring", "borderTopColor"), colour(".tag", "backgroundColor")]).toEqual(
+      [accent, accent, accent, accent],
+    );
+    expect(colour(".note", "color")).toBe(computed("var(--ink2)", "color"));
+    expect(getComputedStyle(g.own("stop")).backgroundColor).toBe(getComputedStyle(g.own("back")).backgroundColor);
+    await putBack();
+  }
+});
+
+test("guide: the card's buttons have Windows 11's symbols beside their words (Play demo …), drawn again in the theme's text colour when the theme changes while the Guide is open", async () => {
+  const g = await drawnIn("light");
+  const seen: string[] = [];
+  for (const look of ["light", "dark"] as const) {
+    await commands.colorScheme(look);
+    const play = g.own("play");
+    // (the button's colour fades to the new one)
+    await until(() => getComputedStyle(play).color === computed("var(--ink2)", "color"), `the ${look} colour`);
+    expect([play.getAttribute("aria-label"), play.querySelector("svg") !== null]).toEqual(["Play demo", true]);
+    expect(getComputedStyle(play.querySelector("svg")!).color).toBe(getComputedStyle(play).color);
+    seen.push(getComputedStyle(play).color);
+  }
+  expect(seen[0]).not.toBe(seen[1]);
 });
 
 test("the graph's place for a demo is the page's own graph", async () => {
