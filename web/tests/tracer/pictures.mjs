@@ -44,7 +44,7 @@ const DIFFERENCE = {
   ...traced.save,
   shows: "difference",
   from_target: true,
-  what: "Adds the selected target to the curve, then saves it as a measurement",
+  what: "Adds the selected target to the curve and saves it as a measurement",
 };
 const SHOTS = [
   ["step2-empty", USUAL, "empty", { tab: 1 }],

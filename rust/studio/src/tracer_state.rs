@@ -66,7 +66,7 @@ pub struct TraceState {
     /// The selected curve has points: Smooth and Clear are on, and "Traced color" shows its colour.
     pub traced: bool,
     pub save: TraceSave,
-    /// Where the dialog of Open image… starts: your user folder.
+    /// Where the dialog of Open image starts: your user folder.
     pub home: String,
 }
 
@@ -177,7 +177,7 @@ pub struct TraceSave {
     pub add: String,
     pub what: String,
     pub note: String,
-    /// "Add the target line as target…" shows; the name it suggests.
+    /// "Add the target line as target" shows; the name it suggests.
     pub target_line: Option<String>,
 }
 

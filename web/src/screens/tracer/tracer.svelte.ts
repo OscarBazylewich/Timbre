@@ -270,7 +270,7 @@ export class Tracer {
 
   // ---------------------------------------------------------------- the top row
 
-  /** Open image…: Windows' file window, from your user folder. */
+  /** Open image: Windows' file window, from your user folder. */
   async choose(): Promise<void> {
     const path = await open({
       title: "A graph to trace",
@@ -324,7 +324,7 @@ export class Tracer {
   // ---------------------------------------------------------------- the focus
   //
   // The picture gets it with each new picture, at the end of an automatic read and when the window opens, so the keys
-  // act on it; but Open image… or Remove image keeps it when you went there while a picture loaded or a read ran.
+  // act on it; but Open image or Remove image keeps it when you went there while a picture loaded or a read ran.
 
   /** The control you went to while the window was busy, and the load it was in (0: a read). */
   #chosen: { el: HTMLElement; load: number } | null = null;
@@ -341,7 +341,7 @@ export class Tracer {
     this.#placing = false;
   }
 
-  /** You went to Open image… or Remove image (a click, Tab). */
+  /** You went to Open image or Remove image (a click, Tab). */
   went(el: HTMLElement): void {
     if (this.#placing || !this.busy) return;
     this.#chosen = { el, load: this.state?.busy === "load" ? this.#loads : 0 };
@@ -408,7 +408,7 @@ export class Tracer {
     if (!this.busy) await this.#focusPicture();
   }
 
-  /** With no picture: Open image…, unless a control you went to (`had`) still shows and has it. */
+  /** With no picture: Open image, unless a control you went to (`had`) still shows and has it. */
   async #focusOpen(had: HTMLElement | null): Promise<void> {
     await tick();
     if (had && had === focused() && isShown(had) && had !== this.stage) return;

@@ -21,9 +21,11 @@
 /* on: a pressed tool, a chosen version */
 .btn.pressed { background: var(--tint); color: var(--accent-text); }
 .btn.danger { color: var(--danger); }
+.btn.danger:disabled { color: var(--disabled); }
 /* a symbol alone (its name is its tooltip): demo I's "Mixed" style for the small tools beside a field */
 .btn.icon-only { width: 32px; padding: 0; gap: 0; background: none; color: var(--ink2); }
 .btn.icon-only:hover { background: var(--field-hover); color: var(--ink); }
+.btn.icon-only:disabled { background: none; color: var(--disabled); }
 .btn.icon-only.has-menu { width: 44px; }
 .btn.icon-only > svg.chev { margin-left: 3px; }
 .btn > svg.chev { width: 12px; height: 12px; margin-left: -2px; }
@@ -222,6 +224,7 @@ input.slider::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px
   .check input:checked, .radio input:checked, .switch.on, .progress > span {
     forced-color-adjust: none; background-color: Highlight; color: HighlightText; border-color: Highlight; }
   .radio input:checked { background-color: HighlightText; }
+  input.slider::-webkit-slider-runnable-track { forced-color-adjust: none; }
   .nav-item.selected::after { forced-color-adjust: none; background: Highlight; }
   .btn, .combo, .textbox, .tabs, .chip { border: 1px solid ButtonText; }
   .textbox:focus, .textbox:focus-within, .combo.open { outline: 2px solid Highlight; }

@@ -2,7 +2,7 @@
 
 export type TraceLoadArgs = { 
 /**
- * "file": Open image…; "drop": a file dropped on the tracer; "clipboard": Ctrl+V in the tracer (picture data
+ * "file": Open image; "drop": a file dropped on the tracer; "clipboard": Ctrl+V in the tracer (picture data
  * only); "files": Ctrl+V on Make an EQ, which also takes a copied picture file.
  */
 from: "file" | "drop" | "clipboard" | "files", path?: string, 

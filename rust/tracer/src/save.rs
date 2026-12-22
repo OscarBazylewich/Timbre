@@ -452,7 +452,7 @@ impl Tracer {
         format!("Target from {}", self.src_name)
     }
 
-    /// Whether "Add the target line as target…" shows: a marked target line and a measurement curve both have points.
+    /// Whether "Add the target line as target" shows: a marked target line and a measurement curve both have points.
     pub fn has_target_line_to_add(&self) -> bool {
         self.has_image()
             && self.curves.iter().any(|c| c.target && c.has_data())

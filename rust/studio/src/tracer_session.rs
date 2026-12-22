@@ -529,7 +529,7 @@ pub struct Session {
 }
 
 impl Session {
-    /// `log`: the app's log, which the message about a graph with no axes names; `home`: where Open image… starts.
+    /// `log`: the app's log, which the message about a graph with no axes names; `home`: where Open image starts.
     pub fn new(steps: Steps, log: PathBuf, home: String) -> Session {
         let inner = Inner { home, ..Inner::new() };
         Session { inner: Mutex::new(inner), closes: AtomicU64::new(0), moved: Condvar::new(), steps, log }
@@ -646,7 +646,7 @@ impl Session {
 
     // ------------------------------------------------------------ a load
 
-    /// A picture file by its path, as Open image… and a drop give it.
+    /// A picture file by its path, as Open image and a drop give it.
     pub fn load_file(self: &Arc<Self>, path: &str, entry: Entry) {
         let closes = self.closes();
         let read = || -> std::io::Result<Vec<u8>> {

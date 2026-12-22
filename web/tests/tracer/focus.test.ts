@@ -48,7 +48,7 @@ test("website flow: after the automatic read the picture has the focus, on each 
   const seen: unknown[] = [];
   for (const tab of [0, 1, 2] as const) {
     const { stand, close } = await open(READ);
-    button("Open image…").focus();
+    button("Open image").focus();
     await change(stand, { busy: "", status: "Done", tab });
     seen.push([has(), await spaceMoves()]);
     close();
@@ -58,26 +58,26 @@ test("website flow: after the automatic read the picture has the focus, on each 
 
 test("website flow: a control that the user selects during the automatic read (Remove image, Open image…) keeps the focus after the read (it went to the picture)", async () => {
   const seen: string[] = [];
-  for (const name of ["Remove image", "Open image…"]) {
+  for (const name of ["Remove image", "Open image"]) {
     const { stand, close } = await open(READ);
     await goTo(button(name));
     await change(stand, { busy: "", status: "" });
     seen.push(has());
     close();
   }
-  expect(seen).toEqual(["Remove image", "Open image…"]);
+  expect(seen).toEqual(["Remove image", "Open image"]);
 });
 
 test("website flow: a press of the mouse on Open image… or Remove image during the automatic read keeps the focus there after the read (it went to the picture)", async () => {
   const seen: string[] = [];
-  for (const name of ["Remove image", "Open image…"]) {
+  for (const name of ["Remove image", "Open image"]) {
     const { stand, close } = await open(READ);
     await goTo(button(name), true);
     await change(stand, { busy: "", status: "" });
     seen.push(has());
     close();
   }
-  expect(seen).toEqual(["Remove image", "Open image…"]);
+  expect(seen).toEqual(["Remove image", "Open image"]);
 });
 
 test("tracer: it opens with the focus on its picture in each way with a picture, and Space then moves the picture (Open image… had the focus, and Space opened the file window); a control selected while a picture loads keeps the focus", async () => {
@@ -99,7 +99,7 @@ test("tracer: a new picture that the user opens with a control selected while a 
   for (const busy of ["read", "load"] as const) {
     const { stand, close } = await open(STATES.opened);
     await change(stand, { busy, status: "…" });
-    await goTo(button("Open image…"));
+    await goTo(button("Open image"));
     stand.on("trace_load", () => ({ ...second, status: "" }));
     await key("v", { ctrlKey: true });
     await waitFor(() => expect(has()).toBe("picture"));
@@ -111,13 +111,13 @@ test("tracer: a new picture that the user opens with a control selected while a 
 
 test("tracer: Ctrl+V with the same picture during the read changes nothing, and Open image…, selected during the read, keeps the focus after the read (it went to the picture)", async () => {
   const { stand } = await open(READ);
-  await goTo(button("Open image…"));
+  await goTo(button("Open image"));
   stand.on("trace_load", () => ({ status: "Image loaded · Analyzing graph…" }));
   await key("v", { ctrlKey: true });
   await waitFor(() => expect(document.querySelector(".side > .status")?.textContent).toContain("Image loaded"));
   const during = has();
   await change(stand, { busy: "", status: "" });
-  expect([during, has()]).toEqual(["Open image…", "Open image…"]);
+  expect([during, has()]).toEqual(["Open image", "Open image"]);
 });
 
 test("website flow: Trace a graph image… during the read keeps the selection of the user for the read's end: Remove image keeps the focus (it went to the picture)", async () => {
@@ -160,7 +160,7 @@ test("tracer: after Remove image, Open image… has the focus and Space opens th
     stand.on("trace_remove_image", () => ({ ...STATES.empty, status: "Image removed" }));
     if (from === "Remove image") await goTo(button(from), true);
     await fireEvent.click(button("Remove image"));
-    await waitFor(() => expect(has()).toBe("Open image…"));
+    await waitFor(() => expect(has()).toBe("Open image"));
     seen.push(has());
     close();
   }
@@ -172,7 +172,7 @@ test("tracer: after Remove image, Open image… has the focus and Space opens th
   await fireEvent.click(button("Remove image"));
   await waitFor(() => document.querySelector(".drop") ?? Promise.reject());
   await new Promise((r) => setTimeout(r));
-  expect([seen, document.activeElement === box]).toEqual([["Open image…", "Open image…"], true]);
+  expect([seen, document.activeElement === box]).toEqual([["Open image", "Open image"], true]);
 });
 
 test("website flow: Remove image, selected while a better picture of the graph loads, keeps the focus after the automatic read that follows the load (it went to the picture)", async () => {
@@ -190,7 +190,7 @@ test("tracer: Remove image pushed with no focus during the read gives the focus 
   stand.on("trace_remove_image", () => ({ ...STATES.empty }));
   (document.activeElement as HTMLElement).blur();
   await fireEvent.click(button("Remove image"));
-  await waitFor(() => expect(has()).toBe("Open image…"));
+  await waitFor(() => expect(has()).toBe("Open image"));
 });
 
 /** The window with a traced curve: Remove image asks, and this answers. */
@@ -218,7 +218,7 @@ test("website flow: Remove image with the focus, then Yes while a box is the act
   const no = await asks("No");
   await goTo(button("Remove image"), true);
   await no.press();
-  expect([removed, has(), document.querySelector("dialog")]).toEqual(["Open image…", "Remove image", null]);
+  expect([removed, has(), document.querySelector("dialog")]).toEqual(["Open image", "Remove image", null]);
 });
 
 test("tracer: Remove image during the load of a large picture, then No: the picture has the focus (no control had it), and Remove image pushed with the mouse keeps it", async () => {
@@ -265,12 +265,12 @@ test("website flow: after the same large picture again, the picture has the focu
   await change(stand, { busy: "", status: "Image loaded" });
   const large = has();
   await change(stand, LOAD);
-  await goTo(button("Open image…"));
+  await goTo(button("Open image"));
   await change(stand, { busy: "", status: "Image loaded" });
   const chosen = has();
   box.focus();
   await change(stand, { status: "Image loaded " });
-  expect([large, chosen, document.activeElement === box]).toEqual(["picture", "Open image…", true]);
+  expect([large, chosen, document.activeElement === box]).toEqual(["picture", "Open image", true]);
 });
 
 test("website flow: the same small picture during the load of a large picture gives the focus to the picture (no control had the focus after it)", async () => {
@@ -286,7 +286,7 @@ test("website flow: the same small picture during the load of a large picture gi
 
 test("website flow: a load that does not change the picture keeps the focus on Open image… or Remove image when it had the focus at the start of the load (the picture took it)", async () => {
   const seen: string[] = [];
-  for (const name of ["Open image…", "Remove image"]) {
+  for (const name of ["Open image", "Remove image"]) {
     for (const large of [false, true]) {
       const { stand, close } = await open(STATES.opened);
       await goTo(button(name));
@@ -299,12 +299,12 @@ test("website flow: a load that does not change the picture keeps the focus on O
       close();
     }
   }
-  expect(seen).toEqual(["Open image…", "Open image…", "Remove image", "Remove image"]);
+  expect(seen).toEqual(["Open image", "Open image", "Remove image", "Remove image"]);
 });
 
 test("website flow: Ctrl+V on Make an EQ with the same picture keeps the focus on Open image… or Remove image in the tracer (the picture took it)", async () => {
   const seen: string[] = [];
-  for (const name of ["Open image…", "Remove image"]) {
+  for (const name of ["Open image", "Remove image"]) {
     const { stand, close } = await open(STATES.opened);
     await goTo(button(name));
     // (no step of this page: the window hears of it as it comes to the front)
@@ -312,7 +312,7 @@ test("website flow: Ctrl+V on Make an EQ with the same picture keeps the focus o
     seen.push(has());
     close();
   }
-  expect(seen).toEqual(["Open image…", "Remove image"]);
+  expect(seen).toEqual(["Open image", "Remove image"]);
 });
 
 test("tracer: Remove image, then No: Remove image keeps the focus that it had, also during the load of a large picture; a focus that Qt moved gives way to the picture; and the status line is empty (not \"Opening image…\")", async () => {

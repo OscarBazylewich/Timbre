@@ -48,9 +48,9 @@ fn words_after_a_read_that_passed() {
         "automatic read: a target line beside the measurement: 3 Save's note says how to add it, for Add as measurement \
          and for Add as target",
         meas.ends_with(
-            "then click Add as measurement. A target line was also detected; use \u{201c}Add the target line as target\u{2026}\u{201d} to save it.",
+            "then click Add as measurement. A target line was also detected; use \u{201c}Add the target line as target\u{201d} to save it.",
         ) && target.ends_with(
-            "then click Add as target. A target line was also detected: use \u{201c}Add the target line as target\u{2026}\u{201d} to save it instead of the Average curve.",
+            "then click Add as target. A target line was also detected: use \u{201c}Add the target line as target\u{201d} to save it instead of the Average curve.",
         ),
         &(meas, target),
     );

@@ -22,6 +22,6 @@ no_target: string,
  */
 add: string, what: string, note: string, 
 /**
- * "Add the target line as target…" shows; the name it suggests.
+ * "Add the target line as target" shows; the name it suggests.
  */
 target_line: string | null, };

@@ -79,6 +79,6 @@ curves_note: string, undo: boolean, redo: boolean,
  */
 traced: boolean, save: TraceSave, 
 /**
- * Where the dialog of Open image… starts: your user folder.
+ * Where the dialog of Open image starts: your user folder.
  */
 home: string, };

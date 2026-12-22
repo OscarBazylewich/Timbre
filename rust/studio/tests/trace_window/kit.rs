@@ -422,7 +422,7 @@ impl Kit {
         path.to_string_lossy().into_owned()
     }
 
-    /// Open image… with this picture.
+    /// Open image with this picture.
     pub fn open(&self, name: &str, rgb: &Rgb) -> J {
         let path = self.file(name, &bmp(rgb));
         self.go("trace_load", json!({ "from": "file", "path": path }))

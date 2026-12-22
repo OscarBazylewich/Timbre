@@ -30,14 +30,14 @@ test("tracer: each control of the window has its name for the Guide, with and wi
 
 test("tracer: Open image… shows once: in the drop zone with no picture, in the top row beside Remove image with one; after Remove image the drop zone's has the focus", async () => {
   const { stand } = await open();
-  const seen = () => ["Open image…", "Remove image"].map((n) => [...document.querySelectorAll("button")].filter((b) => (b.ariaLabel ?? b.textContent?.trim()) === n).map((b) => Boolean(b.closest(".drop"))));
+  const seen = () => ["Open image", "Remove image"].map((n) => [...document.querySelectorAll("button")].filter((b) => (b.ariaLabel ?? b.textContent?.trim()) === n).map((b) => Boolean(b.closest(".drop"))));
   const none = seen();
   stand.on("trace_load", () => ({ ...STATES.opened })).on("trace_remove_image", () => ({ ...STATES.empty }));
   await key("v", { ctrlKey: true });
   await waitFor(stage);
   const one = seen();
   await fireEvent.click(button("Remove image"));
-  await waitFor(() => expect(document.activeElement).toBe(button("Open image…")));
+  await waitFor(() => expect(document.activeElement).toBe(button("Open image")));
   expect([none, one, seen()]).toEqual([[[true], []], [[false], [false]], [[true], []]]);
 });
 
@@ -63,7 +63,7 @@ test("tracer: no tooltip on the zoom bar and Open image…; Zoom out and Zoom in
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
     const tips: string[] = [];
-    for (const name of ["Zoom out (-)", "Show all", "Zoom in (+)", "Open image…", "Remove image", "Guide"]) {
+    for (const name of ["Zoom out (-)", "Show all", "Zoom in (+)", "Open image", "Remove image", "Guide"]) {
       await fireEvent.pointerEnter(button(name));
       vi.advanceTimersByTime(600);
       const tip = document.querySelector<HTMLElement>("[data-tooltip]:not([hidden])");
@@ -85,11 +85,11 @@ test("website flow: the tracer's top row shows a name with “<b>” and “<img
 
 test("tracer: Open image… opens Windows' file window at your folder with the picture files first, and the file goes to the tracer; cancelled, nothing", async () => {
   await open();
-  await fireEvent.click(button("Open image…"));
+  await fireEvent.click(button("Open image"));
   await waitFor(() => expect(dialogs.asked).toEqual([["open", "A graph to trace"]]));
   const cancelled = sent();
   dialogs.answer("open", "C:\\Graphs\\Gate.png");
-  await fireEvent.click(button("Open image…"));
+  await fireEvent.click(button("Open image"));
   await waitFor(() => expect(sent()).toEqual([["trace_load", { from: "file", path: "C:\\Graphs\\Gate.png" }]]));
   const options = called().find((c) => c.name === "plugin:dialog|open")?.args as { options: Record<string, unknown> };
   expect([cancelled, options.options.defaultPath, options.options.filters]).toEqual([

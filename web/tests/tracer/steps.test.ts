@@ -557,6 +557,19 @@ test("website flow: a website's picture shows in a tracer that is open behind an
   await waitFor(() => expect(document.querySelector("h1")?.ariaLabel).toBe("Truthear Gate (Hangout 5128)"));
 });
 
+test("tracer: a number too large for any scale, left, shows the limit too", async () => {
+  const { stand } = await at("opened", 0);
+  stand.on("trace_set", ({ left }, s) =>
+    left ? { values: { ...s.values, d1: "194" }, status: "Adjusted to 194 dB" } : { says: { bad: "Allowed: -194 to 194 dB" } },
+  );
+  const top = box("Top red line (dB)");
+  top.focus();
+  await type(top, "1e999");
+  await waitFor(() => expect(top.classList.contains("bad")).toBe(true));
+  top.blur();
+  await waitFor(() => expect([top.value, top.classList.contains("bad")]).toEqual(["194", false]));
+});
+
 test("tracer: a box you typed in is left as its step goes: its value goes to its limit", async () => {
   const { stand } = await at("opened", 0);
   await type(box("Right blue line (Hz)"), "999999");

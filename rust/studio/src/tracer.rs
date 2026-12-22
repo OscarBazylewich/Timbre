@@ -45,7 +45,7 @@ type Have = Option<Value>;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 pub struct TraceLoadArgs {
-    /// "file": Open image…; "drop": a file dropped on the tracer; "clipboard": Ctrl+V in the tracer (picture data
+    /// "file": Open image; "drop": a file dropped on the tracer; "clipboard": Ctrl+V in the tracer (picture data
     /// only); "files": Ctrl+V on Make an EQ, which also takes a copied picture file.
     #[serde(default)]
     #[ts(type = "\"file\" | \"drop\" | \"clipboard\" | \"files\"")]
@@ -207,7 +207,7 @@ pub struct TraceEditArgs {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, TS)]
 pub struct TraceAddArgs {
-    /// Add the target line as target…: the name typed for it. None: the add button, as "The graph shows" says.
+    /// Add the target line as target: the name typed for it. None: the add button, as "The graph shows" says.
     #[serde(default)]
     #[ts(optional, type = "string")]
     pub line: Option<Value>,
@@ -695,7 +695,7 @@ fn compensation(studio: &Studio, session: &Session) -> Result<Option<Compensatio
     }
 }
 
-/// Add as measurement, Add as target, or Add the target line as target… (TR-741 to 750): the files into the app, in
+/// Add as measurement, Add as target, or Add the target line as target (TR-741 to 750): the files into the app, in
 /// use; a measurement is then the only one ticked.
 pub fn trace_add(studio: &Studio, a: TraceAddArgs) -> Result<TraceAnswer, CmdError> {
     let session = Session::of(studio);

@@ -72,7 +72,7 @@ test("tracer: nothing is cut or squeezed at demo J's sizes (symbols beside the w
     trace: STATES.traced,
     "trace, four curves, all custom": { ...STATES.traced, curves: four, traces: four.map(() => STATES.traced.traces?.[0] ?? []), tags: allCustom, curves_note: "Saved as one measurement: one file per curve, named after each curve (e.g. L, R)" },
     save: { ...STATES.traced, tab: 2 },
-    "save, a difference, all custom": { ...STATES.traced, tab: 2, tags: allCustom, ...save({ shows: "difference", from_target: true, what: "Adds the selected target to the curve, then saves it as a measurement" }) },
+    "save, a difference, all custom": { ...STATES.traced, tab: 2, tags: allCustom, ...save({ shows: "difference", from_target: true, what: "Adds the selected target to the curve and saves it as a measurement" }) },
     website: { ...STATES.website, tab: 2 },
   } satisfies Record<string, TraceState>;
   const sliders: number[] = [];

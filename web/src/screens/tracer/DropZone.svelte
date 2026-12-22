@@ -26,7 +26,7 @@
         bind:el={open}
         disabled={tracer.busy}
         data-guide="trace-open"
-        onclick={() => tracer.choose()}>Open image…</Button
+        onclick={() => tracer.choose()}>Open image</Button
       >
     </div>
     <p class="muted">PNG, JPG, WebP, BMP, GIF, or TIFF</p>

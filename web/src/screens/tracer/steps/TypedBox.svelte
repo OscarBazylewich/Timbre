@@ -76,7 +76,7 @@
     await sent;
     const a = await left?.(text);
     if (own !== text) return;
-    if (bad && !Number.isFinite(Number(text.trim().replace(",", ".")))) until = a?.state.rev ?? Infinity;
+    if (bad && Number.isNaN(Number(text.trim().replace(",", ".")))) until = a?.state.rev ?? Infinity;
     else clear();
   }
 

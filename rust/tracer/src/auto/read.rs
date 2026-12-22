@@ -588,11 +588,11 @@ pub fn auto_words(auto_note: &str, as_target: bool, line: bool) -> String {
     let more = match (line, as_target) {
         (false, _) => "",
         (true, true) => {
-            " A target line was also detected: use \u{201c}Add the target line as target\u{2026}\u{201d} to save it \
+            " A target line was also detected: use \u{201c}Add the target line as target\u{201d} to save it \
              instead of the Average curve."
         }
         (true, false) => {
-            " A target line was also detected; use \u{201c}Add the target line as target\u{2026}\u{201d} to save it."
+            " A target line was also detected; use \u{201c}Add the target line as target\u{201d} to save it."
         }
     };
     format!("{auto_note}{add}{more}")

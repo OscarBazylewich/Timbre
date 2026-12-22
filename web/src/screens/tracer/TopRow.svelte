@@ -1,4 +1,4 @@
-<!-- The picture's name and size, Remove image beside them, then Open image… and Guide at the right. -->
+<!-- The picture's name and size, Remove image beside them, then Open image and Guide at the right. -->
 <script lang="ts">
   import Button from "../../lib/ui/Button.svelte";
   import { tip } from "../../lib/ui/tooltip";
@@ -54,7 +54,7 @@
       />
       <span class="grow"></span>
       <Button icon="open" bind:el={open} data-guide="trace-open" onfocus={went} onclick={() => tracer.choose()}
-        >Open image…</Button
+        >Open image</Button
       >
     {:else}
       <span class="grow"></span>

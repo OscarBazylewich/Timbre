@@ -349,6 +349,41 @@ test(
   },
 );
 
+test("theme: in a contrast theme a slider's track shows, up to its thumb and after it", async () => {
+  const h = host();
+  h.insertAdjacentHTML("beforeend", '<input type="range" class="slider" id="slider-under-test" style="width: 144px">');
+  await commands.forcedColors(true);
+  await nextFrame();
+  const at = await pixelsOf(await commands.picture("#slider-under-test"));
+  const seen = { before: hexOf(at(20, 10)), after: hexOf(at(124, 10)), window: hexOf(at(20, 2)) };
+  const want = { before: token("--ink"), after: token("--track"), window: shown(windowColour()) };
+  await commands.forcedColors(false);
+  expect(seen).toEqual(want);
+  expect(new Set([seen.before, seen.after, seen.window]).size).toBe(3);
+});
+
+test("theme: a button that is off is gray whatever its kind, also a symbol alone, and nothing changes under the pointer; light and dark", async () => {
+  const h = host();
+  const kinds = ["", "quiet", "danger", "icon-only"];
+  h.innerHTML = kinds.map((k) => `<button class="btn ${k}" disabled><svg class="i" viewBox="0 0 16 16"></svg></button>`).join("");
+  const look = (b: Element) => [getComputedStyle(b).color, getComputedStyle(b).backgroundColor].map(shown);
+  const seen: Record<string, unknown> = {};
+  for (const scheme of ["light", "dark"] as const) {
+    await commands.colorScheme(scheme);
+    for (const [i, b] of [...h.querySelectorAll("button")].entries()) {
+      await commands.pointerAway();
+      b.style.transition = "none";
+      await nextFrame();
+      const away = look(b);
+      await userEvent.hover(b, { force: true });
+      await nextFrame();
+      seen[`${scheme} ${kinds[i] || "plain"}`] = [away[0] === token("--disabled"), b.matches(":hover"), look(b).join() === away.join()];
+    }
+  }
+  expect(seen).toEqual(Object.fromEntries(Object.keys(seen).map((k) => [k, [true, true, true]])));
+  expect(Object.keys(seen)).toHaveLength(8);
+});
+
 test("window parts: an empty table's gray line is in its middle", async () => {
   const h = host();
   h.style.width = "500px";

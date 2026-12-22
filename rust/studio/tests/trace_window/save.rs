@@ -481,7 +481,7 @@ fn the_app_selects_the_type() {
             && s["save"]["target_line"].is_string()
             && save(&s, "note").starts_with(&head)
             && save(&s, "note").ends_with(
-                "click Add as measurement. A target line was also detected; use “Add the target line as target…” to save \
+                "click Add as measurement. A target line was also detected; use “Add the target line as target” to save \
                  it.",
             ),
         &(&v, save(&s, "note")),
