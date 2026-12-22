@@ -1,0 +1,30 @@
+// A picture for the tracer, pasted or dropped on Make an EQ (eq_page_files.py's paste_picture, _picture_to_tracer):
+// Rust loads it, then the tracer opens with it.
+
+import { call } from "../../../lib/api";
+import type { TraceLoadArgs } from "../../../lib/api/types/TraceLoadArgs.gen";
+import { words, type MakeEq } from "./eq.svelte";
+
+const PICTURE = /\.(png|jpe?g|jfif|webp|bmp|gif|tiff?)$/i;
+
+/** What Rust says of a clipboard with no picture on it (studio's NO_CLIPBOARD). */
+export const NO_PICTURE = "No image on clipboard. Copy a graph image first.";
+
+async function load(eq: MakeEq, args: TraceLoadArgs): Promise<void> {
+  try {
+    const { state } = await call("trace_load", { ...args, away: true });
+    if (args.from === "files" && state.status === NO_PICTURE) return;
+  } catch (e) {
+    eq.say(words(e));
+    return;
+  }
+  await eq.open("tracer");
+}
+
+/** Ctrl+V: the picture, or the picture file, on the clipboard; with none, nothing happens. */
+export const pasted = (eq: MakeEq): Promise<void> => load(eq, { from: "files" });
+
+/** A file dropped on the page; one that is no picture is left alone. */
+export async function dropped(eq: MakeEq, path: string): Promise<void> {
+  if (PICTURE.test(path)) await load(eq, { from: "drop", path });
+}
