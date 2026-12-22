@@ -37,7 +37,10 @@
 
   $effect(() => {
     void [banner?.words, banner?.button, compare?.words];
-    tell(bars ? high(bars) : 0);
+    const measure = () => tell(bars ? high(bars) : 0);
+    measure();
+    // (once more with the app's font, which the first measure asks for: the font before it is narrower)
+    void document.fonts?.ready.then(measure);
   });
 </script>
 

@@ -216,6 +216,30 @@ test("SH-WN-01: the window makes room for its bars: it tells Rust how high they 
   expect(seen.map((s) => (s as [number[], number])[0].length === (s as [number[], number])[1])).toEqual(Array(8).fill(true));
 });
 
+test("SH-WN-01: a bar that is there as the page starts is measured again once the app's font has loaded, which its words are wider in", async () => {
+  const root = document.documentElement.style;
+  let loaded = () => {};
+  const ready = new Promise<void>((r) => (loaded = r));
+  Object.defineProperty(document, "fonts", { configurable: true, value: { ready } });
+  try {
+    root.setProperty("--font", '"Arial Narrow", Arial');
+    root.setProperty("letter-spacing", "-0.5px");
+    const w = await at(SMALLEST_WIDTH, 600, { banner: BANNERS.folder, compare: COMPARE });
+    const told = () => called().filter((c) => c.name === "win_bars").map((c) => (c.args as { h: number }).h);
+    const before = told();
+    root.removeProperty("--font");
+    root.removeProperty("letter-spacing");
+    loaded();
+    await nextFrame();
+    const high = w.q(".bars").offsetHeight;
+    expect([before.length, before[0] < high, told().at(-1)]).toEqual([1, true, high]);
+  } finally {
+    root.removeProperty("--font");
+    root.removeProperty("letter-spacing");
+    delete (document as { fonts?: unknown }).fonts;
+  }
+});
+
 test("window: the banner and the compare bar in the demos' colours, light and dark (the warning sign in the warning colour, the EQ sign in the accent's text colour); Close under the pointer is Windows' red", async () => {
   const seen: Record<string, unknown> = {};
   for (const look of ["light", "dark"] as const) {

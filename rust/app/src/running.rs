@@ -301,16 +301,13 @@ impl PlayingEq for OfTheSwitcher {
     }
 }
 
-/// A picture from a website came while another program is in use: the tracer's taskbar button flashes and a
-/// notification says it (with a window of the app in use, neither).
+/// A picture from a website came while another program is in use (commands\wait.rs asks which, before it opens the
+/// tracer): the tracer's taskbar button flashes and a notification says it.
 struct PictureCame;
 
 impl Captured for PictureCame {
     fn captured(&self, title: &str, message: &str) {
         let Some(app) = start::app() else { return };
-        if windows::on_main(app, || win::active().is_some()).unwrap_or(false) {
-            return;
-        }
         let r = running(app);
         if let Some(h) = windows::hwnd_of(app, "tracer")
             && let Err(e) = winsys::system::flash(h)
