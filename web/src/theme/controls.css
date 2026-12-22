@@ -40,6 +40,7 @@
 .combo::after { content: ""; flex: none; width: 6px; height: 6px; margin: -4px 2px 0 0; border: solid var(--muted);
   border-width: 0 1px 1px 0; transform: rotate(45deg); }
 .combo.placeholder { color: var(--muted); }
+@media (forced-colors: active) { .combo.placeholder { color: GrayText; } }
 /* (under the pointer the gray placeholder takes the secondary words' colour: --muted keeps 4.5:1 on the box's faint
    fill only, 4.1:1 on the stronger one) */
 .combo.placeholder:not([aria-disabled="true"]):hover { color: var(--ink2); }

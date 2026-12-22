@@ -154,7 +154,7 @@
     --menu: Canvas;
     --ink: CanvasText;
     --ink2: CanvasText;
-    --muted: GrayText;
+    --muted: CanvasText;
     --disabled: GrayText;
     --line: CanvasText;
     --stroke: CanvasText;

@@ -9,6 +9,7 @@
   import Bars from "./Bars.svelte";
   import MessageBox from "./MessageBox.svelte";
   import { screenCode } from "./screens";
+  import { openSetUp } from "./settings/setup";
   import { notOpened, Shell } from "./shell.svelte";
   import Slot from "./Slot.svelte";
   import TopBar from "./TopBar.svelte";
@@ -22,6 +23,7 @@
   };
 
   onMount(() => {
+    shell.onSetUp(() => void openSetUp(shell));
     const stop = shell.start();
     void follow();
     window.addEventListener("resize", follow);

@@ -19,8 +19,7 @@
   let left = $state.raw<readonly string[]>([]);
 
   const switcher = $derived(info.eq_switcher_note !== null || info.eq_switcher_autostart || info.eq_switcher_running);
-  // (Profiles' button is named without "…" here)
-  const note = $derived(info.eq_switcher_note?.replace("Import EQ files…", "Import EQ files") ?? "");
+  const note = $derived(info.eq_switcher_note ?? "");
   // (a line left on keeps its EQ on by itself: no profile becomes the active EQ in its place)
   const playing = $derived(turnOff ? info.playing_note : null);
 

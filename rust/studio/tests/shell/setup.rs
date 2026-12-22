@@ -262,6 +262,25 @@ fn set_up_opened_while_another_program_holds_the_enabled_eq_file() {
         &(&answer, now(&k)),
     );
 
+    // (its line stays on and plays it for every device: on the device too it would be applied twice, as in 1.7.17)
+    let k = kit_with("setup line stays", setup());
+    let i = info(&k);
+    let answer = k.must("apo_add", json!({ "files": files(&i), "turn_off": false }));
+    let (names, here, on, line) = now(&k);
+    c.check(
+        "set up: with “Disable them” unticked, an enabled EQ file becomes a profile but not the device's EQ, as its own \
+         line stays on: it is never applied twice",
+        i["playing_note"].is_string()
+            && answer["problems"] == json!([])
+            && names.contains(&"EarPods".to_owned())
+            && here.is_empty()
+            && on.is_none()
+            && line
+            && !k.switcher_txt().contains("Include: profiles")
+            && k.sw(|sw| sw.apo().includes_studio().unwrap()),
+        &(&answer, now(&k), k.switcher_txt()),
+    );
+
     // (a profile already, made from it: Add to APO needs no read of it)
     let k = kit_with("setup held profile", setup());
     k.must("sw_import_profiles", json!({ "paths": [k.conf.join("EarPods.txt").to_string_lossy()] }));

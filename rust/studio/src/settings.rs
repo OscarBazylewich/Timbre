@@ -149,19 +149,19 @@ fn ui_of(sw: &Switcher) -> UiSettings {
 
 // ---------------------------------------------------------------- Features
 
-/// The 14 features: (key, the name in Select features…, its part of the app). All of them show in Advanced, none in
+/// The 14 features: (key, the name in Select features, its part of the app). All of them show in Advanced, none in
 /// Simple.
 pub const FEATURES: [(&str, &str, &str); 14] = [
-    ("adjust", "Adjust…", "Target and Measurement"),
-    ("other_meas", "Other measurements of this model…", "Target and Measurement"),
-    ("sources", "Sources… (in Find…)", "Target and Measurement"),
-    ("trace", "Trace a graph image…", "Target and Measurement"),
+    ("adjust", "Adjust", "Target and Measurement"),
+    ("other_meas", "Other measurements of this model", "Target and Measurement"),
+    ("sources", "Sources (in Find)", "Target and Measurement"),
+    ("trace", "Trace a graph image", "Target and Measurement"),
     ("graph_views", "View, Y range, Channels and Files", "Graph"),
-    ("history", "History…", "Graph"),
+    ("history", "History", "Graph"),
     ("manual", "Manual", "EQ method"),
     ("settings", "Settings", "EQ method"),
     ("handles", "The handles on the EQ graph", "Your result"),
-    ("all_results", "All results…", "Your result"),
+    ("all_results", "All results", "Your result"),
     ("compare", "Keep to compare", "Your result"),
     ("update_profile", "Update a profile", "Your result"),
     ("hide_names", "Blind test", "Listen"),
@@ -716,7 +716,7 @@ fn banner_of(apo: &ApoState) -> Option<Banner> {
     } else if !apo.linked {
         (
             "Equalizer APO isn't loading AutoEQ Studio. Check config.txt.".to_owned(),
-            "Add AutoEQ Studio to APO…",
+            "Add AutoEQ Studio to APO",
             "setup",
             false,
         )

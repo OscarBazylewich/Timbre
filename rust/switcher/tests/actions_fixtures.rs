@@ -12,7 +12,7 @@ mod common;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use base::clock::FixedClock;
 use base::files;
@@ -26,7 +26,13 @@ use switcher::{Apo, Compare, Endpoint, Error, StandIn, Switcher, Told, What};
 use testkit::checks;
 
 fn fx() -> &'static Value {
-    testkit::fixture(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("actions.json"))
+    // (the owner's decision: no "…" where a text names a control, as 1.7.17's do)
+    static READ: OnceLock<Value> = OnceLock::new();
+    READ.get_or_init(|| {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("actions.json");
+        let text = files::read(&path).expect("the fixture");
+        pyjson::loads(&text.replace("Studio to APO… at", "Studio to APO at")).expect("the fixture's JSON")
+    })
 }
 
 fn part(name: &str) -> &'static Value {

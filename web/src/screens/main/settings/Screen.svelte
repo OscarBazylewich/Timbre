@@ -107,7 +107,6 @@
     done.catch((e: unknown) => boxes.say(wordsOf(e), title));
   }
 
-  $effect(() => shell.onSetUp(() => void openSetUp(shell)));
 
   // ---------------------------------------------------------------- one dialog of Windows' at a time
 

@@ -111,7 +111,7 @@ fn eq_switcher_note(has_its_profiles: bool) -> String {
         " (AutoEQ Studio has your EQ Switcher profiles and selections)"
     } else {
         " (AutoEQ Studio does not have the EQ Switcher profiles. Their EQ files are in the “EQ Switcher\\profiles” \
-         folder of Equalizer APO. To add them, use “Import EQ files…” in Profiles)"
+         folder of Equalizer APO. To add them, use “Import EQ files” in Profiles)"
     };
     format!("“Include: EQ Switcher\\switcher.txt” belongs to EQ Switcher, which AutoEQ Studio replaces{more}")
 }
@@ -279,8 +279,9 @@ fn candidates(sw: &Switcher, ticked: &[String], offered: Option<&[String]>, on: 
 
 /// Add to APO (SH-SU-07, 08, SW-029): each ticked file made a profile (its refusal kept for the end), or the profile it
 /// already is used (a try before this one stopped after making it); the files that are on in config.txt onto the
-/// playing device when it has no profiles, the first switched on; config.txt written (its other lines turned off when
-/// ticked, AutoEQ Studio's line added); EQ Switcher's Start with Windows taken off and EQ Switcher asked to quit, when
+/// playing device when it has no profiles, the first switched on (not with "Disable them" unticked: their lines stay
+/// on, and 1.7.17 then applied them twice); config.txt written (its other lines turned off when ticked, AutoEQ
+/// Studio's line added); EQ Switcher's Start with Windows taken off and EQ Switcher asked to quit, when
 /// ticked.
 ///
 /// An enabled EQ file's line goes off only once what takes its place on the playing device is written (1.7.17 wrote
@@ -379,7 +380,8 @@ fn add_to_apo(
             // (a try that couldn't save left its profiles in memory only)
             sw.save().map_err(said)?;
         }
-        if let Some(key) = &device {
+        // (their lines stay on: they play already, for every device)
+        if let Some(key) = device.as_ref().filter(|_| turn_off) {
             for (i, id) in now_on.iter().enumerate() {
                 sw.add_to_device(key, id, i == 0, None, false).map_err(said)?;
             }
@@ -391,7 +393,7 @@ fn add_to_apo(
         }
         sw.add_to_apo(turn_off).map_err(config_words)
     })();
-    if let (Err(_), Some(key)) = (&done, &device) {
+    if let (Err(_), Some(key), true) = (&done, &device, turn_off) {
         // (it had no profiles: all it has now came from here)
         for id in &now_on {
             if let Err(e) = sw.remove_from_device(key, id) {

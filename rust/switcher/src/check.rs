@@ -46,7 +46,7 @@ pub const ID_REFUSED: &str = "This device's id isn't one Windows gives. Remove t
 pub const NO_BENCHMARK: &str = "Benchmark tool not found. Install Equalizer APO 1.3 or newer.";
 
 const NOT_LOADING: &str = "Equalizer APO isn't loading AutoEQ Studio: config.txt doesn't include it. Click Add AutoEQ \
-                           Studio to APO… at the top of Devices.";
+                           Studio to APO at the top of Devices.";
 const NO_SECTION: &str =
     "No APO section for this device: APO reads AutoEQ Studio's config, but doesn't apply EQ to this device";
 const OFF: &str = "EQ is off for this device (APO sees its section with no active profile)";

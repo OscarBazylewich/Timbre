@@ -51,7 +51,7 @@ export const SETUP_FULL: SetupInfo = {
   eq_switcher_note:
     "“Include: EQ Switcher\\switcher.txt” belongs to EQ Switcher, which AutoEQ Studio replaces (AutoEQ Studio does " +
     "not have the EQ Switcher profiles. Their EQ files are in the “EQ Switcher\\profiles” folder of Equalizer APO. " +
-    "To add them, use “Import EQ files…” in Profiles)",
+    "To add them, use “Import EQ files” in Profiles)",
   eq_switcher_autostart: true,
   eq_switcher_running: true,
   files: ["my eq.txt", "Truthear GATE.txt", "old test.txt", "Sennheiser HD 600 (Harman over-ear 2018).txt", "Loudspeakers, desk.txt"].map(

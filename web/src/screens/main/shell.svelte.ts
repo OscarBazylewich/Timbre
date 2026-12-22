@@ -267,7 +267,7 @@ export class Shell {
     done.catch((e: unknown) => this.say(wordsOf(e)));
   }
 
-  /** "Add AutoEQ Studio to APO…": Settings puts its Set up window here (onSetUp); until then its screen opens. */
+  /** "Add AutoEQ Studio to APO": the window puts Set up here as it starts (onSetUp); without it Settings opens. */
   #setUp: (() => void) | null = null;
   onSetUp(open: () => void): void {
     this.#setUp = open;

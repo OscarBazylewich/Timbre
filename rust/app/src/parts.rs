@@ -116,9 +116,12 @@ impl Parts {
             programs: Arc::new(Recorder::new()),
             tray: Arc::new(StandInTray::default()),
         });
+        let registry = winsys::registry::StandIn::new();
+        // (Windows always has this key: without it Start with Windows couldn't be switched on)
+        registry.make_key(winsys::registry::Hive::CurrentUser, winsys::autostart::RUN_KEY);
         Parts {
             real: false,
-            registry: Arc::new(winsys::registry::StandIn::new()),
+            registry: Arc::new(registry),
             system: Arc::new(stand_in_system(env)),
             programs: stand_ins.programs.clone(),
             clipboard: Arc::new(winsys::clipboard::StandIn::new()),

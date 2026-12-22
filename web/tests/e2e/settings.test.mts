@@ -132,7 +132,7 @@ function realRunKey(): string {
   });
 }
 
-async function start(text: string, apoConfig: string, env: Record<string, string> = {}): Promise<void> {
+async function start(text: string, apoConfig: string, env: Record<string, string> = {}, shows = "hotkey"): Promise<void> {
   // (a run that a failed check left open)
   await run?.stop();
   run = await Run.start({
@@ -150,7 +150,7 @@ async function start(text: string, apoConfig: string, env: Record<string, string
   await standInPickers();
   await run.call("stand_in_devices", { devices: [["{5}", "Headset", "EarPods"]], playing: "{5}" });
   await run.call("poll_now");
-  await ctl("hotkey").waitFor();
+  await (shows === "hotkey" ? ctl(shows) : main.locator(shows)).waitFor();
 }
 
 before(async () => {
@@ -191,9 +191,10 @@ Switcher's are in this run's own folder",
     await run.invoke(main, "app_set_autostart", { args: { on: false } });
     c.check(
       "settings: Start with Windows switched on and off in the test build: its app_state says what the stand-in registry \
-then holds (or its answer says why not), and this PC's own Run key never has a line of the test build",
-      on.on === ticked &&
-        (on.error === null) === on.on &&
+then holds, and this PC's own Run key never has a line of the test build",
+      on.on &&
+        ticked &&
+        on.error === null &&
         !(await app()).autostart &&
         [before, during, realRunKey()].every((t) => !t.includes("target\\debug") && !t.includes(run.session)),
       { on, ticked },
@@ -467,6 +468,21 @@ moves your files, and one of the same name is kept beside the other",
     return { lines: run.appLog().filter((l) => l.startsWith("The app starts again")), ended };
   }
   const inTheTray = (a: { lines: string[]; ended: boolean }) => a.ended && a.lines.join() === "The app starts again, with no window";
+
+  it("the banner's button opens Set up on the screen it is on", async () => {
+    const c = new Checks("settings: the banner's button opens Set up on the screen it is on");
+    await start(JSON.stringify({ page: "devices", devices: { [KEY]: { name: "Headset", conn: "EarPods", profiles: [] } } }), CONFIG, {}, "[data-bar='banner'] .btn");
+    await main.locator("[data-bar='banner'] .btn").click();
+    await dialog().waitFor();
+    const title = await words(dialog().locator(".win-title"));
+    const at = await main.evaluate(() => document.querySelector<HTMLElement>(".slot:not([hidden])")?.dataset.screen);
+    c.check(
+      "SH-BN-03, SW-025: with Settings never shown, the banner's button on Devices opens Set up there",
+      title === "Add AutoEQ Studio to Equalizer APO" && at === "devices",
+      { title, at },
+    );
+    c.done();
+  });
 
   it("a main window closed at the last box of a restore starts the app again all the same", async () => {
     const c = new Checks("settings: a main window closed at the last box of a restore starts the app again all the same");

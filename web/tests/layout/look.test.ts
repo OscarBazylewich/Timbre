@@ -362,6 +362,25 @@ test("theme: in a contrast theme a slider's track shows, up to its thumb and aft
   expect(new Set([seen.before, seen.after, seen.window]).size).toBe(3);
 });
 
+test("theme: in a contrast theme gray words have the theme's text colour, as its gray means what is off; a placeholder and what is off keep that gray", async () => {
+  const h = host();
+  h.innerHTML =
+    '<p>t</p><p class="muted">m</p><p class="ink2">i</p><button class="btn" disabled>o</button><input class="textbox" placeholder="p"><span class="combo placeholder">c</span>';
+  await commands.forcedColors(true);
+  await nextFrame();
+  const colour = (sel: string, part?: string) => shown(getComputedStyle(h.querySelector(sel)!, part).color);
+  const seen = {
+    muted: colour(".muted") === colour("p"),
+    second: colour(".ink2") === colour("p"),
+    off: colour(".btn") === shown(computed("GrayText", "color")),
+    placeholder: colour(".textbox", "::placeholder") === shown(computed("GrayText", "color")),
+    list: colour(".combo") === shown(computed("GrayText", "color")),
+    apart: colour("p") !== colour(".btn"),
+  };
+  await commands.forcedColors(false);
+  expect(seen).toEqual({ muted: true, second: true, off: true, placeholder: true, list: true, apart: true });
+});
+
 test("theme: a button that is off is gray whatever its kind, also a symbol alone, and nothing changes under the pointer; light and dark", async () => {
   const h = host();
   const kinds = ["", "quiet", "danger", "icon-only"];

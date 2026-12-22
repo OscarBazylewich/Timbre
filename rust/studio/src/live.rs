@@ -82,7 +82,7 @@ pub fn sentences(parts: &[&str]) -> String {
 }
 
 /// APO's sentence when config.txt doesn't include AutoEQ Studio.
-pub const NOT_LINKED: &str = "Equalizer APO isn't linked to AutoEQ Studio. Click Add AutoEQ Studio to APO… in Devices.";
+pub const NOT_LINKED: &str = "Equalizer APO isn't linked to AutoEQ Studio. Click Add AutoEQ Studio to APO in Devices.";
 
 /// What the devices that have a profile on (`keys`) do after its update, a sentence for each group (_on_sentences):
 /// the ones that use it immediately, the one with its EQ off to compare, the ones not connected, the ones without

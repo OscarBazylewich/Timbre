@@ -32,7 +32,7 @@ export const BANNERS: Record<"download" | "folder" | "setup", Banner> = {
   },
   setup: {
     words: "Equalizer APO isn't loading AutoEQ Studio. Check config.txt.",
-    button: "Add AutoEQ Studio to APO…",
+    button: "Add AutoEQ Studio to APO",
     action: "setup",
     on_settings: false,
   },

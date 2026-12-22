@@ -13,6 +13,8 @@ h1, h2, h3, p { margin: 0; font-size: inherit; font-weight: inherit; }
 button, input, select, textarea { font: inherit; color: inherit; }
 ::selection { background: var(--accent); color: var(--on-accent); }
 ::placeholder { color: var(--muted); opacity: 1; }
+/* (a contrast theme's text colour is for words that are there) */
+@media (forced-colors: active) { ::placeholder { color: GrayText; } }
 a { color: var(--accent-text); }
 
 /* a symbol (lib\ui\Icon.svelte): drawn in the colour of the words beside it */

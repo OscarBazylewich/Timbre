@@ -9,7 +9,7 @@ use crate::kit::{EQ, KEY, KEY2, Kit, Setup, away, headset, kit, kit_with, peak, 
 use switcher::Endpoint;
 use switcher::devices::ACTIVE;
 
-const NOT_LINKED: &str = "Equalizer APO isn't linked to AutoEQ Studio. Click Add AutoEQ Studio to APO… in Devices.";
+const NOT_LINKED: &str = "Equalizer APO isn't linked to AutoEQ Studio. Click Add AutoEQ Studio to APO in Devices.";
 
 fn menu(k: &Kit) -> J {
     k.must("eq_use_menu", json!({ "shown": "run 1:1#1" }))
