@@ -1,0 +1,190 @@
+// Rust's side of Sources stood in for (rust\studio's find.rs: sources_view and its changes, words as there), for the
+// tests and the pictures. What the real one does is tested in Rust, and with the page in tests\e2e\find.test.mts.
+
+import { emit } from "@tauri-apps/api/event";
+import { cmdError, type Handlers } from "../../src/lib/api/mock";
+import type { DatabaseGroup } from "../../src/lib/api/types/DatabaseGroup.gen";
+import type { DirectoryItem } from "../../src/lib/api/types/DirectoryItem.gen";
+import type { Message } from "../../src/lib/api/types/Message.gen";
+import type { SourcesArgs } from "../../src/lib/api/types/SourcesArgs.gen";
+import type { SourcesChange } from "../../src/lib/api/types/SourcesChange.gen";
+import type { SourcesView } from "../../src/lib/api/types/SourcesView.gen";
+import { appState } from "../main/fixture";
+import { FindStand } from "../find/stand";
+
+/** One known database: its group, name, address, type, rig, curves. */
+type Known = [group: string, name: string, url: string, type: string, rig: string, curves: string, error?: string];
+
+const KNOWN: Known[] = [
+  ["autoeq", "AutoEq's targets", "https://github.com/jaakkopasanen/AutoEq/targets", "", "", "38"],
+  ["autoeq", "AutoEq's measurements", "https://github.com/jaakkopasanen/AutoEq/measurements", "", "", "8,846"],
+  ["5128", "Hangout.Audio IEMs", "https://graph.hangout.audio/iem/5128/", "IEM", "5128", "1,204 · from image"],
+  ["5128", "Listener's 5128", "https://listener800.github.io/5128", "Headphone", "5128", "310"],
+  ["iem", "Super* Review IEMs", "https://squig.link/", "IEM", "711", "2,416"],
+  ["iem", "Precogvision", "https://precog.squig.link/", "IEM", "711", "failed to load", "The website didn't answer in time"],
+  ["hp", "Super* Review headphones", "https://squig.link/hp/", "Headphone", "", "512"],
+];
+const TITLES = [
+  ["autoeq", "AutoEq project on GitHub"],
+  ["5128", "squig.link: B&K 5128 rigs"],
+  ["iem", "squig.link: IEMs"],
+  ["hp", "squig.link: headphones"],
+  ["added", "Added by you"],
+];
+export const DIRECTORY: DirectoryItem[] = [
+  { name: "Example", type: "IEMs", group: "iem", url: "https://example.squig.link/" },
+  { name: "Sample", type: "5128", group: "5128", url: "https://sample.squig.link/" },
+  { name: "Super* Review IEMs", type: "IEMs", group: "iem", url: "https://squig.link/" },
+];
+export const NOTHING_FOUND = "No matches. Try a different search or select All.";
+export const NO_FOLDERS = "No folders added, so Downloads, Documents, Desktop and Music are searched";
+
+interface Databases {
+  off: string[];
+  extra: string[];
+  extra_off: string[];
+}
+type Settings = { databases: Databases; library: { folders: string[] } };
+
+const hostOf = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+const urlKey = (url: string) => url.trim().replace(/\/+$/, "").toLowerCase();
+const normal = (folder: string) => {
+  const p = folder.replaceAll("/", "\\").replace(/\\+$/, "");
+  return p[0].toUpperCase() + p.slice(1);
+};
+const lastName = (folder: string) => folder.split("\\").at(-1) ?? folder;
+
+export class SourcesStand {
+  settings: Settings = {
+    databases: { off: [], extra: [], extra_off: [] },
+    library: { folders: [] },
+  };
+  offline = false;
+  loading = false;
+  directory: DirectoryItem[] | null = DIRECTORY;
+  curves: Record<string, number> = {};
+  told: Message[] = [];
+  /** What Rust saved last. */
+  saved: Settings | null = null;
+
+  constructor(change: Partial<SourcesStand> = {}) {
+    Object.assign(this, change);
+  }
+
+  get all(): Known[] {
+    const { extra } = this.settings.databases;
+    return [...KNOWN, ...extra.map((u): Known => ["added", hostOf(u), u, "", "", "27"])];
+  }
+
+  #change(s: Settings, change: SourcesChange): Partial<SourcesView> {
+    const db = s.databases;
+    const mine = (url: string) => db.extra.includes(url);
+    switch (change.do) {
+      case "turn":
+        for (const url of change.urls) {
+          const key = mine(url) ? "extra_off" : "off";
+          db[key] = db[key].filter((u) => u !== url);
+          if (!change.on) db[key].push(url);
+        }
+        return {};
+      case "add": {
+        if (!/^https?:\/\//.test(change.url.trim())) return { refused: "Enter a database URL starting with https:// or http://" };
+        if ([...KNOWN.map((k) => k[2]), ...db.extra].some((u) => urlKey(u) === urlKey(change.url))) return { refused: "Database already added" };
+        db.extra.push(change.url.trim());
+        return { said: this.offline ? "Database added" : "Database added. Loading list…" };
+      }
+      case "remove": {
+        const [at, off] = [db.extra.indexOf(change.url), db.extra_off.includes(change.url)];
+        db.extra = db.extra.filter((u) => u !== change.url);
+        db.extra_off = db.extra_off.filter((u) => u !== change.url);
+        return { said: `Removed “${hostOf(change.url)}”`, undo: { do: "put_back", url: change.url, at, off } };
+      }
+      case "put_back":
+        db.extra.splice(change.at, 0, change.url);
+        if (change.off) db.extra_off.push(change.url);
+        return {};
+      case "add_folder": {
+        const folder = normal(change.folder);
+        if (s.library.folders.some((f) => f.toLowerCase() === folder.toLowerCase())) return { refused: "Folder already added" };
+        s.library.folders.push(folder);
+        return {};
+      }
+      case "remove_folder": {
+        const at = s.library.folders.indexOf(change.folder);
+        s.library.folders.splice(at, 1);
+        return { said: `Removed “${lastName(change.folder)}”`, undo: { do: "put_back_folder", folder: change.folder, at, copies: 1 } };
+      }
+      case "put_back_folder":
+        s.library.folders.splice(change.at, 0, change.folder);
+        return {};
+    }
+  }
+
+  view(ask: SourcesArgs): SourcesView {
+    const s = structuredClone((ask.settings ?? this.settings) as Settings);
+    const done = ask.change ? this.#change(s, ask.change) : {};
+    const [db, was] = [s.databases, this.settings];
+    this.settings = s;
+    const { all } = this;
+    this.settings = was;
+    const isOff = (u: string) => db.off.includes(u) || db.extra_off.includes(u);
+    const words = (ask.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+    const groups: DatabaseGroup[] = TITLES.flatMap(([key, title]) => {
+      const rows = all
+        .filter(([g, name, url]) => g === key && words.every((w) => `${name} ${url}`.toLowerCase().includes(w)))
+        .map(([, name, url, type, rig, curves, error]) => {
+          const on = !isOff(url);
+          return { name, url, on, type, rig, curves: on ? curves : "off", error: on ? (error ?? null) : null, extra: key === "added" };
+        })
+        .filter((r) => !ask.show || ask.show === "all" || r.on === (ask.show === "on"));
+      if (!rows.length) return [];
+      const on = rows.filter((r) => r.on).length;
+      const tick = on === rows.length ? "on" : on ? "mixed" : "off";
+      return [{ key, title, line: `${on} of ${rows.length} on`, tick, rows } as DatabaseGroup];
+    });
+    return {
+      settings: s as unknown as Record<string, unknown>,
+      refused: null, said: null, undo: null,
+      folders: s.library.folders.map((path) => ({ path, curves: this.curves[path] ?? 0 })),
+      folder_start: s.library.folders.at(-1) ?? "C:\\Users\\you",
+      folders_empty: NO_FOLDERS,
+      search_line: "212 curve files in Downloads, Documents, Desktop and Music",
+      groups,
+      nothing: groups.length ? null : NOTHING_FOUND,
+      db_line: this.loading ? "In progress…" : `${all.filter((k) => !isOff(k[2])).length} on · 13,353 curves`,
+      ...done,
+    };
+  }
+
+  handlers(): Handlers {
+    const { lists, library } = new FindStand();
+    return {
+      app_state: () => appState({ offline: this.offline }),
+      sources_view: (a) => this.view(a),
+      eq_save_settings: ({ settings }) => {
+        this.saved = structuredClone(settings) as Settings;
+        this.settings = structuredClone(settings) as Settings;
+        return { inputs: new FindStand().inputs };
+      },
+      db_refresh: () => lists,
+      lib_scan: () => library,
+      db_directory: () => {
+        if (!this.directory) throw cmdError("words", "No answer");
+        return { items: [...this.directory] };
+      },
+      open_url: null as never,
+      eq_open_folder: null as never,
+      win_tell: ({ message }) => {
+        this.told.push(message);
+        return null as never;
+      },
+      win_close: null as never,
+      help_hover: null as never,
+    };
+  }
+
+  async listsMoved(change: Partial<SourcesStand> = {}): Promise<void> {
+    Object.assign(this, change);
+    await emit("lists", { loading: this.loading, count: 1, changes: 2 });
+  }
+}
