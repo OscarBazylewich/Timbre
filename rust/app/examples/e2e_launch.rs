@@ -37,7 +37,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use base::files;
 use serde_json::{Value, json};
-use windows::Win32::Foundation::{CloseHandle, GetLastError, HANDLE, HWND, LPARAM, RECT, WAIT_OBJECT_0};
+use windows::Win32::Foundation::{CloseHandle, FILETIME, GetLastError, HANDLE, HWND, LPARAM, RECT, WAIT_OBJECT_0};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Diagnostics::Debug::{SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SetErrorMode};
 use windows::Win32::System::JobObjects::{
@@ -51,9 +51,9 @@ use windows::Win32::System::StationsAndDesktops::{
     GetUserObjectInformationW, HDESK, SetThreadDesktop, UOI_NAME,
 };
 use windows::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess, OpenProcess,
-    PROCESS_INFORMATION, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
-    ResumeThread, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess,
+    GetProcessTimes, OpenProcess, PROCESS_INFORMATION, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
+    QueryFullProcessImageNameW, ResumeThread, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput,
@@ -383,9 +383,25 @@ fn windows_of(desk: Option<HDESK>, pids: &[u32]) -> (usize, Vec<String>) {
     (found.all, found.shown)
 }
 
+/// A program of the run, as the watch found it when it was new: what it is can't be asked any more once it ends.
+#[derive(Clone, Debug, PartialEq)]
+struct Program {
+    pid: u32,
+    /// The exe's name.
+    name: String,
+    /// What its command line says it is there for (`role_of`); the rest of the command line is never kept.
+    role: String,
+    parent: u32,
+    /// When Windows made it (100 ns since 1601; 0: not known).
+    made: u64,
+    /// How long after the run's start the watch missed it for the first time (ms; None: it is there).
+    gone: Option<u64>,
+}
+
 /// What the watch saw over the whole run.
 #[derive(Default)]
 struct Seen {
+    programs: Vec<Program>,
     polls: u64,
     processes: usize,
     focus_taken: u64,
@@ -396,8 +412,8 @@ struct Seen {
 }
 
 /// Looks every WATCH_MS ms until `stop`: never on the owner's screen (no window of the run on the owner's desktop),
-/// never the focus (the owner's foreground window never one of the run's).
-fn watch(job: isize, desk: isize, stop: Arc<AtomicBool>, seen: Arc<Mutex<Seen>>) {
+/// never the focus (the owner's foreground window never one of the run's); and which programs the run has.
+fn watch(job: isize, desk: isize, started: Instant, stop: Arc<AtomicBool>, seen: Arc<Mutex<Seen>>) {
     let job = HANDLE(job as *mut c_void);
     let desk = HDESK(desk as *mut c_void);
     while !stop.load(Ordering::Relaxed) {
@@ -411,6 +427,7 @@ fn watch(job: isize, desk: isize, stop: Arc<AtomicBool>, seen: Arc<Mutex<Seen>>)
         let (_, test_shown) = windows_of(Some(desk), &pids);
         {
             let mut s = seen.lock().unwrap_or_else(|e| e.into_inner());
+            note_programs(&mut s.programs, &pids, ms_since(started), program);
             s.polls += 1;
             s.processes = s.processes.max(pids.len());
             s.focus_taken += u64::from(fg_pid != 0 && pids.contains(&fg_pid));
@@ -456,30 +473,139 @@ fn wait_for(limit: Duration, mut done: impl FnMut() -> bool) -> Option<u64> {
     }
 }
 
-/// The programs of the run that haven't ended, each with its number: what the report names when they outlast the test
-/// build.
-fn left_of(job: HANDLE) -> Vec<String> {
-    job_pids(job).into_iter().map(|pid| format!("{pid} {}", program_of(pid))).collect()
+#[link(name = "ntdll")]
+unsafe extern "system" {
+    /// Windows' own answer about another process, its command line and its parent among it, with no right to read its
+    /// memory (winternl.h; the command line since Windows 8.1).
+    fn NtQueryInformationProcess(
+        process: HANDLE,
+        class: u32,
+        information: *mut c_void,
+        length: u32,
+        needed: *mut u32,
+    ) -> i32;
 }
 
-fn program_of(pid: u32) -> String {
-    let Ok(p) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else {
-        return "(gone)".to_owned();
+/// The process that started this one, and its base priority (8 is Windows' usual one; at 4 it runs only when no other
+/// program wants the processor).
+fn parent_and_priority(process: HANDLE) -> Option<(u32, i32)> {
+    // (PROCESS_BASIC_INFORMATION: six words, the priority the fourth, the parent's number the last)
+    let mut words = [0usize; 6];
+    let (class, size) = (0, size_of_val(&words) as u32);
+    // SAFETY: the buffer is that structure's size, and the answer is written there only.
+    let status =
+        unsafe { NtQueryInformationProcess(process, class, words.as_mut_ptr().cast(), size, std::ptr::null_mut()) };
+    (status >= 0).then_some((words[5] as u32, words[3] as i32))
+}
+
+/// A program's base priority now (a web view's browser lowers its page's while the window is hidden).
+fn priority(pid: u32) -> Option<i32> {
+    let p = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let got = parent_and_priority(p);
+    let _ = unsafe { CloseHandle(p) };
+    got.map(|(_, priority)| priority)
+}
+
+/// The command line of a process that runs (none once it has ended).
+fn command_line(process: HANDLE) -> Option<String> {
+    // (ProcessCommandLineInformation: a UNICODE_STRING, its text in the same buffer; 64 KB hold the longest there is)
+    let mut words = vec![0usize; 9_000];
+    let (class, size) = (60, (words.len() * size_of::<usize>()) as u32);
+    // SAFETY: the buffer is as long as said, aligned as UNICODE_STRING asks, and the answer is written there only.
+    let status =
+        unsafe { NtQueryInformationProcess(process, class, words.as_mut_ptr().cast(), size, std::ptr::null_mut()) };
+    if status < 0 {
+        return None;
+    }
+    let bytes = words[0] & 0xffff;
+    // (the text follows the UNICODE_STRING, which is 16 bytes long)
+    let text: Vec<u16> = words[2..].iter().flat_map(|w| (0..4).map(move |i| (w >> (16 * i)) as u16)).collect();
+    Some(String::from_utf16_lossy(&text[..(bytes / 2).min(text.len())]))
+}
+
+/// What a program is there for, by its command line's --type (and --utility-sub-type), and nothing else of it: the
+/// folders and names in it are nobody's business. A web view's browser itself has no --type.
+fn role_of(command: &str) -> String {
+    let after = |option: &str| {
+        let rest = &command[command.find(option)? + option.len()..];
+        let word: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || "-_.".contains(*c)).collect();
+        Some(format!("{}{word}", &option[1..]))
     };
+    match (after(" --type="), after(" --utility-sub-type=")) {
+        (None, _) => "no --type".to_owned(),
+        (Some(kind), None) => kind,
+        (Some(kind), Some(sub)) => format!("{kind} {sub}"),
+    }
+}
+
+fn program(pid: u32) -> Program {
+    let mut found = Program { pid, name: "(gone)".to_owned(), role: String::new(), parent: 0, made: 0, gone: None };
+    let Ok(p) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else { return found };
     let mut name = [0u16; 1024];
     let mut len = name.len() as u32;
     let got = unsafe { QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(name.as_mut_ptr()), &mut len) };
-    let ended = unsafe { WaitForSingleObject(p, 0) } == WAIT_OBJECT_0;
-    let _ = unsafe { CloseHandle(p) };
     let name = String::from_utf16_lossy(&name[..if got.is_ok() { len as usize } else { 0 }]);
-    let name = name.rsplit('\\').next().unwrap_or_default();
-    if ended { format!("{name} (ended)") } else { name.to_owned() }
+    found.name = name.rsplit('\\').next().unwrap_or_default().to_owned();
+    found.role = command_line(p).map_or_else(|| "ending".to_owned(), |c| role_of(&c));
+    found.parent = parent_and_priority(p).map_or(0, |(parent, _)| parent);
+    let mut times = [FILETIME::default(); 4];
+    let [made, exit, kernel, user] = &mut times;
+    if unsafe { GetProcessTimes(p, made, exit, kernel, user) }.is_ok() {
+        found.made = u64::from(made.dwHighDateTime) << 32 | u64::from(made.dwLowDateTime);
+    }
+    let _ = unsafe { CloseHandle(p) };
+    found
+}
+
+/// The run's programs brought up to date: a new number asked about once, one that isn't there any more noted as gone.
+fn note_programs(programs: &mut Vec<Program>, pids: &[u32], at: u64, ask: impl Fn(u32) -> Program) {
+    for p in programs.iter_mut().filter(|p| p.gone.is_none() && !pids.contains(&p.pid)) {
+        p.gone = Some(at);
+    }
+    for &pid in pids {
+        if !programs.iter().any(|p| p.pid == pid && p.gone.is_none()) {
+            programs.push(ask(pid));
+        }
+    }
+}
+
+/// Now, as Windows counts a process's time (100 ns since 1601).
+fn windows_now() -> u64 {
+    // (1970 is 11,644,473,600 s after 1601)
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0, |d| (d.as_nanos() / 100) as u64 + 11_644_473_600 * 10_000_000)
+}
+
+/// The programs of the run that are there now, in words: "msedgewebview2.exe 4312 (--type=crashpad-handler), started by
+/// msedgewebview2.exe 4100, 12.3 s old, priority 8".
+fn there(programs: &[Program], now: u64, priority: impl Fn(u32) -> Option<i32>) -> Vec<String> {
+    let parent = |pid: u32| match programs.iter().rev().find(|p| p.pid == pid) {
+        Some(p) => format!("{} {pid}{}", p.name, if p.gone.is_some() { " (gone)" } else { "" }),
+        None => format!("{pid}, not of the run"),
+    };
+    programs
+        .iter()
+        .filter(|p| p.gone.is_none())
+        .map(|p| {
+            let age =
+                if p.made == 0 { "?".to_owned() } else { format!("{:.1}", now.saturating_sub(p.made) as f64 / 1e7) };
+            let level = priority(p.pid).map_or_else(|| "?".to_owned(), |n| n.to_string());
+            let by = parent(p.parent);
+            format!("{} {} ({}), started by {by}, {age} s old, priority {level}", p.name, p.pid, p.role)
+        })
+        .collect()
 }
 
 /// The run's processes and windows shown, and the test build's memory, measured from outside as Task Manager does:
 /// its private bytes (commit), its working set and its private working set (Task Manager's "Memory" column), in bytes.
-fn measure(job: HANDLE, process: HANDLE, desk: HDESK) -> Value {
+fn measure(job: HANDLE, process: HANDLE, desk: HDESK, seen: &Mutex<Seen>, started: Instant) -> Value {
     let pids = job_pids(job);
+    let programs = {
+        let mut s = seen.lock().unwrap_or_else(|e| e.into_inner());
+        note_programs(&mut s.programs, &pids, ms_since(started), program);
+        there(&s.programs, windows_now(), priority)
+    };
     let (_, shown) = windows_of(Some(desk), &pids);
     let mut m =
         PROCESS_MEMORY_COUNTERS_EX2 { cb: size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32, ..Default::default() };
@@ -487,6 +613,7 @@ fn measure(job: HANDLE, process: HANDLE, desk: HDESK) -> Value {
     json!({
         "event": "measure",
         "processes": pids.len(),
+        "programs": programs,
         // (the run's windows shown on its desktop now, each its class and size)
         "shown": shown,
         "private": read.is_ok().then_some(m.PrivateUsage),
@@ -677,7 +804,7 @@ fn main() {
     let watcher = {
         let (seen, stop) = (seen.clone(), stop.clone());
         let (job, desk) = (job.0 as isize, desk.0 as isize);
-        std::thread::spawn(move || watch(job, desk, stop, seen))
+        std::thread::spawn(move || watch(job, desk, started, stop, seen))
     };
     let exited = || unsafe { WaitForSingleObject(pi.hProcess, 0) } == WAIT_OBJECT_0;
     let exit_code = || {
@@ -749,7 +876,7 @@ fn main() {
                 how = "end";
                 break;
             }
-            Ok("measure") => say(&measure(job, pi.hProcess, desk)),
+            Ok("measure") => say(&measure(job, pi.hProcess, desk, &seen, started)),
             Ok("begun") => {
                 let code = begun.as_ref().and_then(|a| a.ended(Duration::ZERO));
                 say(&json!({"event": "begun", "pid": begun.as_ref().map(|a| a.pi.dwProcessId), "exit_code": code}));
@@ -780,9 +907,22 @@ fn main() {
     }
     let ms_to_exit = ended_by_itself.then(|| ms_since(asked));
     // (the web view's processes end by themselves once the test build has; the job ends any that don't)
-    let ms_all_gone =
-        if ended_by_itself { wait_for(Duration::from_secs_f64(3.0 * tf), || job_pids(job).is_empty()) } else { None };
-    let left = if ended_by_itself && ms_all_gone.is_none() { left_of(job) } else { Vec::new() };
+    let asked_at = asked.duration_since(started).as_millis() as u64;
+    let look = || {
+        let pids = job_pids(job);
+        let mut s = seen.lock().unwrap_or_else(|e| e.into_inner());
+        note_programs(&mut s.programs, &pids, ms_since(started), program);
+        pids.is_empty()
+    };
+    let ms_all_gone = if ended_by_itself { wait_for(Duration::from_secs_f64(3.0 * tf), look) } else { None };
+    let (left, went) = {
+        let s = seen.lock().unwrap_or_else(|e| e.into_inner());
+        let left = if ended_by_itself { there(&s.programs, windows_now(), priority) } else { Vec::new() };
+        let went: Vec<Value> = (s.programs.iter())
+            .filter_map(|p| Some(json!([format!("{} ({})", p.name, p.role), p.gone?.checked_sub(asked_at)?])))
+            .collect();
+        (left, went)
+    };
     stop.store(true, Ordering::Relaxed);
     let _ = watcher.join();
     let code = if ended_by_itself { exit_code() } else { None };
@@ -800,6 +940,8 @@ fn main() {
         "ms_to_exit": ms_to_exit,
         "ms_all_gone": ms_all_gone,
         "left": left,
+        // (which programs ended after the end was asked for, and how long after, in ms)
+        "went": went,
         "test_build_gone": gone,
         "processes": s.processes,
         "polls": s.polls,
@@ -849,6 +991,52 @@ mod tests {
                     && a.test_copy
             }) && refused.iter().all(Result::is_err),
             &(good, refused),
+        );
+    }
+
+    #[test]
+    fn a_program_is_named_by_its_type_alone() {
+        let mut c = testkit::checks();
+        let edge = r#""C:\Edge\msedgewebview2.exe" --type="#;
+        let user = r#"--user-data-dir="C:\Users\someone\AppData" --webview-exe-name=app.exe"#;
+        let roles = [
+            role_of(&format!("{edge}crashpad-handler {user}")),
+            role_of(&format!("{edge}utility --utility-sub-type=network.mojom.NetworkService --lang=en {user}")),
+            role_of(&format!(r#""C:\Edge\msedgewebview2.exe" --embedded-browser-webview=1 {user}"#)),
+        ];
+        c.check(
+            "e2e launcher: a program that is left is named by its command line's --type alone, never by the folders or \
+             names in it",
+            roles
+                == [
+                    "--type=crashpad-handler",
+                    "--type=utility --utility-sub-type=network.mojom.NetworkService",
+                    "no --type",
+                ],
+            &roles,
+        );
+        // (this test program's own process: what Windows says of it)
+        let me = program(std::process::id());
+        let made = |pid, parent, gone| Program { pid, parent, gone, name: "a.exe".into(), role: "r".into(), made: 5 };
+        let mut programs = vec![made(10, 7, None), made(11, 10, None)];
+        // (10 ends; its number comes back later as another program)
+        note_programs(&mut programs, &[11], 40, |_| unreachable!());
+        note_programs(&mut programs, &[11, 12], 90, |pid| made(pid, 10, None));
+        let words = there(&programs, 5 + 15_000_000, |pid| (pid == 12).then_some(4));
+        c.check(
+            "e2e launcher: what is left is said with its parent and its age, and what went with when it did",
+            words
+                == [
+                    "a.exe 11 (r), started by a.exe 10 (gone), 1.5 s old, priority ?",
+                    "a.exe 12 (r), started by a.exe 10 (gone), 1.5 s old, priority 4",
+                ]
+                && programs[0].gone == Some(40)
+                && me.name.ends_with(".exe")
+                && me.role == "no --type"
+                && me.parent != 0
+                && priority(me.pid).is_some_and(|n| (1..=31).contains(&n))
+                && (1..600 * 10_000_000).contains(&(windows_now().saturating_sub(me.made))),
+            &(words, &programs, me),
         );
     }
 

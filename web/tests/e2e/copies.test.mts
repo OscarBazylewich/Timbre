@@ -81,7 +81,7 @@ describe("one copy at a time", () => {
     const config = readFileSync(join(run.session, "apo", "config", "config.txt"), "utf8");
     const log = readFileSync(join(run.session, "studio", "data", "app.log"), "utf8").split(/\r?\n/).filter(Boolean);
     const unstamped = log.filter((l) => !/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d {2}/.test(l));
-    const end = await run.stop();
+    const end = await run.stop(true);
     c.check(
       "installer: --uninstall makes the running copy quit and takes AutoEQ Studio out of APO's config.txt; the log's every line has its date and time",
       out.exit_code === 0 &&

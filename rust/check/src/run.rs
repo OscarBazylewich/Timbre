@@ -2,6 +2,12 @@
 //! at most `jobs` at once, each part's lines said as it ends, then the end of the run. The test programs are known
 //! once the build ends; in a full run a crate's slow tests run after its other tests, by their names. A run of the bench
 //! tests (--bench) lists each test program's tests first, then runs its bench tests alone, by their names.
+//!
+//! What needs the PC to itself runs last, one step after the other with nothing beside it: each crate's test program
+//! named `speed` (it measures how long something takes), and the e2e tests. Beside the tracer's and the fits' tests the
+//! e2e tests' web view was seen to end up to 18 s late: some of its threads have a low priority, and Windows gives them
+//! no time while every processor is busy (measured 2026-12-21). The test build that they start is built before, beside
+//! the other parts.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -105,6 +111,12 @@ pub fn bench_settings(cpus: usize, given: &dyn Fn(&str) -> Option<String>) -> Ve
     out
 }
 
+/// The test programs of this name (tests\speed.rs) have the PC to themselves.
+const SPEED: &str = "speed";
+/// The crates whose tests take the longest (about 62 s and 40 s, the next one 15 s: measured 2026-12-21): started
+/// first, so that a run doesn't end with one of them alone.
+const LONGEST: [&str; 2] = ["tracer", "fit"];
+
 /// What a step runs.
 #[derive(Clone, Debug)]
 enum Kind {
@@ -129,6 +141,8 @@ enum Kind {
     },
     /// A crate's doc examples (the step's part is the crate).
     Doc,
+    /// The test build that the e2e tests start, built by their own script.
+    E2eBuild,
     /// One of the page's parts, through its script.
     Page,
 }
@@ -140,6 +154,18 @@ struct Step {
     /// <name>.json (Vitest's report).
     name: String,
     kind: Kind,
+    /// It runs with nothing beside it, once every other step has ended.
+    alone: bool,
+}
+
+impl Step {
+    fn new(part: &str, name: &str, kind: Kind) -> Step {
+        Step { part: part.to_owned(), name: name.to_owned(), kind, alone: false }
+    }
+
+    fn alone(self, alone: bool) -> Step {
+        Step { alone, ..self }
+    }
 }
 
 struct Running {
@@ -160,10 +186,14 @@ struct Run<'a> {
     limit: Duration,
     settings: Vec<(&'static str, String)>,
     queue: VecDeque<Step>,
+    /// The steps that run alone, after those of `queue`.
+    alone: VecDeque<Step>,
     /// The parts whose steps haven't all ended, and how many are left.
     pending: BTreeMap<String, usize>,
     results: BTreeMap<String, PartResult>,
     began: BTreeMap<String, Instant>,
+    /// When a part's last step so far ended.
+    rests: BTreeMap<String, Instant>,
     /// The crates whose tests this run runs, once the build ends.
     crates: Vec<String>,
     /// Plan::page_since.
@@ -177,6 +207,18 @@ impl Run<'_> {
     fn say(&mut self, line: &str) {
         println!("{line}");
         self.said.push(line.to_owned());
+    }
+
+    fn push(&mut self, step: Step) {
+        if step.alone { self.alone.push_back(step) } else { self.queue.push_back(step) }
+    }
+
+    /// The step to start now, beside these (None: none for now).
+    fn next(&mut self, running: &[Running]) -> Option<Step> {
+        if running.len() >= self.jobs || running.iter().any(|r| r.step.alone) {
+            return None;
+        }
+        self.queue.pop_front().or_else(|| if running.is_empty() { self.alone.pop_front() } else { None })
     }
 
     fn file(&self, name: &str, ext: &str) -> PathBuf {
@@ -200,6 +242,7 @@ impl Run<'_> {
             Kind::List { exe } => rust::list_command(exe, &self.crate_dir(&step.part), &step.part),
             Kind::OwnMain { exe, .. } => rust::own_main_command(exe, &self.crate_dir(&step.part), &step.part),
             Kind::Doc => rust::doc_command(&self.root, &step.part),
+            Kind::E2eBuild => page::e2e_build_command(&self.page),
             Kind::Page => {
                 let extra = page::extra_args(&step.part, &self.file(&step.name, "json"), self.page_since.as_deref());
                 page::npm_command(&self.page, &step.part, &extra)
@@ -207,6 +250,7 @@ impl Run<'_> {
         };
         if matches!(step.kind, Kind::Tests { .. } | Kind::OwnMain { .. } | Kind::Doc | Kind::Page) {
             c.env("AUTOEQSTUDIO_CHECK_LOG", self.file(&step.name, "jsonl")).env("AUTOEQSTUDIO_TEST_OUT", &self.out);
+            // (the steps that run alone too: another run on this PC can still be beside them)
             for (k, v) in &self.settings {
                 c.env(k, v);
             }
@@ -221,7 +265,14 @@ impl Run<'_> {
         for f in outputs.iter().filter(|f| f.exists()) {
             let _ = files::remove_file(f);
         }
-        self.began.entry(step.part.clone()).or_insert_with(Instant::now);
+        let now = Instant::now();
+        let began = self.began.entry(step.part.clone()).or_insert(now);
+        // (its wait for the PC to be free isn't time that the part took)
+        if step.alone
+            && let Some(rests) = self.rests.get(&step.part)
+        {
+            *began += now - *rests;
+        }
         let started = files::open_append(&outputs[0]).and_then(|stdout| {
             // (a program with its own main says a failure, its panic among them, on either: both go to <name>.txt,
             // which its FAIL line names)
@@ -239,6 +290,7 @@ impl Run<'_> {
                 let program = match step.kind {
                     Kind::Tests { .. } | Kind::List { .. } | Kind::OwnMain { .. } => "its test program",
                     Kind::Page => "npm (Node 26, from nodejs.org)",
+                    Kind::E2eBuild => "node (Node 26, from nodejs.org)",
                     _ => "cargo (Rust, from rustup.rs)",
                 };
                 let why = format!("{program} couldn't be started ({e})");
@@ -256,6 +308,7 @@ impl Run<'_> {
     /// ends.
     fn ended_step(&mut self, part: &str, piece: PartResult) {
         self.results.entry(part.to_owned()).or_insert_with(|| PartResult::new(part)).absorb(piece);
+        self.rests.insert(part.to_owned(), Instant::now());
         let left = self.pending.get_mut(part).map(|n| {
             *n = n.saturating_sub(1);
             *n
@@ -332,11 +385,10 @@ impl Run<'_> {
                 let slow_tests = run.slow();
                 if only.is_none() && !self.o.quick && !slow_tests.is_empty() && ended.timed_out.is_none() {
                     *self.pending.entry(part.clone()).or_default() += 1;
-                    self.queue.push_back(Step {
-                        part: part.clone(),
-                        name: format!("{}.slow", r.step.name),
-                        kind: Kind::Tests { exe: exe.clone(), only: Some(slow_tests) },
-                    });
+                    let kind = Kind::Tests { exe: exe.clone(), only: Some(slow_tests) };
+                    let step = Step::new(&part, &format!("{}.slow", r.step.name), kind).alone(r.step.alone);
+                    // (before the programs that wait: the slow tests take longer than most of them)
+                    if step.alone { self.alone.push_front(step) } else { self.queue.push_front(step) }
                 }
                 rust::tests_result(&part, &run, &log, &ended, self.o.quick)
             }
@@ -351,11 +403,8 @@ impl Run<'_> {
                     ));
                 } else if !bench.is_empty() {
                     *self.pending.entry(part.clone()).or_default() += 1;
-                    self.queue.push_back(Step {
-                        part: part.clone(),
-                        name: format!("{}.bench", r.step.name),
-                        kind: Kind::Tests { exe: exe.clone(), only: Some(bench) },
-                    });
+                    let kind = Kind::Tests { exe: exe.clone(), only: Some(bench) };
+                    self.push(Step::new(&part, &format!("{}.bench", r.step.name), kind));
                 }
                 piece
             }
@@ -368,6 +417,20 @@ impl Run<'_> {
                     rust::tests_result(&part, &rust::read_doc_run(&stdout), &CheckLog::default(), &ended, false);
                 // (cargo's plain output gives no example's time)
                 piece.times.clear();
+                piece
+            }
+            Kind::E2eBuild => {
+                let mut piece = PartResult::new(&part);
+                if code == Some(0) {
+                    *self.pending.entry(part.clone()).or_default() += 1;
+                    self.push(Step::new(&part, &part, Kind::Page).alone(true));
+                } else {
+                    piece.fail(&format!(
+                        "the test build that the e2e tests start didn't build (exit code {}); see {}",
+                        report::exit_code_text(code),
+                        ended.output
+                    ));
+                }
                 piece
             }
             Kind::Page => self.page_ended(&r.step, code, &stdout, &ended),
@@ -411,7 +474,9 @@ impl Run<'_> {
         process_lines(&mut result, ended);
         let failed = !result.fails.is_empty();
         self.ended_step(BUILD, result);
-        for krate in self.crates.clone() {
+        let mut crates = self.crates.clone();
+        crates.sort_by_key(|k| LONGEST.iter().position(|l| l == k).unwrap_or(LONGEST.len()));
+        for krate in crates {
             let manifest = files::read(&self.crate_dir(&krate).join("Cargo.toml")).unwrap_or_default();
             let own_main = rust::own_main_targets(&manifest, &krate);
             let programs: Vec<(String, String, PathBuf)> = said.programs.get(&krate).cloned().unwrap_or_default();
@@ -427,6 +492,7 @@ impl Run<'_> {
             *self.pending.entry(krate.clone()).or_default() += programs.len();
             for (target, kind, exe, mine) in programs {
                 let name = format!("{krate}.{target}.{kind}");
+                let alone = kind == "test" && target == SPEED;
                 let kind = if mine {
                     Kind::OwnMain { exe, target }
                 } else if self.o.bench {
@@ -434,13 +500,13 @@ impl Run<'_> {
                 } else {
                     Kind::Tests { exe, only: None }
                 };
-                self.queue.push_back(Step { part: krate.clone(), name, kind });
+                self.push(Step::new(&krate, &name, kind).alone(alone));
             }
             // (a library's doc examples, run as cargo test runs them; none is a bench test)
             if !self.o.bench && self.ws.get(&krate).is_some_and(|c| c.lib && rust::has_doc_examples(&c.dir.join("src")))
             {
                 *self.pending.entry(krate.clone()).or_default() += 1;
-                self.queue.push_back(Step { part: krate.clone(), name: format!("{krate}.doc"), kind: Kind::Doc });
+                self.push(Step::new(&krate, &format!("{krate}.doc"), Kind::Doc));
             }
             // (a crate with a compiler error in its folder, or none of its test programs built)
             let folder = self.ws.get(&krate).map(|c| format!("{}\\", c.rel.replace('/', "\\").to_lowercase()));
@@ -454,7 +520,7 @@ impl Run<'_> {
             self.ended_step(&krate, placeholder);
         }
         if self.clippy_after_build {
-            self.queue.push_back(Step { part: CLIPPY.to_owned(), name: CLIPPY.to_owned(), kind: Kind::Clippy });
+            self.push(Step::new(CLIPPY, CLIPPY, Kind::Clippy));
         }
     }
 }
@@ -650,9 +716,11 @@ fn execute(o: &Options, root: PathBuf, ws: Workspace, ws_error: Option<String>, 
         limit: o.limit(),
         settings,
         queue: VecDeque::new(),
+        alone: VecDeque::new(),
         pending: plan.parts.iter().map(|p| (p.clone(), 1)).collect(),
         results: BTreeMap::new(),
         began: BTreeMap::new(),
+        rests: BTreeMap::new(),
         crates: Vec::new(),
         page_since: plan.page_since.clone(),
         clippy_after_build: false,
@@ -699,17 +767,13 @@ fn execute(o: &Options, root: PathBuf, ws: Workspace, ws_error: Option<String>, 
             // (cargo builds every crate's tests when it is given none; only the run's crates' tests then run)
             let every_crate = run.crates.is_empty() || run.crates.len() == run.ws.crates.len();
             let build_crates = (!every_crate).then(|| run.crates.clone());
-            run.queue.push_back(Step {
-                part: BUILD.to_owned(),
-                name: BUILD.to_owned(),
-                kind: Kind::Build(build_crates),
-            });
+            run.push(Step::new(BUILD, BUILD, Kind::Build(build_crates)));
         }
         if has(CLIPPY) {
             if has(BUILD) {
                 run.clippy_after_build = true;
             } else {
-                run.queue.push_back(Step { part: CLIPPY.to_owned(), name: CLIPPY.to_owned(), kind: Kind::Clippy });
+                run.push(Step::new(CLIPPY, CLIPPY, Kind::Clippy));
             }
         }
     }
@@ -725,22 +789,26 @@ fn execute(o: &Options, root: PathBuf, ws: Workspace, ws_error: Option<String>, 
             Some(NotReady::Fail(_)) => {
                 run.ended_step(part, PartResult::skipped(part, "needs the page's packages (see the FAIL line above)"));
             }
-            None => run.queue.push_back(Step { part: part.clone(), name: part.clone(), kind: Kind::Page }),
+            // (the e2e tests come after their test build, alone)
+            None if part == E2E && page::has_e2e_build(&run.page) => {
+                run.push(Step::new(part, "e2e.build", Kind::E2eBuild));
+            }
+            None => run.push(Step::new(part, part, Kind::Page).alone(part == E2E)),
         }
     }
     if ws_error.is_none() && has(FMT) {
-        run.queue.push_back(Step { part: FMT.to_owned(), name: FMT.to_owned(), kind: Kind::Fmt });
+        run.push(Step::new(FMT, FMT, Kind::Fmt));
     }
 
     let mut running: Vec<Running> = Vec::new();
     loop {
-        while running.len() < run.jobs {
-            let Some(step) = run.queue.pop_front() else { break };
+        while let Some(step) = run.next(&running) {
             if let Some(r) = run.start(step) {
                 running.push(r);
             }
         }
-        if running.is_empty() && run.queue.is_empty() {
+        // (with nothing running, no next step means that none is left)
+        if running.is_empty() {
             break;
         }
         std::thread::sleep(Duration::from_millis(20));

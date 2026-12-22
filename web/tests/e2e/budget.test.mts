@@ -44,7 +44,7 @@ describe("the tray's memory", () => {
     c.check(
       "TS-A163: no WebView2 process is left once the main window's web view has gone (its time and 2 s)",
       open.processes > 1 && after.processes === 1 && after.alive && gone <= LIFE_MS + 2_000 * TIME_FACTOR,
-      { open: mb(open), after: mb(after), gone },
+      { gone: Math.round(gone), left: after.programs, open: mb(open), after: mb(after) },
     );
     c.check(
       `TS-A163, SH-PL-06: then the app's private bytes are under ${PRIVATE_MB} MB and, its memory given back to Windows, its \

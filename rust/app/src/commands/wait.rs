@@ -4,7 +4,6 @@
 //! opens with it (studio's tracer_wait.rs says when).
 
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex, Once};
 use std::time::{Duration, Instant};
 
@@ -19,12 +18,16 @@ use tauri::{AppHandle, Listener, Manager, PhysicalSize, WebviewWindow, WindowEve
 use super::{guarded, internal};
 use crate::rules::{self, Rect};
 use crate::win::{self, hwnd, raw};
-use crate::windows::{self, on_main, shell};
+use crate::windows::{self, Phase, on_main, shell};
 
 /// The wait window's page tells the height its words need, in its own pixels (screens\wait\Window.svelte).
 const HEIGHT_EVENT: &str = "wait-height";
 /// How long a window's close may take before the tracer opens anyway.
 const CLOSE_LIMIT: Duration = Duration::from_secs(2);
+/// A picture came: one of its windows was found open and is asked to close next. Its page may close it now by itself.
+const CLOSES: &str = "a window closes for the picture";
+/// The moments of this part that the test build can hold (`Shell::moment`).
+pub const MOMENTS: [&str; 1] = [CLOSES];
 
 /// One start at a time, so the count below is of the wait that runs.
 static STARTS: Mutex<()> = Mutex::new(());
@@ -100,18 +103,26 @@ pub async fn wait_cancel(app: AppHandle, args: NoArgs) -> Result<(), CmdError> {
     .await
 }
 
-/// The wait that runs now stops when this window goes.
+/// The wait that runs now stops when this window goes, and its own window closes: with the asking window gone, it would
+/// stay over the main window and wait for nothing.
 fn stops_with(app: &AppHandle, label: &str) {
     let Some(w) = app.get_webview_window(label) else { return };
     let (app, mine) = (app.clone(), WAIT.load(Ordering::SeqCst));
     w.on_window_event(move |event| {
-        if matches!(event, WindowEvent::Destroyed)
-            && WAIT.load(Ordering::SeqCst) == mine
-            && let Ok(studio) = studio_of(&app, "wait_cancel")
-        {
-            // (off the windows' thread: the stop waits for a read of the clipboard under way)
-            std::thread::spawn(move || wait::wait_cancel(&studio));
+        if !matches!(event, WindowEvent::Destroyed) {
+            return;
         }
+        let app = app.clone();
+        // (off the windows' thread: the stop waits for a read of the clipboard under way)
+        std::thread::spawn(move || {
+            let _one = STARTS.lock().unwrap_or_else(|e| e.into_inner());
+            if WAIT.load(Ordering::SeqCst) == mine
+                && let Ok(studio) = studio_of(&app, "wait_cancel")
+            {
+                wait::wait_cancel(&studio);
+                close(&app, "wait");
+            }
+        });
     });
 }
 
@@ -121,19 +132,31 @@ fn close(app: &AppHandle, label: &str) {
     }
 }
 
-/// Closes a window and waits until the shell has forgotten it, so the next window isn't one that waits under it.
+/// Closes a window and waits until the shell has forgotten it, so the next window isn't one that waits under it. Its
+/// page closes it too (the `wait` event), so it can go at any moment here, also before this thread could listen for its
+/// Destroyed event: the shell's record says whether it is gone.
 fn close_whole(app: &AppHandle, label: &str) {
-    let Some(w) = app.get_webview_window(label) else { return };
-    let (tx, rx) = channel();
-    w.on_window_event(move |event| {
-        if matches!(event, WindowEvent::Destroyed) {
-            let _ = tx.send(());
+    // (when it was made: a window of that name made later is another one)
+    let there = || shell(app).st().open.get(label).map(|o| (o.created_ms, o.phase));
+    if let Some((made, _)) = there() {
+        let window = app.get_webview_window(label);
+        shell(app).moment(CLOSES);
+        if there().is_some_and(|(at, phase)| at == made && phase != Phase::Closing)
+            && let Some(w) = window
+        {
+            let _ = w.close();
         }
-    });
-    if w.close().is_ok() && rx.recv_timeout(CLOSE_LIMIT).is_ok() {
-        // (the shell's own step of the same event ends before the next one on that thread)
-        on_main(app, || ());
+        let end = Instant::now() + CLOSE_LIMIT;
+        while there().is_some_and(|(at, _)| at == made) {
+            if Instant::now() >= end {
+                shell(app).note(serde_json::json!({"event": "not gone for the picture", "window": label}));
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
     }
+    // (the shell's own step of the same event ends before the next one on that thread)
+    on_main(app, || ());
 }
 
 /// Is a window of this app the one in use? (GetActiveWindow wouldn't say: a window this app opened behind the browser
