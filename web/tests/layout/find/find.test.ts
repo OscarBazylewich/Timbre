@@ -12,7 +12,7 @@ import { shownTip } from "../../../src/lib/ui/tooltip";
 import { Finder } from "../../../src/screens/find/find.svelte";
 import List from "../../../src/screens/find/List.svelte";
 import Window from "../../../src/screens/find/Window.svelte";
-import { BROWSE, FindStand, GATE, SUPER, madeUp, settled, type Kind } from "../../find/stand";
+import { BROWSE, FLOW, FindStand, GATE, REFUSED, SUPER, madeUp, settled, type Kind } from "../../find/stand";
 import { timeLimit } from "../../kit/time";
 import { apart, drawn, nextFrame, pixelsOf, windowColour } from "../drawn";
 
@@ -280,7 +280,7 @@ test("find: a question or a box that closes gives the focus back to where it cam
   await userEvent.keyboard("{Enter}");
   await still();
   seen.push(box, document.activeElement === list(), q(".f-row.selected .sub")?.textContent);
-  expect(seen).toEqual([true, true, "OK", true, `${SUPER} · Truthear`]);
+  expect(seen).toEqual([true, true, "OK", true, `Truthear · ${SUPER}`]);
 });
 
 test("find: a button that goes or goes off as it is pressed (Preview of a database that refuses, Clear filters) gives the focus to the list", async () => {
@@ -292,7 +292,7 @@ test("find: a button that goes or goes off as it is pressed (Preview of a databa
   await still();
   await userEvent.click(guide("find-clear"));
   await still();
-  expect([refused, document.activeElement === list(), guide("find-clear").matches(":disabled")]).toEqual([[true, `${SUPER} · Truthear`], true, true]);
+  expect([refused, document.activeElement === list(), guide("find-clear").matches(":disabled")]).toEqual([[true, `Truthear · ${SUPER}`], true, true]);
 });
 
 // ---------------------------------------------------------------- the tabs and the message line
@@ -319,11 +319,9 @@ test("Find…: each source tab's label is whole at 680, 900 and 1000 px with 0, 
 
 const LONG = "Audio Discourse headphones (Headphones, 5128)";
 const MESSAGES = [
-  "Offline: untick Offline in Settings to open this entry",
-  "Couldn't open the website for this entry",
-  "No website link found for this entry",
+  ...FLOW,
   BROWSE(LONG),
-  "Timed out after 10 minutes without a screenshot. Select the entry again.",
+  REFUSED(LONG),
   "Couldn't apply selection: The file is not in the app. Select the file again in Find….",
 ];
 for (const look of ["light", "dark"] as const) {
@@ -363,18 +361,51 @@ for (const look of ["light", "dark"] as const) {
   });
 }
 
-test("website targets: the row of the target in light and dark (read back)", async () => {
-  await open(900, 720, {}, "target");
+/** Is the window light, then dark, in its pictures: beside `el`, `dx` pixels from its left edge? */
+async function lightAndDark(el: () => Element, dx: number): Promise<boolean[][]> {
   const seen = [];
   for (const look of ["light", "dark"] as const) {
     await commands.colorScheme(look);
     await nextFrame();
     const at = await pixelsOf(await commands.picture(".find"));
-    const trace = all(".f-use").find((b) => b.textContent?.trim() === "Trace")!;
-    const { r, g, b } = at(Math.round(rect(trace).left - 20), Math.round(rect(trace).top + 10));
+    const { r, g, b } = at(Math.round(rect(el()).left + dx), Math.round(rect(el()).top + 10));
     seen.push([Math.min(r, g, b) > 0.9, Math.max(r, g, b) < 0.15]);
   }
-  expect(seen).toEqual([[true, false], [false, true]]);
+  await commands.colorScheme("light");
+  return seen;
+}
+const LIGHT_AND_DARK = [
+  [true, false],
+  [false, true],
+];
+
+test("website targets: the row of the target in light and dark (read back)", async () => {
+  await open(900, 720, {}, "target");
+  expect(await lightAndDark(() => all(".f-use").find((b) => b.textContent?.trim() === "Trace")!, -20)).toEqual(LIGHT_AND_DARK);
+});
+
+test("website targets: Find a target with the tick box in light and dark, at its smallest width and at 900 px (read back, the box whole)", async () => {
+  await open(680, 720, {}, "target");
+  const box = () => guide("find-download").closest("label") as HTMLElement;
+  for (const width of [680, 900]) {
+    await size(width, 720);
+    const r = rect(box());
+    const whole = box().scrollWidth <= box().clientWidth && r.left >= 0 && r.right <= width && r.top >= 0 && r.bottom <= 720 && r.height < 40;
+    expect([width, box().textContent?.trim(), whole, await lightAndDark(box, -4)]).toEqual([width, "Available to download", true, LIGHT_AND_DARK]);
+  }
+});
+
+test("website lists: Find… with the message in light and dark (read back)", async () => {
+  await open(900, 720, { refuses: new Set([SUPER]) });
+  await userEvent.click(guide(`find-use:${encodeURIComponent("db:s6")}`));
+  await still();
+  const line = q(".message-line .words");
+  expect([line.textContent, line.scrollWidth <= line.clientWidth, rect(line).bottom <= 720, await lightAndDark(() => line, -4)]).toEqual([
+    REFUSED(SUPER),
+    true,
+    true,
+    LIGHT_AND_DARK,
+  ]);
 });
 
 // ---------------------------------------------------------------- the list

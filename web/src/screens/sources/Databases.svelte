@@ -18,13 +18,13 @@
   const all = $derived<At[]>(
     groups.flatMap((group) => [
       { key: group.key, group },
-      ...(sources.folded.has(group.key) ? [] : group.rows.map((row) => ({ key: row.url, group, row }))),
+      ...(sources.isFolded(group.key) ? [] : group.rows.map((row) => ({ key: row.url, group, row }))),
     ]),
   );
   const now = $derived(all.find((r) => r.key === sources.at));
   const idOf = (key: string) => `db-${encodeURIComponent(key)}`;
 
-  export function focus(): void {
+  function focus(): void {
     el?.focus({ preventScroll: true });
   }
 
@@ -96,7 +96,7 @@
     onclick={pressed}
   >
     {#each groups as group (group.key)}
-      {@const open = !sources.folded.has(group.key)}
+      {@const open = !sources.isFolded(group.key)}
       <div
         id={idOf(group.key)}
         class={["s-row group", sources.at === group.key && "selected"]}

@@ -96,7 +96,7 @@ test("restyle: Sources fits a laptop's screen at 150 % and 175 % (its size and i
   await still();
   const said = q(".message-line .words");
   if (problems().length || said.scrollWidth > said.clientWidth) bad["with Undo"] = problems();
-  expect([bad, said.textContent]).toEqual([{}, "Switched off “AutoEq's targets”"]);
+  expect([bad, said.textContent]).toEqual([{}, "Switched off “AutoEq (GitHub)”"]);
 });
 
 test("sources: a database's switches and numbers stand in columns, the groups' too", async () => {
@@ -157,7 +157,7 @@ test("access: Tab goes round Sources' controls only: from Close to its first tab
   expect([wrong.map(named), stops.at(-1) === guide("sources-downloads"), stops.includes(q(".s-list"))]).toEqual([[], true, true]);
 });
 
-test("sources: Add a database, closed, gives the focus back to its button, and Undo, which goes as it is pressed, to the table", async () => {
+test("sources: Add a database, closed, gives the focus back to its button, and Undo, which goes as it is pressed, to the list it came from", async () => {
   await open();
   await userEvent.click(guide("sources-add-database"));
   await still();
@@ -166,7 +166,8 @@ test("sources: Add a database, closed, gives the focus back to its button, and U
   const closed = document.activeElement === guide("sources-add-database");
   await userEvent.click(q("[data-guide^='sources-remove-folder']"));
   await still();
+  const list = document.activeElement;
   await userEvent.click(q(".message-line .undo"));
   await still();
-  expect([closed, document.activeElement === guide("sources-databases")]).toEqual([true, true]);
+  expect([closed, list !== document.body, document.activeElement === list]).toEqual([true, true, true]);
 });

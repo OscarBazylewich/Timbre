@@ -12,23 +12,26 @@ import type { SourcesView } from "../../src/lib/api/types/SourcesView.gen";
 import { appState } from "../main/fixture";
 import { FindStand } from "../find/stand";
 
-/** One known database: its group, name, address, type, rig, curves. */
-type Known = [group: string, name: string, url: string, type: string, rig: string, curves: string, error?: string];
+/** One known database: its group, name, address, type, rig, how many curves (none: its list failed to load), and
+ * whether the app traces them from a picture. */
+type Known = [group: string, name: string, url: string, type: string, rig: string, curves: number | null, traced?: boolean];
 
 const KNOWN: Known[] = [
-  ["autoeq", "AutoEq's targets", "https://github.com/jaakkopasanen/AutoEq/targets", "", "", "38"],
-  ["autoeq", "AutoEq's measurements", "https://github.com/jaakkopasanen/AutoEq/measurements", "", "", "8,846"],
-  ["5128", "Hangout.Audio IEMs", "https://graph.hangout.audio/iem/5128/", "IEM", "5128", "1,204 · from image"],
-  ["5128", "Listener's 5128", "https://listener800.github.io/5128", "Headphone", "5128", "310"],
-  ["iem", "Super* Review IEMs", "https://squig.link/", "IEM", "711", "2,416"],
-  ["iem", "Precogvision", "https://precog.squig.link/", "IEM", "711", "failed to load", "The website didn't answer in time"],
-  ["hp", "Super* Review headphones", "https://squig.link/hp/", "Headphone", "", "512"],
+  ["all", "AutoEq (GitHub)", "https://github.com/jaakkopasanen/AutoEq", "", "", 8884],
+  ["iem", "Hangout.Audio IEMs (Crinacle, 711)", "https://graph.hangout.audio/iem/711/", "IEM", "711", 1930, true],
+  ["iem", "Super* Review IEMs", "https://squig.link/", "IEM", "711", 2416],
+  ["iem", "Precogvision", "https://precog.squig.link/", "IEM", "711", null],
+  ["5128", "Hangout.Audio IEMs (Crinacle, 5128)", "https://graph.hangout.audio/iem/5128/", "IEM", "5128", 1204, true],
+  ["5128", "listener800 5128 headphones", "https://listener800.github.io/", "Headphone", "5128", 310],
+  ["hp", "Super* Review headphones", "https://squig.link/hp.html", "Headphone", "", 512],
 ];
-const TITLES = [
-  ["autoeq", "AutoEq project on GitHub"],
-  ["5128", "squig.link: B&K 5128 rigs"],
-  ["iem", "squig.link: IEMs"],
-  ["hp", "squig.link: headphones"],
+/** (window.test.ts holds them to Rust's) */
+export const TITLES = [
+  ["all", "Groups (many measurement sources)"],
+  ["iem", "IEMs · 711-type coupler"],
+  ["5128", "IEMs and headphones · B&K 5128"],
+  ["hp", "Headphones"],
+  ["earbuds", "Earbuds"],
   ["added", "Added by you"],
 ];
 export const DIRECTORY: DirectoryItem[] = [
@@ -52,6 +55,7 @@ const normal = (folder: string) => {
   const p = folder.replaceAll("/", "\\").replace(/\\+$/, "");
   return p[0].toUpperCase() + p.slice(1);
 };
+const commas = (n: number) => n.toLocaleString("en-US");
 const lastName = (folder: string) => folder.split("\\").at(-1) ?? folder;
 
 export class SourcesStand {
@@ -73,7 +77,7 @@ export class SourcesStand {
 
   get all(): Known[] {
     const { extra } = this.settings.databases;
-    return [...KNOWN, ...extra.map((u): Known => ["added", hostOf(u), u, "", "", "27"])];
+    return [...KNOWN, ...extra.map((u): Known => ["added", hostOf(u), u, "", "", 27])];
   }
 
   #change(s: Settings, change: SourcesChange): Partial<SourcesView> {
@@ -128,19 +132,24 @@ export class SourcesStand {
     const { all } = this;
     this.settings = was;
     const isOff = (u: string) => db.off.includes(u) || db.extra_off.includes(u);
-    const words = (ask.search ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+    const search = (ask.search ?? "").trim().toLowerCase();
+    const curvesOf = (of: Known[]) => of.reduce((sum, k) => sum + (isOff(k[2]) ? 0 : (k[5] ?? 0)), 0);
     const groups: DatabaseGroup[] = TITLES.flatMap(([key, title]) => {
-      const rows = all
-        .filter(([g, name, url]) => g === key && words.every((w) => `${name} ${url}`.toLowerCase().includes(w)))
-        .map(([, name, url, type, rig, curves, error]) => {
+      const members = all.filter(([g]) => g === key);
+      const rows = members
+        .filter(([, name]) => name.toLowerCase().includes(search))
+        .map(([, name, url, type, rig, count, traced]) => {
           const on = !isOff(url);
-          return { name, url, on, type, rig, curves: on ? curves : "off", error: on ? (error ?? null) : null, extra: key === "added" };
+          const curves = !on ? "off" : count === null ? "failed to load" : commas(count) + (traced ? " · from image" : "");
+          const error = on && count === null ? "The website didn't answer in time" : null;
+          return { name, url, on, type, rig, curves, error, extra: key === "added" };
         })
         .filter((r) => !ask.show || ask.show === "all" || r.on === (ask.show === "on"));
       if (!rows.length) return [];
-      const on = rows.filter((r) => r.on).length;
+      const [on, curves] = [rows.filter((r) => r.on).length, curvesOf(members)];
       const tick = on === rows.length ? "on" : on ? "mixed" : "off";
-      return [{ key, title, line: `${on} of ${rows.length} on`, tick, rows } as DatabaseGroup];
+      const line = `${members.filter((k) => !isOff(k[2])).length} of ${members.length} on${curves ? ` · ${commas(curves)}` : ""}`;
+      return [{ key, title, line, tick, rows } as DatabaseGroup];
     });
     return {
       settings: s as unknown as Record<string, unknown>,
@@ -151,7 +160,7 @@ export class SourcesStand {
       search_line: "212 curve files in Downloads, Documents, Desktop and Music",
       groups,
       nothing: groups.length ? null : NOTHING_FOUND,
-      db_line: this.loading ? "In progress…" : `${all.filter((k) => !isOff(k[2])).length} on · 13,353 curves`,
+      db_line: this.loading ? "In progress…" : `${all.filter((k) => !isOff(k[2])).length} on · ${commas(curvesOf(all))} curves`,
       ...done,
     };
   }

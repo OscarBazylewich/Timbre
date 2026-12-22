@@ -19,7 +19,7 @@ import Dialog from "../../src/lib/ui/Dialog.svelte";
 import Menu from "../../src/lib/ui/Menu.svelte";
 import Select from "../../src/lib/ui/Select.svelte";
 import { contrast, looks, over, parse, type Rgba } from "../theme/colour";
-import { apart, computed, drawn, hexOf, nextFrame, windowColour } from "./drawn";
+import { apart, computed, drawn, hexOf, nextFrame, pixelsOf, windowColour } from "./drawn";
 
 const sheet = looks(tokensCss);
 const words = (text: string) => createRawSnippet(() => ({ render: () => `<span>${text}</span>` }));
@@ -228,6 +228,42 @@ test(
     expect({ states, answers }).toEqual({ states: ["No", "No", "No"], answers: ["No"] });
   },
 );
+
+test("contrast: every kind of button shows a fill of its own while it is pointed at, its words still 4.5:1 on it, and one that is off shows none, in a light and a dark contrast theme", async () => {
+  const kinds = { plain: {}, accent: {}, quiet: {}, danger: {}, pressed: { pressed: true }, off: { disabled: true } };
+  const bad: unknown[] = [];
+  await commands.forcedColors(true);
+  for (const look of ["light", "dark"] as const) {
+    await commands.colorScheme(look);
+    for (const [name, more] of Object.entries(kinds)) {
+      const kind = name === "pressed" || name === "off" ? "plain" : (name as "plain");
+      for (const alone of [false, true]) {
+        const { getByRole, unmount } = render(Button, {
+          props: { kind, ...more, ...(alone ? { icon: "close", tooltip: "Close" } : { children: words("Close") }) },
+        });
+        const b = getByRole("button", { name: "Close" });
+        b.id = "pointed-at";
+        b.style.transition = "none";
+        await commands.pointerAway();
+        await nextFrame();
+        const fill = async () => (await pixelsOf(await commands.picture("#pointed-at")))(5, 16);
+        const still = await fill();
+        await userEvent.hover(b, { force: true });
+        await nextFrame();
+        const pointed = await fill();
+        const ink = drawn(getComputedStyle(b).color);
+        if (apart(still, pointed) > 4 !== (name !== "off") || (name !== "off" && contrast(ink, pointed) < 4.5)) {
+          bad.push([look, name, alone, hexOf(still), hexOf(pointed), hexOf(ink)]);
+        }
+        unmount();
+      }
+    }
+  }
+  await commands.colorScheme("light");
+  await commands.forcedColors(false);
+  await commands.pointerAway();
+  expect(bad).toEqual([]);
+});
 
 test(
   "contrast: with a Windows contrast theme on, the page takes its colours (window, text, highlight, the text on a " +

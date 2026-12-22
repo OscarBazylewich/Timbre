@@ -36,8 +36,10 @@ export class Sources {
   failed = $state("");
   search = $state("");
   show = $state<Show>("all");
-  /** The groups whose rows are folded away. */
-  folded = $state.raw<ReadonlySet<string>>(new Set());
+  /** The table is of a search, or of those on or off. */
+  narrowed = $state(false);
+  /** The groups folded away: in the plain list only, so a search never hides what it finds. */
+  #folded = $state.raw<ReadonlySet<string>>(new Set());
   /** The row the keys are on: a database's address, or a group's key. */
   at = $state<string | null>(null);
 
@@ -51,6 +53,9 @@ export class Sources {
   readonly #say: (words: string, ms?: number, undo?: () => void) => void;
   #queue: Promise<unknown> = Promise.resolve();
   #stale = false;
+  /** Whether each database is on once the switches pressed so far are done: a second press comes before the table is
+   * drawn again. */
+  readonly #turning = new Map<string, { on: boolean }>();
   #load: { timer: ReturnType<typeof setTimeout>; folders: boolean } | null = null;
   #ended = false;
 
@@ -85,7 +90,7 @@ export class Sources {
       this.#stale = false;
       if (this.#ended) return;
       try {
-        this.view = await this.#ask();
+        this.#put(await this.#ask());
         this.failed = "";
       } catch (e) {
         this.failed = words(e);
@@ -93,21 +98,32 @@ export class Sources {
     });
   }
 
-  #ask(change?: SourcesChange): Promise<SourcesView> {
-    return call("sources_view", { search: this.search, show: this.show, change });
+  /** Rust's table for the search as it is now (it can be another one by the time Rust answers). */
+  async #ask(change?: SourcesChange): Promise<{ view: SourcesView; narrowed: boolean }> {
+    const { search, show } = this;
+    const view = await call("sources_view", { search, show, change });
+    return { view, narrowed: !!search.trim() || show !== "all" };
+  }
+
+  #put({ view, narrowed }: { view: SourcesView; narrowed: boolean }): void {
+    [this.view, this.narrowed] = [view, narrowed];
   }
 
   /** A change made and saved; `near`: where Rust's "Database already added" shows. Was it made? */
   change(change: SourcesChange, near?: HTMLElement | null, undoable?: (view: SourcesView) => Undoable | null) {
+    const turned = change.do === "turn" ? { on: change.on } : null;
+    const urls = change.do === "turn" ? change.urls : [];
+    if (turned) for (const url of urls) this.#turning.set(url, turned);
     return this.#next(async (): Promise<boolean> => {
       try {
-        const view = await this.#ask(change);
+        const answer = await this.#ask(change);
+        const { view } = answer;
         if (view.refused) {
           tell(near ?? null, view.refused);
           return false;
         }
         await call("eq_save_settings", { settings: view.settings });
-        this.view = view;
+        this.#put(answer);
         const own = undoable?.(view);
         const undo = view.undo ?? own?.undo;
         const said = view.said ?? own?.said;
@@ -118,14 +134,18 @@ export class Sources {
       } catch (e) {
         this.#say(`Couldn't save settings: ${words(e)}`);
         return false;
+      } finally {
+        for (const url of urls) if (this.#turning.get(url) === turned) this.#turning.delete(url);
       }
     });
   }
 
   // ---------------------------------------------------------------- the databases
 
+  readonly #isOn = (row: DatabaseRow): boolean => this.#turning.get(row.url)?.on ?? row.on;
+
   turn(row: DatabaseRow): void {
-    const on = !row.on;
+    const on = !this.#isOn(row);
     void this.change({ do: "turn", urls: [row.url], on }, null, () => ({
       said: `Switched ${on ? "on" : "off"} “${row.name}”`,
       undo: { do: "turn", urls: [row.url], on: !on },
@@ -134,8 +154,8 @@ export class Sources {
 
   /** A group's switch: every database of it that shows. Undo switches back only those it switched. */
   turnGroup(group: DatabaseGroup): void {
-    const on = group.tick !== "on";
-    const urls = group.rows.filter((r) => r.on !== on).map((r) => r.url);
+    const on = !group.rows.every(this.#isOn);
+    const urls = group.rows.filter((r) => this.#isOn(r) !== on).map((r) => r.url);
     void this.change({ do: "turn", urls, on }, null, () => ({
       said: `Switched ${on ? "on" : "off"} ${urls.length} database${urls.length === 1 ? "" : "s"}`,
       undo: { do: "turn", urls, on: !on },
@@ -152,10 +172,15 @@ export class Sources {
     return added;
   }
 
+  isFolded(key: string): boolean {
+    return !this.narrowed && this.#folded.has(key);
+  }
+
   fold(key: string): void {
-    const folded = new Set(this.folded);
+    if (this.narrowed) return;
+    const folded = new Set(this.#folded);
     if (!folded.delete(key)) folded.add(key);
-    this.folded = folded;
+    this.#folded = folded;
   }
 
   async website(url: string): Promise<void> {

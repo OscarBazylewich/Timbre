@@ -58,9 +58,10 @@ pub const NOT_FOUND: &str =
 /// A database whose lists hold no settings of its graph tool.
 pub const NO_DATA: &str = "Database data is missing. Click Update the lists in Find… › Sources….";
 
-/// Find…'s words for Use or Preview on an entry of a list-only database.
+/// Find…'s words for Use or Preview on an entry of a list-only database (1.7.17's name Use: its rows have Trace now, the
+/// owner's decision of 2026-12-18).
 pub fn browse_note(site: &str) -> String {
-    format!("{site} blocks direct downloads. Click Use to open the page and trace the graph.")
+    format!("{site} blocks direct downloads. Click Trace to open the page and trace the graph.")
 }
 
 /// Use's words when the database refused the download just now: the Use goes on with the trace.
@@ -142,7 +143,7 @@ impl Lists {
         })
     }
 
-    /// Preview's answer for an entry it can't download: Use in Find…'s words, also after a refusal just now (Preview
+    /// Preview's answer for an entry it can't download: it names Find…'s Trace, also after a refusal just now (Preview
     /// opens no website, so it doesn't say it does).
     pub fn preview_list_only(&self, lo: &ListOnly) -> Result<ListOnly, String> {
         let it = self.item(&lo.id)?;

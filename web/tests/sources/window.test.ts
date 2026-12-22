@@ -10,7 +10,8 @@ import { entryOfElement } from "../../src/lib/help";
 import { LOAD_AFTER_MS } from "../../src/screens/sources/sources.svelte";
 import Window from "../../src/screens/sources/Window.svelte";
 import { settled } from "../find/stand";
-import { NO_FOLDERS, NOTHING_FOUND, SourcesStand } from "./stand";
+import { rustSource } from "../find/rust";
+import { NO_FOLDERS, NOTHING_FOUND, SourcesStand, TITLES } from "./stand";
 
 // (jsdom lays nothing out, and a bubble shows only at a control in sight)
 const bubbles = vi.hoisted(() => ({ tell: vi.fn() }));
@@ -120,6 +121,39 @@ test("sources: two switches one right after the other are both kept", async () =
   expect(stand.saved?.databases.off).toEqual([SUPER_URL, "https://precog.squig.link/"]);
 });
 
+test("sources: a second press on a switch before the table is drawn again puts it back, a group's too", async () => {
+  const { stand } = await open(withDatabases(MINE));
+  await Promise.all([fireEvent.click(turn(SUPER)), fireEvent.click(turn(SUPER))]);
+  await settled();
+  const one = [stand.saved?.databases.off, line(), state(SUPER)[0]];
+  await Promise.all([fireEvent.click(turn("Added by you")), fireEvent.click(turn("Added by you"))]);
+  await settled();
+  const group = [stand.saved?.databases.extra_off, line(), turn("Added by you").getAttribute("aria-checked")];
+  // (a row and then its group: the group is no longer all on, so it goes on)
+  await Promise.all([fireEvent.click(turn("first.example.org")), fireEvent.click(turn("Added by you"))]);
+  await settled();
+  expect([one, group, stand.saved?.databases.extra_off]).toEqual([
+    [[], `Switched on “${SUPER}”`, "true"],
+    [[], "Switched on 3 databases", "true"],
+    [],
+  ]);
+});
+
+test("sources: a switch that couldn't be saved is where the table shows it: the next press tries again", async () => {
+  const { stand } = await open();
+  const save = stand.handlers().eq_save_settings;
+  also({
+    eq_save_settings: () => {
+      throw cmdError("words", "The disk is full");
+    },
+  });
+  await press(turn(SUPER));
+  const failed = [line(), state(SUPER)[0]];
+  also({ eq_save_settings: save });
+  await press(turn(SUPER));
+  expect([failed, stand.saved?.databases.off]).toEqual([["Couldn't save settings: The disk is full", "true"], [SUPER_URL]]);
+});
+
 test("sources: switching off a group with ones you added asks nothing, and they stay in the list, off", async () => {
   const { stand } = await open(withDatabases(MINE));
   await press(turn("Added by you"));
@@ -195,7 +229,7 @@ test("sources: Enter on a database's row opens its website", async () => {
   await open();
   list().focus();
   for (const k of ["ArrowDown", "ArrowDown", "Enter"]) await key(k);
-  expect(asks("open_url")).toEqual([{ url: "https://github.com/jaakkopasanen/AutoEq/targets" }]);
+  expect(asks("open_url")).toEqual([{ url: "https://github.com/jaakkopasanen/AutoEq" }]);
 });
 
 test("sources: a tick changed on a row keeps that row selected and the focus in the list", async () => {
@@ -219,21 +253,47 @@ test("sources: after a database's ✕ removes it, the focus stays in the list", 
   expect([row("first.example.org"), document.activeElement === list()]).toEqual([undefined, true]);
 });
 
+test("sources: the groups here have Rust's titles, in its order", async () => {
+  await open();
+  expect(rustSource("databases/src/lists_sites.rs")).toContain(TITLES.map(([key, title]) => `    ("${key}", "${title}"),\n`).join(""));
+  const heads = all(".s-row.group").slice(0, 2).map((r) => r.textContent);
+  expect(heads.map((words, i) => words?.includes(["1 of 1 on · 8,884", "3 of 3 on · 4,346"][i]))).toEqual([true, true]);
+});
+
 test("sources: a group folds away by its heading, and stays so when the table is drawn again", async () => {
   const { stand } = await open();
   const before = names().length;
-  await press(row("squig.link: IEMs").querySelector("b")!);
+  await press(row("IEMs · 711-type coupler").querySelector("b")!);
   const folded = names().length;
   await stand.listsMoved();
   await settled();
   const kept = names().length;
-  await press(row("squig.link: IEMs").querySelector("b")!);
-  expect([before - folded, kept === folded, names().length === before]).toEqual([2, true, true]);
+  await press(row("IEMs · 711-type coupler").querySelector("b")!);
+  expect([before - folded, kept === folded, names().length === before]).toEqual([3, true, true]);
+});
+
+test("sources: a search, and On or Off, show what they find in a folded group too; the plain list has it folded again", async () => {
+  await open({ settings: { databases: { off: [SUPER_URL], extra: [], extra_off: [] }, library: { folders: [] } } });
+  const heading = () => row("IEMs · 711-type coupler");
+  await press(heading().querySelector("b")!);
+  const plain = names();
+  const seen = [plain.includes(SUPER), heading().getAttribute("aria-expanded")];
+  await type("sources-search", "review iem");
+  seen.push(names().join(), heading().getAttribute("aria-expanded"));
+  // (a press on the heading folds nothing here)
+  await press(heading().querySelector("b")!);
+  seen.push(names().join());
+  await type("sources-search", "");
+  seen.push(names().length === plain.length);
+  await press(guide("sources-show").querySelectorAll("button")[2]);
+  seen.push(names().join());
+  await press(guide("sources-show").querySelectorAll("button")[0]);
+  expect([seen, names()]).toEqual([[false, "false", SUPER, "true", SUPER, true, SUPER], plain]);
 });
 
 test("sources: a database that the app traces from a picture says “· from image” after its count", async () => {
   await open();
-  expect(state("Hangout.Audio IEMs")).toEqual(["true", "1,204 · from image"]);
+  expect(state("Hangout.Audio IEMs (Crinacle, 5128)")).toEqual(["true", "1,204 · from image"]);
 });
 
 test("sources: a list that failed to load says why at its row", async () => {
@@ -246,7 +306,7 @@ test("sources: a list that failed to load says why at its row", async () => {
 
 test("sources: the search finds databases by their words; nothing found says so in the table's middle", async () => {
   await open();
-  await type("sources-search", "super iem");
+  await type("sources-search", "review iem");
   const found = names();
   await type("sources-search", "zzzz");
   expect([found, names(), q("[data-empty]").textContent]).toEqual([[SUPER], [], NOTHING_FOUND]);
@@ -257,7 +317,7 @@ test("sources: “In progress…” shows while the lists load, and the table fo
   const before = q(".count").textContent;
   await stand.listsMoved({ loading: false });
   await settled();
-  expect([before, q(".count").textContent]).toEqual(["In progress…", "7 on · 13,353 curves"]);
+  expect([before, q(".count").textContent]).toEqual(["In progress…", "7 on · 15,256 curves"]);
 });
 
 // ---------------------------------------------------------------- when the lists load

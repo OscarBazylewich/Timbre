@@ -6,12 +6,9 @@
   import type { FileRow } from "../../lib/api/types/FileRow.gen";
   import type { FoundRow } from "../../lib/api/types/FoundRow.gen";
   import { Button, Check, EmptyText, Icon, Menu, tip, type MenuItem } from "../../lib/ui";
+  import { usable } from "../../lib/ui/focus-back";
   import type { Finder } from "./find.svelte";
-  import { usable } from "./focus.svelte";
   import { drawnLines, idOf, Parts, topsOf } from "./lines";
-
-  /** (new words: demo J's Trace button. The tooltip that Rust sends still says "Click Use") */
-  const TRACE_TIP = "This site blocks direct downloads. Click Trace to open it and trace a graph screenshot.";
 
   let { finder }: { finder: Finder } = $props();
   let el = $state<HTMLDivElement>();
@@ -167,7 +164,7 @@
         <div class="line" style:transform={`translateY(${tops[i]}px)`} data-line={i} role="presentation">
           {#if line.line === "row"}
             {@const row = line.row}
-            {@const trace = row.mark?.mark === "trace"}
+            {@const trace = row.mark?.mark === "trace" ? row.mark : null}
             <div
               class={["f-row", row.key === finder.chosen && "selected"]}
               role="listitem"
@@ -204,7 +201,7 @@
                 kind={row === finder.main ? "accent" : "plain"}
                 class="f-use"
                 disabled={!row.use_on || finder.busy !== null}
-                tooltip={trace ? TRACE_TIP : undefined}
+                tooltip={trace?.tip}
                 data-guide={guide("find-use", row.key)}
                 onclick={(e) => void finder.use(row, e.currentTarget as HTMLElement)}>{trace ? "Trace" : "Use"}</Button
               >
@@ -350,11 +347,6 @@
     .f-row:not(.selected):hover .sub {
       forced-color-adjust: none;
       color: CanvasText;
-    }
-    .f-row :global(.btn.icon-only:hover) {
-      forced-color-adjust: none;
-      color: ButtonText;
-      background: color-mix(in srgb, currentColor 9%, transparent);
     }
     .f-row.selected {
       forced-color-adjust: none;

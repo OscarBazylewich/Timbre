@@ -10,7 +10,8 @@ import { expect, test, vi } from "vitest";
 import { called, conventionProblems, also, cmdError } from "../kit";
 import { DATA, entryOfElement } from "../../src/lib/help";
 import Window from "../../src/screens/find/Window.svelte";
-import { BROWSE, FindStand, GATE, NEEDS_INTERNET, SUPER, madeUp, settled, type Kind } from "./stand";
+import { rustSource } from "./rust";
+import { BROWSE, FLOW, FindStand, GATE, NEEDS_INTERNET, REFUSED, SUPER, TRACE_TIP, madeUp, settled, type Kind } from "./stand";
 
 // (jsdom lays nothing out, and a bubble shows only at a control in sight)
 const bubbles = vi.hoisted(() => ({ tell: vi.fn() }));
@@ -246,7 +247,7 @@ test("Find…: the row of a website entry says trace from website ↗ and has no
   const [only] = rows();
   // (demo J: its button says Trace, and the words are the button's tooltip)
   expect([button(only, "Trace").getAttribute("aria-description"), button(only, "Use"), button(only, "Preview")]).toEqual([
-    "This site blocks direct downloads. Click Trace to open it and trace a graph screenshot.",
+    TRACE_TIP,
     undefined,
     undefined,
   ]);
@@ -446,7 +447,7 @@ test("website lists: Find…'s line tells what occurs", async () => {
   await search("super gate");
   await fireEvent.click(button(row("Truthear Gate"), "Use"));
   await settled();
-  expect(line()).toBe(BROWSE(SUPER));
+  expect(line()).toBe(REFUSED(SUPER));
 });
 
 test("website lists: after the refusal the rows of that database have their links (Use only, no Preview)", async () => {
@@ -457,6 +458,16 @@ test("website lists: after the refusal the rows of that database have their link
   expect(rows().map((r) => [!!button(r, "Trace"), !!button(r, "Preview"), (r.querySelector(".f-use") as HTMLButtonElement).disabled])).toEqual(
     Array(2).fill([true, false, false]),
   );
+});
+
+test("Find…: the website flow's messages measured here are the words that ui\\eq_page_files.py says", () => {
+  // (in Rust now: the wait's words, the refusals' and the Trace button's)
+  const [waitRs, downloadsRs, answerRs] = ["studio/src/wait.rs", "databases/src/downloads.rs", "find/src/answer.rs"].map(rustSource);
+  expect([
+    FLOW.filter((words) => !waitRs.includes(`"${words}"`)),
+    [BROWSE, REFUSED].filter((words) => !downloadsRs.includes(`"${words("{site}")}"`)),
+    answerRs.includes(`"${TRACE_TIP}"`),
+  ]).toEqual([[], [], true]);
 });
 
 test("website targets: Use opens the share link of the target and shows the wait window", async () => {

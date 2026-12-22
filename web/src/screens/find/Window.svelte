@@ -12,7 +12,6 @@
   import Frame from "../main/settings/Frame.svelte";
   import { hearsTimeLimit } from "../wait/ask";
   import { Finder } from "./find.svelte";
-  import { focusBack } from "./focus.svelte";
   import List from "./List.svelte";
 
   let foot = $state<Footer>();
@@ -21,9 +20,7 @@
   let cancel = $state<HTMLButtonElement>();
 
   const toList = () => list?.focus();
-  // (Undo goes as it is pressed: the list takes its focus)
-  const say = (words: string, ms?: number, undo?: () => void) =>
-    foot?.say(words, ms, undo && (() => (toList(), undo())));
+  const say = (words: string, ms?: number, undo?: () => void) => foot?.say(words, ms, undo);
   const finder = new Finder(say);
   const answer = $derived(finder.answer);
   const status = $derived(answer?.status ?? "");
@@ -44,8 +41,6 @@
     { key: "form", name: "Type" },
     { key: "site", name: "Source" },
   ] as const;
-
-  focusBack(() => !!(finder.doomed || boxes.shown), toList);
 
   onMount(() => {
     boxes.clear();
@@ -191,7 +186,14 @@
 {#if finder.doomed}
   {@const doomed = finder.doomed}
   {@const shut = () => (finder.doomed = null)}
-  <Frame title="Delete" guide="find-delete" describedby="find-delete-words" main={() => cancel} onclose={shut}>
+  <Frame
+    title="Delete"
+    guide="find-delete"
+    describedby="find-delete-words"
+    main={() => cancel}
+    onclose={shut}
+    beside={toList}
+  >
     <p id="find-delete-words" class="question">
       Delete “{doomed.label}” ({doomed.names.length} file{doomed.names.length === 1 ? "" : "s"}) from AutoEQ Studio? Original
       files in other folders won't be affected.
@@ -204,7 +206,7 @@
 {/if}
 {#if boxes.shown}
   {#key boxes.shown}
-    <MessageBox title={boxes.shown.title} words={boxes.shown.words} onok={() => boxes.closed()} />
+    <MessageBox title={boxes.shown.title} words={boxes.shown.words} onok={() => boxes.closed()} beside={toList} />
   {/key}
 {/if}
 

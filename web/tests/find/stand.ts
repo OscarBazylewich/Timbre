@@ -38,9 +38,22 @@ export interface Entry {
 
 const NAMES: Record<string, string> = { "5128": "B&K 5128", "711": "711-type coupler (IEC 60318-4)", "43AG": "GRAS 43AG" };
 export const SUPER = "Super* Review IEMs";
-export const HANGOUT = "Hangout.Audio IEMs";
+export const HANGOUT = "Hangout.Audio IEMs (Crinacle, 5128)";
+const AUTOEQ = "AutoEq (GitHub)";
 export const GATE = "Truthear GATe (Wide Bore Tips) (L800 IEM)";
-export const BROWSE = (site: string) => `${site} blocks direct downloads. Trace a screenshot of its graph instead.`;
+// (Rust's words, letter for letter: window.test.ts holds them to its source)
+/** Preview of a database that refuses a download. */
+export const BROWSE = (site: string) => `${site} blocks direct downloads. Click Trace to open the page and trace the graph.`;
+/** Its Use, which goes on with the trace. */
+export const REFUSED = (site: string) => `${site} blocks direct downloads. Opening the page to trace the graph instead.`;
+export const TRACE_TIP = "This site blocks direct downloads. Click Trace to open it and trace a graph screenshot.";
+/** What the website's trace and the wait say in Find's line. */
+export const FLOW = [
+  "Offline: untick Offline in Settings to open this entry",
+  "Couldn't open the website for this entry",
+  "No website link found for this entry",
+  "Timed out after 10 minutes without a screenshot. Select the entry again.",
+];
 export const NEEDS_INTERNET =
   "This entry isn't downloaded, and the app is offline. Untick Offline in Settings to download it.";
 export const LOADING = "Loading online lists…";
@@ -52,22 +65,22 @@ const online = (id: string, name: string, sub: string, site: string, rig: string
 
 const DB: Entry[] = [
   online("s1", "Tangzu XuanWu Gate", "Tangzu", HANGOUT, "5128", { link: true }),
-  online("s2", "Truthear Gate", "Fahryst", "AutoEq (GitHub)", "711"),
-  online("s3", "Truthear Gate", "Filk", "AutoEq (GitHub)", "711"),
-  online("s4", "Truthear Gate", "Jaytiss", "AutoEq (GitHub)", "711"),
+  online("s2", "Truthear Gate", "Fahryst · in-ear", AUTOEQ, "711"),
+  online("s3", "Truthear Gate", "Filk · in-ear", AUTOEQ, "711"),
+  online("s4", "Truthear Gate", "Jaytiss · in-ear", AUTOEQ, "711"),
   online("s5", "Truthear Gate", "Truthear", HANGOUT, "5128", { link: true }),
   online("s6", "Truthear Gate", "Truthear", SUPER, "711"),
   online("s7", "Truthear Gate SE", "Truthear", SUPER, "711"),
   online("s8", "Truthear Gate", "Truthear", "Precogvision", "711?"),
-  online("s9", "Sennheiser HD 600", "Sennheiser", "Listener's Headphones", "5128"),
+  online("s9", "Sennheiser HD 600", "Sennheiser", "listener800 5128 headphones", "5128"),
   online("t1", "JM-1 with a 10 dB bass shelf", "Target", HANGOUT, "5128", { kind: "target", link: true }),
-  online("t2", "Harman in-ear 2019", "Target", "AutoEq (GitHub)", "711", { kind: "target" }),
+  online("t2", "Harman in-ear 2019", "in-ear", AUTOEQ, "711", { kind: "target" }),
 ];
 
 const PC: Entry[] = [
-  { id: "p1", kind: "measurement", name: "Truthear Gate (oratory1990)", sub: "samples\\measurements · 1 file", site: "pc", rig: "" },
-  { id: "p2", kind: "measurement", name: GATE, sub: "samples\\measurements · 10 files", site: "pc", rig: "5128" },
-  { id: "p3", kind: "target", name: "Diffuse field (5128)", sub: "samples\\targets · 1 file", site: "pc", rig: "5128" },
+  { id: "p1", kind: "measurement", name: "Truthear Gate (oratory1990)", sub: "measurement · ~\\Downloads", site: "pc", rig: "" },
+  { id: "p2", kind: "measurement", name: GATE, sub: "10 files · D:\\Music\\Measurements", site: "pc", rig: "5128" },
+  { id: "p3", kind: "target", name: "Diffuse field (5128)", sub: "target · ~\\Documents\\Targets", site: "pc", rig: "5128" },
 ];
 
 /** The stand-in's answers are in and drawn: turns of the event loop, as many as the longest chain of calls takes. */
@@ -150,7 +163,7 @@ export class FindStand {
   #row(e: Entry, src: "pc" | "db", ask: FindRowsArgs): FoundRow {
     const key = `${src}:${e.id}`;
     const shown = !!ask.previews?.includes(key);
-    const sub = src === "db" ? `${e.site} · ${e.sub}` : e.sub;
+    const sub = src === "db" ? `${e.sub} · ${e.site}` : e.sub;
     const what = e.kind;
     return {
       key, src, id: e.id, names: [], name: e.name, title: e.name,
@@ -158,7 +171,7 @@ export class FindStand {
       tag: this.#tag(e.rig),
       other: e.kind === ask.kind ? null : { words: `${what}?`, tip: `Listed as a ${what} in the database` },
       mark: e.link
-        ? { mark: "trace", words: "trace from website ↗", tip: "This site blocks direct downloads. Click Use to open it and trace a graph screenshot." }
+        ? { mark: "trace", words: "trace from website ↗", tip: TRACE_TIP }
         : src === "db" ? { mark: "download", tip: "Downloads when you click Use or Preview" } : null,
       preview: e.link ? null : { words: shown ? "Hide" : "Preview", tip: shown ? "" : "Show as a dotted line on the graph without selecting it" },
       use_on: !ask.busy, more: null, files_shown: null,
@@ -180,11 +193,13 @@ export class FindStand {
       };
     };
     if (ask.kind === "target") {
-      return this.targets.map((n) => line(n.replace(/\.txt$/, ""), [n], n === this.target, "Target", null));
+      return this.targets.map((n) => line(n.replace(/\.txt$/, ""), [n], n === this.target, n === this.target ? "your target" : "saved", null));
     }
     return Object.entries(this.devices).flatMap(([name, files]) => {
       const open = !!ask.expanded?.includes(name);
-      const row = line(name, files, files.some((f) => !this.excluded.includes(f)), plural(files.length), open);
+      const on = files.filter((f) => !this.excluded.includes(f)).length;
+      const selected = on === files.length ? " · all selected" : on ? ` · ${on} selected` : "";
+      const row = line(name, files, on > 0, plural(files.length) + selected, open);
       const under = files.map((f): Line => ({
         line: "file",
         file: { name: f, included: !this.excluded.includes(f), tip: "Include in average", more: `More actions for ${f}` },
@@ -259,17 +274,17 @@ export class FindStand {
     return [...this.pc, ...this.db].find((e) => e.id === a.id);
   }
 
-  #refused(e: Entry | undefined) {
+  #refused(e: Entry | undefined, words: (site: string) => string) {
     if (!e || !this.refuses.has(e.site)) return null;
     // (the database is list only from now on)
     this.db = this.db.map((x) => (x.site === e.site ? { ...x, link: true } : x));
     this.counts.changes++;
-    return { list_only: { id: e.id, message: BROWSE(e.site) } };
+    return { list_only: { id: e.id, message: words(e.site) } };
   }
 
   #use(a: SourceArgs): FilesUsed | { list_only: { id: string; message: string } } {
     const e = this.#entry(a)!;
-    const refused = this.#refused(e);
+    const refused = this.#refused(e, REFUSED);
     if (refused) return refused;
     if (a.src === "db" && this.offline) throw cmdError("words", NEEDS_INTERNET);
     const before = this.settings.files as Record<string, unknown>;
@@ -348,7 +363,7 @@ export class FindStand {
       eq_preview: async (a) => {
         await wait("eq_preview");
         const name = a.names?.length ? (a.name ?? a.names[0]) : (this.#entry(a)?.name ?? "");
-        return this.#refused(this.#entry(a)) ?? { name, kind: a.kind ?? "measurement", vals: [0, 1, 2] };
+        return this.#refused(this.#entry(a), BROWSE) ?? { name, kind: a.kind ?? "measurement", vals: [0, 1, 2] };
       },
       files_use: async (a) => {
         await wait("files_use");
