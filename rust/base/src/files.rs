@@ -24,6 +24,7 @@
 use std::cell::Cell;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
+use std::os::windows::fs::FileTypeExt;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -593,17 +594,18 @@ pub fn remove_file(path: &Path) -> io::Result<()> {
 }
 
 /// A folder removed with everything in it, read-only files and folders too (git marks its object files read-only,
-/// and Windows won't remove those as they are).
+/// and Windows won't remove those as they are). A link to a folder in it goes, not what it leads to: also Windows' own
+/// ones that nobody may list (INetCache\Content.IE5 in a user's AppData).
 pub fn remove_tree(path: &Path) -> io::Result<()> {
     guard::check(path, "remove")?;
     if fs::remove_dir_all(path).is_ok() || !path.exists() {
         return Ok(());
     }
-    clear_read_only(path);
+    make_removable(path);
     fs::remove_dir_all(path)
 }
 
-fn clear_read_only(path: &Path) {
+fn make_removable(path: &Path) {
     if let Ok(meta) = fs::symlink_metadata(path) {
         let mut perms = meta.permissions();
         if perms.readonly() {
@@ -614,7 +616,11 @@ fn clear_read_only(path: &Path) {
         }
         if meta.is_dir() {
             for entry in fs::read_dir(path).into_iter().flatten().flatten() {
-                clear_read_only(&entry.path());
+                if entry.file_type().is_ok_and(|t| t.is_symlink_dir()) {
+                    let _ = fs::remove_dir(entry.path());
+                } else {
+                    make_removable(&entry.path());
+                }
             }
         }
     }

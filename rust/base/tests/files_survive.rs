@@ -264,6 +264,34 @@ fn may_not_add_to(folder: &Path, taken: bool) {
     assert!(done, "icacls on {}", folder.display());
 }
 
+#[test]
+fn a_folder_with_a_link_that_nobody_may_list_is_removed() {
+    let mut c = checks();
+    // (Windows makes such a link in a user's AppData, INetCache\Content.IE5: the removal stopped at it, half done)
+    let top = session().folder("removed with its link");
+    let (folder, kept) = (top.join("folder"), top.join("kept"));
+    for (dir, name) in [(&folder, "z.txt"), (&kept, "yours.txt")] {
+        files::make_folder(dir).unwrap();
+        files::write_atomic(&dir.join(name), b"x").unwrap();
+    }
+    let link = folder.join("Content.IE5");
+    // (*S-1-1-0: everyone; RD: listing the folder; /L: the link's own permissions, not those of what it leads to)
+    let run = |program: &str, args: &[&str], paths: &[&Path], more: &[&str]| {
+        let mut command = Command::new(program);
+        command.args(args).args(paths).args(more).creation_flags(0x0800_0000);
+        command.output().is_ok_and(|o| o.status.success())
+    };
+    let made = run("cmd", &["/d", "/c", "mklink", "/J"], &[&link, &kept], &[])
+        && run("icacls", &[], &[&link], &["/deny", "*S-1-1-0:(RD)", "/L"])
+        && std::fs::read_dir(&link).is_err();
+    let removed = files::remove_tree(&folder);
+    c.check(
+        "files: a folder is removed with a link in it that nobody may list; what the link leads to stays",
+        made && removed.is_ok() && !folder.exists() && kept.join("yours.txt").is_file(),
+        &(made, &removed),
+    );
+}
+
 /// An answer as (Windows' error number, its words), to compare a question's with its save's.
 fn said(r: &std::io::Result<()>) -> Option<(Option<i32>, String)> {
     r.as_ref().err().map(|e| (e.raw_os_error(), e.to_string()))

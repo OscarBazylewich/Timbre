@@ -12,7 +12,7 @@
 //! - your installed program's folder and shortcuts are listed before and after (names, sizes and times), and must be
 //!   the same.
 
-use std::ffi::c_void;
+use std::ffi::{OsString, c_void};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -26,6 +26,8 @@ use serde_json::Value;
 use super::{Entry, Source, TEST_BUILD, compile, exe_name, icon_name, script, stage, temporary};
 use crate::procs::{self, Started};
 
+mod back;
+
 /// What the trial is given: the test build's files, and the launcher.
 pub struct Given<'a> {
     pub root: &'a Path,
@@ -35,6 +37,8 @@ pub struct Given<'a> {
     /// The app built for release.
     pub exe: PathBuf,
     pub launcher: PathBuf,
+    /// Going over to the new app from 1.7.17's own installation, and back (--try-back), rather than the usual trial.
+    pub back: bool,
 }
 
 /// The longest a Setup, an uninstall or a start may take (each takes seconds).
@@ -321,9 +325,14 @@ impl Trial<'_> {
 
     /// The installed app started by the launcher; its first line ("port", or "started" with --tray).
     fn start(&self, options: &[&str]) -> Result<(App, Value), String> {
+        self.launch(&[], options)
+    }
+
+    /// `start` with more of the launcher's own options.
+    fn launch(&self, more: &[OsString], options: &[&str]) -> Result<(App, Value), String> {
         let mut c = Command::new(&self.given.launcher);
         c.arg("--app").arg(self.program.join("runtime").join(exe_name()));
-        c.arg("--session").arg(&self.folder).arg("--installed");
+        c.arg("--session").arg(&self.folder).arg("--installed").args(more);
         options.iter().for_each(|o| {
             c.args(["--arg", o]);
         });
@@ -429,7 +438,20 @@ impl Trial<'_> {
         compile(self.given.iscc, &script, &TEST_BUILD, OLD_VERSION, &folder, &out, None).map(Some)
     }
 
+    /// Whether the shortcut starts the program with start.py's path, and carries the taskbar id.
+    fn shortcut_keeps_its_form(&self) -> bool {
+        let link = std::fs::read(self.shortcut()).unwrap_or_default();
+        let holds = |text: &str| {
+            let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
+            link.windows(units.len()).any(|w| w == units)
+        };
+        holds("\\runtime\\AutoEQ Studio.exe") && holds("\\app\\start.py\"") && holds(TEST_BUILD.taskbar_id)
+    }
+
     fn steps(&mut self) -> Result<(), String> {
+        if self.given.back {
+            return self.over_and_back();
+        }
         let folder = self.at("stage");
         stage(&self.given.entries, &folder)?;
         let setup = compile(
@@ -468,16 +490,11 @@ impl Trial<'_> {
                 && value("Publisher") == TEST_BUILD.app,
             &(ran.code, wrong, link, &entry, last_lines(&ran.log)),
         );
-        let link = std::fs::read(self.shortcut()).unwrap_or_default();
-        let holds = |text: &str| {
-            let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
-            link.windows(units.len()).any(|w| w == units)
-        };
         self.check(
             "install: the shortcut keeps 1.7.17's form (the program, start.py's path as its argument) and carries the \
              taskbar id",
-            holds("\\runtime\\AutoEQ Studio.exe") && holds("\\app\\start.py\"") && holds(TEST_BUILD.taskbar_id),
-            &link.len(),
+            self.shortcut_keeps_its_form(),
+            &self.shortcut(),
         );
         self.set_up_apo()?;
         let (mut app, _) = self.start(&["--tray"])?;
@@ -704,6 +721,13 @@ pub fn run(given: &Given<'_>) -> i32 {
         );
         return 1;
     }
+    if given.back {
+        let why = back::missing(given.root);
+        if !why.is_empty() {
+            println!("{why}: --try-back needs it.");
+            return 1;
+        }
+    }
     let env = Env::from_process();
     let before = owner_places(&env);
     let folder = temporary("aeqs-try");
@@ -771,7 +795,9 @@ pub fn run(given: &Given<'_>) -> i32 {
         &changed,
     );
     if trial.failed == 0 {
-        let _ = files::remove_tree(&trial.folder);
+        // (the uninstaller holds some files for a moment after it is done)
+        let gone = wait_for(Duration::from_secs(20), || files::remove_tree(&trial.folder).is_ok());
+        trial.check("install: nothing of the trial is left in the temporary folder", gone, &trial.folder.clone());
     } else {
         println!("The trial's folder, with each Setup's log: {}", trial.folder.display());
     }

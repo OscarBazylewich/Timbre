@@ -274,6 +274,8 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         #[cfg(debug_assertions)]
         test::lists_kept,
         #[cfg(debug_assertions)]
+        test::run_value,
+        #[cfg(debug_assertions)]
         test::copy,
         #[cfg(debug_assertions)]
         test::wait_now,

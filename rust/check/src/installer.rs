@@ -1,7 +1,7 @@
 //! AutoEQ Studio's installer (Inno Setup 6, installer\AutoEQ Studio.iss): what goes in it, and how it is made and tried.
 //!
 //! ```text
-//! cargo run -p check --release -- installer [--test-build] [--out DIR] [--no-test] [--try]
+//! cargo run -p check --release -- installer [--test-build] [--out DIR] [--no-test] [--try] [--try-back]
 //! ```
 //!
 //! It runs the quick checks (--no-test skips them), builds the page and the app (a release build), reads the built
@@ -22,7 +22,8 @@
 //!
 //! --test-build: the same installer as "AutoEQ Studio (test)", every name its own (Names): installing and
 //! uninstalling it never touches your own installation. --try makes one, installs, starts, updates and uninstalls it
-//! in a folder of its own (trial.rs).
+//! in a folder of its own (trial.rs). --try-back goes over to it from 1.7.17's own test build, and back
+//! (trial\back.rs).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -376,9 +377,10 @@ fn make(o: &InstallerOptions) -> Result<i32, String> {
     if !o.no_test && run::run(&quick) != 0 {
         return Err("The tool made no installer, because the self-test found errors.".to_owned());
     }
-    let (exe, launcher) = build(&root, o.try_it)?;
+    let tried = o.try_it || o.try_back;
+    let (exe, launcher) = build(&root, tried)?;
     exe_checked(&exe, &version)?;
-    let names = if o.test_build || o.try_it { TEST_BUILD } else { RELEASED };
+    let names = if o.test_build || tried { TEST_BUILD } else { RELEASED };
     let lists = root.join("data").join("eq").join("cache");
     let entries = staged(&root, &exe, &lists, &names)?;
     for name in LISTS.iter().filter(|n| !entries.iter().any(|e| e.to.ends_with(&format!("/cache/{n}")))) {
@@ -387,8 +389,17 @@ fn make(o: &InstallerOptions) -> Result<i32, String> {
             lists.display()
         );
     }
-    if o.try_it {
-        return Ok(trial::run(&trial::Given { root: &root, iscc: &iscc, version: &version, entries, exe, launcher }));
+    if tried {
+        let back = o.try_back;
+        return Ok(trial::run(&trial::Given {
+            root: &root,
+            iscc: &iscc,
+            version: &version,
+            entries,
+            exe,
+            launcher,
+            back,
+        }));
     }
     let out = match &o.out {
         Some(dir) => std::path::absolute(dir).unwrap_or_else(|_| dir.clone()),

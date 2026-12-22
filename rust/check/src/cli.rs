@@ -51,6 +51,8 @@ It runs the quick checks, builds the app and makes releases\\AutoEQ Studio Setup
 --no-test       leave out the quick checks
 --try           make the test build in a temporary folder, install, start, update and uninstall it there, and say
                 what was right; no installer is left (half a minute once the app is built)
+--try-back      the same for going over from 1.7.17 and back: make 1.7.17's own test build too, use both over each
+                other in a temporary folder, and say what was right (some minutes; needs the project's .venv)
 
 Exit code: 0 when the installer was made (or tried and right), 1 when not, 2 for a wrong command line.";
 
@@ -173,6 +175,7 @@ pub struct InstallerOptions {
     pub out: Option<PathBuf>,
     pub no_test: bool,
     pub try_it: bool,
+    pub try_back: bool,
     pub help: bool,
 }
 
@@ -185,6 +188,7 @@ pub fn parse_installer(args: &[String]) -> Result<InstallerOptions, String> {
             "--test-build" => o.test_build = true,
             "--no-test" => o.no_test = true,
             "--try" => o.try_it = true,
+            "--try-back" => o.try_back = true,
             "--help" | "-h" => o.help = true,
             "--out" => match rest.next() {
                 Some(dir) if !dir.starts_with("--") => o.out = Some(PathBuf::from(dir)),
@@ -196,8 +200,11 @@ pub fn parse_installer(args: &[String]) -> Result<InstallerOptions, String> {
             },
         }
     }
-    if o.try_it && o.out.is_some() {
-        return Err("--try leaves no installer: give it without --out".to_owned());
+    if o.try_it && o.try_back {
+        return Err("--try and --try-back: give one of them".to_owned());
+    }
+    if (o.try_it || o.try_back) && o.out.is_some() {
+        return Err("--try and --try-back leave no installer: give them without --out".to_owned());
     }
     Ok(o)
 }

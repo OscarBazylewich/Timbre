@@ -365,16 +365,27 @@ fn the_command_s_options() {
     let mut c = checks();
     let parsed = |args: &[&str]| parse_installer(&args.iter().map(|a| (*a).to_owned()).collect::<Vec<_>>());
     let good = parsed(&["--test-build", "--out", "C:/x", "--no-test"]);
-    let bad = [parsed(&["--out"]), parsed(&["--quick"]), parsed(&["x"]), parsed(&["--try", "--out=C:/x"])];
+    let bad = [
+        parsed(&["--out"]),
+        parsed(&["--quick"]),
+        parsed(&["x"]),
+        parsed(&["--try", "--out=C:/x"]),
+        parsed(&["--try-back", "--out=C:/x"]),
+        parsed(&["--try", "--try-back"]),
+    ];
+    let back = parsed(&["--try-back", "--no-test"]).is_ok_and(|o| o.try_back && !o.try_it && o.no_test);
     c.check(
-        "installer command: its options are read; an unknown one, --out without a folder, or --try with --out is refused",
+        "installer command: its options are read; an unknown one, --out without a folder, or --try or --try-back with \
+         --out or with each other is refused",
         good == Ok(InstallerOptions {
             test_build: true,
             out: Some(PathBuf::from("C:/x")),
             no_test: true,
             try_it: false,
+            try_back: false,
             help: false,
-        }) && bad.iter().all(Result::is_err),
-        &(good, bad),
+        }) && back
+            && bad.iter().all(Result::is_err),
+        &(good, bad, back),
     );
 }
