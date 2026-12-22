@@ -37,7 +37,9 @@ export function rigDemo(show: Show) {
     const { eq } = show;
     const now = eq.curves;
     const convert = { ...(eq.setting("rig_convert") as object), enabled: false };
-    const made = now && (await call("eq_curves", { settings: { ...eq.settings, rig_convert: convert } }));
+    // (seq 0, before the page's own first request, 1: Rust answers and goes on counting the EQ's error on the page's
+    // curves, as with an answer that came late: ShownNow in rust\studio\src\eq.rs)
+    const made = now && (await call("eq_curves", { settings: { ...eq.settings, rig_convert: convert }, seq: 0 }));
     if (!now || made?.target.length !== now.target.length) return demo.wait(400);
     const graph = eqGraph(eq);
     await demo.keepGraph(graph, one("rig-change"));
@@ -169,6 +171,8 @@ export function manualDemo(show: Show) {
       show.stage(demo, { source });
       now = source;
     };
+    // (the card keeps its height, and the markers their places)
+    show.stage(demo, { pasting: method?.seen.pasting ?? false });
     demo.say(sources);
     await choose("paste");
     await demo.at(one("hand-source-about"), { hold: 1700, say: pasted });

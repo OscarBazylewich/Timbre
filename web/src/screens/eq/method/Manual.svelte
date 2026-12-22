@@ -7,7 +7,7 @@
 
   let { method, start }: { method: Method; start: () => HTMLElement | undefined } = $props();
   let text = $state<HTMLTextAreaElement>();
-  const { source } = $derived(method.seen);
+  const { source, pasting } = $derived(method.seen);
 
   /** The focus to the pasted text, which is empty or has to be put right. */
   export function focusText(): void {
@@ -28,7 +28,7 @@
     data-help="#by-hand"
   />
 </div>
-{#if source === "paste"}
+{#if pasting}
   <div class="field">
     <span class="label">Name</span>
     <Field bind:value={method.name} name="Name" class="whole" data-guide="hand-paste-name" data-help="#hand-paste" />

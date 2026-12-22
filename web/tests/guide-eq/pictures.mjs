@@ -49,6 +49,7 @@ const ALSO = [
   ["05-many-results-source", { step: 5, line: 5, after: 1700 }],
   ["09-your-eq-app-list", { step: 9, line: 2, after: 450 }],
   ["13-calculate-graph", { step: 13, line: 4, after: 1900 }],
+  ["14-or-make-it-manually-pasted", { step: 14, line: 3, after: 900 }],
   ["17-your-result-yours", { step: 17, line: 4, after: 700 }],
 ];
 const SHOTS = [

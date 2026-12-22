@@ -3,6 +3,7 @@
 
 import recordedText from "../../../rust/studio/tests/fixtures/service.json?raw";
 import type { AppState } from "../../src/lib/api/types/AppState.gen";
+import type { CurvesAnswer } from "../../src/lib/api/types/CurvesAnswer.gen";
 import type { EqState } from "../../src/lib/api/types/EqState.gen";
 import type { InputsRigs } from "../../src/lib/api/types/InputsRigs.gen";
 import { called, type Handlers } from "../../src/lib/api/mock";
@@ -32,6 +33,9 @@ export type Kind = (typeof KINDS)[number];
 
 export class GuideStudio extends ResultStudio {
   readonly player: Player;
+  /** The curves that the EQ's numbers are worked out on, as Rust keeps them (ShownNow in rust\studio\src\eq.rs): the
+   * last asked for, but an older request's than the one kept. */
+  #kept: { rig: unknown; seq: number | null } | null = null;
 
   constructor(readonly kind: Kind) {
     super(kind === "nothing" ? (structuredClone(NOTHING_YET) as InputsRigs) : FILES);
@@ -50,6 +54,19 @@ export class GuideStudio extends ResultStudio {
     return { ...super.state(), rigs, rig_notes, unit_convs, database_sites, database_groups };
   }
 
+  /** (changed: without Rig change the target is the one for its own rig) */
+  override curves(settings: Record<string, unknown>, seq: number | null): CurvesAnswer {
+    const curves = super.curves(settings, seq);
+    const on = (settings.rig_convert as { enabled?: boolean } | undefined)?.enabled;
+    if (this.kind !== "changed" || on) return curves;
+    return { ...curves, target: curves.target.map((v, i) => v - 0.8 * Math.log2(curves.f[i] / 1000)) };
+  }
+
+  #keeps(settings: Record<string, unknown>, seq: number | null): CurvesAnswer {
+    if (seq === null || !this.#kept?.seq || seq >= this.#kept.seq) this.#kept = { rig: settings.rig_convert, seq: seq ?? this.#kept?.seq ?? null };
+    return this.curves(settings, seq);
+  }
+
   override handlersNow(app: Partial<AppState> = {}): Handlers {
     const own = super.handlersNow(app);
     return {
@@ -57,6 +74,8 @@ export class GuideStudio extends ResultStudio {
       ...this.player.handlers(),
       form_typed: own.form_typed,
       form_left: own.form_left,
+      eq_curves: (a) => this.#keeps(a.settings ?? this.settings, a.seq ?? null),
+      eq_numbers: (a) => this.numbers((a.filters ?? []).map((f) => ({ enabled: true, ...f })), { ...(a.settings ?? this.settings), rig_convert: this.#kept?.rig }),
       eq_example_filters: () => EXAMPLE,
       eq_preview: (a) => ({ name: a.name ?? "", kind: a.kind as never, vals: this.curves(this.settings, null)[a.kind === "target" ? "target" : "meas"].map((v) => v + 1) }),
       help_open: () => undefined as never,
@@ -100,7 +119,8 @@ export function bring(eq: MakeEq, kind: Kind): void {
 }
 export const compared = (eq: MakeEq) => listenOf(eq).compared;
 
-/** What a Guide may ask of Rust: answers worked out from the files, nothing kept. (The main window asks for the app's
+/** What a Guide may ask of Rust: answers worked out from the files, nothing kept (of eq_curves: when its number is older
+ * than the page's own, which a test in eq-demos.test.ts looks at). (The main window asks for the app's
  * state itself as it shows again, and keeps its own as it hides.) */
 const READS = ["eq_example_filters", "eq_numbers", "eq_curves", "eq_preview", "eq_use_menu", "app_state", "session_save"];
 /** The commands asked for that keep, write or play something. */

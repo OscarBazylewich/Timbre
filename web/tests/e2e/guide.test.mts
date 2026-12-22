@@ -4,7 +4,7 @@
 // changes by it. Each step's place and each demo's end are tested over a stand-in (tests\layout\guide\eq-*.test.ts).
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { Locator, Page } from "playwright";
@@ -20,8 +20,9 @@ const FILES = {
   "studio\\data\\settings.json": JSON.stringify({ page: "eq", hotkey: "F13", onoff_hotkey: "F14", told_tray: true }),
   "studio\\data\\eq\\settings.json": JSON.stringify({ eq_app: "apo", performance: { cores: 4 } }),
   "apo\\config\\config.txt": "Include: AutoEQ Studio\\switcher.txt\r\n",
-  "given\\Test IEM 7.txt": file(4, 3000),
-  "given\\Test target.txt": file(9, 2000),
+  // (a target for one rig and a measurement from another, by their names: Rig change changes the target)
+  "given\\Harman in-ear 2019 (711).txt": file(9, 2000),
+  "given\\Truthear Gate (Hangout 5128).txt": file(4, 3000),
 };
 
 let run: Run;
@@ -54,14 +55,39 @@ async function poll<T>(get: () => T | Promise<T>, ok: (v: T) => boolean, ms = 5_
   }
 }
 
-/** Every file of the stand-in folders with its content's print. (The web view's own files, Playwright's, locks and the
- * app's log are written all the time.) */
-function files(): Record<string, string> {
+/** The page's settings are in their file. (After other files, the automatic settings are worked out for them, and then
+ * saved: a save still to come would count as a change by the Guide.) */
+async function saved(): Promise<void> {
+  const differ = async () => {
+    const shown = await main.evaluate(() =>
+      [...document.querySelectorAll<HTMLInputElement>(".make-eq input[data-guide^='box:']")]
+        .filter((b) => b.value.trim() !== "" && Number.isFinite(Number(b.value)))
+        .map((b) => [b.dataset.guide!.slice("box:".length), Number(b.value)] as const),
+    );
+    const { settings } = await run.invoke<{ settings: object }>(main, "eq_state", { args: {} });
+    const kept = (path: string) => path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown> | undefined)?.[k], settings);
+    return shown.length ? shown.filter(([path, v]) => kept(path) !== v) : ["no box shows"];
+  };
+  const left = await poll(differ, (d) => !d.length, 20_000 * TIME_FACTOR);
+  if (left.length) throw new Error(`The settings shown aren't saved: ${JSON.stringify(left)}`);
+}
+
+/** The web view's own files, Playwright's, the run's TEMP (Edge's alone: the app puts nothing there), locks and the app's
+ * log: written all the time. */
+const NOT_YOURS = /^(playwright|tmp)$|webview|app\.log$|\.lock$/i;
+/** The files under a folder of the run, by their path in it. (No folder of NOT_YOURS is opened: theirs come and go.) */
+function under(folder = ""): string[] {
+  return readdirSync(join(run.session, folder), { withFileTypes: true })
+    .filter((e) => !NOT_YOURS.test(e.name))
+    .flatMap((e) => (e.isDirectory() ? under(join(folder, e.name)) : [join(folder, e.name)]));
+}
+
+/** Every file of the stand-in folders with its content's print, once the app has no file half written (it writes a
+ * .tmp, which then takes the file's place). */
+async function files(): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
-  for (const path of readdirSync(run.session, { recursive: true }) as string[]) {
-    if (/^(playwright|.*(webview|EBWebView).*)(\\|$)|app\.log$|\.lock$/i.test(path)) continue;
-    const at = join(run.session, path);
-    if (statSync(at).isFile()) out[path] = createHash("sha1").update(readFileSync(at)).digest("hex");
+  for (const path of await poll(() => under(), (all) => !all.some((path) => path.endsWith(".tmp")))) {
+    out[path] = createHash("sha1").update(readFileSync(join(run.session, path))).digest("hex");
   }
   return out;
 }
@@ -120,9 +146,10 @@ async function whole(): Promise<string[]> {
 describe("Make an EQ's Guide", () => {
   it("nothing selected: the whole Guide by Next, and nothing of yours changed", LIMIT, async () => {
     const c = new Checks("Guide: the whole Guide by Next from a page with nothing selected");
-    const [page, before] = [await shows(), files()];
+    await saved();
+    const [page, before] = [await shows(), await files()];
     const titles = await whole();
-    const [now, then] = [await shows(), files()];
+    const [now, then] = [await shows(), await files()];
     c.check(
       "every step whose controls are there shows, from the first to the last",
       titles.length >= 20 && titles[0] === "How to make an EQ" && titles.at(-1) === "Help, and the end of the Guide",
@@ -137,14 +164,15 @@ describe("Make an EQ's Guide", () => {
     const c = new Checks("Guide: the whole Guide by Next with the example from your files");
     const most = by("box:best_fit.q_max");
     const first = await most.inputValue();
-    for (const [kind, name] of [["target", "Test target.txt"], ["measurement", "Test IEM 7.txt"]]) {
+    for (const [kind, name] of [["target", "Harman in-ear 2019 (711).txt"], ["measurement", "Truthear Gate (Hangout 5128).txt"]]) {
       await run.invoke(main, "files_add", { args: { paths: [join(run.session, "given", name)], kind } });
     }
     await run.invoke(main, "win_tell", { args: { to: "main", message: { type: "InputsChanged" } } });
     await main.locator("[data-curve='meas']").waitFor({ state: "attached" });
     // (the automatic settings are worked out from the new files)
     await poll(() => most.inputValue(), (v) => v !== first);
-    const [page, before] = [await shows(), files()];
+    await saved();
+    const [page, before] = [await shows(), await files()];
     await begin();
     const titles: string[] = [];
     let example = "";
@@ -155,7 +183,7 @@ describe("Make an EQ's Guide", () => {
         c.check("the example is on the graph with its filters", (await main.locator("[data-curve='with']").count()) > 0 && /\d · Pre-amp/.test(await by("filters-fold").innerText()));
       }
     }
-    const [now, then] = [await shows(), files()];
+    const [now, then] = [await shows(), await files()];
     const { entries } = await run.invoke<{ entries: unknown[] }>(main, "hist_list", { args: {} });
     c.check("all 28 steps show, with an example that says it is one", titles.length === 28 && example.includes("An example for the Guide"), { titles, example });
     c.check("the page is as before, with no EQ, and History has none", same(now, page) && now.eq === null && entries.length === 0, { ...differ(now, page), entries });
@@ -163,9 +191,32 @@ describe("Make an EQ's Guide", () => {
     c.done();
   });
 
+  it("ended while a demo shows the target for its own rig: Rust still counts on the curves that the graph shows", LIMIT, async () => {
+    const c = new Checks("Guide: the demo of Rig change leaves the curves that Rust counts on");
+    const counted = async () => {
+      const filters = [{ type: "PK", freq: 1000, gain: 3, q: 1, enabled: true }];
+      const { rms } = await run.invoke<{ rms: number | null }>(main, "eq_numbers", { args: { filters } });
+      const example = await run.invoke<unknown[]>(main, "eq_example_filters", { args: {} });
+      return { rms, example };
+    };
+    const names = await by("curve-names").innerText();
+    c.check("the target shown is changed for the measurement's rig", /for the 5128/.test(names), names);
+    const before = await counted();
+    await begin();
+    const wanted = "Measured on a different rig?";
+    for (let t = await title(); t !== null && t !== wanted; t = await toNext(t));
+    await card().getByText("Rig change off: the target for its rig").waitFor();
+    await main.keyboard.press("Escape");
+    await card().waitFor({ state: "detached" });
+    const now = await counted();
+    c.check("GH-E07: an EQ's error is as before the demo", before.rms !== null && same(now.rms, before.rms), [before.rms, now.rms]);
+    c.check("GH-D21: the example's filters are too", before.example.length > 0 && same(now.example, before.example), [before.example, now.example]);
+    c.done();
+  });
+
   it("ended with Esc in the middle of a demo: the window that it showed is gone, and nothing changed", LIMIT, async () => {
     const c = new Checks("Guide: closed in the middle of a demo");
-    const [page, before] = [await shows(), files()];
+    const [page, before] = [await shows(), await files()];
     await begin();
     const wanted = "Select your IEM or headphone";
     for (let t = await title(); t !== null && t !== wanted; t = await toNext(t));
@@ -176,7 +227,7 @@ describe("Make an EQ's Guide", () => {
     const windows = Object.keys((await run.wins()).windows);
     await main.keyboard.press("Escape");
     await card().waitFor({ state: "detached" });
-    const [now, then] = [await shows(), files()];
+    const [now, then] = [await shows(), await files()];
     c.check("Find was only shown in the page: no window opened", same(windows, ["main"]), windows);
     c.check("the page is as before, and no file changed", (await frame.count()) === 0 && same(now, page) && same(then, before), {
       now,
@@ -212,7 +263,7 @@ describe("Make an EQ's Guide", () => {
 
   it("the window hides while a step shows: the Guide has ended when it shows again, with the page as before", LIMIT, async () => {
     const c = new Checks("Guide: the window hides during a step and shows again");
-    const [page, before, mine] = [await shows(), files(), settings()];
+    const [page, before, mine] = [await shows(), await files(), settings()];
     await begin();
     const wanted = "Edit the filters";
     for (let t = await title(); t !== null && t !== wanted; t = await toNext(t));
@@ -226,7 +277,7 @@ describe("Make an EQ's Guide", () => {
     c.check("the step showed your result's tab with the example", during.guide && during.tab === "Your result" && during.eq !== null && page.eq === null, during);
     c.check("shown again, the window has no Guide, and the page is as before", same(now, page), differ(now, page));
     // (the page keeps its state as it hides: its session file may be written again)
-    const kept = changed(files(), before);
+    const kept = changed(await files(), before);
     c.check("no setting, profile or file of yours changed", kept.every((f) => /session/i.test(f)), { kept, ...differ(settings(), mine) });
     await begin();
     c.check("the Guide opens again", (await title()) === "How to make an EQ");

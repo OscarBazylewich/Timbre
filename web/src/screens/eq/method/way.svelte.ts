@@ -55,7 +55,8 @@ export class Method {
   /** The way, Start from and the calculation as the page draws them: a step of the Guide's in place of yours. */
   readonly seen = $derived.by(() => {
     const { guided } = this.eq;
-    return { way: guided?.way ?? this.way, source: guided?.source ?? this.source, job: guided?.job ?? this.job };
+    const source = guided?.source ?? this.source;
+    return { way: guided?.way ?? this.way, source, pasting: guided?.pasting ?? source === "paste", job: guided?.job ?? this.job };
   });
   profiles = $state.raw<readonly ProfileRow[]>([]);
   readonly sources = $derived(sources.sourceChoices(this.profiles));

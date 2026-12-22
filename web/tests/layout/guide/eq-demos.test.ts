@@ -4,6 +4,7 @@
 
 import { flushSync } from "svelte";
 import { afterEach, expect, test } from "vitest";
+import { call } from "../../../src/lib/api";
 import type { Guide } from "../../../src/lib/guide";
 import { linesOf } from "../../../src/lib/guide/steps/eq/words";
 import type { Finder } from "../../../src/screens/find/find.svelte";
@@ -12,7 +13,7 @@ import { methodOf } from "../../../src/screens/eq/method/way.svelte";
 import { device, NO_MENU, profile } from "../../eq-result/studio";
 import { atOnce, drawnAgain, inside, rect, shared, SIZES, until } from "../../guide/laid";
 import { allBack, at, card, changes, ENDS, eqWindow, goTo, own, playsWhole, text, type EqWindow, type Shape } from "../../guide-eq/laid";
-import { deeds, GuideStudio, keeps, KINDS, type Kind } from "../../guide-eq/stand";
+import { deeds, EXAMPLE, GuideStudio, keeps, KINDS, type Kind } from "../../guide-eq/stand";
 
 afterEach(allBack);
 
@@ -23,8 +24,10 @@ const thing = (kind: string) => document.querySelector<HTMLElement>(`.guide [dat
 const page = (w: EqWindow) => ({ ...w.now("[data-guide='live-graph']"), scrolled: [] });
 
 /** One demo played whole, looked at each time that a wait or a move of it begins. */
-async function watch<T>(kind: Kind, title: string, look: (guide: Guide, w: EqWindow) => T, shape: Shape = {}) {
+async function watch<T>(kind: Kind, title: string, look: (guide: Guide, w: EqWindow) => T, shape: Shape = {}, bring?: (w: EqWindow) => void) {
   const w = await eqWindow(kind, shape);
+  bring?.(w);
+  await drawnAgain(1);
   const seen: T[] = [];
   let on = false;
   const guide: Guide = await w.begin({
@@ -163,6 +166,19 @@ for (const kind of ["curves", "result"] as const) {
   }
 }
 
+test("the demo of a target changed for another rig, ended at each of its moments in every way: Rust still counts an EQ's error on the curves that the graph shows", { timeout: 60_000 }, async () => {
+  const w = await eqWindow("changed");
+  const error = async () => (await call("eq_numbers", { filters: EXAMPLE, settings: w.eq.settings })).rms;
+  const [before, ways] = [await error(), Object.keys(ENDS)];
+  const probe = await w.begin();
+  const i = at(probe, "Measured on a different rig?");
+  await probe.end();
+  let k = 0;
+  for (; await endedAt(w, i, k, ways[k % ways.length]); k++) expect(await error(), `ended at moment ${k}`).toBe(before);
+  expect(await error(), "played whole").toBe(before);
+  expect(k).toBeGreaterThan(5);
+});
+
 test("guide: the demos that use Find… (choose the measurement, many results) play to their end while Find… draws its rows again (as it does while its lists load), reaching for no row that's gone", async () => {
   for (const title of ["Select your IEM or headphone", "Many results?"]) {
     let drawn = 0;
@@ -235,6 +251,14 @@ test("guide: every window a demo shows (Find…, Which measurement, History) fit
     }
   }
   expect(faults).toEqual([]);
+});
+
+test("guide: the “Several measurements of the same model?” demo asks for Which measurement at least as tall as that window's smallest size and what its wrapped words need (it asked for 640, under its smallest, 660)", async () => {
+  // (a window tall enough that the demo's own limit applies, not 70 % of it; the window's smallest here: rules.rs, "others")
+  await heldAt("result", "More than one measurement of the same model?", () => thing("window")?.querySelector("button"), { size: [1100, 1000] });
+  const body = thing("window")!.querySelector<HTMLElement>(".win-body")!;
+  expect(rect(thing("window")!.querySelector(".whole")!).height).toBeGreaterThanOrEqual(690);
+  expect(body.scrollHeight).toBeLessThanOrEqual(body.clientHeight);
 });
 
 test("guide: at the window's smallest, the History demo shows History's rows with words that keep room to be read (squeezed beside the buttons, they were a column about 100 px wide)", async () => {
@@ -362,8 +386,29 @@ test("the Use on device demo's menu beside the real one", { timeout: 30_000 }, a
 });
 
 for (const key of ["empty", "paste"] as const) {
-  // (its other check, that the EQ method card keeps one height, isn't this app's: Pasted filters' boxes have their place
-  // only while they show, as when you choose it)
+  test(`guide: the demo of “Or make it manually” (Start from on ${key}) plays to its end, and the EQ method card keeps one height while it plays`, async () => {
+    for (const size of [SIZES[3], SIZES[0]]) {
+      const { seen } = await watch(
+        "curves",
+        "Or make it manually",
+        (_, w) => ({
+          source: text(named("hand-source")),
+          // (Your result is in front from Add filter on)
+          height: w.eq.front === "choose" ? rect(w.host.querySelector(".eq-method")!).height : null,
+        }),
+        { size },
+        ({ eq }) => {
+          methodOf(eq)!.setWay("hand");
+          methodOf(eq)!.choose(key, undefined);
+        },
+      );
+      const there = seen.filter((s) => s.height !== null);
+      expect(new Set(there.map((s) => s.source)), size.join(" × ")).toEqual(new Set(["An empty EQ", "Pasted filters", "An EQ file"]));
+      expect(new Set(there.map((s) => s.height)).size, `${size.join(" × ")}: ${there.map((s) => s.height)}`).toBe(1);
+      await allBack();
+    }
+  });
+
   test(`guide: after the demo of “Or make it manually” (Start from on ${key}), Start from, its rows, Add filter, the button's words, the pasted text and the page's runs are as before`, async () => {
     const w = await eqWindow("curves");
     const method = methodOf(w.eq)!;

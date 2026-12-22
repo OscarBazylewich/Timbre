@@ -14,6 +14,8 @@ export interface Guided {
   /** Automatic or Manual, and what Start from has */
   way?: "auto" | "hand";
   source?: string;
+  /** Pasted filters' two boxes show, whatever Start from has */
+  pasting?: boolean;
   /** Your EQ app, by its key */
   app?: string;
   settingsOpen?: boolean;

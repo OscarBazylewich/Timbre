@@ -1,6 +1,7 @@
 // What the steps show on the page in place of yours (eq.guided, screens\eq\layout\guided.ts) and the example EQ of the
-// steps about a result, worked out by Rust from your files. Rust is only asked: eq_example_filters, eq_numbers,
-// eq_curves and eq_preview keep nothing.
+// steps about a result, worked out by Rust from your files. Rust is only asked: eq_example_filters, eq_numbers and
+// eq_preview keep nothing. eq_curves does: Rust counts every EQ's numbers on the curves last asked for, so a step never
+// asks for others as the page does (rigDemo in demos.ts).
 
 import { flushSync } from "svelte";
 import type { EqFilter } from "../../../api/types/EqFilter.gen";
