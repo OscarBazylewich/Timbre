@@ -161,3 +161,37 @@ test("devices: a round button chosen with ↑ ↓ sets the device's EQ at once a
   }
   expect(seen).toEqual(["dev-list", "dev-profile:p2", "dev-profile:p1", "dev-off"]);
 });
+
+test("devices: the menu of Add a profile with 80 profiles stays inside the window, at its smallest size and on a laptop's screen at 175 % and 150 %; the wheel and End bring its last rows into view, Home its first, and Import EQ files can be clicked", async () => {
+  for (let i = 1; i <= 80; i++) stand.profiles.push({ id: `m${i}`, name: i === 40 ? LONG : `Many ${i}` });
+  const seen: unknown[] = [];
+  for (const size of SIZES) {
+    const w = await at("devices", stand, size);
+    await userEvent.click(w.by("dev-add"));
+    const menu = document.querySelector<HTMLElement>(".menu")!;
+    const rows = [...menu.querySelectorAll<HTMLElement>(".mi")];
+    const row = (words: string) => rows.find((r) => r.textContent?.trim() === words)!;
+    /** Is the row whole in the menu, and nothing over its middle? */
+    const shown = (el: HTMLElement) => {
+      const [r, m] = [rect(el), rect(menu)];
+      return r.top >= m.top && r.bottom <= m.bottom && el.contains(document.elementFromPoint(r.left + 20, r.top + r.height / 2));
+    };
+    const active = () => menu.querySelector<HTMLElement>(".mi.active");
+    const m = rect(menu);
+    const inside = m.top >= 4 && m.left >= 4 && m.bottom <= innerHeight - 4 && m.right <= innerWidth - 4;
+    const sideways = menu.scrollWidth > menu.clientWidth;
+    await userEvent.wheel(menu, { delta: { y: 10_000 } });
+    await expect.poll(() => shown(row("Import EQ files"))).toBe(true);
+    await userEvent.keyboard("{Home}");
+    await expect.poll(() => [active() === rows[0], shown(rows[0])]).toEqual([true, true]);
+    // (the pointer rests on the menu: the rows moving under it don't take the choice from the keys)
+    await userEvent.keyboard("{End}");
+    await nextFrame();
+    await nextFrame();
+    const end = [active()?.textContent?.trim(), shown(row("Make an EQ"))];
+    await userEvent.click(row("Import EQ files"));
+    seen.push([rows.length, inside, sideways, end, document.querySelector(".menu") === null]);
+    cleanup();
+  }
+  expect(seen).toEqual(SIZES.map(() => [85, true, false, ["Make an EQ", true], true]));
+});

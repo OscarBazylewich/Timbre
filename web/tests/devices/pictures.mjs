@@ -44,6 +44,11 @@ const SHOTS = {
     ["no-apo-narrow", NARROW, "device=Speakers%7CRealtek&check=failed"],
     ["compare", USUAL, "bar=compare"],
     ["menu", USUAL, "show=many", press("Add a profile")],
+    ["menu-long", NARROW, "show=many&device=Speakers%7CRealtek", press("Add a profile")],
+    ["menu-long-end", NARROW, "show=many&device=Speakers%7CRealtek", async (page) => {
+      await press("Add a profile")(page);
+      await page.keyboard.press("End");
+    }],
     ["rename", USUAL, "", press(/^Rename Headphones/)],
     ["refused", USUAL, "", bubble(/^Remove Headphones .* from Devices/)],
     ["removed", USUAL, "device=Headphones%7CBuds", bubble(/^Remove Headphones .* from Devices/)],
@@ -69,7 +74,7 @@ const SHOTS = {
     }],
   ],
 };
-const CONTRAST = ["usual", "many", "no-apo", "keys", "none"];
+const CONTRAST = ["usual", "many", "no-apo", "keys", "none", "menu-long-end"];
 
 async function screen(name) {
   const folder = join(out, name);
