@@ -203,12 +203,8 @@ fn sources_puts_no_database_in_use() {
     let mut s = settings(&t);
     s["databases"]["extra"] = json!([MINE, on]);
     s["databases"]["extra_off"] = json!([MINE]);
-    // (as eq_state gives them: only the ones a load of the lists put in use)
-    let sites = || -> Vec<J> {
-        let state = ask(&t, "eq_state", json!({})).unwrap_or_default();
-        let sites = state["database_sites"].as_array().cloned().unwrap_or_default();
-        sites.into_iter().filter(|x| x["url"] == MINE || x["url"] == on).map(|x| x["url"].clone()).collect()
-    };
+    // (only the ones a load of the lists put in use)
+    let sites = || -> Vec<J> { t.studio.lists.added_sites().into_iter().map(|x| json!(x.url)).collect() };
     let v = view(&t, &s, json!({}));
     change(&t, &v, json!({ "do": "turn", "urls": [MINE, on], "on": false }));
     let seen = sites();
@@ -224,6 +220,16 @@ fn sources_puts_no_database_in_use() {
             && [&v, &after].iter().all(|v| row(v, MINE)["on"] == false && row(v, on)["on"] == true)
             && t.studio.lists.find_site(MINE).is_none(),
         &(seen, loaded, row(&after, MINE), row(&after, on)),
+    );
+    let state = t.ask("eq_state", json!({})).unwrap_or_default();
+    let given: Vec<&str> =
+        state["database_sites"].as_array().into_iter().flatten().filter_map(|x| x["url"].as_str()).collect();
+    let known: Vec<String> = t.studio.lists.all_sites().into_iter().map(|x| x.url).collect();
+    c.check(
+        "state: the databases are the app's own and squig.link's, not the ones you added (Sources lists those itself), \
+         as in 1.7.17",
+        !given.is_empty() && given == known && !given.contains(&on) && row(&after, on)["on"] == true,
+        &(given.len(), known.len(), given.contains(&on)),
     );
     c.done();
 }

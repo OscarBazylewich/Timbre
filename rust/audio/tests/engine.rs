@@ -202,6 +202,71 @@ fn the_marker_follows_the_tone_and_the_sweep() {
     );
 }
 
+/// The sweep played by a card of this rate, 0.05 s at a time: where the marker first says another frequency than the
+/// one heard (counted from the sound's sign changes: two each cycle, one more or less in a part), the marker's highest
+/// frequency, and the highest one heard.
+fn sweep_on_a_card(rate: f64) -> (Option<String>, f64, f64) {
+    let mut eng = Engine::new(rate);
+    eng.set_versions(&[version("off", &[])]);
+    eng.set_volume_db(0.0);
+    // (the version just added fades in before the sweep starts)
+    eng.render(480);
+    eng.set_source(Source::Sweep);
+    let part = (rate / 20.0) as usize;
+    let seconds = part as f64 / rate;
+    let (mut wrong, mut top, mut heard_top) = (None, 0f64, 0f64);
+    let mut last = 0f64;
+    while let Some(from) = eng.marker_hz() {
+        let y = left(&eng.render(part));
+        let Some(to) = eng.marker_hz() else { break };
+        let changes = std::iter::once(&last).chain(&y).zip(&y).filter(|(a, b)| (**a < 0.0) != (**b < 0.0)).count();
+        last = y[part - 1];
+        let heard = changes as f64 / 2.0 / seconds;
+        let one = 1.0 / seconds;
+        if wrong.is_none() && !(from - one..=to + one).contains(&heard) {
+            wrong = Some(format!("the marker goes from {from:.0} to {to:.0} Hz, the sound is at {heard:.0} Hz"));
+        }
+        (top, heard_top) = (top.max(to), heard_top.max(heard));
+    }
+    (wrong, top, heard_top)
+}
+
+#[test]
+fn the_sweep_stays_within_what_the_card_plays() {
+    let mut c = checks();
+    // (1.7.17's sweep went to 20 kHz on every card: from half the card's rate on, the sound came back down while the
+    // marker went on up)
+    let cards: Vec<_> = [8000.0, 16000.0, 32000.0, 40000.0].map(|rate| (rate, sweep_on_a_card(rate))).into();
+    c.check(
+        "listen: on a card whose rate is below 40 kHz the sweep goes up to the card's top (half its rate less 1 Hz, as \
+         the tone's), and the marker says the frequency heard to its end",
+        // (the sweep rises by up to 3.5 % in a part: the last whole part heard is up to 7 % below its end)
+        cards.iter().all(|(rate, (wrong, top, heard))| {
+            let card = tone::range(20.0, 20000.0, *rate).1;
+            let end = sounds::sweep_hz((*rate * 10.0) as u64 - 1, *rate).unwrap_or_default();
+            wrong.is_none() && *top <= card && *heard > 0.93 * card && end <= card && end > 0.9999 * card
+        }),
+        &cards,
+    );
+    let usual: Vec<_> = [44100.0, 48000.0, 96000.0, 192000.0]
+        .map(|rate| {
+            // (the last frame of the sweep, and 20 Hz × 1000^(its part of 10 s))
+            let last = (rate * 10.0) as u64 - 1;
+            (
+                rate,
+                sweep_on_a_card(rate).0,
+                sounds::sweep_hz(last, rate),
+                20.0 * 1000f64.powf(last as f64 / rate / 10.0),
+            )
+        })
+        .into();
+    c.check(
+        "listen: on a card of 44.1 kHz or more the sweep goes to 20 kHz, the marker with it",
+        usual.iter().all(|(_, wrong, hz, want)| wrong.is_none() && *hz == Some(*want)),
+        &usual,
+    );
+}
+
 #[test]
 fn stop_fades_out_then_resets() {
     let mut c = checks();

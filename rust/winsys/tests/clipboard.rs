@@ -5,7 +5,7 @@
 //! measured; the one it makes for a sign-in without a name is shared.)
 
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use testkit::checks;
@@ -13,7 +13,7 @@ use windows::Win32::Foundation::{ERROR_ACCESS_DENIED, GlobalFree, HGLOBAL};
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock};
 use windows::Win32::UI::Shell::HDROP;
 use winsys::clipboard::{
-    self, Clipboard, Data, Found, MIN_SIZE, OPEN_PAUSE, OPEN_TRIES, PictureWait, SETTLE, SETTLE_TRIES, StandIn,
+    self, Clipboard, Data, Found, MIN_SIZE, OPEN_PAUSE, OPEN_TRIES, PictureWait, Reads, SETTLE, SETTLE_TRIES, StandIn,
     big_enough, bmp_file, clipboard_picture, dropped_files, global_bytes, open_tries, picture_files, picture_of,
     windows_line_ends,
 };
@@ -78,11 +78,20 @@ type Got = (((u32, u32), String), bool);
 
 /// A wait on the stand-in clipboard: what it got, by a channel.
 fn wait_on(cb: &Arc<StandIn>) -> (PictureWait, mpsc::Receiver<Got>) {
+    wait_with(cb, open)
+}
+
+/// As `wait_on`, with this reader.
+fn wait_with(
+    cb: &Arc<StandIn>,
+    reads: impl Fn(Found) -> Option<((u32, u32), String)> + Send + Sync + 'static,
+) -> (PictureWait, mpsc::Receiver<Got>) {
     let (tx, rx) = mpsc::channel();
     let tx = Mutex::new(tx);
     let wait = PictureWait::start(
         cb.clone(),
-        open,
+        &Reads::default(),
+        reads,
         |p: &((u32, u32), String)| p.0,
         move |p, jpeg| {
             let _ = tx.lock().map(|t| t.send((p, jpeg)));
@@ -175,6 +184,116 @@ fn the_waits_reads_of_the_clipboard() {
     );
 }
 
+/// Reads that stay until the test lets them go (a file on a drive that doesn't answer): how many began, whether they
+/// may go, how many ended.
+#[derive(Default)]
+struct Held {
+    now: Mutex<(usize, bool, usize)>,
+    moved: Condvar,
+}
+
+impl Held {
+    fn change(&self, f: impl FnOnce(&mut (usize, bool, usize))) {
+        f(&mut self.now.lock().unwrap());
+        self.moved.notify_all();
+    }
+
+    /// Waits until `f` holds, at most 5 s: whether it does.
+    fn until(&self, f: impl Fn(&(usize, bool, usize)) -> bool) -> bool {
+        let now = self.now.lock().unwrap();
+        !self.moved.wait_timeout_while(now, testkit::seconds(5.0), |n| !f(n)).unwrap().1.timed_out()
+    }
+
+    /// (a read is let go by itself after 5 s: a stop that waits for it then fails its check, and never hangs)
+    fn hold(&self) {
+        self.change(|n| n.0 += 1);
+        self.until(|n| n.1);
+        self.change(|n| n.2 += 1);
+    }
+
+    fn ended(&self) -> usize {
+        self.now.lock().unwrap().2
+    }
+}
+
+#[test]
+fn a_read_that_does_not_return() {
+    let mut c = checks();
+    let file = "C:\\a\\graph-800x600.png";
+    let held_wait = || {
+        let (cb, held) = (Arc::new(StandIn::new()), Arc::new(Held::default()));
+        let in_read = held.clone();
+        let (wait, rx) = wait_with(&cb, move |f| {
+            in_read.hold();
+            open(f)
+        });
+        cb.copy_files(&[file]);
+        let began = held.until(|n| n.0 == 1);
+        (cb, held, wait, rx, began)
+    };
+    let (cb, held, wait, rx, began) = held_wait();
+    wait.stop();
+    let (still_held, listeners) = (held.ended() == 0, cb.listeners());
+    held.change(|n| n.1 = true);
+    let ended = held.until(|n| n.2 == 1);
+    // (the channel's other end went with the wait: nothing can come)
+    let late = rx.recv_timeout(testkit::seconds(5.0));
+    c.check(
+        "clipboard: a wait stopped while a copied picture file is being read (its drive doesn't answer) stops at once, \
+         and the picture that comes later is dropped",
+        began && still_held && listeners == 0 && ended && late == Err(mpsc::RecvTimeoutError::Disconnected),
+        &(began, still_held, listeners, ended, late),
+    );
+    // (a read that returns while its wait still runs)
+    let (cb, held, _wait, rx, began) = held_wait();
+    cb.copy_files(&["C:\\a\\icon-16x16.png"]);
+    cb.copy_files(&["C:\\a\\second-640x480.png"]);
+    held.change(|n| n.1 = true);
+    let first = rx.recv_timeout(testkit::seconds(5.0)).ok().map(|(p, _)| p.1);
+    c.check(
+        "clipboard: a read that was slow still ends the wait with its picture, though something else was copied \
+         meanwhile",
+        began && first.as_deref() == Some(file),
+        &(began, first),
+    );
+}
+
+#[test]
+fn a_copy_made_during_a_read() {
+    let mut c = checks();
+    let (cb, held) = (Arc::new(StandIn::new()), Arc::new(Held::default()));
+    let in_read = held.clone();
+    let (_wait, rx) = wait_with(&cb, move |f| {
+        in_read.hold();
+        open(f)
+    });
+    cb.copy_files(&["C:\\a\\icon-16x16.png"]);
+    let began = held.until(|n| n.0 == 1);
+    cb.copy_files(&["C:\\a\\graph-640x480.png"]);
+    held.change(|n| n.1 = true);
+    let got = rx.recv_timeout(testkit::seconds(5.0)).ok().map(|(p, _)| p.0);
+    c.check(
+        "clipboard: a picture copied while another copy is still being read is read after it",
+        began && got == Some((640, 480)) && held.ended() == 2,
+        &(began, got, held.ended()),
+    );
+    // (a fault in the reader of a picture: that copy gives none, and the next one is read)
+    let cb = Arc::new(StandIn::new());
+    let (_wait, rx) = wait_with(&cb, |f| {
+        assert!(!format!("{f:?}").contains("broken"), "a fault of the test's reader");
+        open(f)
+    });
+    cb.copy_files(&["C:\\a\\broken-800x600.png"]);
+    let none = rx.recv_timeout(SETTLE * 2);
+    cb.copy_files(&["C:\\a\\graph-640x480.png"]);
+    let next = rx.recv_timeout(testkit::seconds(5.0)).ok().map(|(p, _)| p.0);
+    c.check(
+        "clipboard: a fault while a copied picture is read doesn't stop the wait: the next copy is read",
+        none == Err(mpsc::RecvTimeoutError::Timeout) && next == Some((640, 480)),
+        &(none, next),
+    );
+}
+
 #[test]
 fn a_wait_dropped_from_its_own_answer() {
     let mut c = checks();
@@ -186,6 +305,7 @@ fn a_wait_dropped_from_its_own_answer() {
     let cleared = slot.clone();
     let wait = PictureWait::start(
         cb.clone(),
+        &Reads::default(),
         open,
         |p: &((u32, u32), String)| p.0,
         move |p, _| {

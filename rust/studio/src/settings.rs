@@ -795,7 +795,8 @@ fn merged(saved: Option<&Value>, new: &Dict) -> Value {
     Value::Dict(out)
 }
 
-/// One of the window's own settings saved without telling the other windows (a tab's click redrew every screen: SH-WN-03).
+/// One of the window's own settings saved without telling the other windows (a tab's click redrew every screen:
+/// SH-WN-03).
 pub fn app_set_ui(s: &Studio, a: SetUi) -> Result<(), CmdError> {
     let part = shell(s)?;
     let wrong = || CmdError::Missing { field: "value".to_owned() };

@@ -14,7 +14,7 @@ use studio::wait::{
     self, Captured, CapturedNotice, LOOKS_AT_ONCE, Listed, Look, Looks, READ_TRIES, TracerHolds, TracerWork, WaitEntry,
     WaitLooks, WaitTimes, WaitWindow, folder_pictures, pictures_in,
 };
-use winsys::clipboard::Data;
+use winsys::clipboard::{Clipboard, Data, Listening, READS_AT_ONCE, StandIn};
 use winsys::programs::Asked;
 
 use crate::common::Test;
@@ -528,11 +528,12 @@ fn ended(t: &Test, s: f64) -> Option<J> {
 }
 
 #[derive(Default)]
-struct Notices(Mutex<Vec<(String, String)>>);
+struct Notices(Mutex<Vec<(String, String)>>, Condvar);
 
 impl Captured for Notices {
     fn captured(&self, title: &str, message: &str) {
         self.0.lock().unwrap().push((title.to_owned(), message.to_owned()));
+        self.1.notify_all();
     }
 }
 
@@ -584,8 +585,9 @@ fn use_opens_the_link_and_waits() {
             && !wait::waiting(&t.studio),
         &(listed, &news, got.map(|g| (g.entry, g.jpeg))),
     );
-    // (its own statement: a lock in the check's condition and in its detail would wait for itself)
-    let told = notices.0.lock().unwrap().clone();
+    // (told just after the windows' event: waited for)
+    let told = notices.0.lock().unwrap();
+    let told = notices.1.wait_timeout_while(told, testkit::seconds(5.0), |t| t.is_empty()).unwrap().0.clone();
     c.check(
         "wait: when the picture comes, the app is told the tray's words: \"Graph screenshot captured\" and \
          \"“<name>” is ready in the tracer\"",
@@ -727,9 +729,13 @@ struct Held {
 
 impl Slow {
     fn put(t: &Test, with_a_picture: bool) -> Arc<Slow> {
-        let slow = Arc::new(Slow { with_a_picture, looks: Mutex::default(), moved: Condvar::new() });
+        let slow = Slow::new(with_a_picture);
         t.studio.put(Arc::new(WaitLooks(slow.clone())));
         slow
+    }
+
+    fn new(with_a_picture: bool) -> Arc<Slow> {
+        Arc::new(Slow { with_a_picture, looks: Mutex::default(), moved: Condvar::new() })
     }
 
     /// Waits until `now` holds: whether it does, at most 5 s.
@@ -885,6 +891,131 @@ fn waits_on_a_folder_that_never_answers() {
         "wait: once the folder answers again, the wait looks at it again and takes a new picture there",
         listed && news.is_some(),
         &(listed, slow.now(), news),
+    );
+    c.done();
+}
+
+/// The stand-in clipboard with a copied file on a drive that doesn't answer: each read stays until the test lets the
+/// reads go.
+struct SlowClipboard {
+    clipboard: Arc<StandIn>,
+    reads: Arc<Slow>,
+}
+
+impl SlowClipboard {
+    fn put(t: &mut Test) -> Arc<Slow> {
+        let reads = Slow::new(false);
+        t.studio.clipboard = Arc::new(SlowClipboard { clipboard: t.clipboard.clone(), reads: reads.clone() });
+        reads
+    }
+}
+
+impl Clipboard for SlowClipboard {
+    fn has_picture(&self) -> bool {
+        self.clipboard.has_picture()
+    }
+    fn picture(&self) -> Option<Data> {
+        self.clipboard.picture()
+    }
+    fn files(&self) -> Vec<String> {
+        self.reads.hold();
+        self.clipboard.files()
+    }
+    fn text(&self) -> Option<String> {
+        self.clipboard.text()
+    }
+    fn set_text(&self, text: &str) -> std::io::Result<()> {
+        self.clipboard.set_text(text)
+    }
+    fn listen(&self, changed: Box<dyn Fn() + Send + Sync>) -> std::io::Result<Listening> {
+        self.clipboard.listen(changed)
+    }
+}
+
+#[test]
+fn a_clipboard_read_that_does_not_return() {
+    let mut c = testkit::checks();
+    // (each: a copied picture file's read is held, the wait is ended another way, and the read is still held when it
+    // has ended; then the read is let go, and its picture comes too late)
+    let ended_while_held = |name: &str, limit: f64, end: &dyn Fn(&Test, &Path)| {
+        let (mut t, downloads, id) = waiting(name, limit);
+        let file = write(&t.folder, "copied graph.png", &picture("second.png"));
+        let slow = SlowClipboard::put(&mut t);
+        start(&t, &id);
+        wait::listed_old_files(&t.studio, testkit::seconds(10.0));
+        t.clipboard.copy_files(&[&file.to_string_lossy()]);
+        let came = slow.until(|h| h.came == 1);
+        end(&t, &downloads);
+        let still = came && slow.now().left == 0 && !wait::waiting(&t.studio);
+        let listening = t.clipboard.listeners();
+        slow.let_go();
+        slow.until(|h| h.left == 1);
+        let got: Vec<J> = t.events.of("wait").iter().map(|n| n["got"].clone()).collect();
+        (still, listening, got, wait::take_picture(&t.studio).map(|g| g.picture.header.width))
+    };
+    let cancelled = ended_while_held("held read cancel", 60.0, &|t, _| drop(ask(t, "wait_cancel", json!({}))));
+    c.check(
+        "wait: Cancel answers at once while a copied picture file's drive doesn't answer, and the file's late picture is \
+         dropped",
+        cancelled == (true, 0, vec![], None),
+        &cancelled,
+    );
+    let late = ended_while_held("held read time limit", 1.0, &|t, _| drop(ended(t, 10.0)));
+    c.check(
+        "wait: the time limit ends the wait on time while a copied picture file's drive doesn't answer",
+        late == (true, 0, vec![json!("timeout")], None),
+        &late,
+    );
+    let saved = ended_while_held("held read download", 60.0, &|t, downloads| {
+        write(downloads, "graph.png", &picture("graph.png"));
+        ended(t, 10.0);
+    });
+    c.check(
+        "wait: a new picture in Downloads ends the wait at once while a copied picture file's drive doesn't answer",
+        saved == (true, 0, vec![json!("picture")], Some(400)),
+        &saved,
+    );
+    c.done();
+}
+
+#[test]
+fn waits_on_a_clipboard_that_never_answers() {
+    let mut c = testkit::checks();
+    let (mut t, _, id) = waiting("clipboard never answers", 60.0);
+    let file = write(&t.folder, "copied graph.png", &picture("graph.png"));
+    let slow = SlowClipboard::put(&mut t);
+    let copy = || t.clipboard.copy_files(&[&file.to_string_lossy()]);
+    for n in 1..=READS_AT_ONCE {
+        start(&t, &id);
+        copy();
+        slow.until(|h| h.came == n);
+        wait::wait_cancel(&t.studio);
+    }
+    // (a wait of 0.6 s: a read is due 150 ms after the copy, and tried again each 150 ms)
+    let times = |limit| Arc::new(WaitTimes { look: Duration::from_millis(20), limit: testkit::seconds(limit) });
+    t.studio.put(times(0.6));
+    start(&t, &id);
+    copy();
+    let news = ended(&t, 10.0);
+    let gathered = slow.now();
+    c.check(
+        "wait: reads of the clipboard that never return don't gather up over many waits (4 at most), and a wait past \
+         them still ends on time",
+        READS_AT_ONCE == 4
+            && gathered.came == READS_AT_ONCE
+            && gathered.left == 0
+            && news.as_ref().is_some_and(|n| n["got"] == "timeout"),
+        &(gathered, news),
+    );
+    t.studio.put(times(60.0));
+    start(&t, &id);
+    copy();
+    slow.let_go();
+    let news = t.events.wait_for("wait", testkit::seconds(10.0), |n| n["got"] == "picture");
+    c.check(
+        "wait: once the reads return, the wait reads the copied picture file and takes it",
+        news.is_some() && t.events.of("wait").len() == 2,
+        &(slow.now(), t.events.of("wait")),
     );
     c.done();
 }

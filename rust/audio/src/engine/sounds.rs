@@ -7,7 +7,7 @@
 
 use std::f64::consts::{PI, SQRT_2};
 
-use super::Frames;
+use super::{Frames, tone};
 
 /// Where the random numbers of a sound come from: each one even between -1 and 1 (NumPy's uniform(-1, 1)).
 pub trait Numbers {
@@ -94,15 +94,23 @@ pub fn noise_with(rate: f64, pink: bool, numbers: &mut dyn Numbers) -> Frames {
     w.iter().map(|v| (v * scale) as f32).map(|v| [v, v]).collect()
 }
 
-/// The sweep's length, its silence after, and its ends.
+/// The sweep's length, its silence after, and its ends (the upper one lower on a card that can't play it: sweep_to).
 pub const SWEEP_SECONDS: f64 = 10.0;
 pub const SWEEP_GAP: f64 = 1.0;
 pub const SWEEP_FROM: f64 = 20.0;
 pub const SWEEP_TO: f64 = 20000.0;
 
-/// "Sweep 20 Hz-20 kHz": exponential over 10 s, amplitude 0.2, with 20 ms fades at its ends, then 1 s of silence.
+/// Where the sweep ends on a card of this rate: 20 kHz, or the card's top when that is lower (the tone's rule). Above
+/// half the rate a card plays another, lower frequency: 1.7.17's sweep came back down there while its marker went on
+/// up.
+fn sweep_to(rate: f64) -> f64 {
+    tone::range(SWEEP_FROM, SWEEP_TO, rate).1
+}
+
+/// "Sweep 20 Hz-20 kHz": exponential over 10 s (also to a lower top), amplitude 0.2, with 20 ms fades at its ends,
+/// then 1 s of silence.
 pub fn sweep(rate: f64) -> Frames {
-    let (t_all, l) = (SWEEP_SECONDS, (SWEEP_TO / SWEEP_FROM).ln());
+    let (t_all, l) = (SWEEP_SECONDS, (sweep_to(rate) / SWEEP_FROM).ln());
     let n = (rate * t_all) as usize;
     let mut out: Frames = (0..n)
         .map(|i| {
@@ -120,7 +128,7 @@ pub fn sweep(rate: f64) -> Frames {
 /// Where the sweep is after this many frames since it started, in Hz; None in its silence.
 pub fn sweep_hz(frames: u64, rate: f64) -> Option<f64> {
     let t = (frames as f64 / rate) % (SWEEP_SECONDS + SWEEP_GAP);
-    (t < SWEEP_SECONDS).then(|| SWEEP_FROM * (SWEEP_TO / SWEEP_FROM).powf(t / SWEEP_SECONDS))
+    (t < SWEEP_SECONDS).then(|| SWEEP_FROM * (sweep_to(rate) / SWEEP_FROM).powf(t / SWEEP_SECONDS))
 }
 
 /// "Music (short loop)": four bars at 100 bpm (about 9.6 s), chords Am F C G, kick, snare, hi-hats, saw bass, pad and

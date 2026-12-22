@@ -378,7 +378,7 @@ pub fn run_start(s: &Studio, a: RunArgs) -> Result<RunStarted, CmdError> {
     std::thread::Builder::new()
         .name("Calculate".to_owned())
         .spawn(move || job.run(cfg, page))
-        .map_err(|e| words(e.to_string()))?;
+        .map_err(|e| words(base::words::win_worded(e).to_string()))?;
     Ok(RunStarted { id })
 }
 

@@ -256,8 +256,8 @@ impl LiveState {
         self.opened.insert(pid.to_owned(), opened);
     }
 
-    /// The EQ shown has these filters now. The one edited before it, if another: shown again it still has the filters it
-    /// was left with (an EQ by hand keeps its edits), so its next edit is a change of those.
+    /// The EQ shown has these filters now. The one edited before it, if another: shown again it still has the filters
+    /// it was left with (an EQ by hand keeps its edits), so its next edit is a change of those.
     fn has_now(&mut self, id: &str, filters: Filters) {
         if let Some((was, left)) = self.newest.replace((id.to_owned(), filters))
             && was != id
@@ -851,8 +851,8 @@ pub fn eq_update_profile(s: &Studio, a: UpdateArgs) -> Result<Updated, CmdError>
 
 /// Undo of an Update (its message's Undo, Ctrl+Z): the profile's file back byte for byte, with its old counts and
 /// From: "Restored previous EQ for “X”", "Can't undo: “X” was deleted from Profiles", "Can't undo: “X” was modified
-/// externally after the update" (X: its name now, or the one it was deleted with). Changes written live before the update stay undone by one Undo
-/// changes. An error (read-only settings) is the box "Update the profile"'s words.
+/// externally after the update" (X: its name now, or the one it was deleted with). Changes written live before the
+/// update stay undone by one Undo changes. An error (read-only settings) is the box "Update the profile"'s words.
 pub fn eq_restore_profile(s: &Studio, a: RestoreArgs) -> Result<String, CmdError> {
     let part = shell(s)?;
     let mut st = lock(&part.live);
@@ -877,7 +877,8 @@ pub fn eq_restore_profile(s: &Studio, a: RestoreArgs) -> Result<String, CmdError
 
 /// Undo changes (EQ-LIVE-03): the profile's file as it was before the first change written, byte for byte:
 /// "Restored previous EQ for “X”", "Can't undo: “X” was deleted from Profiles", "Can't undo: “X” was modified
-/// externally" (X: its name now, or the one it was deleted with: 1.7.17 said "EQ" then). An error is the box "Undo changes"'s words.
+/// externally" (X: its name now, or the one it was deleted with: 1.7.17 said "EQ" then). An error is the box "Undo
+/// changes"'s words.
 pub fn eq_live_undo(s: &Studio, a: LiveUndoArgs) -> Result<LiveUndone, CmdError> {
     let part = shell(s)?;
     let mut st = lock(&part.live);
