@@ -29,8 +29,8 @@
 //     left, or the demo ends or is stopped: also at Esc, when another step is chosen, when an action throws, when the
 //     window goes to the tray or its page goes. One that throws is logged and skipped.
 //   - A step that is passed over before its turn comes runs no `before`.
-//   - eq.pane is kept by the main window as it hides (shell.svelte.ts), before the Guide hears of it: a step that shows
-//     the other tab then keeps that one, until the shell lets the Guide end first.
+//   - As the main window hides, the Guide ends before the page's state is kept (MakeEq.svelte), so a step may show the
+//     other tab (eq.pane): yours is kept.
 //   - Register an undo BEFORE the change it takes back, and before any await. (stage() does both; `then` may do a
 //     change at once and return its undo.)
 //   - stage() puts the old value back only if the staged one is still there: a value the app changed meanwhile stays.
@@ -38,6 +38,13 @@
 //     more: let it through, don't catch it.
 //   - An undo may be async (the tracer's values are Rust's): the next one waits for it, but not when the window hides.
 //     Its call to Rust must then be made before its first await.
+//
+// WHEN A STEP FAILS
+//
+//   When a step's words, its control or its demo's function throws, the step shows without that part: its card is there,
+//   with its title and its buttons. app.log has why. When it is the first step to show, the Guide ends instead, all put
+//   back, and guide.onfail runs: who opened the Guide says that it couldn't open (MakeEq.svelte does for Make an EQ;
+//   the tracer's start.ts sets its own).
 //
 // IN A SMALL WINDOW
 //

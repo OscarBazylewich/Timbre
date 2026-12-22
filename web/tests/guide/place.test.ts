@@ -1,7 +1,7 @@
 // Where the Guide's parts go, by numbers alone (tour.py's _joined, place_card and _page_to_markers).
 
 import { expect, test } from "vitest";
-import { box, disc, EDGE, holesFor, joined, meets, pageToMarkers, placeCard, placeShown, type Box } from "../../src/lib/guide/place";
+import { box, disc, EDGE, holesFor, joined, meets, muchLess, pageToMarkers, placeCard, placeShown, type Box } from "../../src/lib/guide/place";
 
 const WIN = { width: 1200, height: 760 };
 const CARD = { width: 400, height: 300 };
@@ -49,6 +49,16 @@ test("the card stays where it is while that is as good, and goes off a control i
   const [low, high] = [box(0, 0, 1200, 380), box(0, 380, 1200, 380)];
   expect(place({ lit: [], avoid: [[low, 1], [high, 8]] }).y).toBeLessThan(80 + EDGE);
   expect(place({ lit: [], avoid: [[low, 8], [high, 1]] }).y).toBeGreaterThanOrEqual(380);
+});
+
+test("a smaller card is worth it when it hides fewer markers, or as many and covers far less of the rest", () => {
+  const card = (marks: number, rest: number) => marks * 1e8 + rest;
+  expect(muchLess(card(1, 0), card(1, 2000))).toBe(true);
+  expect(muchLess(card(1, 1900), card(1, 2000))).toBe(false);
+  expect(muchLess(card(1, 5000), card(2, 0))).toBe(true);
+  expect(muchLess(card(2, 0), card(1, 5000))).toBe(false);
+  expect(muchLess(card(1, 0), card(1, 0))).toBe(false);
+  expect([muchLess(0, 2000), muchLess(1900, 2000)]).toEqual([true, false]);
 });
 
 test("a list goes under its box, over it with no room there, and never out of the window", () => {

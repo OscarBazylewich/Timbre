@@ -17,14 +17,20 @@
     let guide: Guide | null = null;
     let loading = false;
     let live = true;
+    // (before the page's state is kept: the tab that a step shows isn't yours)
+    const off = eq.shell.beforeHiding(() => void guide?.end(true));
+    const failed = () => eq.shell.say(`Couldn't open the Guide. Check ${eq.shell.log || "app.log"} for details.`);
     const start = async () => {
       if (loading || guide?.open) return;
       loading = true;
       try {
         const open = await load();
-        if (live) guide = open(eq);
+        if (!live) return;
+        guide = open(eq);
+        guide.onfail = failed;
       } catch (e) {
         fault("The Guide couldn't start", e);
+        if (live) failed();
       } finally {
         loading = false;
       }
@@ -32,6 +38,7 @@
     eq.guide = { start: () => void start(), shows: () => loading || (guide?.open ?? false) };
     return () => {
       live = false;
+      off();
       eq.guide = null;
       void guide?.end(true);
     };

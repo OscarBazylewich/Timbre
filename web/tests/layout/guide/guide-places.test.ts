@@ -4,7 +4,7 @@
 
 import { afterEach, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
-import { named, type Action, type Step } from "../../../src/lib/guide";
+import { named, type Action, type Demo, type Step } from "../../../src/lib/guide";
 import { box } from "../../../src/lib/guide/place";
 import { drawnAgain, eqPage, inside, putBack, rect, shared, SIZES, tracerPage, until, atOnce } from "../../guide/laid";
 import { everyAction, traceSteps } from "../../guide/steps";
@@ -182,4 +182,99 @@ test("a window made smaller and larger: the card, the list of steps and what a d
     g.guide.closeList();
   }
   atOnce(g.guide);
+});
+
+const [SMALLEST, LAPTOP, , OPENS] = SIZES;
+/** From one of the window's sizes to another. */
+const RESIZED = [
+  ...[SMALLEST, LAPTOP, [720, 480], [800, 500], [1500, 900]].map((to) => [OPENS, to]),
+  [SMALLEST, OPENS],
+];
+
+test("a window, a list and a message that a demo shows are fitted again when the window is resized: as wide, as high and where they are when the step is opened at that size, with the card off them", { timeout: 60_000 }, async () => {
+  const w = await eqPage();
+  const box = () => named("target-list");
+  const SHOWS: Record<string, (demo: Demo) => unknown> = {
+    window: (demo) => demo.window(Rows, { count: 24 }, { title: "Find", width: 720, height: 360 }),
+    "a tall window": (demo) => demo.window(Rows, { count: 40 }, { title: "Find", width: 560 }),
+    list: (demo) => demo.list(box, ["Harman 2018", "Flat"]),
+    note: (demo) => void demo.note("Calculated in 3.4 s: 5 filters", box, { hold: 60_000 }).catch(() => {}),
+  };
+  const look = (g: Guided) => {
+    const shown = g.q("[data-shown]")!;
+    const { left, top, width, height } = rect(shown);
+    return {
+      at: [left, top, width, height].map(Math.round),
+      most: shown.style.maxHeight,
+      inside: inside(rect(shown), 7.5) && inside(rect(g.card()), 7.5),
+      under: Math.round(shared(rect(g.card()), rect(shown))),
+      // (the card with the step's words where they are read as it opens)
+      words: g.q(".words")!.checkVisibility(),
+    };
+  };
+  for (const [name, show] of Object.entries(SHOWS)) {
+    const play = async () => {
+      const g = await w.start({ still: true }, one([{ say: "Look", run: async (demo) => (show(demo), demo.wait(60_000)) }]));
+      g.guide.play();
+      await until(() => g.q("[data-shown]"));
+      await drawnAgain(4);
+      return g;
+    };
+    for (const [from, [width, height]] of RESIZED) {
+      await page.viewport(from[0], from[1]);
+      const g = await play();
+      await page.viewport(width, height);
+      await drawnAgain(4);
+      const resized = look(g);
+      await g.guide.end();
+      const there = await play();
+      const opened = look(there);
+      await there.guide.end();
+      const what = `${name}, ${from.join(" × ")} to ${width} × ${height}`;
+      expect(resized, what).toEqual(opened);
+      expect([opened.inside, opened.under], what).toEqual([true, 0]);
+    }
+  }
+});
+
+test("in the smallest window with Windows' animation effects off the card is narrower and off the lit controls, also when it can't keep off every marker", async () => {
+  const w = await eqPage(680, 420);
+  const g = await w.start({ animations: false });
+  await until(() => g.marks().length);
+  await drawnAgain();
+  // (the graph's marker has no free place there)
+  expect(g.marks()).toEqual([1, 2]);
+  expect(g.guide.holes).toHaveLength(2);
+  for (const hole of g.guide.holes) expect(shared(rect(g.card()), hole)).toBe(0);
+  expect(inside(rect(g.card()), 7.5)).toBe(true);
+});
+
+test("the pointer of a demo heading within 24 px of the card moves the card off that place at once; further away it stays", async () => {
+  const w = await eqPage();
+  const seen: Record<string, unknown> = {};
+  for (const [how, away] of [["on it", -40], ["20 px beside it", 20], ["30 px beside it", 30]] as const) {
+    let gone!: () => void;
+    const there = new Promise<void>((r) => (gone = r));
+    const g = await w.start({ still: true }, one([
+      {
+        say: "Look",
+        run: async (demo) => {
+          const was = rect(g.card());
+          const to = { x: was.left - away, y: was.top + was.height / 2 };
+          const going = demo.move(to, 60_000);
+          // (nothing has been waited for: not the 0.12 s of a card placed after a move)
+          const { x, y } = g.guide.card;
+          const now = { left: x, top: y, right: x + was.width, bottom: y + was.height };
+          const clear = { left: to.x - 70, top: to.y - 50, right: to.x + 70, bottom: to.y + 50 };
+          seen[how] = [x !== Math.round(was.left) || y !== Math.round(was.top), shared(now, clear) === 0];
+          gone();
+          await going;
+        },
+      },
+    ]));
+    g.guide.play();
+    await there;
+    await g.guide.end();
+  }
+  expect(seen).toEqual({ "on it": [true, true], "20 px beside it": [true, true], "30 px beside it": [false, false] });
 });

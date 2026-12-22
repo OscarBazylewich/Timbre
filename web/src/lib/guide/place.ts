@@ -168,6 +168,13 @@ export function placeCard({ card, win, lit, avoid, pointer, markers, now }: Card
   return { x: Math.round(best.left), y: Math.round(best.top), cost: least };
 }
 
+/** Is a smaller card worth it, by placeCard's costs: it hides fewer markers, or as many and covers less than a tenth
+ * of the rest. */
+export function muchLess(cost: number, than: number): boolean {
+  const [now, was] = [cost, than].map((c) => Math.floor(c / MARK_COST));
+  return now < was || (now === was && cost % MARK_COST < (than % MARK_COST) * 0.1);
+}
+
 /** Where a list, a menu or a window goes: under its control (over it with no room), or in the middle. `side`: at the
  * window's left, the card's room at its right. */
 export function placeShown(size: Size, near: Box | null, win: Size, o: { side?: boolean; gap: number }): Point {

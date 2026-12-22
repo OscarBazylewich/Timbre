@@ -2,10 +2,16 @@
 // the checker. On Make an EQ's page and the tracer's window. Ported from tests\eq_screen\test_guide.py and
 // tests\eq_screen\test_focus_frame_page.py (names kept).
 
+import { render } from "@testing-library/svelte";
 import { emit } from "@tauri-apps/api/event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
+import { on } from "../../../src/lib/api/events";
+import { called } from "../../../src/lib/api/mock";
+import MakeEqGuide from "../../../src/lib/guide/MakeEq.svelte";
 import { DATA } from "../../../src/lib/help";
+import { bubbleLayer, closeBubble } from "../../../src/lib/ui";
+import type { MakeEq } from "../../../src/screens/eq/layout/eq.svelte";
 import { eqGraph, named, openGuide, problems, type Action, type Guide, type Step } from "../../../src/lib/guide";
 import { held } from "../../eq/fixture";
 import { conventionProblems } from "../../kit/conventions";
@@ -160,6 +166,139 @@ test("R, Play demo or Play all steps while the next step is made ready: the demo
       await g.guide.end();
     }
   }
+});
+
+test("Play all steps: R while a demo that is over still puts back what it changed plays it again, and the next step waits for that one's end", async () => {
+  const w = await eqPage();
+  const back: (() => void)[] = [];
+  let played = 0;
+  const g = await w.start({ still: true }, [
+    step("One", "graph", {
+      demo: [
+        {
+          run: async (demo) => {
+            demo.undo(() => new Promise<void>((r) => (played === 1 ? back.push(r) : r())));
+            await demo.wait(played++ ? 1e7 : 1);
+          },
+        },
+      ],
+    }),
+    step("Two", "graph"),
+  ]);
+  atOnce(g.guide);
+  g.guide.setAll(true);
+  await until(() => back.length === 1, "the demo's undo");
+  await userEvent.keyboard("r");
+  back[0]();
+  await until(() => played === 2 && g.guide.playing);
+  // (the next step would come 0.9 s after a demo: 1.8 ms at this speed)
+  await drawnAgain(8);
+  expect([g.title(), g.guide.playing]).toEqual(["One", true]);
+  g.guide.stopDemo();
+  await until(() => g.title() === "Two");
+});
+
+const fails = (): never => {
+  throw new Error("A fault of the step");
+};
+/** What a step gives by a function of its own that fails. */
+const FAULTS: Record<string, Partial<Step>> = {
+  "its words": { text: fails },
+  "its control": { target: fails },
+  "its stand-in": { target: () => null, alt: fails },
+  "its stand-in's words": { target: () => null, alt: () => named("graph"), altText: fails },
+  "its demo": { demo: fails },
+  "a line of its demo": { demo: [{ say: fails, wait: 1e6 }] },
+  "what the card keeps off": { avoid: fails },
+};
+/** Make an EQ's Guide button with these steps. */
+async function fromButton(steps: (eq: MakeEq) => Step[]) {
+  const w = await eqPage();
+  bubbleLayer();
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => errors.mockRestore());
+  const told: string[] = [];
+  onTestFinished(on("page-fault", (f) => void told.push(f.what)));
+  const shown: Guide[] = [];
+  render(MakeEqGuide, {
+    eq: w.eq,
+    from: async () => (eq) => {
+      const guide = openGuide(steps(eq), { host: ".make-eq" });
+      shown.push(guide);
+      return guide;
+    },
+  });
+  await drawnAgain(1);
+  return { ...w, told, shown, bubble: () => document.querySelector(".bubble .words")?.textContent?.trim() ?? "" };
+}
+
+test("a Guide whose first step fails (its words, its control, its demo) ends, puts all back, logs why and says so in the main window's message", async () => {
+  let bad: Partial<Step> | null = {};
+  const w = await fromButton((eq) => {
+    if (!bad) throw new Error("A fault of the step");
+    const before: Step["before"] = (staging) => staging.stage<typeof eq.pane>(() => eq.pane, (v) => (eq.pane = v), "result");
+    return [step("One", "graph", { before, ...bad }), step("Two", "graph")];
+  });
+  const before = w.now();
+  const said = `Couldn't open the Guide. Check ${w.shell.log} for details.`;
+  expect(w.shell.log).toMatch(/app\.log$/);
+  for (const [how, more] of [...Object.entries(FAULTS), ["the steps themselves", null] as const]) {
+    bad = more;
+    const n = w.shown.length;
+    w.shell.startGuide();
+    await until(() => w.bubble() === said, `the message for ${how}`);
+    expect([w.shown.length - n, document.querySelector(".guide"), w.eq.guide!.shows!()], how).toEqual([more ? 1 : 0, null, false]);
+    closeBubble("say");
+    await drawnAgain(1);
+    // (a message asks how long the PC has been idle)
+    const now = w.now();
+    expect({ ...now, asked: now.asked.filter((name) => name !== "app_idle_ms") }, how).toEqual(before);
+  }
+  expect([...new Set(w.told)]).toEqual(["The Guide couldn't show a step", "The Guide couldn't start"]);
+});
+
+test("a later step that fails shows its own card with what it has, and the mouse goes on, back and out from it", async () => {
+  const w = await eqPage();
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  onTestFinished(() => errors.mockRestore());
+  const before = w.now();
+  for (const [how, more] of Object.entries(FAULTS)) {
+    const g = await w.start({}, [step("One", "graph"), step("Two", "graph", { text: "The words", ...more }), step("Three", "graph")]);
+    const next = async (name: string) => {
+      await userEvent.click(g.own(name));
+      await g.guide.settled;
+      return g.title();
+    };
+    expect(await next("next"), how).toBe("Two");
+    expect(g.q(".words")!.textContent, how).toBe(/words/.test(how) ? "" : "The words");
+    expect(inside(rect(g.card()), 7.5), how).toBe(true);
+    // (it keeps its light when it has a control)
+    expect(g.guide.holes.length, how).toBe(how === "its control" || how === "its stand-in" ? 0 : 1);
+    expect(g.guide.errors.filter((e) => e === "Two: Error: A fault of the step"), how).toHaveLength(1);
+    expect([await next("next"), await next("back"), await next("back")], how).toEqual(["Three", "Two", "One"]);
+    await next("next");
+    await userEvent.click(g.own("close"));
+    expect(g.guide.open, how).toBe(false);
+    await drawnAgain(1);
+    expect(w.now(), how).toEqual(before);
+  }
+});
+
+test("the main window hides on a step that shows Your result: the Guide ends first, so the page keeps the tab that was in front", async () => {
+  const w = await fromButton((eq) => [
+    step("Your result", "listen", {
+      before: (staging) => staging.stage<typeof eq.pane>(() => eq.pane, (v) => (eq.pane = v), "result"),
+    }),
+  ]);
+  const before = w.now();
+  w.shell.startGuide();
+  await until(() => w.shown[0]?.face);
+  expect(w.eq.pane).toBe("result");
+  await emit("window-hiding", null);
+  await drawnAgain(1);
+  const kept = called().findLast((c) => c.name === "session_save")!.args as { eq: { pane: string } };
+  expect([kept.eq.pane, w.shown[0].open]).toEqual(["choose", false]);
+  expect(w.now()).toEqual(before);
 });
 
 test("Stop demo before the demo has started: it doesn't start by itself any more", async () => {

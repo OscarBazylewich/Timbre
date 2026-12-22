@@ -11,7 +11,7 @@ import "../api/windows.gen";
 import { Clock, Stopped } from "./clock";
 import { controlOf, Player, said } from "./demo";
 import { picture } from "./graph";
-import type { Action, Found, GuideOptions, NotePlace, Shown, Step } from "./index";
+import type { Action, Found, GuideOptions, NotePlace, Shown, Step, Target } from "./index";
 import {
   allSeen,
   boxOf,
@@ -36,6 +36,7 @@ import {
   holesFor,
   meets,
   middle,
+  muchLess,
   pageToMarkers,
   placeCard,
   placeShown,
@@ -44,7 +45,7 @@ import {
   type Point,
 } from "./place";
 import { after, Stage } from "./staging";
-import { Thing, type What } from "./shown.svelte";
+import { Thing, type Beside, type What } from "./shown.svelte";
 
 export const SPEEDS = [0.25, 0.5, 1, 2, 4] as const;
 export const SPEED_WORDS = ["¼×", "½×", "1×", "2×", "4×"] as const;
@@ -102,6 +103,9 @@ export class Guide {
   readonly glide: boolean;
   /** the demos that failed, for the tests */
   readonly errors: string[] = [];
+  /** What to do when the Guide can't open (its first step fails): set by who opened it, which says so. The Guide has
+   * ended then, and all is back. */
+  onfail: (() => void) | null = null;
 
   open = $state(true);
   i = $state(-1);
@@ -136,6 +140,8 @@ export class Guide {
   listEl = $state.raw<HTMLElement | null>(null);
 
   #busy: Promise<void> = Promise.resolve();
+  /** a step has shown */
+  #opened = false;
   #turn = 0;
   /** the turn whose step shows */
   #shown = 0;
@@ -149,6 +155,8 @@ export class Guide {
   #targets: HTMLElement[] = [];
   #spots: HTMLElement[] = [];
   #avoid: (HTMLElement | Box)[] = [];
+  /** what the step itself asks to keep free */
+  #own: Target | undefined;
   #ring: HTMLElement | null = null;
   #markers: Marker[] = [];
   /** the pointer has left the card, where it starts */
@@ -192,7 +200,7 @@ export class Guide {
     listen(matchMedia("(prefers-color-scheme: dark)"), "change", () => (this.listOpen = false));
     listen(matchMedia("(forced-colors: active)"), "change", () => (this.listOpen = false));
     // (the window goes to the tray, or its page goes: the page made again doesn't have what a step staged. The main
-    // window hears window-hiding first, and keeps its page's state then: index.ts, eq.pane)
+    // window's shell ends the Guide before it keeps its page's state: MakeEq.svelte)
     this.#offs.push(on("window-hiding", () => this.end(true)));
     listen(window, "pagehide", () => this.end(true));
     const timer = setInterval(() => {
@@ -202,11 +210,19 @@ export class Guide {
     this.#offs.push(() => clearInterval(timer));
   }
 
+  /** All as when it opens at this size: the card with its words again, where there is room for them now. */
   #resized(): void {
-    const win = windowSize();
+    this.brief = 0;
+    flushSync();
     for (const t of this.things) {
       if (t.what.kind === "picture") this.#framePicture(t);
-      else if (t.at && t.el) t.at = placeShown(t.el.getBoundingClientRect(), box(t.at.x, t.at.y, 0, 0), win, { gap: 0 });
+      else if (t.at && t.el) {
+        // (a message at its old place has the width that is left there)
+        t.at = null;
+        this.#size(t);
+        flushSync();
+        this.#put(t);
+      }
     }
     flushSync();
     this.follow();
@@ -223,8 +239,25 @@ export class Guide {
     const left = this.#leave();
     this.#busy = Promise.all([this.#busy, left])
       .then(() => this.#show(i, way, turn))
-      .catch((e: unknown) => fault("The Guide couldn't show a step", e));
+      .catch(async (e: unknown) => {
+        fault("The Guide couldn't show a step", e);
+        if (turn !== this.#turn || !this.open) return;
+        const opened = this.#opened;
+        await this.end();
+        if (!opened) this.onfail?.();
+      });
     return this.#busy;
+  }
+
+  /** What a step's own function gives; undefined when it fails: the step then shows without it. Before any step has
+   * shown, the Guide doesn't open (go). */
+  #given<T>(s: Step, get: () => T): T | undefined {
+    try {
+      return get();
+    } catch (e) {
+      if (!this.#opened) throw e;
+      this.#failed(s, e);
+    }
   }
 
   next(): void {
@@ -255,7 +288,8 @@ export class Guide {
     return after(this.#stop(now), () => step?.putBack(now));
   }
 
-  /** The step's `before`, then its controls, or its stand-in's; null (put back) when neither shows. */
+  /** The step's `before`, then its controls, or its stand-in's (none when finding them fails); null (put back) when
+   * neither shows. */
   async #prepare(k: number, turn: number): Promise<Prepared | null> {
     const s = this.steps[k];
     const stage = (this.#step = new Stage());
@@ -269,10 +303,12 @@ export class Guide {
     await tick();
     await laidOut();
     if (turn !== this.#turn) return null;
-    const els = shownOf(s.target());
-    if (els.length) return { els, alt: false };
-    const alt = s.alt ? shownOf(s.alt()) : [];
-    if (alt.length) return { els: alt, alt: true };
+    const shown = (of: Target | undefined) => (of ? this.#given(s, () => shownOf(of())) : []);
+    const els = shown(s.target);
+    if (els?.length) return { els, alt: false };
+    const alt = shown(s.alt);
+    if (alt?.length) return { els: alt, alt: true };
+    if (!els || !alt) return { els: [], alt: false };
     await stage.putBack();
     return null;
   }
@@ -298,31 +334,31 @@ export class Guide {
     }
     if (!found) return void this.end();
     const s = this.steps[k];
+    const demo = found.alt ? s.altDemo : s.demo;
+    const words = found.alt && s.altText !== undefined ? s.altText : s.text;
+    const face: Face = { step: s, title: s.title, text: this.#given(s, () => said(words)) ?? "", lines: null };
+    const actions = this.#given(s, () => {
+      const all = (typeof demo === "function" ? demo() : demo) ?? [];
+      if (all.length) face.lines = all.filter((a) => a.say).map((a) => said(a.say!));
+      return all;
+    });
+    this.#own = this.#given(s, () => (s.avoid && shownOf(s.avoid()), s.avoid));
     this.i = this.#heading = k;
     this.#targets = found.els;
     this.#spots = [...found.els];
     this.#avoid = [];
     scrollAllIntoSight(found.els);
-    const demo = found.alt ? s.altDemo : s.demo;
-    this.#actions = (typeof demo === "function" ? demo() : demo) ?? [];
-    this.face = {
-      step: s,
-      title: s.title,
-      text: said(found.alt && s.altText !== undefined ? s.altText : s.text),
-      lines: this.#actions.length ? this.#lines() : null,
-    };
+    this.#actions = actions ?? [];
+    this.face = face;
     this.#shown = turn;
     flushSync();
     this.follow();
     this.place(false);
     this.focus();
+    this.#opened = true;
     if (this.#actions.length) {
       this.#startTimer = setTimeout(() => !this.playing && this.play(), START_MS / SPEEDS[this.speed]);
     } else this.#planNext();
-  }
-
-  #lines(): string[] {
-    return this.#actions.filter((a) => a.say).map((a) => said(a.say!));
   }
 
   #failed(s: Step, e: unknown): void {
@@ -391,9 +427,11 @@ export class Guide {
     }
     const over = () => {
       if (clock.stopped) return;
-      const turn = this.#turn;
-      void after(this.#stop(), () => {
-        if (turn !== this.#turn || !this.open) return;
+      const left = this.#stop();
+      const play = this.#plays;
+      void after(left, () => {
+        // (R, or another step, while an undo was waited for)
+        if (play !== this.#plays || !this.open) return;
         const first = shownOf(this.#targets)[0];
         if (first) scrollIntoSight(first);
         this.follow();
@@ -410,9 +448,10 @@ export class Guide {
 
   /** The card's Stop demo; before the demo has started, it doesn't start by itself. */
   stopDemo(): void {
-    const plays = this.#plays + 1;
-    void after(this.#stop(), () => {
-      if (plays !== this.#plays) return;
+    const left = this.#stop();
+    const play = this.#plays;
+    void after(left, () => {
+      if (play !== this.#plays) return;
       flushSync();
       this.place();
       this.#planNext(900);
@@ -506,17 +545,9 @@ export class Guide {
     this.place(false);
   }
 
-  show(what: What, near: HTMLElement | null = null, o: { gap?: number; place?: NotePlace } = {}): Thing {
-    const t = new Thing(what);
-    const win = windowSize();
-    let side = false;
-    if (what.kind === "window") {
-      const room = win.width - (this.cardEl?.offsetWidth ?? 0) - 48;
-      side = room >= SIDE_MIN;
-      t.width = Math.min(what.width, side ? room : win.width - 40);
-      t.height = what.height;
-      if (!side) t.most = Math.max(200, win.height - BRIEF - 3 * EDGE);
-    } else if (what.kind === "list" && near) t.width = near.getBoundingClientRect().width;
+  show(what: What, near: HTMLElement | null = null, beside: Beside = {}): Thing {
+    const t = new Thing(what, near, beside);
+    this.#size(t);
     this.things = [...this.things, t];
     flushSync();
     if (what.kind === "picture") {
@@ -526,18 +557,36 @@ export class Guide {
       t.fit = live.fit;
       this.#demo!.undo(live.end);
     } else if (what.kind !== "key" && what.kind !== "file") {
-      const by = near && boxOf(near);
-      const size = t.el!.getBoundingClientRect();
-      if (what.kind === "note") t.at = this.#noteAt(size, by, o.place ?? "under");
-      else t.at = placeShown(size, by, win, { side, gap: side ? 4 : (o.gap ?? 3) });
-      // (the card goes under it)
-      if (t.most) t.at = { x: t.at.x, y: EDGE };
+      this.#put(t);
       flushSync();
       this.#avoid.push(t.el!);
       this.place();
     }
     this.follow();
     return t;
+  }
+
+  /** How wide and high it may be in the window as it is now. */
+  #size(t: Thing): void {
+    const { what, near } = t;
+    if (what.kind === "window") {
+      const win = windowSize();
+      const room = win.width - (this.cardEl?.offsetWidth ?? 0) - 48;
+      t.side = room >= SIDE_MIN;
+      t.width = Math.min(what.width, t.side ? room : win.width - 40);
+      t.height = what.height;
+      t.most = t.side ? undefined : Math.max(200, win.height - BRIEF - 3 * EDGE);
+    } else if (what.kind === "list" && isShown(near)) t.width = near.getBoundingClientRect().width;
+  }
+
+  /** Its place, by its size and its control. */
+  #put(t: Thing): void {
+    const by = isShown(t.near) ? boxOf(t.near) : null;
+    const size = t.el!.getBoundingClientRect();
+    if (t.what.kind === "note") t.at = this.#noteAt(size, by, t.beside.place ?? "under");
+    else t.at = placeShown(size, by, windowSize(), { side: t.side, gap: t.side ? 4 : (t.beside.gap ?? 3) });
+    // (the card goes under it)
+    if (t.most) t.at = { x: t.at.x, y: EDGE };
   }
 
   #noteAt(size: { width: number; height: number }, near: Box | null, place: NotePlace): Point {
@@ -719,13 +768,13 @@ export class Guide {
         now: stay ? this.card : null,
       });
     let { cost, ...to } = best();
-    // (it stays smaller until the demo, or the step, ends)
+    // (it stays smaller until the demo, or the step, ends, or the window is resized)
     let is = this.brief;
     for (let smaller = is + 1; cost > 0 && smaller <= (this.playing ? 2 : 1); smaller++) {
       this.brief = smaller;
       flushSync();
       const { cost: less, ...there } = best();
-      if (less < cost * 0.1) [cost, to, is] = [less, there, smaller];
+      if (muchLess(less, cost)) [cost, to, is] = [less, there, smaller];
     }
     if (this.brief !== is) {
       this.brief = is;
@@ -753,8 +802,7 @@ export class Guide {
         out.push([boxOf(a), shown?.what.kind === "window" ? 8 : 1]);
       }
     }
-    const { avoid } = this.steps[this.i] ?? {};
-    if (avoid) for (const el of shownOf(avoid())) out.push([boxOf(el), 1]);
+    if (this.#own) for (const el of shownOf(this.#own())) out.push([boxOf(el), 1]);
     if (out.length) out[out.length - 1][1] = 8;
     return out;
   }

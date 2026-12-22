@@ -241,6 +241,20 @@ test("a window that a demo shows takes no click, no key and no focus", async () 
   expect(used).toBe(0);
 });
 
+test("the wheel over a list in a window that a demo shows scrolls that list, not the page, and the demo waits; Continue puts the list back", async () => {
+  const w = await eqPage();
+  const g = await showing(w, (demo) => demo.window(Rows, { count: 24 }, { title: "Find", width: 720, height: 360 }));
+  const list = g.q("[data-guide='rows']")!;
+  const { left, top, width, height } = rect(list);
+  const page = () => [...w.host.querySelectorAll("*")].map((el) => el.scrollTop);
+  const before = page();
+  const turn = { deltaY: 120, clientX: left + width / 2, clientY: top + height / 2, bubbles: true, cancelable: true };
+  g.guide.root!.dispatchEvent(new WheelEvent("wheel", turn));
+  expect([list.scrollTop, g.guide.paused, g.guide.away, page()]).toEqual([120, true, true, before]);
+  g.guide.pause();
+  expect([list.scrollTop, g.guide.paused]).toEqual([0, false]);
+});
+
 test("guide: a drop-down's list a demo shows looks as the real one: the row in use filled with the accent's bar beside it, the mark following the pointer, the rows as tall and their words where the real list has them, just under its box; a long list with its search box above its rows, as the real one's", async () => {
   const w = await eqPage();
   const box = w.guide("target-list")!;
@@ -297,7 +311,11 @@ test("guide: a menu a demo shows looks as a real one: the row pointed at filled 
   ]);
   expect(rows.map((r) => r.classList.contains("active"))).toEqual([false, true, false, false]);
   expect(rows[1].matches(".mi") && getComputedStyle(rows[1]).backgroundColor).not.toBe(getComputedStyle(rows[2]).backgroundColor);
-  expect(rows[0].querySelector(".tick")).not.toBeNull();
+  // (the words at a row's end and its tick, as Menu.svelte's, don't touch)
+  const [end, tick] = [document.createRange(), rows[0].querySelector(".tick")!];
+  end.selectNodeContents(rows[0].querySelector(".end")!.firstChild!);
+  expect(rows[0].querySelector(".end")!.textContent!.trim()).toBe("active");
+  expect(rect(tick).left - end.getBoundingClientRect().right).toBeCloseTo(6, 0);
   const chevrons = rows.map((r) => r.querySelector(".end svg:not(.tick)")).map((c) => c && Math.round(rect(c).right));
   expect(chevrons[2]).toBe(chevrons[3]);
   expect(rows[3].classList.contains("disabled")).toBe(true);
