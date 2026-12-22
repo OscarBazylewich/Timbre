@@ -156,3 +156,17 @@ test("access: Tab goes round Sources' controls only: from Close to its first tab
   const wrong = stops.filter((s) => !s.closest("[data-guide]") || s.dataset.guide?.startsWith("sources-website"));
   expect([wrong.map(named), stops.at(-1) === guide("sources-downloads"), stops.includes(q(".s-list"))]).toEqual([[], true, true]);
 });
+
+test("sources: Add a database, closed, gives the focus back to its button, and Undo, which goes as it is pressed, to the table", async () => {
+  await open();
+  await userEvent.click(guide("sources-add-database"));
+  await still();
+  await userEvent.keyboard("{Escape}");
+  await still();
+  const closed = document.activeElement === guide("sources-add-database");
+  await userEvent.click(q("[data-guide^='sources-remove-folder']"));
+  await still();
+  await userEvent.click(q(".message-line .undo"));
+  await still();
+  expect([closed, document.activeElement === guide("sources-databases")]).toEqual([true, true]);
+});

@@ -24,6 +24,10 @@
   const now = $derived(all.find((r) => r.key === sources.at));
   const idOf = (key: string) => `db-${encodeURIComponent(key)}`;
 
+  export function focus(): void {
+    el?.focus({ preventScroll: true });
+  }
+
   function keydown(e: KeyboardEvent) {
     // (a ✕ with the focus takes its own keys)
     if ((e.target as HTMLElement).closest("button") || e.ctrlKey || e.altKey || e.metaKey) return;
@@ -50,13 +54,13 @@
     const key = target.closest<HTMLElement>("[data-key]")?.dataset.key;
     if (!key || target.closest("[data-guide^='sources-remove']")) return;
     sources.at = key;
-    el?.focus({ preventScroll: true });
+    focus();
   }
 
   function remove(row: DatabaseRow) {
     sources.remove(row);
     // (its button goes with the row)
-    el?.focus({ preventScroll: true });
+    focus();
   }
 </script>
 

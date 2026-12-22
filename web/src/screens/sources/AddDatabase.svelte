@@ -60,7 +60,8 @@
   {#if note}<p class="muted small">{note}</p>{/if}
   <div class="box has-empty">
     <div class="list" role="listbox" aria-label="squig.link's databases" tabindex="0" data-guide="sources-add-list">
-      {#each hits.slice(0, MOST) as d (d.url)}
+      <!-- (no key: the list is squig.link's, and two databases of one site can have the same address) -->
+      {#each hits.slice(0, MOST) as d}
         {@const added = sources.added.has(urlKey(d.url))}
         <!-- svelte-ignore a11y_click_events_have_key_events (a click only fills the box below, which can be typed in) -->
         <div

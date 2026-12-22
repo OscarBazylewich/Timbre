@@ -1,11 +1,13 @@
 <!-- Find's list (demo J's rows): the headings, the rows, a measurement's files under it, and the notes, each as Rust
      words them. Only the lines in sight are in the page (lines.ts). -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import { guideName } from "../../lib/api/conventions";
   import type { FileRow } from "../../lib/api/types/FileRow.gen";
   import type { FoundRow } from "../../lib/api/types/FoundRow.gen";
   import { Button, Check, EmptyText, Icon, Menu, tip, type MenuItem } from "../../lib/ui";
   import type { Finder } from "./find.svelte";
+  import { usable } from "./focus.svelte";
   import { drawnLines, idOf, Parts, topsOf } from "./lines";
 
   /** (new words: demo J's Trace button. The tooltip that Rust sends still says "Click Use") */
@@ -36,6 +38,38 @@
     return () => watch.disconnect();
   });
 
+  /** The control in a line that has the focus, as the list is about to be drawn again. */
+  let held: { control: HTMLElement; id: string; i: number } | null = null;
+  const redrawn = () => void [drawn, finder.busy];
+
+  $effect.pre(() => {
+    redrawn();
+    const control = document.activeElement;
+    const i = control instanceof HTMLElement && el?.contains(control) ? lineOf(control) : -1;
+    // (a control that leaves the page tells it, which draws the list once more before the next step: what is held stays)
+    if (i >= 0) held = { control: control as HTMLElement, id: untrack(() => focused), i };
+  });
+  // Drawn: a control that went (its file moved or deleted, its Use off while one downloads) gives the focus to the list,
+  // where ↑ ↓ go on from the same place. (its part of the page can draw another file's line by now: Enter there would
+  // open that file's menu)
+  $effect(() => {
+    redrawn();
+    if (!held) return;
+    const { control, id, i } = held;
+    held = null;
+    untrack(() => {
+      const now = lineOf(control);
+      if (usable(control) && lines[now] && idOf(lines[now], now) === id) return;
+      const rowsAbove = lines.slice(0, i).filter((l) => l.line === "row").length;
+      finder.goOnFrom(id, id.startsWith("file:") ? rowsAbove - 1 : rowsAbove);
+      focus();
+    });
+  });
+
+  export function focus(): void {
+    el?.focus({ preventScroll: true });
+  }
+
   /** The list from its top (another search). */
   export function toTop(): void {
     if (el) el.scrollTop = 0;
@@ -53,7 +87,7 @@
   }
 
   const guide = (name: string, key: string) => guideName(name, encodeURIComponent(key));
-  const lineOf = (e: Event) => Number((e.target as HTMLElement).closest<HTMLElement>("[data-line]")?.dataset.line ?? -1);
+  const lineOf = (at: EventTarget | null) => Number((at as HTMLElement).closest<HTMLElement>("[data-line]")?.dataset.line ?? -1);
   const onControl = (e: Event) => !!(e.target as HTMLElement).closest("button, label, input");
 
   function rowMenu(row: FoundRow, at: HTMLElement): void {
@@ -81,12 +115,12 @@
   }
 
   function choose(e: MouseEvent): void {
-    const line = lines[lineOf(e)];
+    const line = lines[lineOf(e.target)];
     if (line?.line === "row" && !onControl(e)) finder.choose(line.row.key);
   }
 
   function twice(e: MouseEvent): void {
-    const line = lines[lineOf(e)];
+    const line = lines[lineOf(e.target)];
     if (line?.line === "row" && !onControl(e)) void finder.use(line.row);
   }
 </script>
@@ -119,7 +153,7 @@
       menu = null;
     }}
     onfocusin={(e) => {
-      const i = lineOf(e);
+      const i = lineOf(e.target);
       focused = i < 0 ? "" : idOf(lines[i], i);
     }}
     onfocusout={() => (focused = "")}
@@ -298,6 +332,30 @@
     line-height: 34px;
   }
   @media (forced-colors: active) {
+    /* (pointed at: the engine draws a fill as the window's own colour, so nothing showed) */
+    .f-row:not(.selected):hover {
+      background: none;
+    }
+    .f-row:not(.selected):hover::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      forced-color-adjust: none;
+      border-radius: 8px;
+      background: color-mix(in srgb, CanvasText 5%, transparent);
+    }
+    /* (else the engine lays the window's colour behind the words, as boxes in the fill) */
+    .f-row:not(.selected):hover > .f-name,
+    .f-row:not(.selected):hover .sub {
+      forced-color-adjust: none;
+      color: CanvasText;
+    }
+    .f-row :global(.btn.icon-only:hover) {
+      forced-color-adjust: none;
+      color: ButtonText;
+      background: color-mix(in srgb, currentColor 9%, transparent);
+    }
     .f-row.selected {
       forced-color-adjust: none;
       color: HighlightText;

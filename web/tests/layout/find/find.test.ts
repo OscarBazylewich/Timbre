@@ -12,7 +12,7 @@ import { shownTip } from "../../../src/lib/ui/tooltip";
 import { Finder } from "../../../src/screens/find/find.svelte";
 import List from "../../../src/screens/find/List.svelte";
 import Window from "../../../src/screens/find/Window.svelte";
-import { BROWSE, FindStand, GATE, madeUp, settled, type Kind } from "../../find/stand";
+import { BROWSE, FindStand, GATE, SUPER, madeUp, settled, type Kind } from "../../find/stand";
 import { timeLimit } from "../../kit/time";
 import { apart, drawn, nextFrame, pixelsOf, windowColour } from "../drawn";
 
@@ -187,6 +187,112 @@ test("restyle: Find…'s ⋯ (a measurement, each of its files, a target: its me
   await userEvent.hover(more);
   await nextFrame();
   expect([still, getComputedStyle(more).borderTopWidth, apart(fill(), drawn(windowColour())) > 4]).toEqual([0, "0px", true]);
+});
+
+test("restyle: Find…'s ✕, pointed at, shows a fill of its own over its row's (the text's colour at 6 %, as Windows 11 fills a quiet button; the row is filled too while the mouse is on it), in light and in a contrast theme", async () => {
+  // (the ⋯ is where 1.7.17's ✕ was, and demo J's fill is the text's colour at 9 %)
+  await open();
+  const more = guide(`find-more:${encodeURIComponent(`app:${GATE}`)}`);
+  const seen = [];
+  for (const contrastTheme of [false, true]) {
+    await commands.forcedColors(contrastTheme);
+    await commands.pointerAway();
+    await nextFrame();
+    await userEvent.hover(more);
+    await nextFrame();
+    const at = await pixelsOf(await commands.picture(".find"));
+    const [m, r] = [rect(more), rect(more.closest(".f-row")!)];
+    const [middle, ink] = [Math.round(m.top + m.height / 2), drawn(getComputedStyle(more).color)];
+    const [row, fill] = [at(Math.round(r.left + 3), middle), at(Math.round(m.left + 4), middle)];
+    const laidOver = (["r", "g", "b"] as const).every((k) => Math.abs(fill[k] - (row[k] * 0.91 + ink[k] * 0.09)) < 0.02);
+    seen.push({ contrastTheme, row: apart(row, drawn(windowColour())) > 4, own: apart(fill, row) > 4, laidOver });
+  }
+  expect(seen).toEqual([false, true].map((contrastTheme) => ({ contrastTheme, row: true, own: true, laidOver: true })));
+});
+
+// ---------------------------------------------------------------- the focus
+
+/** Where the focus is, and the row chosen: now, and after ↓. */
+async function focusAndDown(): Promise<string[]> {
+  const now = () => {
+    const at = document.activeElement as HTMLElement;
+    return `${decodeURIComponent(at.dataset.guide ?? at.tagName)} | ${q(".f-row.selected b")?.textContent ?? ""}`;
+  };
+  await still();
+  const first = now();
+  await userEvent.keyboard("{ArrowDown}");
+  await still();
+  return [first, now()];
+}
+const menuOf = async (name: string, words: string) => {
+  await userEvent.click(guide(`find-more:${encodeURIComponent(name)}`));
+  await nextFrame();
+  await userEvent.click(all("[role='menuitem']").find((m) => m.textContent?.trim() === words)!);
+  await still();
+};
+const TARGETS = Array.from({ length: 60 }, (_, i) => `T ${String(i + 10)}.txt`);
+
+test("find: after Delete, Move and their Undo the focus is in the list, on the row that stands in the deleted one's place, and ↑ ↓ go on from there", async () => {
+  await open(900, 720, { targets: TARGETS, target: TARGETS[0] }, "target");
+  await menuOf("app:T 15", "Delete");
+  await userEvent.click(guide("find-delete-yes"));
+  const deleted = await focusAndDown();
+  await menuOf("app:T 18", "Move to Measurement");
+  const moved = await focusAndDown();
+  await userEvent.click(q(".message-line .undo"));
+  const undone = await focusAndDown();
+  list().scrollTop = list().scrollHeight;
+  await still();
+  await menuOf(`app:${TARGETS.at(-1)!.replace(".txt", "")}`, "Delete");
+  await userEvent.click(guide("find-delete-yes"));
+  await still();
+  const last = document.activeElement === list();
+  expect({ deleted, moved, undone, last }).toEqual({
+    deleted: ["find-list | T 16", "find-list | T 17"],
+    // (a row that was chosen stays so)
+    moved: ["find-list | T 17", "find-list | T 19"],
+    undone: ["find-list | T 19", "find-list | T 20"],
+    last: true,
+  });
+});
+
+test("find: a file of a measurement deleted gives the focus to its measurement's row in the list", async () => {
+  await open();
+  await menuOf(`app:${GATE}`, "Show files");
+  await menuOf(`${GATE} R.txt`, "Delete");
+  await userEvent.click(guide("find-delete-yes"));
+  expect(await focusAndDown()).toEqual([`find-list | ✓ ${GATE}`, "find-list | HD 600"]);
+});
+
+test("find: a question or a box that closes gives the focus back to where it came from", async () => {
+  await open(900, 720, { offline: true });
+  const seen = [];
+  for (const close of [() => userEvent.click(guide("find-delete-cancel")), () => userEvent.keyboard("{Escape}")]) {
+    await menuOf(`app:${GATE}`, "Delete");
+    await close();
+    await still();
+    seen.push(document.activeElement === guide(`find-more:${encodeURIComponent(`app:${GATE}`)}`));
+  }
+  // (every Use is off while one downloads: its row, chosen now, is where Enter tries again)
+  await userEvent.click(guide(`find-use:${encodeURIComponent("db:s6")}`));
+  await still();
+  const box = document.activeElement?.textContent;
+  await userEvent.keyboard("{Enter}");
+  await still();
+  seen.push(box, document.activeElement === list(), q(".f-row.selected .sub")?.textContent);
+  expect(seen).toEqual([true, true, "OK", true, `${SUPER} · Truthear`]);
+});
+
+test("find: a button that goes or goes off as it is pressed (Preview of a database that refuses, Clear filters) gives the focus to the list", async () => {
+  await open(900, 720, { refuses: new Set([SUPER]) });
+  await userEvent.click(guide(`find-preview:${encodeURIComponent("db:s6")}`));
+  await still();
+  const refused = [document.activeElement === list(), q(".f-row.selected .sub")?.textContent];
+  await userEvent.click(guide("find-download"));
+  await still();
+  await userEvent.click(guide("find-clear"));
+  await still();
+  expect([refused, document.activeElement === list(), guide("find-clear").matches(":disabled")]).toEqual([[true, `${SUPER} · Truthear`], true, true]);
 });
 
 // ---------------------------------------------------------------- the tabs and the message line

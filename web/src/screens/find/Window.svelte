@@ -12,6 +12,7 @@
   import Frame from "../main/settings/Frame.svelte";
   import { hearsTimeLimit } from "../wait/ask";
   import { Finder } from "./find.svelte";
+  import { focusBack } from "./focus.svelte";
   import List from "./List.svelte";
 
   let foot = $state<Footer>();
@@ -19,7 +20,10 @@
   let search = $state<HTMLInputElement>();
   let cancel = $state<HTMLButtonElement>();
 
-  const say = (words: string, ms?: number, undo?: () => void) => foot?.say(words, ms, undo);
+  const toList = () => list?.focus();
+  // (Undo goes as it is pressed: the list takes its focus)
+  const say = (words: string, ms?: number, undo?: () => void) =>
+    foot?.say(words, ms, undo && (() => (toList(), undo())));
   const finder = new Finder(say);
   const answer = $derived(finder.answer);
   const status = $derived(answer?.status ?? "");
@@ -40,6 +44,8 @@
     { key: "form", name: "Type" },
     { key: "site", name: "Source" },
   ] as const;
+
+  focusBack(() => !!(finder.doomed || boxes.shown), toList);
 
   onMount(() => {
     boxes.clear();
@@ -155,7 +161,11 @@
           kind="quiet"
           disabled={!answer?.clear}
           data-guide="find-clear"
-          onclick={() => finder.setFilters({ rig: "", form: "", site: "", sure: false, dl: false })}>Clear filters</Button
+          onclick={() => {
+            finder.setFilters({ rig: "", form: "", site: "", sure: false, dl: false });
+            // (the button goes off)
+            toList();
+          }}>Clear filters</Button
         >
       </div>
     </div>

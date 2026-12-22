@@ -7,6 +7,7 @@
   import { studioError } from "../../lib/api/errors";
   import { on } from "../../lib/api/events";
   import { anyPopupOpen, Button, Field, Footer, Segmented, tip, type TabItem } from "../../lib/ui";
+  import { focusBack } from "../find/focus.svelte";
   import AddDatabase from "./AddDatabase.svelte";
   import Databases from "./Databases.svelte";
   import { Sources, type Show } from "./sources.svelte";
@@ -14,9 +15,13 @@
   let foot = $state<Footer>();
   let addFolder = $state<HTMLButtonElement>();
   let folderList = $state<HTMLElement>();
+  let table = $state<Databases>();
   let adding = $state(false);
 
-  const say = (words: string, ms?: number, undo?: () => void) => foot?.say(words, ms, undo);
+  const toTable = () => table?.focus();
+  // (Undo goes as it is pressed: the table takes its focus)
+  const say = (words: string, ms?: number, undo?: () => void) =>
+    foot?.say(words, ms, undo && (() => (toTable(), undo())));
   const sources = new Sources(say);
   const view = $derived(sources.view);
   const SHOWS: TabItem<Show>[] = [
@@ -24,6 +29,8 @@
     { value: "on", text: "On" },
     { value: "off", text: "Off" },
   ];
+
+  focusBack(() => adding, toTable);
 
   onMount(() => {
     sources.start();
@@ -111,7 +118,7 @@
           onchoose={() => void sources.draw()}
         />
       </div>
-      <Databases {sources} />
+      <Databases bind:this={table} {sources} />
       <p class="muted small ends">
         <span>Lists update every 3 days. Curves download when you click Use or Preview.</span>
         <span class="count" role="status">{view?.db_line ?? ""}</span>

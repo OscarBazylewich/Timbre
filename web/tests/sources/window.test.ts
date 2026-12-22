@@ -383,6 +383,24 @@ test("sources: squig.link's list shows 60 at once and how many more, and its sea
   ]);
 });
 
+test("sources: squig.link's list with one address twice shows every database, and both are marked once it is added", async () => {
+  const lab = (type: string) => ({ name: "Lab A", type, group: "iem", url: "https://laba.squig.link/" });
+  const other = { name: "Other", type: "IEMs", group: "iem", url: "https://other.squig.link/" };
+  await open({ directory: [lab("IEMs"), lab("Headphones"), other] });
+  await press(guide("sources-add-database"));
+  const shown = () => all(".one").map((r) => [...r.children].map((c) => c.textContent).join(" ").trim());
+  const first = [shown(), q("dialog.win p.small").textContent, q("dialog.win [data-empty]")?.textContent];
+  await type("sources-add-search", "lab");
+  const found = shown();
+  await fireEvent.dblClick(all(".one")[1]);
+  await settled();
+  expect([first, found, shown()]).toEqual([
+    [["Lab A IEMs", "Lab A Headphones", "Other IEMs"], "3 squig.link databases", undefined],
+    ["Lab A IEMs", "Lab A Headphones"],
+    ["Lab A IEMs ✓ Added", "Lab A Headphones ✓ Added"],
+  ]);
+});
+
 test("sources: a database added says “Database added” offline, and “Database added. Loading list…” online", async () => {
   const said = [];
   for (const offline of [true, false]) {

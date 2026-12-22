@@ -190,6 +190,14 @@ export class Finder {
     this.chosen = key;
   }
 
+  /** The focus went from the row `key` to the list: ↑ ↓ and Enter go on from that row. When it is gone, from the one
+   * chosen, else from the row that stands in its place now (the `place`th). */
+  goOnFrom(key: string, place: number): void {
+    const { rows } = this;
+    if (rows.some((r) => r.key === key)) this.chosen = key;
+    else if (!this.chosenRow) this.chosen = rows[Math.max(0, Math.min(rows.length - 1, place))]?.key ?? null;
+  }
+
   /** ↑ ↓: the next row, or the one before (headings, files and notes are passed by). */
   step(by: 1 | -1): void {
     const { rows } = this;
