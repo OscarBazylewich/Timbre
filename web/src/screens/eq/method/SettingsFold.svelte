@@ -37,13 +37,19 @@
     if (changes) eq.set(changes);
   }
 
+  // (clicks on Revert to defaults, and on each box's "custom ↺")
+  let reverts = $state(0);
+  let tagClicks = $state.raw<Record<string, number>>({});
+
   function setAuto(path: string): void {
+    tagClicks = { ...tagClicks, [path]: (tagClicks[path] ?? 0) + 1 };
     eq.set(makeAuto(form, path));
     void method.auto.now();
   }
 
   function revert(): void {
     const before = eq.settings;
+    reverts++;
     eq.set(revertAll(form));
     void method.auto.now();
     eq.say("Settings reverted to defaults", { undo: () => eq.replace(before) });
@@ -69,6 +75,7 @@
       {why}
       help={(path) => helpOf(path).line}
       allowed={(path) => allowed(eq.state.limits, path)}
+      backs={(path) => reverts + (tagClicks[path] ?? 0)}
       {rules}
       onchange={change}
       onmakeauto={setAuto}

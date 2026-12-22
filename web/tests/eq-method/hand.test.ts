@@ -5,6 +5,7 @@ import { fireEvent } from "@testing-library/svelte";
 import { beforeEach, expect, test } from "vitest";
 import type { EqFilter } from "../../src/lib/api/types/EqFilter.gen";
 import type { EqText } from "../../src/lib/api/types/EqText.gen";
+import { editingOf } from "../../src/screens/eq/filters/editing.svelte";
 import { runsOf } from "../../src/screens/eq/method/runs.svelte";
 import { FILTERS, argsOf, box, count } from "../eq/fixture";
 import { also, cmdError, dialogs } from "../kit";
@@ -206,6 +207,36 @@ test("by hand: with a calculated EQ shown that has edits, a profile selected sta
   expect(shown(w)!.mode).toBe("best_fit");
   await w.click("hand-start");
   expect(shown(w)!.profile).toBe("p1");
+});
+
+test("two profiles selected one right after the other: the last one is shown, also when its answer comes first", async () => {
+  const w = await openMethod();
+  w.studio.profiles = [profileRow("p1", "Daily"), profileRow("p2", "Quiet")];
+  const eqs = { p1: profileEq("Daily", [peak(100, 3)]), p2: profileEq("Quiet", [peak(200, 1)]) };
+  const waiting: (() => void)[] = [];
+  also({ eq_read_profile: (a) => new Promise((give) => waiting.push(() => give(eqs[a.id as "p1"]))) });
+  w.way("Manual");
+  await settle();
+  await w.choose("hand-source", "Profile: Daily");
+  await w.choose("hand-source", "Profile: Quiet");
+  while (waiting.length) {
+    waiting.pop()!();
+    await settle();
+  }
+  expect([shown(w)!.profile, w.eq.shown!.filters]).toEqual(["p2", [peak(200, 1)]]);
+});
+
+test("handles: with no EQ shown, a double-click on the EQ graph begins an EQ by hand with that filter", async () => {
+  // (the double-click itself: tests\eq-filters\handles.test.ts)
+  const w = await openMethod();
+  editingOf(w.eq).addFromGraph(peak(2500, 0));
+  await settle();
+  const run = shown(w)!;
+  expect([run.mode, run.source, w.eq.shown!.filters, w.wayNow()]).toEqual(["manual", "from EQ graph", [peak(2500, 0)], "Manual"]);
+  // (with an EQ shown it only adds)
+  editingOf(w.eq).addFromGraph(peak(300, 0));
+  await settle();
+  expect([w.eq.shown!.filters.length, runsOf(w.eq).list.length]).toEqual([2, 1]);
 });
 
 test("a profile that can't be read says why, and one that has gone says nothing", async () => {

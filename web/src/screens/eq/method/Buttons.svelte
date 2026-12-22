@@ -4,6 +4,7 @@
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { Button, tell } from "../../../lib/ui";
+  import { editingOf } from "../filters/editing.svelte";
   import Close from "./Close.svelte";
   import type { Method } from "./way.svelte";
 
@@ -14,6 +15,13 @@
   let start = $state<HTMLButtonElement>();
   let add = $state<HTMLButtonElement>();
   let cancel = $state<HTMLButtonElement>();
+
+  // (the floating graph never lies over Cancel)
+  $effect(() => {
+    const editing = editingOf(method.eq);
+    editing.cancel = cancel ?? null;
+    return () => (editing.cancel = null);
+  });
 
   const has = (el: HTMLElement | undefined) => el !== undefined && document.activeElement === el;
 

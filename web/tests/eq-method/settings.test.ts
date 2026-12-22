@@ -437,6 +437,112 @@ test("changes in a row ask for the automatic values once, a moment after the las
   await vi.waitFor(() => expect(count("eq_auto")).toBe(asked + 1));
 });
 
+test("settings: after the focus left the box of a value made automatic with the keyboard, a click in the box again keeps what the box shows when a new value comes (the new value replaced it under the cursor)", async () => {
+  const w = await opened(new MethodStudio().with({ "auto.manual": ["scoring.ear_db"], "scoring.ear_db": 0.4 }));
+  await w.click("box-tag:scoring.ear_db");
+  await again();
+  const box = w.input("scoring.ear_db");
+  const had = document.activeElement === box;
+  box.blur();
+  box.focus();
+  await again();
+  const shown = box.value;
+  w.studio.auto["scoring.ear_db"] = 0.35;
+  w.eq.set({ "performance.cores": 2 });
+  await again();
+  const now = w.studio.setting("scoring.ear_db");
+  expect([had, shown, now, box.value, document.activeElement === box]).toEqual([true, "0.25", 0.35, "0.25", true]);
+});
+
+test("settings: the box of a value made automatic from its tag shows a new automatic value while another window is in front", async () => {
+  const w = await opened(new MethodStudio().with({ "auto.manual": ["scoring.ear_db"], "scoring.ear_db": 0.4 }));
+  await w.click("box-tag:scoring.ear_db");
+  await again();
+  const box = w.input("scoring.ear_db");
+  // (the window loses the focus: the box is told, and stays the page's element with the focus)
+  box.dispatchEvent(new FocusEvent("blur"));
+  await again();
+  w.studio.auto["scoring.ear_db"] = 0.35;
+  w.eq.set({ "performance.cores": 2 });
+  await again();
+  expect([document.activeElement === box, w.studio.setting("scoring.ear_db"), box.value]).toEqual([true, 0.35, "0.35"]);
+});
+
+/** Rust's answers to what is typed wait until the function given is called. */
+function slowBoxes(w: Page): () => Promise<void> {
+  const waiting: (() => void)[] = [];
+  const rules = w.studio.handlersNow() as Record<string, (a: object) => unknown>;
+  const late = (name: string) => (a: object) => new Promise((give) => waiting.push(() => give(rules[name](a))));
+  also({ form_typed: late("form_typed"), form_left: late("form_left") } as never);
+  return async () => {
+    while (waiting.length) {
+      waiting.shift()!();
+      await settle();
+    }
+    await again();
+  };
+}
+const MINE = { "auto.manual": ["scoring.ear_db"], "scoring.ear_db": 0.4 };
+
+for (const [press, guide] of [["Revert to defaults", "eq-settings-revert"], ["custom ↺", "box-tag:scoring.ear_db"]]) {
+  test(`settings: a click on “${press}” wins over what you typed: a value whose answer comes after it is not used, and a wrong one goes with its red line`, async () => {
+    const w = await opened(new MethodStudio().with(MINE));
+    const box = w.input("scoring.ear_db");
+    const answers = slowBoxes(w);
+    const type = async (words: string) => {
+      box.focus();
+      await fireEvent.input(box, { target: { value: words } });
+    };
+    await type("0.7");
+    await w.click(guide);
+    await answers();
+    expect([box.value, w.studio.setting("scoring.ear_db"), mine(w)]).toEqual(["0.25", 0.25, []]);
+    // (past its limit, left by the click: no "Adjusted to …" after it either)
+    await type("0.4");
+    await answers();
+    await type("99999");
+    await answers();
+    expect(box.classList.contains("bad")).toBe(true);
+    await w.click(guide);
+    await answers();
+    expect([box.value, box.classList.contains("bad"), w.studio.setting("scoring.ear_db"), mine(w)]).toEqual(["0.25", false, 0.25, []]);
+  });
+}
+
+test("settings: Revert to defaults takes a wrong text out of a box whose value was the default all the time; you can type there again at once", async () => {
+  const w = await opened(new MethodStudio().with({ "performance.cores": 2 }));
+  const box = w.input("scoring.band_hz.0");
+  const was = box.value;
+  await w.type(box, "abc");
+  expect(box.classList.contains("bad")).toBe(true);
+  await w.click("eq-settings-revert");
+  await again();
+  expect([box.value, box.classList.contains("bad")]).toEqual([was, false]);
+  await w.type(box, "50");
+  expect([box.value, w.studio.setting("scoring.band_hz.0")]).toEqual(["50", 50]);
+});
+
+test("settings: a click on one box's “custom ↺” leaves what you typed in another", async () => {
+  const w = await opened(new MethodStudio().with(MINE));
+  const other = w.input("scoring.band_hz.0");
+  await w.type(other, "abc");
+  await w.click("box-tag:scoring.ear_db");
+  await again();
+  expect([other.value, other.classList.contains("bad"), w.input("scoring.ear_db").value]).toEqual(["abc", true, "0.25"]);
+});
+
+test("Calculate uses what you typed just before it, also while Rust still answers it", async () => {
+  const w = await opened(new MethodStudio().with(MINE));
+  const answers = slowBoxes(w);
+  const box = w.input("scoring.ear_db");
+  box.focus();
+  await fireEvent.input(box, { target: { value: "0.7" } });
+  await w.click("calculate");
+  expect(count("run_start")).toBe(0);
+  await answers();
+  expect(argsOf("run_start")).toMatchObject([{ settings: { scoring: { ear_db: 0.7 } } }]);
+});
+
 /** eq_auto answers only when the function given is called: one answer after the other, as they were asked for, those
  * asked for meanwhile too, 20 at most. How many still wait then. */
 function slowAuto(w: Page): () => Promise<number> {

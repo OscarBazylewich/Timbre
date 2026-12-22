@@ -61,8 +61,10 @@
     step: (at, text, n) => call("form_step", { ...asks(at, text), n }),
   };
 
+  let clears = $state(0);
   function clear(): void {
     const before = values;
+    clears++;
     set({ ...(app!.defaults.target_adjust as Values) });
     say("Target adjustments reset to 0.", undefined, () => set(before));
   }
@@ -123,6 +125,7 @@
           width={76}
           tooltip={tooltip(value)}
           arrows
+          back={clears}
           {rules}
           onchange={change}
           {say}
@@ -147,6 +150,7 @@
             text={numberText(values[hz])}
             width={70}
             tooltip={tooltip(hz)}
+            back={clears}
             {rules}
             onchange={change}
             {say}

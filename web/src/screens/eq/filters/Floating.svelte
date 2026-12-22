@@ -89,11 +89,12 @@
     sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(soon);
     if (el) sizes?.observe(el);
     if (stage) sizes?.observe(stage);
-    stage?.addEventListener("scroll", soon, { passive: true });
+    // (the graph column's scroll, and the panel's, which moves Cancel)
+    el?.addEventListener("scroll", soon, { passive: true, capture: true });
     return () => {
       cancelAnimationFrame(next);
       sizes?.disconnect();
-      stage?.removeEventListener("scroll", soon);
+      el?.removeEventListener("scroll", soon, { capture: true });
     };
   });
   $effect(() => {
@@ -101,6 +102,14 @@
     if (!el || !sizes) return;
     sizes.observe(el);
     return () => sizes?.unobserve(el);
+  });
+  // (Cancel goes and comes with its tab of the panel, and what is above it in the panel moves it)
+  $effect(() => {
+    const { cancel } = editing;
+    if (!cancel || typeof ResizeObserver === "undefined") return;
+    const follow = new ResizeObserver(soon);
+    for (let el: Element | null = cancel; el && el !== pageEl(); el = el.parentElement) follow.observe(el);
+    return () => follow.disconnect();
   });
   $effect(() => {
     void [wanted, eq.shown, eq.curves, eq.graphSeen, editing.place, editing.editor, editing.cancel, editing.adjust];

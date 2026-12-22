@@ -148,7 +148,7 @@ export class MethodStudio extends Studio {
       form_left: (a) => {
         const limit = this.limitsOf(a.path!);
         const v = Number(a.text);
-        if (a.kind !== "num" || !limit || !a.text || (v >= limit.min && v <= limit.max)) {
+        if (a.kind !== "num" || !limit || !a.text || Number.isNaN(v) || (v >= limit.min && v <= limit.max)) {
           return { value: null, show: null, say: null };
         }
         const to = v < limit.min ? limit.min : limit.max;

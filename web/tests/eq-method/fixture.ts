@@ -41,11 +41,13 @@ export interface Opened {
   target?: HTMLElement;
   /** more of Rust's answers, from the page's first call on */
   rust?: Handlers;
+  /** more of the page's parts than EQ method */
+  parts?: Parameters<typeof giveParts>[0];
 }
 
 /** Make an EQ open, with EQ method in it. */
-export async function openMethod({ studio = new MethodStudio(), app = {}, shown, target, rust = {} }: Opened = {}) {
-  giveParts({ method: async () => ({ default: Method as never }) });
+export async function openMethod({ studio = new MethodStudio(), app = {}, shown, target, rust = {}, parts }: Opened = {}) {
+  giveParts({ method: async () => ({ default: Method as never }), ...parts });
   boxes.clear();
   for (const kind of ["say", "tell", "info"] as const) closeBubble(kind);
   const features = shown && { features: { mode: "custom" as const, on: [...shown], defaults: true, shown: [...shown] } };

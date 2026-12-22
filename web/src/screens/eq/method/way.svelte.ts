@@ -5,12 +5,14 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { untrack } from "svelte";
 import { call } from "../../../lib/api";
 import { fault } from "../../../lib/api/faults";
+import { settled } from "../../../lib/forms";
 import type { EqFilter } from "../../../lib/api/types/EqFilter.gen";
 import type { EqText } from "../../../lib/api/types/EqText.gen";
 import type { JsonValue } from "../../../lib/api/types/JsonValue.gen";
 import type { ProfileRow } from "../../../lib/api/types/ProfileRow.gen";
 import { inView, tell } from "../../../lib/ui";
 import { boxes } from "../../main/boxes.svelte";
+import { editingOf } from "../filters/editing.svelte";
 import { words, type MakeEq } from "../layout/eq.svelte";
 import { Auto } from "./auto.svelte";
 import { Job, type End } from "./job.svelte";
@@ -55,6 +57,8 @@ export class Method {
   #moved = false;
   #starting = false;
   #profilesAsked = 0;
+  /** The profile being read: the next one waits for it, so the last one chosen is the one shown. */
+  #reading: Promise<void> = Promise.resolve();
   #off: () => void;
 
   constructor(eq: MakeEq) {
@@ -76,10 +80,12 @@ export class Method {
       eq.shell.keep("eq-runs", () => this.runs.kept()),
     ];
     this.#off = () => offs.forEach((off) => off());
+    editingOf(eq).beginManual = (source) => this.#begin({ filters: [], source });
     void this.job.resume().catch((e: unknown) => fault("Couldn't read the calculation", e));
   }
 
   end(): void {
+    editingOf(this.eq).beginManual = null;
     this.#off();
     this.auto.end();
     this.job.end();
@@ -114,6 +120,8 @@ export class Method {
     this.#starting = true;
     const { eq, auto } = this;
     try {
+      // (what you typed just before is a setting once Rust has answered)
+      await settled();
       if (eq.setting("auto.enabled") === true) await auto.now();
       this.setWay("auto");
       // (Rust saves the settings of a calculation: an older save must not come after it)
@@ -196,7 +204,12 @@ export class Method {
   }
 
   /** A device's profile as an EQ made by hand (Profiles' Edit in Make an EQ too, which has no button here). */
-  async beginProfile(id: string, start?: HTMLElement): Promise<void> {
+  beginProfile(id: string, start?: HTMLElement): Promise<void> {
+    this.#reading = this.#reading.then(() => this.#readProfile(id, start));
+    return this.#reading;
+  }
+
+  async #readProfile(id: string, start?: HTMLElement): Promise<void> {
     try {
       await this.eq.saved();
       const profile = await call("eq_read_profile", { id, settings: this.eq.settings });

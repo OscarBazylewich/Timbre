@@ -141,6 +141,15 @@ test("a target that can't be saved says why in a box, and the values stay", asyn
   expect(w.value("tilt")).toBe(0.5);
 });
 
+test("Clear adjustments wins over what you typed: a wrong text goes with its red line, also from a box whose value was 0", async () => {
+  const w = await open();
+  await w.type("bass_gain", "3");
+  await w.type("tilt", "abc");
+  expect(w.input("tilt").classList.contains("bad")).toBe(true);
+  await w.button("adjust-clear");
+  expect([w.input("tilt").value, w.input("tilt").classList.contains("bad"), w.input("bass_gain").value]).toEqual(["0", false, "0"]);
+});
+
 test("a value changed in Make an EQ (an Undo there, a restore of the settings) shows in the window", async () => {
   const w = await open();
   w.page.eq.set({ "target_adjust.air_gain": -2 });
