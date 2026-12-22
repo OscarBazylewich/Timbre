@@ -1,6 +1,7 @@
 // One copy at a time, and the installer's and the restart's starts (SH-ST-03, 09, 20, 21): a second start shows the
-// running copy and ends, --quit and --uninstall make the running copy quit, --restarted waits for it. Ported from
-// tests\app\test_start.py (names kept). Each run's later starts are in its own session, desktop and job.
+// running copy and ends, --quit and --uninstall make the running copy quit, --restarted waits for it; and Exit in the
+// tray's menu. Ported from tests\app\test_start.py (names kept). Each run's later starts are in its own session,
+// desktop and job.
 
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
@@ -128,6 +129,21 @@ describe("one copy at a time", () => {
       restarts.appLog(),
     );
     endChecks(c, await restarts.stop(true));
+    c.done();
+  });
+
+  it("Exit AutoEQ Studio in the tray's menu ends the app", async () => {
+    const c = new Checks("copies: Exit AutoEQ Studio in the tray's menu ends the app");
+    const run = await start();
+    const { menu } = await run.call<{ menu: { text: string }[] }>("stand_ins");
+    await run.fire(await run.window("main"), "tray", { item: "exit" });
+    const end = await run.stop(true);
+    c.check(
+      "SH-TR-12: the tray's menu ends with a line and Exit AutoEQ Studio, which quits the app",
+      menu.at(-1)?.text === "Exit AutoEQ Studio" && menu.at(-2)?.text === "" && end.ended_by_itself && end.exit_code === 0,
+      { menu, end },
+    );
+    endChecks(c, end);
     c.done();
   });
 
