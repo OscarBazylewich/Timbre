@@ -8,7 +8,7 @@ import readmeMd from "../../../README.md?raw";
 import readmeTxt from "../../../README.txt?raw";
 import eqAppsText from "../../../rust/eqset/data/eq_apps.json?raw";
 import { BY_ID, DATA, HELP, SECTIONS, entryFor, entryOfElement, helpKey, helpOf, type Body, type DemoWords, type GuideTable } from "../../src/lib/help/data";
-import { PY } from "./fixture";
+import { named, PY } from "./fixture";
 
 const flat = (body: Body) => body.flatMap((b) => (typeof b === "string" ? [b] : b));
 
@@ -53,6 +53,10 @@ test("help: Help's words are all there, as inventory 4 counts them (GH-W01 to W0
 test("help: the contents' groups, their entries and each entry's title and Related links are 1.7.17's", () => {
   expect(SECTIONS.map((s) => [s.title, s.id, s.entries.map((e) => e.id)])).toEqual(PY.sections);
   expect(Object.fromEntries([...BY_ID].map(([id, e]) => [id, { title: e.title, see: [...e.see] }]))).toEqual(PY.by_id);
+});
+
+test("help: Help and the Guides name a control without “…” after it", () => {
+  expect(strings(DATA).filter((s) => named(s) !== s)).toEqual([]);
 });
 
 test("help: the key of a control and the entry F1 opens for it are 1.7.17's, for every key and the variants a settings box asks with", () => {
@@ -260,7 +264,7 @@ test("help: the long help of Update a profile gives each condition first, and sa
   const late = items.join(" ").split(". ").filter((s) => s.includes("immediately"));
   // (each item by the facts that were corrected, not word for word: the owner did not decide these words)
   const facts = [
-    ["Equalizer APO does not use AutoEQ Studio", "no device uses the new EQ immediately", "Add AutoEQ Studio to APO…"],
+    ["Equalizer APO does not use AutoEQ Studio", "no device uses the new EQ immediately", "Add AutoEQ Studio to APO"],
     ["EQ off to compare, it does not change", "When its EQ is on again", "the new EQ"],
     ["not connected", "the new EQ when you connect it"],
     ["Equalizer APO is not installed", "does not use the EQ", "Devices"],

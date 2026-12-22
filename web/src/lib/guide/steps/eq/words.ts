@@ -1,5 +1,5 @@
-// The words of Make an EQ's Guide: 1.7.17's (help-data.json). A control is named without "…" after it, and a text or a
-// line is this app's where its control has another place, or where the text took more than five lines of the card.
+// The words of Make an EQ's Guide: 1.7.17's (help-data.json). A text or a line is this app's where its control has
+// another place, or where the text took more than five lines of the card.
 
 import { DATA, type GuideStep } from "../../../help";
 import type { DemoWords, GuideWords } from "../../../help/data";
@@ -69,13 +69,9 @@ const LINES: Readonly<Record<string, string>> = {
   "Revert to defaults: every setting of this row": "Revert to defaults: every setting here",
 };
 
-/** The controls that 1.7.17 named with "…" after them. */
-const NAMED =
-  /(Find|Add|Adjust|Sources|Add a folder|Save as a target|Trace a graph image|Show in History|Import an EQ file|Other measurements of this model)…/g;
-
-/** 1.7.17's words, as this app names its controls. */
+/** The words of help-data.json, with the lines of it that this app says in another way. */
 export function plain(words: GuideWords, values: Record<string, unknown> = {}): string {
-  const text = fill(words, values).replace(NAMED, "$1");
+  const text = fill(words, values);
   return LINES[text] ?? text;
 }
 
@@ -112,7 +108,7 @@ export const linesOf = (title: string, demo: string): string[] =>
 
 /** The words of "Your result". `ear`: how near sounds the same (dB). */
 export const resultText = (ear: number): string =>
-"Your result shows the error, the pre-amp and the filters. Its title's tooltip or a line below tells if it sounds like " +
+  "Your result shows the error, the pre-amp and the filters. Its title's tooltip or a line below tells if it sounds like " +
   `the target (within ${Number(ear.toPrecision(6))} dB). “Number of filters” has the best result of each count.`;
 
 /** The words of "Measured on a different rig?": with the target changed for the measurement's rig (their names), or not. */

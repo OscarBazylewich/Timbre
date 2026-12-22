@@ -98,6 +98,8 @@ describe("Find and Sources", () => {
     const find = await openFind();
     await find.locator("[data-guide='find-search']").fill("other iem");
     await row(find, "Other IEM 5").waitFor();
+    // (the row is in the whole list too, which shows until the search is answered)
+    await find.waitForFunction(() => document.querySelectorAll(".f-head").length === 1);
     const headings = await find.locator(".f-head").allInnerTexts();
     c.check(
       "ui: Find… searches the app's files, this PC and the online lists (offline: the saved ones)",

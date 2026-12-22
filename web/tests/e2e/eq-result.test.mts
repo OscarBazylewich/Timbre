@@ -96,6 +96,7 @@ its file into the session's Saved EQs under the File name",
     await asked.getByRole("button", { name: "Cancel" }).click();
     await by("copy-filters").click();
     const copied = await said("Copied filters");
+    await close();
     const { entries } = await run.invoke<{ entries: { saved: boolean; device: string }[] }>(main, "hist_list", { args: {} });
     c.check(
       "EQ-SAVE-04, 06 and EQ-HIST-03: saved again, it asks before it writes over the file; Copy says so; History has the \

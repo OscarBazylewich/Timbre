@@ -211,7 +211,8 @@ size and can be made smaller again",
     await tab(main, "Devices").focus();
     await run.until((w) => w.keyboard === "main");
     const got = await run.call<string>("post_key", {});
-    const w = await run.until((x) => x.windows.help?.shown === true);
+    // (a window made: 0.3 s alone, 15 s beside all the other tests)
+    const w = await run.until((x) => x.windows.help?.shown === true, 30_000 * TIME_FACTOR);
     c.check("SH-HG-01, SH-HG-02: F1 in the main window opens Help, one window that blocks nothing", got === "main" && w.windows.help?.shown === true && w.windows.main.enabled, {
       got,
       help: w.windows.help,

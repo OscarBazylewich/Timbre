@@ -8,6 +8,7 @@ import { call } from "../../../src/lib/api";
 import type { Guide } from "../../../src/lib/guide";
 import { linesOf } from "../../../src/lib/guide/steps/eq/words";
 import type { Finder } from "../../../src/screens/find/find.svelte";
+import { listenOf } from "../../../src/screens/eq/listen/listen.svelte";
 import { runsOf } from "../../../src/screens/eq/method/runs.svelte";
 import { methodOf } from "../../../src/screens/eq/method/way.svelte";
 import { device, NO_MENU, profile } from "../../eq-result/studio";
@@ -177,6 +178,66 @@ test("the demo of a target changed for another rig, ended at each of its moments
   for (; await endedAt(w, i, k, ways[k % ways.length]); k++) expect(await error(), `ended at moment ${k}`).toBe(before);
   expect(await error(), "played whole").toBe(before);
   expect(k).toBeGreaterThan(5);
+});
+
+test("guide: during a blind test of your own, the demo of Compare by ear starts no test and leaves yours as it was (its sequence, the names shown, the line and the counts)", async () => {
+  const w = await eqWindow("result");
+  const { versions } = listenOf(w.eq);
+  const yours = () => [versions.order, versions.revealed, versions.said, versions.active, versions.row.map((v, i) => versions.name(v, i))];
+  versions.beginBlind();
+  versions.pick();
+  flushSync();
+  const before = yours();
+  const shown: unknown[] = [];
+  let on = false;
+  const guide: Guide = await w.begin({
+    onmoment: () => {
+      if (!on) return;
+      flushSync();
+      shown.push(yours(), w.eq.guided?.versions ?? null);
+    },
+  });
+  await goTo(guide, at(guide, "Compare by ear"));
+  const step = page(w);
+  on = true;
+  await playsWhole(guide);
+  on = false;
+  await drawnAgain(1);
+  expect([guide.errors, changes(step, page(w)), before[1]]).toEqual([[], [], true]);
+  expect(shown.length).toBeGreaterThan(0);
+  for (const s of shown) expect([null, before]).toContainEqual(s);
+  await guide.end();
+  // (the counts: a second round of the same pick)
+  versions.again();
+  versions.choose(before[3] as string);
+  versions.pick();
+  expect(versions.said).toMatch(/: 2 of 2 rounds$/);
+});
+
+test("live edit: the Guide's demos edit an EQ that a device has on and its file stays, and yours goes on after them", async () => {
+  const w = await eqWindow("result");
+  const written = () => deeds().filter((name) => name === "eq_edit").length;
+  w.studio.applied = { id: w.eq.shown!.id, pid: "daily" };
+  const [first, ...rest] = w.eq.shown!.filters;
+  w.eq.edit([{ ...first, gain: 1.5 }, ...rest]);
+  flushSync();
+  await until(() => named("undo-changes"), "Undo changes");
+  await until(() => !w.eq.unanswered(w.eq.shown!.id), "the edit's answer");
+  await drawnAgain();
+  const [before, asked] = [w.now(), deeds().length];
+  expect(written()).toBe(1);
+  for (const title of ["Edit the filters", "Edit on the EQ graph", "Save it, or use it on a device"]) {
+    const guide = await w.begin();
+    await goTo(guide, at(guide, title));
+    await playsWhole(guide);
+    expect(guide.errors, title).toEqual([]);
+    await guide.end();
+    await drawnAgain();
+    expect(changes({ ...before, focus: null }, { ...w.now(), focus: null }), title).toEqual([]);
+  }
+  expect([deeds().slice(asked), named("undo-changes") !== null]).toEqual([[], true]);
+  w.eq.edit([{ ...first, gain: 2 }, ...rest]);
+  await until(() => written() === 2, "your next edit, written");
 });
 
 test("guide: the demos that use Find… (choose the measurement, many results) play to their end while Find… draws its rows again (as it does while its lists load), reaching for no row that's gone", async () => {

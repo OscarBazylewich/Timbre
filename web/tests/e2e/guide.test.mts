@@ -133,7 +133,10 @@ const title = () => card().locator("h3").textContent();
 /** To the next step that shows: its title, or null after the last. */
 async function toNext(now: string | null): Promise<string | null> {
   await next();
-  return poll(async () => ((await card().count()) ? title() : null), (t) => t !== now);
+  // (a step can wait for Rust's example, for seconds on a busy PC: a second Next would then pass over it)
+  const then = await poll(async () => ((await card().count()) ? title() : null), (t) => t !== now, 20_000 * TIME_FACTOR);
+  if (then === now) throw new Error(`No step came after “${now}”`);
+  return then;
 }
 /** The whole Guide by Next: each step's title. */
 async function whole(): Promise<string[]> {
