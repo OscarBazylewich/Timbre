@@ -2,7 +2,7 @@
 // test_help_tags.py's checks of them, names kept), and Your EQ app (test_eq_app_list.py, test_opening.py).
 
 import { tick } from "svelte";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import type { AppState } from "../../src/lib/api/types/AppState.gen";
 
 import { runsOf } from "../../src/screens/eq/method/runs.svelte";
@@ -273,6 +273,14 @@ test("Your EQ app: the ⓘ after its label is hidden while no app is chosen, and
   expect(w.guide("eq-app-about")!.ariaLabel).toBe("About Your EQ app");
 });
 
+/** The link Source in the bubble of Your EQ app's ⓘ, clicked. */
+async function source(w: Page): Promise<void> {
+  await w.click("eq-app-about");
+  const links = [...document.querySelectorAll<HTMLElement>("[data-layer] a, [data-layer] button")];
+  links.find((e) => e.textContent?.trim() === "Source")!.click();
+  await settle();
+}
+
 const SHAPES = "Band shapes for this app aren't published, so the actual EQ may differ slightly from the preview";
 test("make the EQ: the ⓘ of Your EQ app shows the one line of limits of the app and no steps to load the EQ; the sentence about band shapes that are not published follows it for an app with “approx” only; no words about another layout", () => {
   const note = (more: object) => appNote({ ...app("peace"), note: "10 fixed bands", source: null, ...more } as never);
@@ -298,11 +306,20 @@ test("make the EQ: the ⓘ of Your EQ app, each app of the list: its one line of
   }
   w.eq.set({ eq_app: "peace" });
   await tick();
-  await w.click("eq-app-about");
-  const link = [...document.querySelectorAll<HTMLElement>("[data-layer] a, [data-layer] button")].find((e) => e.textContent?.trim() === "Source")!;
-  link.click();
-  await settle();
+  await source(w);
   expect(opened).toEqual([app("peace").source]);
+});
+
+test("Your EQ app: with Offline on, the ⓘ's link Source says so in the window's message for 6 seconds, with no box to close", async () => {
+  const offline = "Offline: untick Offline in Settings to open websites";
+  const refuses = () => {
+    throw cmdError("offline", offline);
+  };
+  const w = await openMethod({ studio: new MethodStudio().with({ eq_app: "peace" }), rust: { open_url: refuses } });
+  const say = vi.spyOn(w.eq, "say");
+  await source(w);
+  expect([line(), document.querySelector("dialog[open]")]).toEqual([offline, null]);
+  expect(say.mock.calls).toEqual([[offline, { ms: 6000 }]]);
 });
 
 test("band counts: Peace shows Filter counts to try, and its ⓘ reads “Up to 31 bands · ±30 dB”", async () => {

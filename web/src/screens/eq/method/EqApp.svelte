@@ -2,7 +2,6 @@
 <script lang="ts">
   import { call } from "../../../lib/api";
   import { InfoMark, LongSelect } from "../../../lib/ui";
-  import { boxes } from "../../main/boxes.svelte";
   import { words, type MakeEq } from "../layout/eq.svelte";
   import { appChoices, appOf, chosen } from "./apps";
   import { appNote } from "./words";
@@ -22,7 +21,7 @@
   }
 
   function open(url: string): void {
-    call("open_url", { url }).catch((e: unknown) => boxes.say(words(e)));
+    call("open_url", { url }).catch((e: unknown) => eq.say(words(e), { ms: 6000 }));
   }
 </script>
 

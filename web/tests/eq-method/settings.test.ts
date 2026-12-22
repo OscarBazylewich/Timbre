@@ -4,9 +4,10 @@
 
 import { fireEvent } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
+import type { AutoResult } from "../../src/lib/api/types/AutoResult.gen";
 import { DATA, entryFor } from "../../src/lib/help";
 import { FILES, argsOf, count, key, names } from "../eq/fixture";
-import { conventionProblems } from "../kit";
+import { also, conventionProblems } from "../kit";
 import { again, AUTO, CHOICES, line, MethodStudio, noWait, openMethod, settle, undo, type Page } from "./fixture";
 
 beforeEach((t) => {
@@ -434,6 +435,44 @@ test("changes in a row ask for the automatic values once, a moment after the las
   }
   expect(count("eq_auto")).toBe(asked);
   await vi.waitFor(() => expect(count("eq_auto")).toBe(asked + 1));
+});
+
+/** eq_auto answers only when the function given is called: one answer after the other, as they were asked for, those
+ * asked for meanwhile too, 20 at most. How many still wait then. */
+function slowAuto(w: Page): () => Promise<number> {
+  const waiting: (() => void)[] = [];
+  const auto = w.studio.handlersNow().eq_auto as (a: object) => AutoResult;
+  also({ eq_auto: (a) => new Promise<AutoResult>((give) => waiting.push(() => give(auto(a)))) });
+  return async () => {
+    for (let i = 0; i < 20 && waiting.length; i++) {
+      waiting.shift()!();
+      await settle();
+    }
+    return waiting.length;
+  };
+}
+
+test("Calculate clicked while Revert to defaults still works the automatic values out begins once, with those values", async () => {
+  const w = await opened(new MethodStudio().with({ "auto.manual": ["scoring.ear_db"], "scoring.ear_db": 0.9 }));
+  const given = slowAuto(w);
+  await w.click("eq-settings-revert");
+  await w.click("calculate");
+  expect(count("run_start")).toBe(0);
+  expect(await given()).toBe(0);
+  expect(argsOf("run_start")).toMatchObject([
+    { settings: { auto: { manual: [] }, scoring: { ear_db: AUTO.values["scoring.ear_db"] } } },
+  ]);
+});
+
+test("two values made automatic one right after the other both get their automatic value, and the asking ends", async () => {
+  const mine = { "auto.manual": ["scoring.ear_db", "best_fit.q_max"], "scoring.ear_db": 0.9, "best_fit.q_max": 3 };
+  const w = await opened(new MethodStudio().with(mine));
+  const given = slowAuto(w);
+  await w.click("box-tag:scoring.ear_db");
+  await w.click("box-tag:best_fit.q_max");
+  expect(await given()).toBe(0);
+  const now = ["auto.manual", "scoring.ear_db", "best_fit.q_max"].map((p) => w.studio.setting(p));
+  expect(now).toEqual([[], AUTO.values["scoring.ear_db"], AUTO.values["best_fit.q_max"]]);
 });
 
 test("access: every control on Make an EQ and in its windows has a name a screen reader reads, and Tab reaches it", async () => {

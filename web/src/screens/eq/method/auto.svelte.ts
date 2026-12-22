@@ -36,6 +36,7 @@ export class Auto {
   /** The settings that need no new values: the first ones (their curves ask), and those the values went into. */
   #written: Settings | null;
   #asked = 0;
+  #now: Promise<void> | null = null;
   #analysed = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #ended = false;
@@ -68,7 +69,8 @@ export class Auto {
     this.#timer = setTimeout(() => void this.ask(), AGAIN_MS);
   }
 
-  /** Works the values out for the settings now. False: the settings changed meanwhile, and the answer was dropped. */
+  /** Works the values out for the settings now. False: the settings changed or it was asked again
+   * meanwhile, and the answer was dropped. */
   async ask(): Promise<boolean> {
     clearTimeout(this.#timer);
     const mine = ++this.#asked;
@@ -89,8 +91,14 @@ export class Auto {
     return true;
   }
 
-  /** The values for exactly the settings now. */
-  async now(): Promise<void> {
+  /** The values for exactly the settings now. All who wait for them wait for one asking: two would each drop the
+   * other's answer and ask again, without end. */
+  now(): Promise<void> {
+    this.#now ??= this.#untilNow().finally(() => (this.#now = null));
+    return this.#now;
+  }
+
+  async #untilNow(): Promise<void> {
     while (!(await this.ask()));
   }
 
