@@ -1086,6 +1086,17 @@ fn why_no_wait_starts() {
             && opened(&t).is_empty(),
         &missing,
     );
+    let no_link =
+        t.studio.lists.items().iter().find(|e| e.link.as_deref().is_none_or(str::is_empty)).map(|e| e.id.clone());
+    let unlinked = start(&t, no_link.as_deref().unwrap_or("the lists have no entry without a link"));
+    c.check(
+        "website flow: an entry with no website link says so in the asking window's line, nothing opens, no wait starts \
+         (TR-1004)",
+        unlinked == json!({ "then": "line", "words": "No website link found for this entry" })
+            && opened(&t).is_empty()
+            && !wait::waiting(&t.studio),
+        &unlinked,
+    );
     let one = "The tracer has a curve you haven't added. Add it or click Remove image in the tracer, then select this \
                entry again.";
     let many = "The tracer has curves you haven't added. Add them or click Remove image in the tracer, then select this \

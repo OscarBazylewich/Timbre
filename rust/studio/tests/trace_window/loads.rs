@@ -613,6 +613,48 @@ fn keys_show_their_tab() {
 }
 
 #[test]
+fn find_axes_again() {
+    let mut c = testkit::checks();
+    let k = kit("find axes again");
+    let empty = k.go("trace_detect", json!({}));
+    let read_none = k.stand.thread_of("labels").is_empty();
+    k.sample();
+    let first = k.state();
+    let typed = |s: &J| s["values"].clone();
+    let places = |s: &J| ["y1", "y2", "x1", "x2"].map(|l| s["lines"][l]["at"].clone());
+    k.set("f1", json!("50"));
+    for (line, at) in [("y1", 300.0), ("x1", 400.0)] {
+        k.go("trace_line", json!({ "line": line, "at": at, "zoom": 1.0, "end": true }));
+    }
+    let changed = k.state();
+    let reads = k.stand.thread_of("labels").len();
+    k.stand.labels.close();
+    let again = k.go("trace_detect", json!({}));
+    k.stand.labels.arrived(1);
+    k.stand.labels.open();
+    let after = k.settle();
+    c.check(
+        "tracer: Find axes again puts the red and blue lines on the grid again, the typed values go (the frequencies are \
+         the grid's), then the labels are read (TR-513)",
+        places(&changed) != places(&first)
+            && typed(&changed)["f1"] == "50"
+            && places(&again["state"]) == places(&first)
+            && ["d1", "d2"].iter().all(|v| typed(&after)[*v] == "")
+            && (&typed(&after)["f1"], &typed(&after)["f2"]) == (&json!("20"), &json!("20000"))
+            && again["state"]["reading_labels"] == true
+            && after["reading_labels"] == false
+            && k.stand.thread_of("labels").len() == reads + 1,
+        &(places(&first), places(&changed), places(&again["state"]), typed(&after)),
+    );
+    c.check(
+        "tracer: Find axes again with no picture does nothing and says nothing (TR-513)",
+        read_none && boxes(&empty).is_empty() && empty["state"]["picture"] == 0 && empty["state"]["busy"] == "",
+        &(boxes(&empty), &empty["state"]["picture"]),
+    );
+    c.done();
+}
+
+#[test]
 fn the_values_of_before() {
     let mut c = testkit::checks();
     let k = kit("default values");

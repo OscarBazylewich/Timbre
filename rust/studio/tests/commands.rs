@@ -1,9 +1,9 @@
 //! Make an EQ's other commands, each on a studio of its test's own: the opening (notices, a damaged History, the lists,
 //! AutoEQ Local's files brought over, a new copy's samples), the EQ's numbers on the newest curves and what follows an
 //! edit, the Guide's example (and 1.7.17's, from the fixture), an EQ file's and a profile's EQ, the settings boxes, Use
-//! (of a database entry too), Save as a target, the move from older copies' places, Add… by path, This PC's list after
-//! a change, Copy into History, a History that can't be read, curves and a run that can't be made, the run's state and
-//! the main page's snapshot.
+//! (of a found file as either kind, of a database entry), Save as a target, the move from older copies' places, Add… by
+//! path, This PC's list after a change, Copy into History, a History that can't be read, curves and a run that can't be
+//! made, a run's time learned, the run's state and the main page's snapshot.
 
 mod common;
 
@@ -689,6 +689,58 @@ fn the_curves_and_a_run_that_cant_be_made() {
                 .is_err_and(|e| e.contains("the file is larger than 20 MB, so it isn't a curve or an EQ file")),
         &(&absurd, &huge),
     );
+    let bad_target = t.folder.join("Targets").join("Absurd target.txt");
+    base::files::copy_atomic(&m.join("Absurd.txt"), &bad_target, base::files::RETRIES).unwrap();
+    let mut with_target = s.clone();
+    with_target["files"]["active_target"] = json!("Absurd target.txt");
+    with_target["files"]["excluded"] = json!(["Absurd.txt", "Huge.txt"]);
+    let on_graph = t.ask("eq_curves", json!({ "settings": with_target }));
+    let started = t.must("run_start", json!({ "mode": "best_fit", "settings": with_target }));
+    let ended = t.ended(&started["id"], testkit::seconds(30.0));
+    let words = "Invalid target data. Check that the file contains valid frequency/dB pairs.";
+    c.check(
+        "curves: a target whose values overflow is invalid target data, on the graph and as Calculate's error \
+         (BE-CURV-05)",
+        on_graph.as_ref().err().map(String::as_str) == Some(words)
+            && ended.as_ref().is_some_and(|e| e["status"] == "error" && e["message"] == words),
+        &(&on_graph, &ended),
+    );
+    c.done();
+}
+
+#[test]
+fn a_run_s_time_is_learned() {
+    let mut c = testkit::checks();
+    let t = studio("time learned");
+    // (one thread and three fits to 16 filters: over the 1 s of counted work that a run needs to be learned from; the
+    // measurement is its own target, so each fit has little to do and ends soon)
+    let mut s = common::small(t.must("eq_state", json!({}))["settings"].clone());
+    for (folder, name) in [("Targets", "Level target.txt"), ("Measurements", "Level.txt")] {
+        base::files::write_atomic(&t.folder.join(folder).join(name), curve().as_bytes()).unwrap();
+    }
+    let names = t.must("eq_state", json!({}))["inputs"]["measurements"].clone();
+    let others = names.as_array().into_iter().flatten().map(|m| m["name"].clone()).filter(|n| n != "Level.txt");
+    s["files"] = json!({ "active_target": "Level target.txt", "excluded": others.collect::<Vec<_>>() });
+    s["performance"]["cores"] = json!(1);
+    s["best_fit"]["filter_counts"] = json!([16]);
+    s["best_fit"]["q_max"] = json!([2, 3, 4]);
+    let estimate = || t.studio.timing.estimate(&s_value(&s));
+    let file = t.studio.places.cache.join("timing.json");
+    let (before, none_yet) = (estimate(), !file.exists());
+    let started = t.must("run_start", json!({ "mode": "best_fit", "settings": s }));
+    let ended = t.ended(&started["id"], testkit::seconds(120.0));
+    let after = estimate();
+    // (Settings to try's own, to one decimal)
+    let shown = t.must("eq_auto", json!({ "settings": s }))["seconds"].as_f64().unwrap_or(f64::NAN);
+    c.check(
+        "run: a run's time is kept in timing.json, and the next time estimate follows it (EQ-RUN-11)",
+        none_yet
+            && ended.as_ref().is_some_and(|e| e["status"] == "done")
+            && file.is_file()
+            && (after - before).abs() > 0.001
+            && (shown - after).abs() < 0.051,
+        &(before, after, shown, none_yet, file.is_file(), &ended),
+    );
     c.done();
 }
 
@@ -714,16 +766,98 @@ fn this_pc_s_list_follows_your_files() {
     );
     let as_target = t.folder.join("Targets").join("Followed IEM.txt").to_string_lossy().into_owned();
     let after_move = in_app(&t);
+    let used = t.must(
+        "files_use",
+        json!({ "src": "app", "kind": "target", "names": ["Followed IEM.txt"], "as": "measurement",
+                "settings": moved["settings"] }),
+    );
+    let after_use = in_app(&t);
+    t.must("files_remove", json!({ "kind": "measurement", "names": used["created"], "settings": moved["settings"] }));
+    let after_undo = in_app(&t);
     t.must("files_remove", json!({ "kind": "target", "name": "Followed IEM.txt", "settings": moved["settings"] }));
     let after_remove = in_app(&t);
     c.check(
-        "This PC: its list has an add, a move and a delete of your files at once (BE-FILE-15)",
+        "This PC: its list has an add, a move, a Use, its Undo and a delete of your files at once (BE-FILE-15)",
         after_add.contains(&as_measurement)
             && !after_move.contains(&as_measurement)
             && after_move.contains(&as_target)
+            && after_use.contains(&as_measurement)
+            && !after_undo.contains(&as_measurement)
+            && after_undo.contains(&as_target)
             && !after_remove.contains(&as_target)
             && !after_remove.is_empty(),
-        &(after_add, after_move, after_remove),
+        &(after_add, after_move, after_use, after_undo, after_remove),
+    );
+    c.done();
+}
+
+#[test]
+fn a_found_file_used_as_either_kind() {
+    let mut c = testkit::checks();
+    let t = studio("use as either kind");
+    let st = t.must("eq_state", json!({}));
+    let s = st["settings"].clone();
+    let own = t.folder.join("Found");
+    base::files::make_folder(&own).unwrap();
+    for name in ["Found IEM L.txt", "Found IEM R.txt", "Found target.txt"] {
+        base::files::write_atomic(&own.join(name), curve().as_bytes()).unwrap();
+    }
+    t.studio.library.scan(&[own.to_string_lossy().into_owned()]);
+    let id = |name: &str| {
+        t.studio.library.items().iter().find(|g| !g.in_app && g.name == name).map(|g| g.id.clone()).unwrap_or_default()
+    };
+    let ticked = |a: &J| -> Vec<J> {
+        let rows = a["inputs"]["measurements"].as_array().cloned().unwrap_or_default();
+        rows.into_iter().filter(|m| m["included"] == true).map(|m| m["name"].clone()).collect()
+    };
+    let target = t.must("files_use", json!({ "src": "pc", "id": id("Found target"), "settings": s }));
+    c.check(
+        "use: a target found on this PC is copied into the app and is the target in use, the ticked measurements as they \
+         were (BE-FILE-12)",
+        target["kind"] == "target"
+            && target["created"] == json!(["Found target.txt"])
+            && target["inputs"]["active_target"] == "Found target.txt"
+            && t.folder.join("Targets").join("Found target.txt").is_file()
+            && ticked(&target) == ticked(&st),
+        &target,
+    );
+    let as_target = t.must("files_use", json!({ "src": "pc", "id": id("Found IEM"), "as": "target", "settings": s }));
+    c.check(
+        "use: a measurement of two files used as a target is one target, its first file only (BE-FILE-12)",
+        as_target["kind"] == "target"
+            && as_target["created"] == json!(["Found IEM L.txt"])
+            && as_target["inputs"]["active_target"] == "Found IEM L.txt"
+            && !t.folder.join("Targets").join("Found IEM R.txt").exists()
+            && !t.folder.join("Measurements").join("Found IEM L.txt").exists(),
+        &as_target,
+    );
+    let as_measurement = t.must(
+        "files_use",
+        json!({ "src": "pc", "id": id("Found target"), "as": "measurement", "settings": target["settings"] }),
+    );
+    let used =
+        t.must("files_use", json!({ "src": "pc", "id": id("Found IEM"), "settings": as_measurement["settings"] }));
+    c.check(
+        "use: a target used as a measurement is the only one ticked, the target in use as it was; a measurement used after \
+         it replaces it with its files (BE-FILE-12)",
+        as_measurement["kind"] == "measurement"
+            && ticked(&as_measurement) == [json!("Found target.txt")]
+            && as_measurement["inputs"]["active_target"] == "Found target.txt"
+            && ticked(&used) == [json!("Found IEM L.txt"), json!("Found IEM R.txt")]
+            && t.folder.join("Measurements").join("Found target.txt").is_file(),
+        &(&as_measurement, ticked(&used)),
+    );
+    // (what the page's Undo asks: the files made removed, the file choice before them)
+    let mut before = used["settings"].clone();
+    before["files"] = used["before"].clone();
+    let undone = t.must("files_remove", json!({ "kind": "measurement", "names": used["created"], "settings": before }));
+    c.check(
+        "use: Undo removes only the files the Use made and puts the file choice before it back (BE-FILE-12)",
+        ticked(&undone) == [json!("Found target.txt")]
+            && !t.folder.join("Measurements").join("Found IEM L.txt").exists()
+            && !t.folder.join("Measurements").join("Found IEM R.txt").exists()
+            && own.join("Found IEM L.txt").is_file(),
+        &undone,
     );
     c.done();
 }

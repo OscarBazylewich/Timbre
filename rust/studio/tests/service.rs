@@ -399,6 +399,19 @@ fn the_requests_in_order() {
                 }],
         &(opened, t.shell.asked()),
     );
+    let downloads = t.studio.places.downloads.clone();
+    let none_yet = !downloads.exists();
+    let opened = t.ask("eq_open_folder", json!({ "what": "downloads" }));
+    c.check(
+        "sources: Open the downloads folder makes the app's downloads folder when missing and opens it (EW-S28)",
+        opened.is_ok()
+            && none_yet
+            && downloads.is_dir()
+            && t.shell.asked().last()
+                == Some(&winsys::programs::Asked::Open { target: downloads.to_string_lossy().into_owned() })
+            && t.shell.asked().len() == 2,
+        &(opened, none_yet, t.shell.asked()),
+    );
     c.done();
 }
 

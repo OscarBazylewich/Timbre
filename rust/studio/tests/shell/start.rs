@@ -9,6 +9,8 @@ use std::sync::atomic::Ordering;
 
 use serde_json::json;
 use studio::shell::{self, Keys};
+use switcher::Endpoint;
+use switcher::devices::ACTIVE;
 use winsys::hotkey::{Hotkeys, Registrar, Which};
 
 use crate::kit::{EQ, KEY, KEY2, Setup, headset, kit, kit_with, open, prepare, speakers};
@@ -166,6 +168,29 @@ fn the_poll_follows_the_devices_and_the_hotkeys() {
         said == [("Speakers (Realtek)".to_owned(), "EQ: Night".to_owned())],
         &said,
     );
+    // (each device starts playing, and a poll finds it: what the tray says then)
+    let starts = |guid: &'static str| {
+        let n = k.tray.said().len();
+        k.devices.set_playing(Some(guid));
+        shell::poll(&k.studio);
+        k.tray.said()[n..].to_vec()
+    };
+    k.devices.change(|e| e.push(Endpoint::new("{7}", "TV", "NVIDIA", ACTIVE, true)));
+    let no_profiles = starts("{7}");
+    k.must("sw_set_active", json!({ "key": KEY }));
+    let eq_off = starts("{5}");
+    k.must("app_set_notify", json!({ "on": false }));
+    let silent = starts("{6}");
+    let playing = k.sw(|sw| sw.playing().0.map(str::to_owned));
+    c.check(
+        "poll: a device with no profiles that starts playing is not said, one with its EQ off is, and with notifications \
+         off none is (SH-TR-14)",
+        no_profiles.is_empty()
+            && matches!(&eq_off[..], [(title, text)] if title == "Headset (EarPods)" && text.starts_with("EQ off"))
+            && silent.is_empty()
+            && playing.as_deref() == Some(KEY2),
+        &(&no_profiles, &eq_off, &silent, &playing),
+    );
     let note = k.must("app_state", json!({}))["hotkey_note"].clone();
     k.keys.held.lock().unwrap().clear();
     shell::poll(&k.studio);
@@ -317,6 +342,18 @@ fn the_tray_and_the_hotkeys_switch_the_playing_device() {
         "hotkey: with notifications off nothing is said, but a device with no profiles always says how to add one",
         silent && told == ["No profiles for this device. Open Devices to add one."; 2],
         &(silent, &told),
+    );
+    k.must("app_set_notify", json!({ "on": true }));
+    k.devices.set_playing(None);
+    k.sw(|sw| sw.refresh(true).unwrap());
+    let state = || (k.sw(|sw| sw.playing().0.map(str::to_owned)), k.active(KEY), k.switcher_txt(), k.tray.said().len());
+    let before = state();
+    shell::hotkey_next(&k.studio);
+    shell::hotkey_onoff(&k.studio);
+    c.check(
+        "hotkey: with no device playing, neither hotkey changes or says anything (SH-HK-02)",
+        before.0.is_none() && state() == before,
+        &(&before, state()),
     );
     c.done();
 }

@@ -336,6 +336,22 @@ fn the_words_of_a_device_and_its_profiles() {
             && rows[1]["used_by"] == json!("–"),
         &(&line, &rows),
     );
+    // (the EQ of each profile in words: on the card, and in Profiles)
+    let words = |text: &str| {
+        k.profiles(&[("Curve", &[(KEY, "on")])], text);
+        let line = k.must("sw_devices", json!({}))["card"]["profiles"][0]["line"].clone();
+        (line, k.must("sw_profiles", json!({}))[0]["eq"].clone())
+    };
+    let graphic = words("Preamp: -2.5 dB\nGraphicEQ: 20 0; 1000 -3; 20000 0\n");
+    let two =
+        words("Preamp: -4 dB\nFilter 1: ON PK Fc 100 Hz Gain 3 dB Q 1\nFilter 2: ON PK Fc 1000 Hz Gain 4 dB Q 1\n");
+    let both = |w: &str| (json!(w), json!(w));
+    c.check(
+        "devices: a graphic profile's EQ in words is “GraphicEQ” and its pre-amp, and one of more filters has their number, \
+         on the card and in Profiles (SH-DV-15, SH-WP-12)",
+        graphic == both("GraphicEQ, pre-amp -2.5 dB") && two == both("2 filters, pre-amp -4 dB"),
+        &(&graphic, &two),
+    );
     c.done();
 }
 
