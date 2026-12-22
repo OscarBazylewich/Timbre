@@ -53,13 +53,23 @@
 </script>
 
 <section class="sect" aria-label="Your EQs to compare" data-help="snd_list">
-  <h2 class="sect-title">Your EQs to compare</h2>
+  <h2>Your EQs to compare</h2>
   {#if compared.list.length}
     <div class="rows" bind:this={rows} data-guide="compare-list">
       {#each compared.list as p, i (p.key)}
         <div class="row" role="group" aria-label={p.name}>
           <span class="mark" style:background={colourOf(p)} aria-hidden="true"></span>
           <NameBox name={p.name} guide={`compare-name:${i + 1}`} onname={(text) => compared.rename(p.key, text)} />
+          <div class="what">
+            <span class="muted about" use:whole={about(p)}>{about(p)}</span>
+            <Check
+              text="Graph"
+              aria-label={`Show ${p.name} on the graph`}
+              checked={p.shown}
+              onchange={(e) => compared.show(p.key, e.currentTarget.checked)}
+              data-guide={`compare-graph:${i + 1}`}
+            />
+          </div>
           <button
             type="button"
             class="btn quiet icon-only x"
@@ -67,14 +77,6 @@
             data-guide={`compare-remove:${i + 1}`}
             onclick={() => void compared.remove(p.key)}><Icon name="close" /></button
           >
-          <span class="muted about" use:whole={about(p)}>{about(p)}</span>
-          <Check
-            text="Graph"
-            aria-label={`Show ${p.name} on the graph`}
-            checked={p.shown}
-            onchange={(e) => compared.show(p.key, e.currentTarget.checked)}
-            data-guide={`compare-graph:${i + 1}`}
-          />
         </div>
       {/each}
     </div>
@@ -109,6 +111,12 @@
 {/if}
 
 <style>
+  h2 {
+    margin-bottom: 10px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 22px;
+  }
   .rows {
     display: grid;
     gap: 14px;
@@ -117,9 +125,9 @@
   }
   .row {
     display: grid;
-    grid-template-columns: 10px minmax(0, 1fr) auto;
+    grid-template-columns: 14px minmax(0, 1fr) auto;
     align-items: center;
-    gap: 2px 10px;
+    gap: 2px 6px;
   }
   .mark {
     width: 10px;
@@ -130,8 +138,18 @@
   .row > :global(.textbox) {
     width: 100%;
   }
+  .what {
+    display: flex;
+    grid-area: 2 / 2;
+    gap: 8px;
+    align-items: center;
+  }
+  .row > .x {
+    grid-area: 1 / 3;
+  }
   .about {
-    grid-column: 2;
+    flex: 1;
+    min-width: 0;
     padding-left: 10px;
     overflow: hidden;
     text-overflow: ellipsis;

@@ -2,6 +2,7 @@
 
 import { tick } from "svelte";
 import { beforeEach, expect, test } from "vitest";
+import { entryOfElement } from "../../src/lib/help";
 import { bubbleWords, closeBubble } from "../../src/lib/ui/bubbles.svelte";
 import { key } from "../eq/fixture";
 import { also } from "../kit";
@@ -243,4 +244,52 @@ test("a version's button keeps the focus as Try again mixes them, and one that g
   await w.listen.compared.remove("z");
   await w.done();
   expect(focused()).toBe(`listen-version:${w.active()}`);
+});
+
+test("listen: Blind test names the versions A, B, C … (A playing) until This one sounds best; Stop gives their names back", async () => {
+  const w = await openListen(also, { list: pins(1) });
+  await w.click("listen-blind");
+  expect([w.texts(), w.active()]).toEqual([["1 A", "2 B", "3 C"], order(w)![0]]);
+  await w.click("listen-blind-best");
+  expect(w.texts().every((t) => t.includes(" = "))).toBe(true);
+  await w.click("listen-blind-stop");
+  expect(w.texts()).toEqual(OWN.slice(0, 3));
+});
+
+test("help: Sound, Volume, Tone from … to and Your EQs to compare of Listen show no tooltip, and keep their name for a screen reader and their entry in Help", async () => {
+  const w = await openListen(also, { choices: { src: "tone" } });
+  w.eq.pane = "result";
+  await tick();
+  const compare = w.c.querySelector("[aria-label='Your EQs to compare']")!;
+  // (the two boxes have a name each now: both were “Tone: from … to”)
+  const parts = [w.guide("listen-sound")!, w.guide("listen-volume")!, w.guide("listen-tone-from")!, w.guide("listen-tone-to")!, compare];
+  expect(parts.map((el) => [el.getAttribute("aria-label"), el.getAttribute("aria-description")])).toEqual(
+    ["Sound", "Volume", "Tone from", "Tone to", "Your EQs to compare"].map((name) => [name, null]),
+  );
+  expect(parts.map(entryOfElement)).not.toContain(null);
+});
+
+test("help: Same level and Blind test keep the tooltip of their own, which a screen reader reads (no line of Help)", async () => {
+  const w = await four();
+  const told = (guide: string) => w.guide(guide)!.closest("[aria-description]")?.getAttribute("aria-description");
+  expect([told("listen-same-level"), told("listen-blind")]).toEqual([
+    "Matches loudness across versions",
+    "Shuffles and hides names as A, B, C…",
+  ]);
+});
+
+test("help: the 4 buttons of the blind test open the entry Blind test, and a screen reader names each by its words (Stop: “Stop the blind test”), not “Blind test” for each", async () => {
+  const w = await four();
+  const seen = () =>
+    [...w.bar().querySelectorAll<HTMLElement>(".blind button")].map((b) => [
+      b.getAttribute("aria-label") ?? b.textContent!.trim(),
+      entryOfElement(b),
+    ]);
+  const entry = seen()[0][1];
+  expect(entry).toBeTruthy();
+  expect(seen()).toEqual([["Blind test", entry]]);
+  await w.click("listen-blind");
+  expect(seen()).toEqual([["This one sounds best", entry], ["Stop the blind test", entry]]);
+  await w.click("listen-blind-best");
+  expect(seen()).toEqual([["Try again", entry], ["Stop the blind test", entry]]);
 });

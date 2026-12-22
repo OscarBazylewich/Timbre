@@ -213,7 +213,7 @@
     width: fit-content;
     max-width: 100%;
     min-height: 34px;
-    margin: 8px auto 0;
+    margin-top: 8px;
     padding: 4px 4px 4px 12px;
     font-size: 12px;
   }
