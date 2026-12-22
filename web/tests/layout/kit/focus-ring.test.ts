@@ -47,6 +47,7 @@ import { apart, computed, drawn, hexOf, nextFrame, windowColour } from "../drawn
 import { timeLimit } from "../../kit/time";
 import NestedDialogs from "../../kit/NestedDialogs.svelte";
 import type { Rgba } from "../../theme/colour";
+import { screenCode } from "../../../src/screens/main/screens";
 import Adjust from "../../../src/screens/adjust/Window.svelte";
 import Find from "../../../src/screens/find/Window.svelte";
 import History from "../../../src/screens/history/Window.svelte";
@@ -1139,6 +1140,8 @@ const WINDOWS: [string, (...size: Size) => Promise<unknown>, ...Size[]][] = [
 
 test("each window of the app shows no ring before a key is pressed in it; then, from Tab to Tab, each button, tick box, drop-down list and slider has the ring, whole on its four sides, and a control of another type has none", { timeout: 60_000 }, async () => {
   const seen: Record<string, unknown> = {};
+  // (Edge can take longer than a screen's opener waits to read a screen's code for the first time)
+  await Promise.all((["eq", "devices", "profiles", "settings"] as const).map((screen) => screenCode(screen)));
   try {
     for (const [name, open, ...sizes] of WINDOWS) {
       for (const size of sizes) {
