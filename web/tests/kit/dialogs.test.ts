@@ -65,22 +65,22 @@ test(
   "dialogs: the page's own dialog is recorded with its title as it opens, and stays open for the test; a test's " +
     "answer presses that button at once, so nothing waits for a click",
   async () => {
-    const t0 = performance.now();
+    // (at once: before the page's next turn, however slow the PC is)
+    const atOnce = (answer: Promise<string | null>) =>
+      Promise.race([answer, new Promise((r) => setTimeout(() => r("not at once"), 0))]);
     dialogs.answer("dialog:Save as a target", "Cancel");
-    const cancelled = await askText({ title: "Save as a target", label: "Name of your target", verb: "Save" });
+    const cancelled = await atOnce(askText({ title: "Save as a target", label: "Name of your target", verb: "Save" }));
     dialogs.answer("dialog", "Rename");
-    const renamed = await askText({ title: "Rename the device", label: "Name", text: "Speakers", verb: "Rename" });
-    const took = performance.now() - t0;
+    const renamed = await atOnce(askText({ title: "Rename the device", label: "Name", text: "Speakers", verb: "Rename" }));
     dialogs.answer("dialog", undefined);
     const left = askText({ title: "Name of the EQ", label: "Name", verb: "Save" });
     await new Promise((r) => setTimeout(r, 0));
     const open = document.querySelector<HTMLDialogElement>("dialog[aria-label='Name of the EQ']");
     const stillOpen = open?.hasAttribute("open");
     [...(open?.querySelectorAll("button") ?? [])].find((b) => b.textContent === "Cancel")?.click();
-    expect({ cancelled, renamed, quick: took < 1000, stillOpen, left: await left, asked: dialogs.asked }).toEqual({
+    expect({ cancelled, renamed, stillOpen, left: await left, asked: dialogs.asked }).toEqual({
       cancelled: null,
       renamed: "Speakers",
-      quick: true,
       stillOpen: true,
       left: null,
       asked: [

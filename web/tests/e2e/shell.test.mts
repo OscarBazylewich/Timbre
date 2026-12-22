@@ -5,7 +5,7 @@
 
 import { after, before, describe, it } from "node:test";
 import type { Page } from "playwright";
-import { Checks, type Ended, Run, TIME_FACTOR, endChecks, inside } from "./harness.mts";
+import { Checks, type Ended, Run, TIME_FACTOR, endChecks, heard, inside, listen } from "./harness.mts";
 
 let run: Run;
 let main: Page;
@@ -27,26 +27,6 @@ async function poll<T>(get: () => Promise<T>, ok: (v: T) => boolean, ms = 5_000 
     if (ok(v) || performance.now() > deadline) return v;
     await new Promise((r) => setTimeout(r, 10));
   }
-}
-
-/** Listens in a page for an event from Rust (Tauri's own event channel, as the page's on() does), keeping each payload
- * in window.__events[name]. */
-async function listen(page: Page, name: string): Promise<void> {
-  await page.evaluate(async (event) => {
-    type Internals = {
-      transformCallback: (f: (e: { payload: unknown }) => void) => number;
-      invoke: (cmd: string, args: unknown) => Promise<unknown>;
-    };
-    const w = window as unknown as { __TAURI_INTERNALS__: Internals; __events?: Record<string, unknown[]> };
-    const events = (w.__events ??= {});
-    events[event] = [];
-    const handler = w.__TAURI_INTERNALS__.transformCallback((e) => events[event].push(e.payload));
-    await w.__TAURI_INTERNALS__.invoke("plugin:event|listen", { event, target: { kind: "Any" }, handler });
-  }, name);
-}
-
-function heard(page: Page, name: string): Promise<unknown[]> {
-  return page.evaluate((n) => (window as unknown as { __events: Record<string, unknown[]> }).__events[n] ?? [], name);
 }
 
 describe("the shell", () => {
@@ -193,35 +173,26 @@ the main window wait",
 
   it("Windows is told the title bar's parts and the window's edges (the Tauri trial's check)", async () => {
     const c = new Checks("shell: Windows is told the title bar's parts and the window's edges");
-    // (W1 builds the top bar; a stand-in of its parts as the page will draw them: the empty bar and the brand drag the
-    // window, the tab and the caption buttons are the page's own controls)
     const parts = await main.evaluate(() => {
-      const bar = document.createElement("div");
-      bar.style.cssText = "position:fixed;left:0;top:0;right:0;height:40px;display:flex;app-region:drag;z-index:9";
-      bar.innerHTML =
-        '<span id="brand" style="width:120px">AutoEQ Studio</span><button id="tab" style="app-region:no-drag">Make an EQ</button>' +
-        '<span style="flex:1"></span><button id="min" style="width:46px;app-region:no-drag">-</button>' +
-        '<button id="max" style="width:46px;app-region:no-drag">+</button><button id="close" style="width:46px;app-region:no-drag">x</button>';
-      document.body.append(bar);
-      const mid = (id: string) => {
-        const r = (document.getElementById(id) as HTMLElement).getBoundingClientRect();
+      const mid = (part: Element) => {
+        const r = part.getBoundingClientRect();
         return [r.left + r.width / 2, r.top + r.height / 2];
       };
-      const max = (document.getElementById("max") as HTMLElement).getBoundingClientRect();
+      const named = (name: string) => document.querySelector(`.topbar button[aria-label="${name}"]`) as Element;
+      const [tab] = document.querySelectorAll(".topbar [role='tab']");
+      const [tabs, end] = [".topbar .nav", ".topbar .end"].map((s) => (document.querySelector(s) as Element).getBoundingClientRect());
       return {
         points: {
-          "empty part of the bar": [innerWidth / 2, 20],
-          "the app's name": mid("brand"),
-          "a tab (Make an EQ)": mid("tab"),
-          "minimize button": mid("min"),
-          "maximize button": mid("max"),
-          "close button": mid("close"),
+          "empty part of the bar": [(tabs.right + end.left) / 2, 24],
+          "the app's name": mid(document.querySelector(".topbar .brand") as Element),
+          "a tab (Make an EQ)": mid(tab),
+          "minimize button": mid(named("Minimize")),
+          "maximize button": mid(named("Maximize")),
+          "close button": mid(named("Close")),
           "the page's middle": [innerWidth / 2, innerHeight / 2],
         },
-        max: { x: max.left, y: max.top, w: max.width, h: max.height },
       };
     });
-    await run.invoke(main, "win_max_rect", { args: parts.max });
     // (WebView2 makes its drag regions' windows when the page's layout is drawn: the bar's region is in once
     // Windows answers "title bar" over it)
     const points = Object.entries(parts.points).map(([name, [x, y]]) => [name, x, y]);
@@ -312,6 +283,14 @@ it from Windows)",
 
   it("the run ends cleanly", async () => {
     const c = new Checks("shell: the run ends cleanly");
+    await run.fire(main, "restart");
+    const said = await run.logLine((l) => l.startsWith("The app starts again"));
+    await run.logLine((l) => l === "AutoEQ Studio ended");
+    c.check(
+      "SH-ST-20: a restart asked for while the window shows starts a new copy that shows its window, then this one quits",
+      said === "The app starts again, with its window",
+      said,
+    );
     const end: Ended = await run.stop();
     endChecks(c, end);
     c.done();

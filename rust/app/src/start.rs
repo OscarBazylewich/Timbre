@@ -8,7 +8,8 @@
 //! 4. `--restarted`: a wait until the old copy's channel has gone; then a second start asks the running copy to show
 //!    itself and ends, before the log is opened (the running copy holds it);
 //! 5. the log and its start line, the channel's server, the mutex, the app id, the DPI awareness (all before any
-//!    window), then Tauri: with `--tray` no window at all (T4), else the main window.
+//!    window), then side by side the Studio with the switcher, the tray and the hotkeys (running.rs), and Tauri: with
+//!    `--tray` no window at all (T4), else the main window.
 //!
 //! The app keeps running with no window (SH-ST-15): Tauri's request to exit when the last window goes is refused;
 //! only the app's own quit ends it. A panic during the start is said in the failed-start box (SH-ST-13), after the
@@ -22,12 +23,15 @@ use std::time::Duration;
 use base::clock::SystemClock;
 use base::log::{self, Log};
 use base::places::{Env, Places};
-use tauri::{AppHandle, RunEvent};
+use switcher::Apo;
+use tauri::{AppHandle, Manager, RunEvent};
+use winsys::instance::client::{QUIT_WAIT, RESTART_WAIT};
+use winsys::instance::{Asked, Channel, Heard, MutexName, Word, ask_running, channel_gone, listen, mutex};
 
 use crate::names::{self, Identity};
+use crate::parts::{self, Parts};
 use crate::windows::Shell;
-use crate::winsys::{self, Heard, Word};
-use crate::{commands, life, titlebar, windows};
+use crate::{commands, faults, life, process, running, titlebar, windows};
 
 /// The start options (start.py reads sys.argv itself).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -98,6 +102,11 @@ static APP: OnceLock<AppHandle> = OnceLock::new();
 static SHOW_WHEN_UP: AtomicBool = AtomicBool::new(false);
 static QUIT_WHEN_UP: AtomicBool = AtomicBool::new(false);
 
+/// The app, once it runs (a thread or a Studio's event that has no handle of its own).
+pub fn app() -> Option<&'static AppHandle> {
+    APP.get()
+}
+
 /// What the one-copy channel heard (S5's rule 2 for G5 and W1), on the server's thread: "show" (a second start)
 /// brings the main window to the front, made again if its web view went; "quit" (the installer) runs the app's own
 /// quit. Anything else does nothing.
@@ -107,15 +116,15 @@ fn heard(what: Heard) {
         (Word::Show, Some(app)) => {
             let _ = life::show_main(app);
         }
-        (Word::Quit, Some(app)) => app.exit(0),
+        (Word::Quit, Some(app)) => running::quit(app),
         (Word::Show, None) => SHOW_WHEN_UP.store(true, Ordering::SeqCst),
         (Word::Quit, None) => QUIT_WHEN_UP.store(true, Ordering::SeqCst),
     }
 }
 
 /// A test copy sets it: a box nobody clicks would hold it up (start.py's AUTOEQSTUDIO_NO_MESSAGE_BOX).
-fn box_allowed() -> bool {
-    std::env::var_os("AUTOEQSTUDIO_NO_MESSAGE_BOX").is_none_or(|v| v.is_empty())
+fn box_allowed(no_box: Option<&std::ffi::OsStr>) -> bool {
+    no_box.is_none_or(std::ffi::OsStr::is_empty)
 }
 
 /// Every panic goes to the log (with where it happened); one during the start is also said in the failed-start box,
@@ -140,8 +149,10 @@ fn panic_hook(log_path: PathBuf) {
 /// The start failed: said in the box (not for a test copy), then the app ends with exit code 1.
 fn failed(error: &str, log_path: &std::path::Path) -> ! {
     log::say(&format!("The start failed: {error}"));
-    if box_allowed() {
-        winsys::failed_start_box(names::NAME, &failed_start_words(error, log_path));
+    if box_allowed(std::env::var_os("AUTOEQSTUDIO_NO_MESSAGE_BOX").as_deref())
+        && let Err(e) = winsys::system::failed_start_box(names::NAME, &failed_start_words(error, log_path))
+    {
+        log::say(&format!("The failed-start box didn't show: {e}"));
     }
     std::process::exit(1);
 }
@@ -160,26 +171,28 @@ pub fn run(args: impl IntoIterator<Item = String>) -> i32 {
     let options = Options::read(args.into_iter().skip(1));
     let exe = std::env::current_exe().unwrap_or_default();
     let (marks, program) = names::folders_of(&exe);
-    let places = Places::locate(&Env::from_process(), &marks, &program, &winsys::WindowsFolders);
+    let env = Env::from_process();
+    let system = parts::system(&env);
+    let places = Places::locate(&env, &marks, &program, &*system);
     panic_hook(places.log.clone());
     let identity = names::identity(&places, cfg!(debug_assertions));
-    let dropped = if places.test_build { Vec::new() } else { winsys::drop_webview2_variables() };
+    let dropped = if places.test_build { Vec::new() } else { process::drop_webview2_variables() };
     match first(options) {
         First::QuitRunning { uninstall } => {
-            let asked = winsys::ask_running(&identity.channel, Word::Quit, Some(winsys::QUIT_WAIT));
-            if uninstall && let Ok(l) = Log::open(&places.log, Arc::new(SystemClock)) {
-                log::install(l);
-                // (the uninstall's two steps, APO's line and Start with Windows, are winsys's and the switcher's:
-                // R26b, through W1)
-                log::say("Uninstall: not built yet");
+            let asked = ask(&identity.channel, Word::Quit, Some(QUIT_WAIT));
+            if uninstall {
+                if let Ok(l) = Log::open(&places.log, Arc::new(SystemClock)) {
+                    log::install(l);
+                }
+                uninstall_steps(&places, &env, &exe);
             }
             asked.quit_code()
         }
         First::Start { wait_old, window } => {
-            if wait_old {
-                winsys::channel_gone(&identity.channel, winsys::RESTART_WAIT);
+            if wait_old && let Ok(channel) = Channel::new(&identity.channel) {
+                channel_gone(&channel, RESTART_WAIT);
             }
-            if winsys::ask_running(&identity.channel, Word::Show, None).answered() {
+            if ask(&identity.channel, Word::Show, None).answered() {
                 return 0;
             }
             match Log::open(&places.log, Arc::new(SystemClock)) {
@@ -188,27 +201,55 @@ pub fn run(args: impl IntoIterator<Item = String>) -> i32 {
                 }
                 Err(e) => failed(&format!("the log: {e}"), &places.log),
             }
-            run_app(places, identity, window, &dropped)
+            let apo = places.apo_folders(&*system).map(|(_, config)| config);
+            run_app(places, &env, &exe, apo.as_deref(), identity, window, &dropped)
         }
     }
 }
 
-fn run_app(places: Places, identity: Identity, window: bool, dropped: &[String]) -> i32 {
+/// The word said to the running copy on its channel (a name winsys refuses, as a test's wrong one, finds none).
+fn ask(channel: &str, word: Word, wait_gone: Option<Duration>) -> Asked {
+    Channel::new(channel).map_or(Asked::NoCopy, |c| ask_running(&c, word, wait_gone))
+}
+
+/// `--uninstall`'s steps, once the running copy was asked to quit: AutoEQ Studio's line out of Equalizer APO's
+/// config.txt and this copy's Start with Windows off, each said in the log, a failure too (start.py's uninstall).
+fn uninstall_steps(places: &Places, env: &Env, exe: &std::path::Path) {
+    let (registry, system) = Parts::for_uninstall(places, env);
+    let (install, config) = places.apo_folders(&*system).map_or((None, None), |(i, c)| (Some(i), Some(c)));
+    match winsys::autostart::uninstall(&Apo::new(config, install), &*registry, exe) {
+        Ok(said) => said.iter().for_each(|line| log::say(line)),
+        Err(e) => log::say(&format!("Uninstall: {e}")),
+    }
+}
+
+fn run_app(
+    places: Places,
+    env: &Env,
+    exe: &std::path::Path,
+    apo: Option<&std::path::Path>,
+    identity: Identity,
+    window: bool,
+    dropped: &[String],
+) -> i32 {
     let log_path = places.log.clone();
-    let apo = places.apo_folders(&winsys::WindowsFolders).map(|(_, config)| config);
-    log::say(&start_line(places.installed, apo.as_deref()));
+    log::say(&start_line(places.installed, apo));
     if !dropped.is_empty() {
         log::say(&format!(
             "Taken out of the environment (WebView2 reads them over the app's own options): {}",
             dropped.join(", ")
         ));
     }
-    let server = winsys::listen(&identity.channel, heard).map_err(|e| log::say(&format!("No one-copy channel: {e}")));
-    let mutex = identity.mutex.as_deref().map(winsys::mutex::hold);
-    if let Err(e) = winsys::set_app_id(identity.app_id) {
+    let server = Channel::new(&identity.channel)
+        .and_then(|c| listen(&c, heard))
+        .map_err(|e| log::say(&format!("No one-copy channel: {e}")));
+    let mutex = identity.mutex.as_deref().map(|m| {
+        MutexName::new(m).and_then(|m| mutex::hold(&m)).map_err(|e| log::say(&format!("No running mutex: {e}")))
+    });
+    if let Err(e) = winsys::app_id::set(identity.app_id) {
         log::say(&format!("The app id wasn't set: {e}"));
     }
-    winsys::dpi_aware();
+    process::dpi_aware();
     if places.test_build && std::env::var_os("AUTOEQSTUDIO_FAIL_AT_START").is_some_and(|v| v == "1") {
         panic!("a fault at the start, asked for by the test build's AUTOEQSTUDIO_FAIL_AT_START");
     }
@@ -216,6 +257,7 @@ fn run_app(places: Places, identity: Identity, window: bool, dropped: &[String])
     let webview = names::webview_folder(&places);
     let ready_limit = test_ms(test_build, "AUTOEQSTUDIO_READY_LIMIT_MS", Duration::from_secs(5));
     let hidden_life = test_ms(test_build, "AUTOEQSTUDIO_WEBVIEW_LIFE_MS", Duration::from_secs(30));
+    let (making, tray_events) = running::make_apart(&places, env, exe);
     let shell = Shell::new(places, identity, webview, ready_limit, hidden_life);
     let built = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
@@ -229,16 +271,24 @@ fn run_app(places: Places, identity: Identity, window: bool, dropped: &[String])
         .setup(move |app| {
             let handle = app.handle().clone();
             titlebar::set_app(&handle);
+            faults::to_the_log(&handle);
+            let running = making.wait()?;
+            let tray = running.parts.tray.there();
+            // (the tracer's commands and the watch of its window's close take the Studio itself)
+            app.manage(running.studio.clone());
+            app.manage(running);
             // (the app first, then what was heard before: a word heard in between is acted on by the server's thread)
             let _ = APP.set(handle.clone());
-            if window || SHOW_WHEN_UP.load(Ordering::SeqCst) {
+            running::at_work(&handle, tray_events);
+            // (with no tray icon the window shows whatever the start: nothing else would open it)
+            if window || !tray || SHOW_WHEN_UP.load(Ordering::SeqCst) {
                 life::show_main(&handle)?;
             } else {
                 log::say("Started with no window (--tray)");
             }
             STARTING.store(false, Ordering::SeqCst);
             if QUIT_WHEN_UP.load(Ordering::SeqCst) {
-                handle.exit(0);
+                running::quit(&handle);
             }
             Ok(())
         })
@@ -294,6 +344,18 @@ mod tests {
             first(read(&["--uninstall"])) == First::QuitRunning { uninstall: true }
                 && first(read(&["--restarted", "--tray"])) == First::Start { wait_old: true, window: false },
             &(read(&["--uninstall"]), read(&["--restarted", "--tray"])),
+        );
+    }
+
+    #[test]
+    fn a_test_copy_shows_no_message_box() {
+        let mut c = testkit::checks();
+        let on = |v: Option<&str>| box_allowed(v.map(std::ffi::OsStr::new));
+        c.check(
+            "start: a test copy shows no message box (AUTOEQSTUDIO_NO_MESSAGE_BOX); without the variable, or with it \
+             empty, the failed-start box shows",
+            on(None) && on(Some("")) && !on(Some("1")),
+            &(on(None), on(Some("")), on(Some("1"))),
         );
     }
 

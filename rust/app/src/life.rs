@@ -8,20 +8,47 @@
 use std::time::Duration;
 
 use serde_json::json;
+use studio::windows::{Nav, Opened};
 use tauri::{AppHandle, Emitter, Manager};
 
 use crate::windows::{self, Phase};
-use crate::{events, win, winsys};
+use crate::{events, process, running, win};
 
 /// How often the destroy is tried again while the main window owns a window that is still open (Adjust the target):
 /// Windows would destroy that window with it.
 const AGAIN: Duration = Duration::from_secs(5);
 
+/// The web view may go: still hidden, and it owns no open window. An Open that comes now keeps it.
+const MAY_GO: &str = "the main web view may go";
+/// Its close is decided and Windows hasn't destroyed it yet. An Open that comes now waits, then makes it again.
+const GOES: &str = "the main web view goes";
+/// The moments the test build can hold (`Shell::moment`).
+pub const MOMENTS: [&str; 2] = [MAY_GO, GOES];
+
 /// The main window, shown and in front: made (hidden until its page is ready) when it isn't there, shown again when
-/// hidden (the tray's Open, a second start's "show", `nav`). A hide's later step is cancelled.
-pub fn show_main(app: &AppHandle) -> Result<studio::windows::Opened, String> {
-    windows::shell(app).st().main_hides += 1;
-    windows::open(app, "main", "main", json!({}))
+/// hidden (the tray's Open, a second start's "show", `nav`). A hide's later step is cancelled (windows::open).
+pub fn show_main(app: &AppHandle) -> Result<Opened, String> {
+    show_main_at(app, None)
+}
+
+/// The same, on a screen: a window made for it, or whose page isn't ready yet, has `nav` in its arguments. Its other
+/// argument is `log`, the log's path: the page names it where Make an EQ can't open.
+pub fn show_main_at(app: &AppHandle, to: Option<&Nav>) -> Result<Opened, String> {
+    let mut args = json!({"log": running::running(app).studio.places.log.display().to_string()});
+    if let Some(n) = to {
+        args["nav"] = json!(n);
+    }
+    {
+        let shell = windows::shell(app);
+        let mut s = shell.st();
+        s.main_to_front = true;
+        if to.is_some()
+            && let Some(o) = s.open.get_mut("main").filter(|o| o.ready_ms.is_none())
+        {
+            o.args = args.clone();
+        }
+    }
+    windows::open(app, "main", "main", args)
 }
 
 /// The main window closes to the tray (its ✕, Alt+F4): it hides; its page is told, then its web view goes after the
@@ -39,10 +66,13 @@ pub fn hide_main(app: &AppHandle) {
     }
     windows::settle(app);
     shell.note(json!({"event": "main hidden"}));
+    running::hidden(app);
     later(app.clone(), hide, shell.hidden_life);
 }
 
-/// The hidden main window's web view goes, if this hide is still the last and the window still hidden.
+/// The hidden main window's web view goes, if this hide is still the last and the window still hidden. That it is the
+/// last is asked once more in the step that sets Closing, under the lock in which a request finds the window's phase
+/// (windows::open): one that comes before that step keeps the window, one that comes after waits for it to go.
 fn later(app: AppHandle, hide: u64, after: Duration) {
     std::thread::spawn(move || {
         std::thread::sleep(after);
@@ -61,11 +91,25 @@ fn later(app: AppHandle, hide: u64, after: Duration) {
             later(app.clone(), hide, AGAIN);
             return;
         }
-        if let Some(o) = shell.st().open.get_mut("main") {
-            o.phase = Phase::Closing;
+        shell.moment(MAY_GO);
+        let goes = {
+            let mut s = shell.st();
+            let last = s.main_hides == hide;
+            if let Some(o) = s.open.get_mut("main").filter(|_| last) {
+                o.phase = Phase::Closing;
+            }
+            last
+        };
+        if !goes {
+            shell.note(json!({"event": "main web view stays"}));
+            return;
         }
+        shell.moment(GOES);
         shell.note(json!({"event": "main web view goes"}));
         let _ = main.destroy();
-        winsys::trim_memory();
+        // (after the destroy, which the window's thread does in its turn: what it freed there is given back there)
+        windows::on_main(&app, process::give_back);
+        process::give_back();
+        winsys::system::trim_memory();
     });
 }

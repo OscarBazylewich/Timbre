@@ -45,7 +45,9 @@ pub struct Spec {
 /// The ten windows (plan 1.4), with 1.7.17's sizes (each window's fit_to_screen call; inventory lines EW-F03,
 /// EW-S01, EW-O02, EW-R02, EW-H01, GH-H03, SH-WN-01, TR-101, EQ-ADJ-01).
 pub const SPECS: [Spec; 10] = [
-    Spec { label: "main", kind: Kind::Main, size: (1200.0, 760.0), smallest: (None, None) },
+    // (its smallest: half a 1366 px screen, with only symbols in its top bar, and 360 px of a screen or more under the
+    // top bar; the banner and the compare bar add their own height while they show: room_for_bars)
+    Spec { label: "main", kind: Kind::Main, size: (1200.0, 760.0), smallest: (Some(680.0), Some(420.0)) },
     Spec { label: "find", kind: Kind::Modal, size: (900.0, 720.0), smallest: (Some(680.0), Some(420.0)) },
     Spec { label: "sources", kind: Kind::Modal, size: (760.0, 820.0), smallest: (Some(560.0), Some(700.0)) },
     Spec { label: "others", kind: Kind::Modal, size: (940.0, 860.0), smallest: (Some(700.0), Some(690.0)) },
@@ -55,7 +57,7 @@ pub const SPECS: [Spec; 10] = [
     // (1.7.17 sizes the wait by its words: 520 px of them, 24 px round them; W12 sizes it by its page)
     Spec { label: "wait", kind: Kind::Modal, size: (568.0, 360.0), smallest: (None, None) },
     Spec { label: "help", kind: Kind::Help, size: (1000.0, 760.0), smallest: (Some(680.0), Some(420.0)) },
-    Spec { label: "tracer", kind: Kind::Own, size: (1320.0, 860.0), smallest: (None, None) },
+    Spec { label: "tracer", kind: Kind::Own, size: (1320.0, 860.0), smallest: (Some(860.0), Some(560.0)) },
 ];
 
 pub fn spec(label: &str) -> Option<&'static Spec> {
@@ -120,6 +122,15 @@ pub fn fit(size: (f64, f64), smallest: (Option<f64>, Option<f64>), free: (f64, f
         _ => 0.0,
     };
     Fit { open, smallest: (min_w, low), short }
+}
+
+/// How much more the main window's smallest height is while bars this high show over its screens, on a monitor with
+/// this free room (logical pixels): all of it, or what the room leaves (`fit`).
+pub fn room_for_bars(high: f64, free: (f64, f64)) -> f64 {
+    let Some(main) = spec("main") else { return 0.0 };
+    let low = main.smallest.1.unwrap_or(0.0);
+    let least = |h: f64| fit(main.size, (None, Some(h)), free).smallest.1.unwrap_or(h);
+    if high.is_finite() { (least(low + high.max(0.0)) - least(low)).max(0.0) } else { 0.0 }
 }
 
 /// A rectangle in physical pixels.
@@ -263,6 +274,34 @@ mod tests {
                 &(small, big),
             );
         }
+    }
+
+    #[test]
+    fn the_smallest_sizes_of_the_tracer_and_of_the_main_window_with_its_bars() {
+        let mut c = testkit::checks();
+        let tracer = SMALL_SCREENS.map(|s| fit((1320.0, 860.0), spec("tracer").unwrap().smallest, s).smallest);
+        c.check(
+            "windows: the tracer's smallest size is 860 x 560, less high on a laptop's screen at 175 %",
+            spec("tracer").unwrap().smallest == (Some(860.0), Some(560.0))
+                && tracer == [(Some(860.0), Some(560.0)), (Some(860.0), Some(489.0))],
+            &tracer,
+        );
+        let bars = |high: f64, screen| room_for_bars(high, screen);
+        let got = [
+            bars(0.0, BIG_SCREEN),
+            bars(160.0, BIG_SCREEN),
+            bars(160.0, SMALL_SCREENS[1]),
+            bars(f64::NAN, BIG_SCREEN),
+            bars(-5.0, BIG_SCREEN),
+            // (a monitor that says nothing of its room)
+            bars(160.0, (0.0, 0.0)),
+        ];
+        c.check(
+            "windows: the bars over the main window's screens add their height to its smallest height, as far as the \
+             screen has room",
+            got == [0.0, 160.0, 69.0, 0.0, 0.0, 160.0],
+            &got,
+        );
     }
 
     #[test]

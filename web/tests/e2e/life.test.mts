@@ -116,6 +116,47 @@ ready, then shown",
     c.done();
   });
 
+  it("asked for in the moment its web view goes, the main window shows all the same", async () => {
+    const c = new Checks("life: asked for in the moment its web view goes, the main window shows all the same");
+    // (the test build holds the moment, so each request comes into it every time)
+    const since = async (from: number) => (await run.log()).filter((e) => (e.ms as number) > from);
+    const heldAt = async (moment: string) => {
+      const from = ((await run.log()).at(-1)?.ms ?? 0) as number;
+      await run.invoke(tracer, "hold", { at: moment });
+      await run.invoke(tracer, "post_close", { label: "main" });
+      await poll(() => since(from), (l) => l.some((e) => e.event === "held"), LIFE_MS + 5_000 * TIME_FACTOR);
+      return from;
+    };
+    await mark(await run.window("main"), "third");
+    let from = await heldAt("the main web view may go");
+    const first = await run.invoke(tracer, "show_main");
+    await run.invoke(tracer, "hold", {});
+    // (the hidden window's last step has ended, either way)
+    const log = await poll(() => since(from), (l) => l.some((e) => /^main web view (stays|goes)$/.test(e.event)), 5_000 * TIME_FACTOR);
+    const w = await run.until((x) => x.windows.main?.shown === true);
+    const page = await run.window("main");
+    c.check(
+      "SH-WN-06: the tray's Open in the last moment before the hidden window's web view goes shows the window, with its \
+page as it was",
+      first === "in front" && w.windows.main?.shown === true && (await markOf(page)) === "third" && !log.some((e) => e.event === "main web view goes"),
+      { first, main: w.windows.main, log },
+    );
+    from = await heldAt("the main web view goes");
+    const asked = run.invoke(tracer, "show_main");
+    await poll(() => since(from), (l) => l.some((e) => e.event === "waits for its close"), 1_500);
+    await run.invoke(tracer, "hold", {});
+    const second = await asked;
+    const again = await run.window("main");
+    const v = await run.until((x) => x.windows.main?.shown === true);
+    c.check(
+      "SH-WN-06: an Open once the web view's close is decided waits until the window has gone, then makes it again and \
+shows it",
+      second === "made" && (await markOf(again)) === null && v.windows.main?.shown === true,
+      { second, main: v.windows.main },
+    );
+    c.done();
+  });
+
   it("the run ends cleanly", async () => {
     const c = new Checks("life: the run ends cleanly");
     endChecks(c, await run.stop());

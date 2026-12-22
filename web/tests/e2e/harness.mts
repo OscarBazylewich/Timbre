@@ -19,6 +19,7 @@ import {
   readFileSync,
   realpathSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -64,6 +65,8 @@ export interface Ended {
   exit_code: number | null;
   ms_to_exit: number | null;
   ms_all_gone: number | null;
+  /** The programs that outlasted the test build past the launcher's limit (ms_all_gone null). */
+  left: string[];
   test_build_gone: boolean;
   processes: number;
   polls: number;
@@ -98,6 +101,15 @@ export interface StartOptions {
   /** A test copy rather than the test build: no test-build.txt, so the app runs as the released one does (no test
    * commands, no debugging port: only the launcher's measures and the app's log tell of it). */
   testCopy?: boolean;
+  /** Files put in the session before the start, by their path in it ("studio\\data\\settings.json"). */
+  files?: Record<string, string>;
+}
+
+/** How the app started once more in a run ended (null: it still ran after 30 s). */
+export interface Ran {
+  event: "ran";
+  exit_code: number | null;
+  ms: number;
 }
 
 type Line = Record<string, unknown> & { event: string };
@@ -242,6 +254,12 @@ export class Run {
     // (spelled the long way, as the app spells its places: TEMP is often written short, C:\Users\LONGNA~1)
     const session = realpathSync.native(mkdtempSync(join(tmpdir(), "aeq-e2e-")));
     const lock = holdOwner(session, KEEP);
+    for (const [path, text] of Object.entries(o.files ?? {})) {
+      const at = join(session, path);
+      if (!inside(at, session)) throw new Error(`${path} is outside the session`);
+      mkdirSync(dirname(at), { recursive: true });
+      writeFileSync(at, text);
+    }
     const args = ["--app", APP_EXE, "--session", session];
     for (const [k, v] of Object.entries(o.env ?? {})) args.push("--env", `${k}=${v}`);
     for (const a of o.args ?? []) args.push("--arg", a);
@@ -409,13 +427,38 @@ export class Run {
     return line as unknown as Measure;
   }
 
+  /** The app started once more in this run's session, and how it ended: a second start, --quit, --uninstall. */
+  async again(...options: string[]): Promise<Ran> {
+    const line = await this.tell(["run", ...options].join(" "), 40_000);
+    if (line.event !== "ran") throw new Error(`the launcher said ${JSON.stringify(line)}`);
+    return line as unknown as Ran;
+  }
+
+  /** The app started once more in this run's session, to stay (--restarted): its process id. begun() says how it is. */
+  async begin(...options: string[]): Promise<number> {
+    const line = await this.tell(["begin", ...options].join(" "), 10_000);
+    if (line.event !== "begun") throw new Error(`the launcher said ${JSON.stringify(line)}`);
+    return line.pid as number;
+  }
+
+  /** The exit code of the app started with begin(); null while it runs. */
+  async begun(): Promise<number | null> {
+    return (await this.tell("begun", 10_000)).exit_code as number | null;
+  }
+
+  private tell(line: string, ms: number): Promise<Line> {
+    this.child.stdin.write(`${line}\n`);
+    return within(`the launcher's answer to "${line}"`, ms * TIME_FACTOR, this.next());
+  }
+
   /** Ends the run: the app is asked to quit (its own quit, through a page), Playwright lets go, the launcher ends
    * what is left and says what it saw; with no page, the launcher ends the run with the job. The session folder goes
    * (kept with AUTOEQSTUDIO_KEEP_TEST_FOLDER=1; a run that never gets here leaves it to the next run's sweep,
-   * sweep.mts). Safe to call twice. */
-  async stop(): Promise<Ended> {
+   * sweep.mts). Safe to call twice. `quits`: the app is quitting already (a restart), so it is only waited for: its
+   * pages may be gone. */
+  async stop(quits = false): Promise<Ended> {
     if (this.ended) return this.ended;
-    const page = this.context?.pages()[0];
+    const page = quits ? undefined : this.context?.pages()[0];
     // (not waited for: the page goes with the program)
     const asked = page
       ? await page
@@ -425,7 +468,7 @@ export class Run {
               .catch(() => {});
           })
           .then(() => true, () => false)
-      : false;
+      : quits;
     await this.browser?.close().catch(() => {});
     this.child.stdin.end(asked ? "stop\n" : "end\n");
     let last: Line;
@@ -453,6 +496,27 @@ export class Run {
     // (the web view's processes may hold their files for a moment after they end)
     rmSync(this.session, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
+}
+
+/** Listens in a page for an event from Rust (Tauri's own event channel, as the page's on() does), keeping each payload
+ * in window.__events[name]. */
+export async function listen(page: Page, name: string): Promise<void> {
+  await page.evaluate(async (event) => {
+    type Internals = {
+      transformCallback: (f: (e: { payload: unknown }) => void) => number;
+      invoke: (cmd: string, args: unknown) => Promise<unknown>;
+    };
+    const w = window as unknown as { __TAURI_INTERNALS__: Internals; __events?: Record<string, unknown[]> };
+    const events = (w.__events ??= {});
+    events[event] = [];
+    const handler = w.__TAURI_INTERNALS__.transformCallback((e) => events[event].push(e.payload));
+    await w.__TAURI_INTERNALS__.invoke("plugin:event|listen", { event, target: { kind: "Any" }, handler });
+  }, name);
+}
+
+/** What listen() kept of an event so far. */
+export function heard(page: Page, name: string): Promise<unknown[]> {
+  return page.evaluate((n) => (window as unknown as { __events: Record<string, unknown[]> }).__events[n] ?? [], name);
 }
 
 /** Whether a path is inside a folder (Windows: any case, either slash). */

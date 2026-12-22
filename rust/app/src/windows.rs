@@ -95,8 +95,16 @@ pub struct State {
     /// The test build's stand-in for the person's pointer on the screen (physical pixels): on a desktop of its own the
     /// real one is on another desktop.
     pub stand_in_pointer: Option<(i32, i32)>,
-    /// Counts the main window's hides: a hide's later step (life.rs) belongs to it only while it is the last.
+    /// The test build's stand-in for how long the person has used no key or mouse (ms).
+    pub stand_in_idle: Option<u64>,
+    /// Counts the main window's hides and the requests for it: a hide's later step (life.rs) belongs to it only while
+    /// it is the last of them.
     pub main_hides: u64,
+    /// The main window was asked for from outside the app's windows (the tray, a second start): it comes before other
+    /// programs' windows once it shows.
+    pub main_to_front: bool,
+    /// The test build's hold on a named moment (`moment`): what comes to it waits until the test lets go.
+    pub held: Option<&'static str>,
     pub log: Vec<Value>,
 }
 
@@ -115,6 +123,8 @@ pub struct Shell {
     state: Mutex<State>,
     /// Told each time a window has gone: a request for a window that is still closing waits for it.
     gone: Condvar,
+    /// Told when the test build's hold ends.
+    let_go: Condvar,
 }
 
 impl Shell {
@@ -134,6 +144,7 @@ impl Shell {
             hidden_life,
             state: Mutex::new(State::default()),
             gone: Condvar::new(),
+            let_go: Condvar::new(),
         }
     }
 
@@ -149,6 +160,22 @@ impl Shell {
             s.log.drain(..LOG_KEPT / 2);
         }
         s.log.push(what);
+    }
+
+    /// A moment between two steps that another thread may come into: the test build's e2e tests can hold it there, in
+    /// place of a race they would seldom meet. Nothing in the app itself.
+    pub fn moment(&self, name: &'static str) {
+        if !self.test_build || self.st().held != Some(name) {
+            return;
+        }
+        self.note(json!({"event": "held", "at": name}));
+        let _s = self.let_go.wait_while(self.st(), |s| s.held == Some(name)).unwrap_or_else(|e| e.into_inner());
+    }
+
+    /// The test build holds this moment from now on (None: lets go).
+    pub fn hold(&self, name: Option<&'static str>) {
+        self.st().held = name;
+        self.let_go.notify_all();
     }
 }
 
@@ -306,6 +333,16 @@ fn area_of(app: &AppHandle, near: &str) -> (Rect, f64) {
     (area, scale)
 }
 
+/// The bars over the main window's screens are this high (win_bars): its smallest height is that much more, as far as
+/// its monitor has room, and a window lower than that grows, as 1.7.17's window grew with its parts. A bar that goes
+/// leaves the window's size as it is.
+pub fn bars(app: &AppHandle, high: f64) {
+    let Some(h) = hwnd_of(app, "main") else { return };
+    let (area, scale) = area_of(app, "main");
+    let more = rules::room_for_bars(high, (area.w as f64 / scale, area.h as f64 / scale));
+    on_main(app, move || titlebar::room_for_bars(hwnd(h), more));
+}
+
 /// The script every window's page runs first: it says when the page is ready (ready.js).
 const READY_SCRIPT: &str = include_str!("ready.js");
 
@@ -447,6 +484,7 @@ pub fn show_now(app: &AppHandle, label: &str) -> Result<(), String> {
     let h = raw(w.hwnd().map_err(|e| e.to_string())?);
     let top = shell(app).st().stack.top().filter(|t| *t != label).map(str::to_owned);
     let top = top.and_then(|t| hwnd_of(app, &t));
+    let to_front = label == "main" && std::mem::take(&mut shell(app).st().main_to_front);
     let handle = app.clone();
     on_main(app, move || {
         if let Some(t) = top {
@@ -461,6 +499,9 @@ pub fn show_now(app: &AppHandle, label: &str) -> Result<(), String> {
         if let Some(t) = top.filter(|&t| win::shown(hwnd(t))) {
             win::activate(hwnd(t));
         }
+        if to_front {
+            win::to_front(hwnd(top.filter(|&t| win::shown(hwnd(t))).unwrap_or(h)));
+        }
         shown
     })
     .unwrap_or_else(|| Err("the window thread didn't answer".into()))
@@ -474,6 +515,7 @@ pub fn front(app: &AppHandle, label: &str) {
     let Some(h) = hwnd_of(app, label) else { return };
     let top = shell(app).st().stack.top().filter(|t| *t != label).map(str::to_owned);
     let to = top.and_then(|t| hwnd_of(app, &t)).unwrap_or(h);
+    let to_front = label == "main" && std::mem::take(&mut shell(app).st().main_to_front);
     let handle = app.clone();
     on_main(app, move || {
         // (the owners first: the window itself shows only once they do)
@@ -499,6 +541,9 @@ pub fn front(app: &AppHandle, label: &str) {
         apply_inputs(&handle);
         if win::shown(hwnd(to)) {
             win::activate(hwnd(to));
+            if to_front {
+                win::to_front(hwnd(to));
+            }
         }
     });
 }
@@ -538,6 +583,10 @@ pub fn open(app: &AppHandle, label: &str, from: &str, args: Value) -> Result<Ope
     let owner = loop {
         let step = {
             let mut s = shell.st();
+            if label == "main" {
+                // (a hide's later step no longer takes its web view: life.rs)
+                s.main_hides += 1;
+            }
             match s.open.get(label).map(|o| (o.phase, o.shown_ms.is_some())) {
                 Some((Phase::Made, true)) => Step::Front,
                 Some((Phase::Making | Phase::Made, _)) => Step::Nothing,

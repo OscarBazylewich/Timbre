@@ -20,8 +20,12 @@ test = true
 tauri-build = { workspace = true }
 
 [dependencies]
+audio = { workspace = true }
 base = { workspace = true }
+net = { workspace = true }
 studio = { workspace = true }
+switcher = { workspace = true }
+winsys = { workspace = true }
 tauri = { workspace = true }
 tauri-plugin-dialog = { workspace = true }
 mimalloc = { workspace = true }
