@@ -623,6 +623,7 @@ fn find_axes_again() {
     let typed = |s: &J| s["values"].clone();
     let places = |s: &J| ["y1", "y2", "x1", "x2"].map(|l| s["lines"][l]["at"].clone());
     k.set("f1", json!("50"));
+    k.set("d1", json!("93"));
     for (line, at) in [("y1", 300.0), ("x1", 400.0)] {
         k.go("trace_line", json!({ "line": line, "at": at, "zoom": 1.0, "end": true }));
     }
@@ -638,6 +639,7 @@ fn find_axes_again() {
          the grid's), then the labels are read (TR-513)",
         places(&changed) != places(&first)
             && typed(&changed)["f1"] == "50"
+            && typed(&changed)["d1"] == "93"
             && places(&again["state"]) == places(&first)
             && ["d1", "d2"].iter().all(|v| typed(&after)[*v] == "")
             && (&typed(&after)["f1"], &typed(&after)["f2"]) == (&json!("20"), &json!("20000"))

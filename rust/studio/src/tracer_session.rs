@@ -1332,4 +1332,24 @@ mod tests {
         );
         c.done();
     }
+
+    #[test]
+    fn find_axes_again_lets_the_labels_write_over_typed_values() {
+        let mut c = testkit::checks();
+        let s = Arc::new(Session::new(Steps::app(Arc::new(NoReader), None), PathBuf::new(), String::new()));
+        s.change(|s| {
+            s.t.px = Some(Arc::new(Rgb::new(40, 40, vec![255; 4800])));
+            (s.t.width, s.t.height) = (40, 40);
+            (s.t.typed.d, s.t.typed.f) = (true, true);
+        });
+        s.detect();
+        let s = s.lock();
+        c.check(
+            "tracer: after Find axes again, no value counts as typed by hand, so the labels read next fill all of them \
+             in (TR-513)",
+            s.boxes.is_empty() && !s.t.typed.d && !s.t.typed.f,
+            &(&s.boxes, s.t.typed),
+        );
+        c.done();
+    }
 }

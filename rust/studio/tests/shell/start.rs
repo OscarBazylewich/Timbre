@@ -169,6 +169,7 @@ fn the_poll_follows_the_devices_and_the_hotkeys() {
         &said,
     );
     // (each device starts playing, and a poll finds it: what the tray says then)
+    // (an EQ on is always one of the device's profiles, switcher's settings.rs: no device has an EQ on and no profiles)
     let starts = |guid: &'static str| {
         let n = k.tray.said().len();
         k.devices.set_playing(Some(guid));

@@ -114,7 +114,7 @@ registry, sound and web pages are never the real ones",
     const back = await said((s) => s.tooltip.includes("Headset"));
     c.check(
       "SH-TR-17: a device plugged in that plays now is in the tray's icon, tooltip and menu and in the window with \
-nothing asked for (looked at every 1.5 s), and the one before once it plays again",
+nothing asked for (the app looks at the devices by itself), and the one before once it plays again",
       was.icon && !plugged.icon && plugged.tooltip.includes("Speakers") && !!plugged.heading?.includes("Speakers") && inTheWindow && JSON.stringify(back) === JSON.stringify(was),
       { was, plugged, inTheWindow, back },
     );

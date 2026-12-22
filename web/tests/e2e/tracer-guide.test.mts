@@ -107,6 +107,10 @@ describe("the tracer's Guide", () => {
       most,
     });
     c.check("at the end the tracer's values, settings and tab are the ones of before", same(end, before), changed(end, before));
+    // (the page draws what Rust said, and gives the focus back, a moment later)
+    await page
+      .waitForFunction(() => document.activeElement?.getAttribute("data-guide") === "trace-guide", null, { timeout: 5_000 * TIME_FACTOR })
+      .catch(() => {});
     const page_ = await shows(page);
     c.check(
       "at the end the page shows no image, your tab, and the focus on the Guide button",

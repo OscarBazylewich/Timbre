@@ -271,7 +271,7 @@ test("tracer: a press on a line takes it, a drag sends its place with the zoom, 
   expect(over).toBe("ns-resize");
 });
 
-test("tracer: the line under the pointer, dragged or selected is drawn solid and thicker, the others dashed", async () => {
+test("tracer: the line under the pointer or selected (a dragged one is) is drawn solid and thicker, the others dashed", async () => {
   const { ctx, calls } = recorder();
   HTMLCanvasElement.prototype.getContext = (() => ctx) as unknown as HTMLCanvasElement["getContext"];
   await open(STATES.opened);

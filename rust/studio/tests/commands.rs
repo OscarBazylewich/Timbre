@@ -712,34 +712,44 @@ fn the_curves_and_a_run_that_cant_be_made() {
 fn a_run_s_time_is_learned() {
     let mut c = testkit::checks();
     let t = studio("time learned");
-    // (one thread and three fits to 16 filters: over the 1 s of counted work that a run needs to be learned from; the
-    // measurement is its own target, so each fit has little to do and ends soon)
+    // (one thread and fits to 16 filters: over the 1 s of counted work that a run needs to be learned from. The
+    // measurement waves about its target, so the fits have work to do: a run of under 0.3 times the work counted is
+    // learned from as if it took that long, and its own time would show nowhere)
     let mut s = common::small(t.must("eq_state", json!({}))["settings"].clone());
-    for (folder, name) in [("Targets", "Level target.txt"), ("Measurements", "Level.txt")] {
-        base::files::write_atomic(&t.folder.join(folder).join(name), curve().as_bytes()).unwrap();
+    let wave = |high: f64| -> String {
+        let hz = |i: i32| 20.0 * 1000f64.powf(f64::from(i) / 400.0);
+        (0..=400).map(|i| format!("{:.2} {:.3}\n", hz(i), 75.0 + high * (f64::from(i) * 0.31).sin())).collect()
+    };
+    for (folder, name, high) in [("Targets", "Level target.txt", 0.0), ("Measurements", "Level.txt", 5.0)] {
+        base::files::write_atomic(&t.folder.join(folder).join(name), wave(high).as_bytes()).unwrap();
     }
     let names = t.must("eq_state", json!({}))["inputs"]["measurements"].clone();
     let others = names.as_array().into_iter().flatten().map(|m| m["name"].clone()).filter(|n| n != "Level.txt");
     s["files"] = json!({ "active_target": "Level target.txt", "excluded": others.collect::<Vec<_>>() });
     s["performance"]["cores"] = json!(1);
     s["best_fit"]["filter_counts"] = json!([16]);
-    s["best_fit"]["q_max"] = json!([2, 3, 4]);
+    s["best_fit"]["q_max"] = json!([4]);
     let estimate = || t.studio.timing.estimate(&s_value(&s));
     let file = t.studio.places.cache.join("timing.json");
     let (before, none_yet) = (estimate(), !file.exists());
+    let clock = std::time::Instant::now();
     let started = t.must("run_start", json!({ "mode": "best_fit", "settings": s }));
     let ended = t.ended(&started["id"], testkit::seconds(120.0));
+    let took = clock.elapsed().as_secs_f64();
     let after = estimate();
+    // (the estimate moves 40 % of the way to the run's own seconds, which are nearly all of this test's wait)
+    let learned = before + (after - before) / 0.4;
     // (Settings to try's own, to one decimal)
     let shown = t.must("eq_auto", json!({ "settings": s }))["seconds"].as_f64().unwrap_or(f64::NAN);
     c.check(
-        "run: a run's time is kept in timing.json, and the next time estimate follows it (EQ-RUN-11)",
+        "run: a run's own time is kept in timing.json, and the next time estimate follows it (EQ-RUN-11)",
         none_yet
             && ended.as_ref().is_some_and(|e| e["status"] == "done")
             && file.is_file()
-            && (after - before).abs() > 0.001
+            && learned > took * 0.5
+            && learned < took * 1.05
             && (shown - after).abs() < 0.051,
-        &(before, after, shown, none_yet, file.is_file(), &ended),
+        &(before, after, learned, took, shown, none_yet, file.is_file(), &ended),
     );
     c.done();
 }

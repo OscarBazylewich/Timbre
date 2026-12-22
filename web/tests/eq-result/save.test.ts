@@ -2,7 +2,7 @@
 // test_by_hand.py, test_opening.py and test_listen_card.py's checks of them, names kept). Rust writes the files, the
 // clipboard and History (rust\studio\src\result.rs and history.rs, with tests of their own).
 
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import type { EqFilter } from "../../src/lib/api/types/EqFilter.gen";
 import Compare from "../../src/screens/eq/listen/Compare.svelte";
 import { listenOf } from "../../src/screens/eq/listen/listen.svelte";
@@ -121,7 +121,7 @@ test("ui: for an EQ app without a file of its own (Qudelix 5K), Save filters wri
   const w = await openResult({ studio });
   expect(w.tip("save-filters")).toBe("Will save: Equalizer APO / squig.link (.txt)");
   await w.click("save-filters");
-  expect(w.studio.saved).toEqual([FILE]);
+  await vi.waitFor(() => expect(w.studio.saved).toEqual([FILE]));
 });
 
 test("ui: the line under File name says what Save filters writes as soon as the page opens", async () => {

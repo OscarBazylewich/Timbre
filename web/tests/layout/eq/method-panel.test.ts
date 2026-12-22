@@ -346,7 +346,7 @@ const startFrom = async (w: EqWindow, name: string) => {
 /** One key on `from`, and what has the focus then. */
 const after = async (from: HTMLElement, key = "{Tab}") => (await keysFrom(from, key, 1)).at(-1) as HTMLElement;
 
-test("eq page: with no result, the Tab sequence goes down the page (never back up, nor back to the left in a row), stops at every control that shows, and Shift+Tab goes the opposite way: Automatic, Settings open, and Manual with Settings open and closed", async () => {
+test("eq page: with no result, the Tab sequence goes down the page (never back up, nor back to the left in a row), stops at every control of the Tab order that shows, and Shift+Tab goes the opposite way: Automatic, Settings open, and Manual with Settings open and closed", async () => {
   const w = await eqWindow("curves");
   const seen = [await wrong(w)];
   await userEvent.click(titleOf(w, "eq-settings"));
@@ -359,7 +359,7 @@ test("eq page: with no result, the Tab sequence goes down the page (never back u
   expect(seen).toEqual([[], [], [], []]);
 });
 
-test("eq page: on Manual with Pasted filters and with An empty EQ, the Tab sequence goes down the page, stops at every control that shows, and Shift+Tab goes the opposite way: Start from, Name, then Filters; Add filter right after Start", async () => {
+test("eq page: on Manual with Pasted filters and with An empty EQ, the Tab sequence goes down the page, stops at every control of the Tab order that shows, and Shift+Tab goes the opposite way: Start from, Name, then Filters; Add filter right after Start", async () => {
   const w = await eqWindow("curves");
   await way("Manual");
   await startFrom(w, "Pasted filters");
@@ -402,10 +402,10 @@ test("eq page: while a run goes on, Tab on Cancel gives the focus to the next co
   await w.studio.ends("cancelled");
   await allBack();
   expect([running, at > 0, goes, back]).toEqual([[true, true], true, [true, true], true]);
-  expect(seen, "while a run goes on, the Tab sequence goes down the page, stops at every control that shows, and Shift+Tab goes the opposite way").toEqual([]);
+  expect(seen, "while a run goes on, the Tab sequence goes down the page, stops at every control of the Tab order that shows, and Shift+Tab goes the opposite way").toEqual([]);
 });
 
-test("eq page: with a result, the Tab sequence goes down the page, stops at every control that shows, and Shift+Tab goes the opposite way: the filters on the sliders, 20 filters, the EQs to compare, and a blind test (before and after a pick)", async () => {
+test("eq page: with a result, the Tab sequence goes down the page, stops at every control of the Tab order that shows, and Shift+Tab goes the opposite way: the filters on the sliders, 20 filters, the EQs to compare, and a blind test (before and after a pick)", async () => {
   const w = await eqWindow("result", { size: [1200, 900] });
   await userEvent.click(titleOf(w, "filters-fold"));
   const seen = [await wrong(w)];
@@ -423,7 +423,7 @@ test("eq page: with a result, the Tab sequence goes down the page, stops at ever
   expect(seen).toEqual([[], [], [], [], []]);
 });
 
-test("eq page: with an EQ by hand, the Tab sequence goes down the page, stops at every control that shows, and Shift+Tab goes the opposite way: its filters, a filter added, and a filter removed", async () => {
+test("eq page: with an EQ by hand, the Tab sequence goes down the page, stops at every control of the Tab order that shows, and Shift+Tab goes the opposite way: its filters, a filter added, and a filter removed", async () => {
   const w = await eqWindow("manual", { size: [1200, 900] });
   await userEvent.click(titleOf(w, "filters-fold"));
   const seen: unknown[] = [w.eq.shown!.filters.length, await wrong(w)];

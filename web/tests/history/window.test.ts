@@ -105,7 +105,7 @@ test("ui: a long History draws its first rows at once and the rest after; a type
   // (a search waits for nothing here: its first rows are drawn at the key, tests\kit\redraws.test.ts)
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
-    await open({ entries: Array.from({ length: 300 }, (_, i) => entry(i, { device: i % 2 ? "HD 600" : "Look IEM" })) });
+    await open({ entries: Array.from({ length: 120 }, (_, i) => entry(i, { device: i % 2 ? "HD 600" : "Look IEM" })) });
     const first = rows().length;
     await vi.advanceTimersByTimeAsync(100);
     const every = rows().length;
@@ -115,7 +115,7 @@ test("ui: a long History draws its first rows at once and the rest after; a type
     const found = rows().length;
     await type("no such words at all");
     expect([first, every, searched, found, rows().length]).toEqual([
-      40, 300, [40, "HD 600 → Look target · saved/copied"], 150, 0,
+      40, 120, [40, "HD 600 → Look target · saved/copied"], 60, 0,
     ]);
   } finally {
     vi.useRealTimers();

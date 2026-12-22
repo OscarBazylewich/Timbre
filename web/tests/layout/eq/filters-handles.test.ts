@@ -41,7 +41,7 @@ test("handles: one per filter of the EQ shown, on its own curve at its frequency
   expect(w.handles().map(fill)).toEqual(["var(--g-eq)", "var(--g-eq)", "var(--bg)"].map((c) => computed(c)));
 });
 
-test("every handle's number in sight on the EQ graph (130 px high): over its handle, or under it when the graph's top would cut it off (a filter at the top of the scale), as it's dragged up and back down too", async () => {
+test("every handle's number in sight on the EQ graph (112 px high): over its handle, or under it when the graph's top would cut it off (a filter at the top of the scale), as it's dragged up and back down too", async () => {
   const w = await laidOut(1200, 760, { filters: [peak(1000, 2), peak(9850, 8, { q: 5 })] });
   const placed = () => {
     const plot = rect(plotOf(w));

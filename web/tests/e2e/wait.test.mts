@@ -242,6 +242,14 @@ that blocks it)",
       { windows: Object.keys(w.windows), now },
     );
     c.check("website flow: the tracer gets the name “Truthear Gate (Hangout 5128)”", shows === ENTRY_NAME, shows);
+    // (no window of the test's hidden desktop is the one in use, so for the app the person is in another program)
+    let said: string[][] = [];
+    await until(async () => (said = (await run.call<{ balloons: string[][] }>("stand_ins")).balloons).length > 0);
+    c.check(
+      "website flow: with another program in use, one message says that the picture came (SH-TR-16)",
+      said.length === 1 && said[0][0] === "Graph screenshot captured",
+      said,
+    );
     c.done();
   });
 
