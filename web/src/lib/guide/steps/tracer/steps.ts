@@ -140,6 +140,7 @@ export function traceSteps(tracer: Tracer, sample: boolean): Step[] {
         ...points(["trace-what", "trace-save-txt"], save.says.slice(1)),
       ],
     },
-    { ...wordsOf("The end"), target: one("trace-guide") },
+    // (the engine puts a step's tab back as the step is left, so this one asks for 3 Save too)
+    { ...wordsOf("The end"), target: one("trace-guide"), before: traced(2) },
   ];
 }

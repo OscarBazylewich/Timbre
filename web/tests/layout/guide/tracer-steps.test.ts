@@ -193,21 +193,25 @@ test("the demo of “The graph shows” ended at each of its moments in each of 
 
 test("trace: the tracer's Guide shows a step's tab, and the tab that you had comes back when it closes (with your picture, and on the sample graph)", async () => {
   const on = () => shown(document.querySelector("[role='tab'][data-guide^='trace-tab-'][aria-selected='true']"));
+  const tabs = ["1 Axes", "2 Trace", "3 Save"];
+  const chapters: Record<string, string> = { "1 · Axes": tabs[0], "2 · Trace": tabs[1], "3 · Save": tabs[2] };
   for (const kind of ["traced", "empty"] as const) {
-    const w = await tracerWindow(kind, { change: { tab: 2 } });
-    const guide = await w.begin();
-    const seen: Record<string, string | null> = {};
-    for (const [i, s] of guide.steps.entries()) {
-      await goTo(guide, i);
-      seen[s.chapter] ??= on();
-      expect(on(), s.title).toBe(seen[s.chapter]);
-      expect(w.host.querySelectorAll("[data-guide='trace-defaults']")).toHaveLength(1);
+    // (each tab as yours: a step that shows no tab of its own can't pass because yours is the right one)
+    for (const tab of [0, 1, 2] as const) {
+      const yours = tabs[tab];
+      const w = await tracerWindow(kind, { change: { tab } });
+      const guide = await w.begin();
+      for (const [i, s] of guide.steps.entries()) {
+        await goTo(guide, i);
+        expect(on(), `${kind}, with ${yours} as your tab: ${s.title}`).toBe(chapters[s.chapter] ?? yours);
+        expect(w.host.querySelectorAll("[data-guide='trace-defaults']")).toHaveLength(1);
+      }
+      expect(guide.steps.map((s) => s.chapter)).toEqual(expect.arrayContaining(Object.keys(chapters)));
+      await guide.end();
+      await drawnAgain();
+      expect([on(), w.stand.state.tab, w.stand.state.name]).toEqual([yours, tab, kind === "empty" ? "No image" : "Sample IEM"]);
+      await allBack();
     }
-    expect(seen).toMatchObject({ "1 · Axes": "1 Axes", "2 · Trace": "2 Trace", "3 · Save": "3 Save" });
-    await guide.end();
-    await drawnAgain();
-    expect([on(), w.stand.state.tab, w.stand.state.name]).toEqual(["3 Save", 2, kind === "empty" ? "No image" : "Sample IEM"]);
-    await allBack();
   }
 });
 
