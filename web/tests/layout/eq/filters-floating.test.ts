@@ -259,3 +259,31 @@ test("a click or a drag on the floating graph leaves the focus on the control in
   await drawnAgain();
   expect([ground(), ground() !== light]).toEqual([computed("var(--bg)"), true]);
 });
+
+test("a click on a curve's name on the floating graph hides that curve on both graphs, and moves nothing; its edges and corners show the arrow that sizes it", async () => {
+  const w = await floated();
+  const before = place(w);
+  const both = () => [w.c, w.card()!].map((el) => el.querySelectorAll("[data-curve='meas']").length);
+  expect(both()).toEqual([2, 1]);
+  const name = [...w.card()!.querySelectorAll<HTMLElement>("[data-guide^='live-name']")].find((b) => b.textContent!.includes("Measurement"))!;
+  await userEvent.click(name);
+  await drawnAgain();
+  expect([both(), place(w), w.editing.place]).toEqual([[0, 0], before, null]);
+  const [, , width, height] = before;
+  const cursors = [];
+  for (const position of [{ x: 2, y: 120 }, { x: width / 2, y: height - 5 }, { x: width - 5, y: height - 5 }, { x: 200, y: 22 }]) {
+    await userEvent.hover(w.card()!, { position });
+    cursors.push(w.card()!.style.cursor);
+  }
+  expect(cursors).toEqual(["ew-resize", "ns-resize", "nwse-resize", ""]);
+});
+
+test("a filter added while the graph floats places it again, clear of the control in use", async () => {
+  const w = await floated({ filters: [] });
+  await userEvent.click(w.guide("filter-add")!);
+  await w.scrolled(100000);
+  w.at("gain", 1).focus({ preventScroll: true });
+  await drawnAgain();
+  expect(w.card()).not.toBeNull();
+  expect(meets(rect(w.card()!), rect(w.at("gain", 1)))).toBe(false);
+});
