@@ -58,7 +58,8 @@ export function check(session: string, ...more: string[]): Said {
   });
   const said: Said = { code: done.status, checks: [], rest: done.stderr };
   for (const line of done.stdout.split(/\r?\n/)) {
-    const [, ok, name, detail] = /^(ok {3}|FAIL )(.*?)(?: {2}\((.*)\))?$/.exec(line) ?? [];
+    // (s: a value may hold U+2028, a line's end to a pattern)
+    const [, ok, name, detail] = /^(ok {3}|FAIL )(.*?)(?: {2}\((.*)\))?$/s.exec(line) ?? [];
     if (name) said.checks.push({ name, ok: ok.startsWith("ok"), detail: detail ?? "" });
     else said.rest += `${line}\n`;
   }

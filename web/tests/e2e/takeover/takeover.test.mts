@@ -5,7 +5,7 @@
 // back over settings of older versions; and Set up and Remove leave a config.txt of any encoding as 1.7.17 leaves it.
 // Two starts of the test build; nothing of 1.7.17 is started.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { type Server, createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { dirname, join } from "node:path";
@@ -18,7 +18,7 @@ import { shownBy } from "./held.mts";
 import { type Holds, type Setup, changed, configs, everyFile, full, older, place } from "./left.mts";
 import * as python from "./python.mts";
 import type { Said } from "./python.mts";
-import { waitNow } from "../website.mts";
+import { Wanted } from "./wanted.mts";
 
 let run: Run;
 let main: Page;
@@ -45,6 +45,19 @@ const at = (path: string) => join(run.session, path);
 const by = (name: string, page = main) => page.locator(`[data-guide="${name}"]`);
 const line = (text: string) => text.replace(/\s+/g, " ").trim();
 const lines = async (page: Page, what: string) => (await page.locator(what).allInnerTexts()).map(line);
+/** Waits until a window that closes is gone, its page too (else the next window of its name is taken to be the old one),
+ * and `back` is in front. */
+async function closed(name: string, back: string): Promise<void> {
+  const ms = 20_000 * TIME_FACTOR;
+  const gone = await run.until((w) => !w.windows[name] && w.active === back, ms);
+  if (gone.windows[name] || gone.active !== back || (await poll(() => run.isOpen(name), (open) => !open, ms))) {
+    throw new Error(`the window "${name}" didn't close, back to "${back}": ${JSON.stringify([gone.stack, gone.active])}`);
+  }
+}
+async function close(name: string, back: string): Promise<void> {
+  await run.fire(await run.window(name), "win_close", { args: {} });
+  await closed(name, back);
+}
 const tab = (name: string) => main.getByRole("tab", { name, exact: true }).click();
 
 async function poll<T>(get: () => T | Promise<T>, ok: (v: T) => boolean, ms = 5_000 * TIME_FACTOR): Promise<T> {
@@ -322,8 +335,7 @@ whose error is no number too",
         line(await by("history-keeps", history).locator(".shown").innerText()).startsWith("The result of every run"),
       { names: await lines(history, ".h-row .name"), about },
     );
-    await run.fire(history, "win_close", { args: {} });
-    await run.until((w) => !w.windows.history && w.active === "main");
+    await close("history", "main");
 
     await by("measurement-find").click();
     const find = await run.window("find");
@@ -359,8 +371,7 @@ every other byte of every file is 1.7.17's, the caches, the damaged files kept (
       ...unchanged({ page: "eq" }),
     );
     // (the picker's own filters are kept as they are cleared, so it comes after)
-    await run.fire(sources, "win_close", { args: {} });
-    await run.until((w) => !w.windows.sources && w.active === "find");
+    await close("sources", "find");
     await by("find-clear", find).click();
     const found: Record<string, string[]> = {};
     for (const [words, n] of [["tête", 3], ["found", 1]] as const) {
@@ -384,6 +395,7 @@ describe("Going back from this app to 1.7.17", () => {
     Array.from({ length: 60 }, (_, i) => 20 * 1000 ** (i / 59))
       .map((hz) => `${hz.toFixed(2)}\t${(70 + height * Math.exp(-((Math.log2(hz / 3000) / 0.7) ** 2))).toFixed(2)}`)
       .join("\n");
+  const IMPORTED = "Preamp: -2.5 dB\r\nFilter 1: ON PK Fc 1000 Hz Gain 2.5 dB Q 1\r\n";
   const SAVED_AS = "Zurück “1.7.17” é 🎧";
   /** Written only by a run with over a second of fitting work, and by squig.link's own answer. */
   const UNTOUCHED = ["studio\\data\\eq\\cache\\squigsites.json", "studio\\data\\eq\\cache\\timing.json"];
@@ -412,7 +424,7 @@ describe("Going back from this app to 1.7.17", () => {
   });
 
   const said = (words: string) => main.locator("[data-bubble='say'] .words", { hasText: words });
-  const close = async () => {
+  const closeSaid = async () => {
     await main.locator("[data-bubble='say'] .x").click();
     await main.locator("[data-bubble='say']").waitFor({ state: "detached" });
   };
@@ -421,19 +433,106 @@ describe("Going back from this app to 1.7.17", () => {
     await page.getByRole("option", { name: option, exact: typeof option === "string" }).click();
   };
 
+  /** What each file must hold after the next test's steps: they are named here one by one. */
+  function wantedOf(shown: Record<string, unknown>, given: string, since: number): Wanted {
+    const w = new Wanted(was, everyFile(run.session), since);
+    const HEADSET = "Headset|EarPods";
+    const PROFILES = "apo\\config\\AutoEQ Studio\\profiles\\";
+    const calculated = w.calculated(shown, PHONE);
+    w.json("history.json").splice(w.json("history.json").findIndex((e: { mode: string }) => e.mode === "site_single"), 1);
+
+    const s = w.json("settings.json");
+    const sNow = w.jsonNow("settings.json");
+    const [renamed, night, imported, used] = [w.profile("Sliders"), w.profile("Night"), w.newProfile("Nouveau “été” 🎧"), w.newProfile(SAVED_AS)];
+    delete s.profiles[w.profile("Night (2)")];
+    Object.assign(s.profiles[renamed], { name: "Schieber “neu”: é/🎚", file: "Schieber “neu”_ é_🎚.txt" });
+    const saved = w.written(`studio\\Saved EQs\\${SAVED_AS} - filters.txt`);
+    const preamp = Number(/^Preamp: (\S+) dB/.exec(saved.toString("utf8"))?.[1]);
+    const profile = (id: string, more: object) => ({ graphic: false, added: w.time(sNow.profiles[id]?.added), ...more });
+    s.profiles[imported] = profile(imported, { name: "Nouveau “été” 🎧", file: "Nouveau “été” 🎧.txt", filters: 1, preamp: -2.5, source: given });
+    // (an EQ used on a device is imported from a file that the app makes for a moment, as 1.7.17 does)
+    const from = String(sNow.profiles[used]?.source);
+    const temporary = from.startsWith(at("tmp\\autoeq-studio-")) && from.endsWith(`\\${SAVED_AS}.txt`);
+    s.profiles[used] = profile(used, {
+      name: SAVED_AS,
+      file: `${SAVED_AS}.txt`,
+      filters: calculated.filters.length,
+      preamp,
+      source: temporary ? from : "a file of the app's for a moment",
+    });
+    // (a removed device that Windows no longer has is forgotten)
+    delete s.devices["Headphones|Old DAC"];
+    s.devices[HEADSET].profiles.push(used);
+    Object.assign(s.devices[HEADSET], { active: used, last: night, nickname: "Meine “Buds” é 🎵" });
+    Object.assign(s, { notify: true, hotkey: "F15", offline: false, page: "settings", make_way: "auto", features_kept: {} });
+    s.features.mode = "advanced";
+    s.graph.y = "50";
+    s.listen.src = "pink";
+    s.picker.measurement = { ...s.picker.target };
+
+    const eq = w.json("eq\\settings.json");
+    const auto = (shown.eq_settings as Holds["eq_settings"]).best_fit;
+    eq.files.excluded = ["Average ø.txt", "Notepad.txt", ...[" (2) L", " (2) R", " L", " R"].map((end) => `${PHONE}${end}.txt`)];
+    Object.assign(eq.target_adjust, { tilt: -0.5, bass_gain: 4 });
+    // (the two follow the measurement that is in use now: 1.7.17 works them out again in check_back_compat.py)
+    Object.assign(eq.best_fit, { filter_counts: [1, 2], gain_min: auto.gain_min, low_shelf: auto.low_shelf });
+    eq.auto.manual.push(eq.auto.manual.shift());
+    eq.databases.disabled = eq.databases.disabled.filter((d: string) => d !== "HBB");
+    eq.databases.extra.push(site("own"), site("shut"));
+
+    const [lists, listsNow] = [w.json("databases.json"), w.jsonNow("databases.json")];
+    for (const name of ["own", "shut"]) {
+      const entry = { tag: "127" };
+      lists[site(name)] = {
+        time: w.time(listsNow[site(name)]?.time),
+        items: [
+          { ...entry, kind: "measurement", name: `Örtlich Drei ${name}`, sub: "Örtlich", ref: { file: `Drei ${name}` } },
+          { ...entry, kind: "target", name: "Eigen", sub: "Reference", ref: { file: "Eigen Target" } },
+        ],
+        conf: {
+          base: `${site(name)}data/`,
+          phone_book: `${site(name)}data/phone_book.json`,
+          samples: 0,
+          channels: ["L", "R"],
+          targets: [{ type: "Reference", files: ["Eigen"] }],
+        },
+        v: 2,
+      };
+    }
+    const shut = site("shut").slice(0, -1);
+    w.json("list_only.json").sites[shut] = w.time(w.jsonNow("list_only.json").sites[shut]);
+    const own = site("own");
+    for (const [side, height] of [["L", 3], ["R", 4]] as const) {
+      const name = `Örtlich Drei own (127) ${side}.txt`;
+      w.json("sources.json")[name] = { site_url: own, site: own.slice("http://".length, -1), sub: "Örtlich", name: "Örtlich Drei own" };
+      const lines = (end: string) => curve(height).replaceAll("\n", end);
+      w.file(`studio\\downloads\\${own.slice("http://".length, -1).replace(/[:/]/g, "_")}\\${name}`, lines("\r\n"));
+      // (1.7.17 puts a downloaded curve among your measurements with these line ends: rust\store\src\inputs.rs)
+      w.file(`studio\\Measurements\\${name}`, lines("\r\r\n"));
+    }
+    w.file("home\\Downloads\\Nouveau ß.txt", curve(5));
+
+    w.file(`${PROFILES}Schieber “neu”_ é_🎚.txt`, w.left(`${PROFILES}Sliders.txt`));
+    w.file(`${PROFILES}Sliders.txt`);
+    w.file(`${PROFILES}Night (2).txt`);
+    w.file(`${PROFILES}Nouveau “été” 🎧.txt`, IMPORTED);
+    w.file(`${PROFILES}${SAVED_AS}.txt`, saved);
+    return w;
+  }
+
   it("something is changed in every file, by the screens", LIMIT, async () => {
     const c = new Checks("going back: something is changed in every file, by the screens");
     await standInPickers();
-    for (const page of ["find", "sources"]) if (await run.isOpen(page)) await run.fire(await run.window(page), "win_close", { args: {} });
-    await run.until((w) => w.active === "main");
+    await close("find", "main");
     const before = everyFile(run.session);
+    const since = Date.now();
 
     // Devices: another EQ, your name, a device removed, and Off with the hotkey
     await tab("Devices");
     await main.locator(".list-row", { hasText: "old dongle" }).click();
     await by("dev-remove").click();
     await said("Removed “old dongle”").waitFor();
-    await close();
+    await closeSaid();
     await main.locator(".list-row", { hasText: "Headset (EarPods)" }).click();
     await main.locator("label.radio", { hasText: "Night" }).click();
     await by("dev-rename").click();
@@ -455,7 +554,7 @@ describe("Going back from this app to 1.7.17", () => {
     await main.locator("tbody tr", { hasText: "Night (2)" }).waitFor({ state: "detached" });
     const given = at("given\\Nouveau “été” 🎧.txt");
     mkdirSync(dirname(given), { recursive: true });
-    writeFileSync(given, "Preamp: -2.5 dB\r\nFilter 1: ON PK Fc 1000 Hz Gain 2.5 dB Q 1\r\n");
+    writeFileSync(given, IMPORTED);
     await pick({ open: [given] });
     await by("prof-import").click();
     await main.locator("tbody tr", { hasText: "Nouveau" }).waitFor();
@@ -471,6 +570,8 @@ describe("Going back from this app to 1.7.17", () => {
     await poll(() => settings().features.mode, (m) => m === "advanced");
     await by("offline").click();
     await poll(() => settings().offline, (o) => o === false);
+    // (Start with Windows, on in 1.7.17's settings, written in the stand-in registry)
+    await ask("app_set_autostart", { on: true });
 
     // Make an EQ: the graph, Listen, a setting; then an EQ calculated, saved, kept and used
     await tab("Make an EQ");
@@ -494,14 +595,14 @@ shows, and is no longer put aside",
     await by("file-name").fill(SAVED_AS);
     await by("save-filters").click();
     await said("Saved ").waitFor();
-    await close();
+    await closeSaid();
     await by("keep-to-compare").click();
     await said("Added ").waitFor();
-    await close();
+    await closeSaid();
     await by("use-on-device").click();
     await main.getByRole("menuitem", { name: "Meine “Buds”" }).click();
     await said("is now active on").waitFor();
-    await close();
+    await closeSaid();
 
     // History: an older version's EQ removed
     await by("history").click();
@@ -510,8 +611,7 @@ shows, and is no longer put aside",
     await old.locator("[data-guide^='history-more:']").click();
     await history.getByRole("menuitem", { name: "Remove from History" }).click();
     await old.waitFor({ state: "detached" });
-    await run.fire(history, "win_close", { args: {} });
-    await run.until((w) => !w.windows.history && w.active === "main");
+    await close("history", "main");
 
     // Sources: a database switched on, two added; a curve downloaded and put in use, one refused; This PC read again
     await main.getByRole("tab", { name: "Choose", exact: true }).click();
@@ -532,25 +632,25 @@ shows, and is no longer put aside",
       const row = async () => (await lines(sources, ".s-row.cols")).find((r) => r.includes(`/${name}`));
       await poll(row, (r) => r?.endsWith(" 2") === true, 20_000 * TIME_FACTOR);
     }
-    await run.fire(sources, "win_close", { args: {} });
-    await run.until((w) => !w.windows.sources && w.active === "find");
-    // (a refused curve is waited for as a picture: not for long here)
-    await waitNow(run, { limit: 1_000 });
+    await close("sources", "find");
     await by("find-search", find).fill("drei shut");
     await find.locator(".f-row", { hasText: "Drei shut" }).getByRole("button", { name: "Use", exact: true }).click();
-    await poll(() => Object.keys(eqFile("cache\\list_only").sites).length, (n) => n === 2);
-    await poll(() => run.isOpen("wait"), (open) => !open, 15_000 * TIME_FACTOR);
+    // (the refusal is kept before the wait for a picture of the curve opens over Find…: it is waited for, and cancelled)
+    const wait = await run.window("wait");
+    await run.until((w) => w.active === "wait" && w.windows.wait?.shown === true);
+    await run.fire(wait, "win_close", { args: {} });
+    await closed("wait", "find");
     await by("find-search", find).fill("drei own");
     await find.locator(".f-row", { hasText: "Drei own" }).getByRole("button", { name: "Use", exact: true }).click();
+    // (Find… closes itself once the curve is in use)
+    await closed("find", "main");
     await by("measurement-list").locator(".shown", { hasText: "Drei own" }).waitFor();
     writeFileSync(at("home\\Downloads\\Nouveau ß.txt"), curve(5));
     sources = await openSources();
     await by("sources-search-again", sources).click();
     await poll(() => read("studio\\data\\eq\\cache\\library.json"), (t) => t.includes("nouveau"));
-    await run.fire(sources, "win_close", { args: {} });
-    await run.until((w) => !w.windows.sources && w.active === "find");
-    await run.fire(await run.window("find"), "win_close", { args: {} });
-    await run.until((w) => !w.windows.find && w.active === "main");
+    await close("sources", "find");
+    await close("find", "main");
 
     // Settings again: AutoEQ Studio out of Equalizer APO and in again; and the EQ off and on with the hotkey
     await tab("Settings");
@@ -572,9 +672,12 @@ squig.link itself change",
       isDeepStrictEqual(kept, UNTOUCHED),
       kept,
     );
-    writeFileSync(at("held.json"), JSON.stringify({ ...(await held()), saved_as: SAVED_AS }, null, 1));
-    await pick({ save: at("new backup.zip") });
     await tab("Settings");
+    await poll(() => settings().page, (p) => p === "settings");
+    const shown = await held();
+    writeFileSync(at("held.json"), JSON.stringify({ ...shown, saved_as: SAVED_AS, run: await run.call("run_value") }, null, 1));
+    wantedOf(shown, given, since).write(run.session);
+    await pick({ save: at("new backup.zip") });
     await by("backup-save").click();
     await poll(() => existsSync(at("new backup.zip")), (there) => there);
     await said("Saved ").waitFor();
@@ -591,24 +694,64 @@ squig.link itself change",
       t.skip(why);
       return;
     }
+    if (!existsSync(at("held.json"))) {
+      // (the test before this one fails itself and says why)
+      const what = "the test before this one didn't change every file, so there is nothing to read";
+      console.log(`skipped: ${what}`);
+      await run.stop();
+      t.skip(what);
+      return;
+    }
     const session = run.session;
-    const HISTORY = join(session, "studio", "data", "eq", "history.json");
+    /** One value changed in each kind of file, as a fault of this app's could: where, and the text before and after. */
+    const eqs = "studio\\data\\eq\\";
+    const profiles = "apo\\config\\AutoEQ Studio\\profiles\\";
+    const SPOILT: [path: string, from: string, to: string, said: string][] = [
+      [SETTINGS, '"files_folder": "D:', '"files_folder": "E:', "/files_folder"],
+      [SETTINGS, '"a later version"', '"a later versiom"', "/a later version"],
+      [SETTINGS, '"last": "', '"last": "0', "/last: "],
+      [SETTINGS, '"autostart": true', '"autostart": false', "/autostart"],
+      [`${eqs}settings.json`, '"sample_rate": 44100', '"sample_rate": 48000', "/site/sample_rate"],
+      [`${eqs}history.json`, '"rms": 0.31', '"rms": 0.32', "/rms"],
+      [`${eqs}listen.json`, '"gain": -2.5', '"gain": -3.5', "/eqs/0/filters/1/gain"],
+      [`${eqs}sources.json`, '"name": "Truthear Gate"', '"name": "Truthear Gale"', "/name"],
+      [`${eqs}cache\\databases.json`, "https://raw.githubusercontent.com/", "https://raw.githubusercontent.org/", "/ref/url"],
+      [`${eqs}cache\\databases.json`, "/own/data/", "/own/date/", "/conf/base"],
+      [`${eqs}cache\\list_only.json`, "/shut", "/shot", "/shut"],
+      [`${eqs}cache\\squigsites.json`, "https://", "http://", "squigsites.json: /"],
+      [`${eqs}cache\\timing.json`, '"fit_k": 3', '"fit_k": 4', "/fit_k"],
+      [`${eqs}cache\\library.json`, '"points": 60', '"points": 61', "/points"],
+      [`${profiles}${SAVED_AS}.txt`, "Gain ", "Gain 1", `${SAVED_AS}.txt from byte`],
+      [`${profiles}Nouveau “été” 🎧.txt`, "Gain 2.5", "Gain 9.5", "🎧.txt from byte"],
+      [`${profiles}_compare.txt`, "Preamp: -", "Preamp: -1", "_compare.txt from byte"],
+      ["apo\\config\\config.txt", "Preamp: -6", "Preamp: -7", "config.txt from byte"],
+      ["studio\\Measurements\\Örtlich Drei own (127) L.txt", "70.0", "71.0", "Drei own (127) L.txt from byte"],
+      ["home\\Downloads\\Nouveau ß.txt", "70.0", "71.0", "Nouveau ß.txt from byte"],
+    ];
     let first: Said | undefined;
     let spoilt: Said | undefined;
     const end = await run.stop(false, () => {
       first = python.check(session, "--backup", join(session, "new backup.zip"));
-      const text = readFileSync(HISTORY, "utf8");
-      writeFileSync(HISTORY, text.replace('"rms": 0.31', '"rms": 0.32'));
+      for (const [path, from, to] of SPOILT) {
+        const file = join(session, path);
+        const { atime, mtime } = statSync(file);
+        // (latin1: each byte stays as it is, in a file of another encoding too)
+        const [text, old, now] = [readFileSync(file, "latin1"), Buffer.from(from).toString("latin1"), Buffer.from(to).toString("latin1")];
+        if (!text.includes(old)) throw new Error(`${path} has no ${from} to spoil`);
+        writeFileSync(file, text.replace(old, () => now), "latin1");
+        utimesSync(file, atime, mtime);
+      }
       spoilt = python.check(session);
     });
     for (const { name, ok, detail } of first!.checks) c.check(`going back: ${name}`, ok, detail);
-    c.check("going back: the whole check of 1.7.17 ends well (exit code 0)", first!.code === 0 && first!.checks.length >= 26, first);
-    const wrong = spoilt!.checks.filter((s) => !s.ok).map((s) => s.name);
+    c.check("going back: the whole check of 1.7.17 ends well (exit code 0)", first!.code === 0 && first!.checks.length >= 38, first);
+    const said = spoilt!.checks.filter((s) => !s.ok).map((s) => s.detail);
+    const missed = SPOILT.filter(([path, , , words]) => !said.some((d) => d.includes(words) && (d.includes(path) || path.endsWith("library.json"))));
     c.check(
-      "going back: the same check on a file spoilt on purpose (one error of History changed) says so, and ends with \
-another exit code",
-      spoilt!.code === 1 && wrong.length > 0 && wrong.every((n) => n.includes("History")),
-      spoilt,
+      `going back: the same check on files spoilt on purpose (${SPOILT.length} values, each kind of file: a filter's gain, a \
+folder, a later version's key, an address…) names each of them, and ends with another exit code`,
+      spoilt!.code === 1 && missed.length === 0,
+      { code: spoilt!.code, missed, rest: spoilt!.rest, said },
     );
     endChecks(c, end);
     c.done();
@@ -653,8 +796,7 @@ counts, a device without a name, methods that are gone, databases switched on), 
       about.length === 3 && about[0].startsWith("Manual") && about[1].startsWith("Website"),
       about,
     );
-    await run.fire(history, "win_close", { args: {} });
-    await run.until((w) => !w.windows.history && w.active === "main");
+    await close("history", "main");
     const other = changed(was, everyFile(run.session));
     c.check(
       "taking over: only the two settings files of an older version are written in today's form (and the search of this PC \

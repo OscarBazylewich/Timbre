@@ -489,6 +489,13 @@ pub async fn lists_kept(app: AppHandle, url: String) -> Result<Vec<(String, Stri
     .map_err(|e| e.to_string())?
 }
 
+/// What Start with Windows wrote in the stand-in registry: the command that Windows would run (none: it is off).
+#[tauri::command]
+pub async fn run_value(app: AppHandle) -> Result<Option<String>, String> {
+    refused(&app)?;
+    Ok(winsys::autostart::value(&*running(&app).parts.registry))
+}
+
 /// A program copies something on the stand-in clipboard: a picture (a PNG file's), a file, or some text.
 #[tauri::command]
 pub async fn copy(app: AppHandle, png: Option<String>, file: Option<String>) -> Result<(), String> {

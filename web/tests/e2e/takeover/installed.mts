@@ -4,7 +4,8 @@
 //     node installed.mts <the debugging address of the app's web view> <the trial's folder>
 //
 // The app was just installed over 1.7.17, whose left.json in the folder says what it showed: this app must show the
-// same. Then something is changed in each of its files, and held.json says what this app shows. It is a release build:
+// same. Then something is changed in each of its files, held.json says what this app shows, and wanted.json what each
+// file must hold, from left-files.json (1.7.17's files) and the steps here. It is a release build:
 // it has none of the e2e tests' commands. A line for each check; the exit code is 1 when one is wrong.
 
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -12,10 +13,13 @@ import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { type Page, chromium } from "playwright";
 import { shownBy } from "./held.mts";
+import { everyFile } from "./left.mts";
+import { Wanted } from "./wanted.mts";
 
 const [ws, folder] = process.argv.slice(2);
-const DATA = join(folder, "home", "AppData", "Roaming", "AutoEQ Studio (test)");
-const CACHE = join(folder, "home", "AppData", "Local", "AutoEQ Studio (test)", "cache");
+const PLACES = ["Roaming", "Local"].map((d) => `home\\AppData\\${d}\\AutoEQ Studio (test)`);
+const DATA = join(folder, PLACES[0]);
+const CACHE = join(folder, PLACES[1], "cache");
 const SAVED_AS = "Zurück “1.7.17” é 🎧";
 const json = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 
@@ -58,6 +62,7 @@ History, the EQs to compare",
   const files = ["settings.json", ...["settings", "history", "listen"].map((n) => `eq\\${n}.json`)].map((n) => join(DATA, n));
   files.push(...["timing", "library"].map((n) => join(CACHE, `${n}.json`)), join(folder, "apo", "config", "AutoEQ Studio", "switcher.txt"));
   const before = files.map((f) => readFileSync(f, "utf8"));
+  const since = Date.now();
   await tab("Devices");
   await main.locator(".list-row", { hasText: "Headset (EarPods)" }).click();
   await main.locator("label.radio", { hasText: "Night" }).click();
@@ -92,7 +97,31 @@ History, the EQs to compare",
   const same = () => files.filter((f, i) => existsSync(f) && readFileSync(f, "utf8") === before[i]);
   const kept = await poll(same, (k) => k.length === 0);
   check("the installed new app writes each of them once something is changed, the run times too", kept.length === 0, kept);
-  writeFileSync(join(folder, "held.json"), JSON.stringify({ ...(await shownBy(ask, lists())), saved_as: SAVED_AS }));
+  const held = await shownBy(ask, lists());
+  writeFileSync(join(folder, "held.json"), JSON.stringify({ ...held, saved_as: SAVED_AS }));
+
+  const places = ["apo", "home\\Documents", "home\\Downloads", ...PLACES];
+  const was = Object.entries(json(join(folder, "left-files.json")) as Record<string, string>);
+  const wanted = new Wanted(Object.fromEntries(was.filter(([path]) => places.some((p) => path.startsWith(`${p}\\`)))), everyFile(folder, places), since);
+  wanted.calculated(held, "Tête “X” 7");
+  const s = wanted.json("settings.json");
+  const headset = s.devices["Headset|EarPods"];
+  Object.assign(headset, { active: wanted.profile("Night"), nickname: "Meine “Buds” é 🎵" });
+  const sliders = "apo\\config\\AutoEQ Studio\\profiles\\Sliders.txt";
+  Object.assign(s.profiles[wanted.profile("Sliders")], { name: "Schieber “neu”: é/🎚", file: "Schieber “neu”_ é_🎚.txt" });
+  s.make_way = "auto";
+  wanted.file(sliders.replace("Sliders", "Schieber “neu”_ é_🎚"), wanted.left(sliders));
+  wanted.file(sliders);
+  wanted.file("home\\Downloads\\Nouveau ß.txt", wanted.left("home\\Downloads\\Kurven é\\Found ä L.txt"));
+  const eq = wanted.json("eq\\settings.json");
+  eq.best_fit.filter_counts = Array.from({ length: 14 }, (_, i) => i + 1);
+  eq.auto.manual.push(eq.auto.manual.shift());
+  // (the run's own time on this PC, learned as 1.7.17's autoset.learn does: 0.4 of a factor from 0.3 to 60)
+  const timing = wanted.json("timing.json");
+  const learned = wanted.jsonNow("timing.json").grow_k;
+  const old = 0.6 * timing.grow_k;
+  timing.grow_k = learned >= old + 0.4 * 0.3 - 0.001 && learned <= old + 0.4 * 60 + 0.001 ? learned : "a factor learned from this run";
+  wanted.write(folder);
 }
 
 const browser = await chromium.connectOverCDP(ws, { noDefaults: true, artifactsDir: join(folder, "playwright"), timeout: 30_000 });

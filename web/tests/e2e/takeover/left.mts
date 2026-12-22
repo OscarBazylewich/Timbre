@@ -87,22 +87,21 @@ export function place(setup: Setup): (session: string) => void {
 /** The app's own places in a session, where every file must stay as it is while it is only read. */
 const PLACES = ["studio", "apo", "home\\Documents", "home\\Downloads"];
 /** The web view's own folder, and the log, which every start writes in. */
-const NOT_LOOKED_AT = ["studio\\data\\WebView2", "studio\\data\\app.log"];
+const NOT_LOOKED_AT = ["WebView2", "app.log"];
 
 function look(folder: string, session: string, out: Record<string, string>): void {
   for (const f of readdirSync(folder, { withFileTypes: true })) {
     const path = join(folder, f.name);
-    const name = relative(session, path);
-    if (NOT_LOOKED_AT.includes(name)) continue;
+    if (NOT_LOOKED_AT.includes(f.name)) continue;
     if (f.isDirectory()) look(path, session, out);
-    else out[name] = readFileSync(path).toString("base64");
+    else out[relative(session, path)] = readFileSync(path).toString("base64");
   }
 }
 
 /** Every file of the app's places with its bytes, by its path in the session. */
-export function everyFile(session: string): Record<string, string> {
+export function everyFile(session: string, places = PLACES): Record<string, string> {
   const out: Record<string, string> = {};
-  for (const top of PLACES) {
+  for (const top of places) {
     if (!existsSync(join(session, top))) continue;
     look(join(session, top), session, out);
   }

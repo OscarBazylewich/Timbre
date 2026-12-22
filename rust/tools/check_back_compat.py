@@ -4,19 +4,24 @@ nothing. Run by the take-over's test (web/tests/e2e/takeover/) on its session fo
 
     ".venv\\Scripts\\python.exe" -X utf8 -B rust\\tools\\check_back_compat.py <session> [--backup <the new app's .zip>]
 
-<session>: an e2e test's folder, its app closed: studio\\ (your files, data\\, downloads\\), home\\, apo\\config\\ and
-held.json (what the new app showed). 1.7.17 is the tag python-final, taken from git into <session>\\1.7.17; it never
-goes online, never writes the registry and shows nothing. A line for each check; the exit code is 1 when one is wrong.
+<session>: an e2e test's folder, its app closed: studio\\ (your files, data\\, downloads\\), home\\, apo\\config\\,
+held.json (what the new app showed) and wanted.json (what every file must hold: 1.7.17's own, with the changes that the
+test made on the screens; web\\tests\\e2e\\takeover\\wanted.mts). So a value that the new app changed on its own is found
+in every file, also one that no screen shows and that 1.7.17's saver would write back as it read it. 1.7.17 is the tag
+python-final, taken from git into <session>\\1.7.17; it never goes online, never writes the registry and shows nothing.
+A line for each check; the exit code is 1 when one is wrong.
 
     <installed>\\runtime\\python.exe -X utf8 -B rust\\tools\\check_back_compat.py <folder> --installed <installed> [--fill | --left]
 
 The same for 1.7.17's installed test build, by its own Python, in the trial of both installers (check's installer
 --try-back): its data is where an installed app has it, in the folder's own AppData. --fill first makes everything that
-1.7.17 can leave, with its savers (record_takeover_fixtures.py's full setup); --left writes left.json, what 1.7.17 shows.
+1.7.17 can leave, with its savers (record_takeover_fixtures.py's full setup); --left writes left.json, what 1.7.17 shows,
+and left-files.json, every file as it is now.
 
 A saver that writes the time now (the EQs to compare, the databases that refuse downloads) is given the file's own time.
 """
 import argparse
+import base64
 import io
 import json
 import os
@@ -134,8 +139,14 @@ def saved_again(a, held):
                 a.databases._keep_refusal(url, True)
 
     sw = a.switcher()
+
+    def off_and_on():
+        for _ in range(2):
+            sw.compare_toggle(takeover.HEADSET)
+
     return {
         "settings.json": (a.paths.SETTINGS, sw.save),
+        "_compare.txt (Off, at the EQ's loudness)": (sw.compare_path(), off_and_on),
         "switcher.txt": (os.path.join(sw.apo.own, "switcher.txt"), sw.apply),
         "config.txt": (sw.apo.config_txt, sw.apo.install_line),
         "Make an EQ's settings": (a.settings.PATH, lambda: a.settings.save(a.settings.load())),
@@ -170,9 +181,69 @@ def bytes_of(path):
         return fh.read()
 
 
-def first_difference(was, now):
+def first_difference(was, now, how="saved again"):
     at = next((i for i, (x, y) in enumerate(zip(was, now)) if x != y), min(len(was), len(now)))
-    return f"from byte {at}: {was[max(0, at - 40):at + 60]!r} there, {now[max(0, at - 40):at + 60]!r} saved again"
+    return f"from byte {at}: {was[max(0, at - 40):at + 60]!r} there, {now[max(0, at - 40):at + 60]!r} {how}"
+
+
+def words_of(path):
+    """A .json file's name in a check's line."""
+    names = {"history.json": "History", "listen.json": "the EQs to compare", "sources.json": "where your files came from",
+             "databases.json": "the online lists", "squigsites.json": "squig.link's list",
+             "list_only.json": "the databases that refuse downloads", "timing.json": "the run times"}
+    name = os.path.basename(path)
+    return names.get(name) or ("Make an EQ's settings" if path.endswith("\\eq\\settings.json") else name)
+
+
+def check_wanted(a, session, was, saved):
+    """Each file against wanted.json. `was`: every file now; `saved`: the new app's saved EQ, checked by itself."""
+    with open(os.path.join(session, "wanted.json"), encoding="utf-8") as fh:
+        wanted = json.load(fh)
+    left = "what 1.7.17 left and the screens changed, and no other value is changed"
+    for path, want in wanted["values"].items():
+        try:  # (NaN as its word, as wanted.mts has it: no NaN is another's equal)
+            here = json.loads(was[path], parse_constant=str)
+        except (KeyError, ValueError) as e:
+            check(f"{words_of(path)}: {left}", False, f"{path}: {e!r}")
+            continue
+        if path.endswith("\\databases.json"):  # (an entry's id part "h" is made from the entry, and may be left out)
+            for url, one in want.items():
+                for it, now in zip(one["items"], here.get(url, {}).get("items", [])):
+                    if "h" in now:
+                        it["h"] = a.databases.entry_base(url, it)
+        found = differences(here, want)
+        check(f"{words_of(path)}: {left}", not found, f"{path}: " + "; ".join(found[:6]))
+    data = tuple(os.path.relpath(p, session) + "\\" for p in (a.paths.DATA, os.path.dirname(a.paths.CACHE)))
+    others = {p: raw for p, raw in was.items() if p not in wanted["values"] and p not in saved
+              and not p.endswith(("\\cache\\library.json", "\\switcher.txt"))  # (made anew by 1.7.17 below)
+              and (p.startswith(data) or not p.startswith("home\\AppData\\"))}  # (Windows' own files)
+    given = {p: base64.b64decode(raw) for p, raw in wanted["bytes"].items()}
+    profile = lambda p: "\\profiles\\" in p
+    for which, words in ((profile, "each profile's file is, byte for byte, the EQ that you had, imported or saved"),
+                         (lambda p: not profile(p), "each other file (targets, measurements, downloads, Saved EQs, "
+                          "config.txt, backups, the damaged ones kept) is, byte for byte, what was left or given")):
+        of = {p for p in {*others, *given} if which(p)}
+        wrong = [f"{p} " + ("is gone" if p not in others else "is new" if p not in given else
+                            first_difference(given[p], others[p], "here")) for p in sorted(of) if others.get(p) != given.get(p)]
+        check(words, of and not wrong, "; ".join(wrong[:6]))
+
+
+def check_worked_out(a, held):
+    """What the new app works out from other files, worked out again by 1.7.17."""
+    cfg = a.settings.load()
+    analysis = a.service.call("/api/analysis", {"settings": cfg})
+    values = a.service.call("/api/auto", {"settings": cfg, "analysis": analysis})["values"]
+    here = {k: a.settings.get_path(cfg, k) for k in values if k not in cfg["auto"]["manual"]}
+    found = differences(here, {k: values[k] for k in here})
+    check(f"the {len(here)} settings that follow the measurement are those that 1.7.17 works out", here and not found,
+          "; ".join(found))
+    path = a.library.CACHE_PATH
+    was = bytes_of(path)
+    os.remove(path)
+    a.library._scan([os.path.expandvars(f) for f in held["eq_settings"]["library"]["folders"]])
+    found = differences(json.loads(was), json.loads(bytes_of(path)))
+    takeover.put(path, was)
+    check("This PC's search has the files that 1.7.17 finds when it searches anew", not found, "; ".join(found[:6]))
 
 
 def check_files(a, session, held):
@@ -209,10 +280,15 @@ def check_files(a, session, held):
     wrong = [n for n in {*saved, *there} if saved.get(n) != there.get(n)]
     check(f"the EQ saved by the new app ({len(there)} files) is what 1.7.17 writes of the same filters",
           there and not wrong, wrong)
+    check_wanted(a, session, was, {os.path.relpath(os.path.join(a.exports.OUTPUT_DIR, n), session) for n in there})
+    check_worked_out(a, held)
 
     from ui import winsys
     program = os.path.dirname(os.path.dirname(winsys.START))
-    run = f'"{program}\\runtime\\AutoEQ Studio.exe" "{program}\\app\\start.py" --tray'  # (rust\\winsys: autostart::command)
+    # (the command as the new app wrote it in its stand-in registry, for 1.7.17's folder; the installed test build
+    # writes none: there it is in rust\\winsys's form, autostart::command)
+    run = held.get("run") or f'"{program}\\runtime\\AutoEQ Studio.exe" "{program}\\app\\start.py" --tray'
+    run = run.replace(os.path.dirname(os.path.dirname(run.split('"')[1])), program)
     check("the new app's Start with Windows is on for 1.7.17 too, and another folder's isn't",
           winsys.autostart_on(run) and not winsys.autostart_on(run.replace("app\\start", "other\\start")), run)
 
@@ -271,7 +347,12 @@ def main():
         else:
             with open(os.path.join(session, "left.json"), "w", encoding="utf-8") as fh:
                 json.dump(shown(a)[0], fh)
+            with open(os.path.join(session, "left-files.json"), "w", encoding="utf-8") as fh:
+                json.dump({p: base64.b64encode(raw).decode("ascii") for p, raw in every_file(session).items()}, fh)
         return 0
+    for name in ("held.json", "wanted.json"):
+        if not os.path.isfile(os.path.join(session, name)):
+            raise SystemExit(f"{name} isn't in {session}: the test that writes it didn't end, so nothing is compared")
     with open(os.path.join(session, "held.json"), encoding="utf-8") as fh:
         held = json.load(fh)
     a = old_app(session, installed)
