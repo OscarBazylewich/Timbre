@@ -8,6 +8,7 @@ import { guideShows } from "../api/focus-ring";
 import { isShown } from "../ui/dom";
 import { popupOpened, showOnTop } from "../ui/popups";
 import "../api/windows.gen";
+import { windowLabel } from "../../window-label";
 import { Clock, Stopped } from "./clock";
 import { controlOf, Player, said } from "./demo";
 import { picture } from "./graph";
@@ -200,9 +201,9 @@ export class Guide {
     listen(window, "scroll", () => this.follow(), { capture: true, passive: true });
     listen(matchMedia("(prefers-color-scheme: dark)"), "change", () => (this.listOpen = false));
     listen(matchMedia("(forced-colors: active)"), "change", () => (this.listOpen = false));
-    // (the window goes to the tray, or its page goes: the page made again doesn't have what a step staged. The main
+    // (the main window goes to the tray, or the page goes: the page made again doesn't have what a step staged. The main
     // window's shell ends the Guide before it keeps its page's state: MakeEq.svelte)
-    this.#offs.push(on("window-hiding", () => this.end(true)));
+    if (windowLabel() === "main") this.#offs.push(on("window-hiding", () => this.end(true)));
     listen(window, "pagehide", () => this.end(true));
     const timer = setInterval(() => {
       if (!isShown(document.querySelector(this.options.host))) void this.end();

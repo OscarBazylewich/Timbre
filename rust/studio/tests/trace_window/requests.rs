@@ -109,7 +109,8 @@ fn hostile_pictures_and_paths() {
     let mut bomb = studio::tracer_session::SAMPLE[..200].to_vec();
     bomb[16..24].copy_from_slice(&[0, 0, 0x75, 0x30, 0, 0, 0x75, 0x30]);
     let path = k.file("bomb.png", &bomb);
-    k.go("trace_load", json!({ "from": "file", "path": path }));
+    // (refused quickly, its words come with this answer; else with the next)
+    let first = k.go("trace_load", json!({ "from": "file", "path": path }));
     k.t.clipboard.copy_picture(winsys::clipboard::Data::Png(bomb.clone()), 0);
     let a = {
         k.s.settled(LIMIT);
@@ -121,10 +122,10 @@ fn hostile_pictures_and_paths() {
     };
     c.check(
         "tracer: a picture too large to open, in a file or on the clipboard, is said; the app goes on",
-        words(&a).join("").contains("Can't read this image file")
+        (words(&first).join("") + &words(&a).join("")).contains("Can't read this image file")
             && a["state"]["busy"] == ""
             && pasted["status"].as_str().unwrap().starts_with("No image on clipboard."),
-        &(words(&a), &pasted["status"]),
+        &(words(&first), words(&a), &pasted["status"]),
     );
     k.sample();
     k.t.clipboard

@@ -181,8 +181,9 @@ pub enum Message {
     PreviewRemove {
         key: String,
     },
-    /// All results: show that result.
+    /// All results: show that result of the run with this number.
     ShowResult {
+        run: u64,
         id: u64,
     },
     /// History's Show: the entry as a run on Your result.

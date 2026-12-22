@@ -14,7 +14,6 @@ import type { CmpItem } from "../../lib/api/types/CmpItem.gen";
 import type { CmpLink } from "../../lib/api/types/CmpLink.gen";
 import type { CmpQuery } from "../../lib/api/types/CmpQuery.gen";
 import type { FilesUsed } from "../../lib/api/types/FilesUsed.gen";
-import type { JsonValue } from "../../lib/api/types/JsonValue.gen";
 import type { ListOnly } from "../../lib/api/types/ListOnly.gen";
 import { stem } from "../eq/layout/files";
 import { boxes } from "../main/boxes.svelte";
@@ -179,13 +178,8 @@ export class Others {
     if (this.using !== null) return;
     this.using = what;
     try {
-      const used = await use();
-      if (used) {
-        const answer = used as unknown as JsonValue;
-        await call("win_tell", { to: "main", message: { type: "FileUsed", answer, say: "" } });
-        this.close();
-        return;
-      }
+      // (Rust tells the main window)
+      if (await use()) return this.close();
     } catch (e) {
       boxes.say(words(e), title);
     }

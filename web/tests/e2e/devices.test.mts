@@ -243,7 +243,8 @@ every device",
       };
       const tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, a: unknown) => Promise<unknown> } }).__TAURI_INTERNALS__;
       await tauri.invoke("sw_profiles", { args: {} });
-      return seen === 1;
+      // (the page may ask for its own list in between)
+      return seen >= 1;
     }, paths);
     if (!stood) throw new Error("Windows' file dialog has no stand-in here");
     await by("prof-import").click();

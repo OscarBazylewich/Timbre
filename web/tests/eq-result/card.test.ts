@@ -105,10 +105,24 @@ test("Number of filters has each count's lowest error, the app's pick for its ow
   await w.edit(louder);
   await w.choose("filter-count", "6 filters  ·  0.11 dB");
   expect([w.words("result-title"), w.eq.shown!.filters]).toEqual(["Best fit  ·  lowest error", RUN.results[4].filters]);
-  w.eq.told({ type: "ShowResult", id: 3 });
+  w.eq.told({ type: "ShowResult", run: 1, id: 3 });
   await settle();
   expect([w.words("result-title"), w.words("filter-count")]).toEqual(["Best fit", "5 filters  ·  0.22 dB"]);
   expect(w.words("result-note")).toBe("Within 0.20 dB of target");
+});
+
+test("a click in All results shows the result of the run it was opened for, also when another run has ended since; a run that is gone shows nothing", async () => {
+  const w = await openResult();
+  const { n } = w.runs.run!;
+  w.runs.finished(OTHER_RUN, false);
+  await settle();
+  expect(w.runs.run!.n).not.toBe(n);
+  w.eq.told({ type: "ShowResult", run: n, id: 3 });
+  await settle();
+  expect([w.runs.run!.n, w.runs.result!.id, w.eq.shown!.filters]).toEqual([n, 3, RUN.results.find((r) => r.id === 3)!.filters]);
+  w.eq.told({ type: "ShowResult", run: 99, id: RUN.results[0].id as number });
+  await settle();
+  expect([w.runs.run!.n, w.runs.result!.id]).toEqual([n, 3]);
 });
 
 test("band counts: a run of FxSound's five band counts gives one result for each, and Number of filters lists each as “N bands · error”, the app's pick marked", async () => {

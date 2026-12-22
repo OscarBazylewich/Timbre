@@ -209,7 +209,7 @@ test("a message for a part that isn't there yet waits for it, and so does one th
   also({ eq_curves: async (a) => (await curves.answer, (eq_curves as (a: unknown) => never)(a)) });
   const w = await openEq({ waits: false });
   await waitFor(() => expect(count("eq_curves")).toBe(1));
-  await told({ type: "ShowResult", id: 7 });
+  await told({ type: "ShowResult", run: 1, id: 7 });
   const { stand } = await import("./parts");
   await waitFor(() => expect(stand.eq).toBeNull());
   curves.give();
@@ -217,11 +217,11 @@ test("a message for a part that isn't there yet waits for it, and so does one th
   const [result, listen] = [vi.fn(), vi.fn()];
   const off = stand.eq!.on("ShowResult", result);
   stand.eq!.on("ListenChanged", listen);
-  expect(result.mock.calls).toEqual([[{ type: "ShowResult", id: 7 }]]);
+  expect(result.mock.calls).toEqual([[{ type: "ShowResult", run: 1, id: 7 }]]);
   await told({ type: "ListenChanged", device: "K 702" });
-  await told({ type: "ShowResult", id: 8 });
+  await told({ type: "ShowResult", run: 1, id: 8 });
   off();
-  await told({ type: "ShowResult", id: 9 });
+  await told({ type: "ShowResult", run: 1, id: 9 });
   expect([result.mock.calls.map(([m]) => m.id), listen.mock.calls.length]).toEqual([[7, 8], 1]);
 });
 

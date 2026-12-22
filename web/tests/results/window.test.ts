@@ -39,7 +39,7 @@ test("all results: every result listed, the grid's cells by filter count and max
   ]);
   expect(cells().map((b) => said(b).split(" ")[0])).toEqual(["0.24", "0.25", "0.25", "0.22", "0.23", "0.23", "0.20", "0.21", "0.21"]);
   await fireEvent.click(cells()[2]);
-  expect(asks("win_tell")).toEqual([{ to: "main", message: { type: "ShowResult", id: 460 } }]);
+  expect(asks("win_tell")).toEqual([{ to: "main", message: { type: "ShowResult", run: run(EIGHTEEN).run, id: 460 } }]);
   expect(cells().filter((b) => b.classList.contains("shown"))).toEqual([cells()[2]]);
   expect(rows().filter((r) => r.classList.contains("selected")).map((r) => said(r.children[0]))).toEqual(["0.252"]);
   await fireEvent.click(heading("Filters"));
@@ -60,7 +60,7 @@ test("all results: a sort chosen by a click on a heading stays after a click on 
   expect([sorted(), column("Filters"), asks("win_tell")]).toEqual([
     [["Filters", "descending"]],
     ["8", "8", "6", "6", "4", "4"],
-    [{ to: "main", message: { type: "ShowResult", id: 42 } }],
+    [{ to: "main", message: { type: "ShowResult", run: given.run, id: 42 } }],
   ]);
   unmount();
   await open(given);

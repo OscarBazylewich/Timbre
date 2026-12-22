@@ -634,11 +634,12 @@ fn vitest_s_report() {
     let args = page::extra_args("page", Path::new(r"C:\out\page.json"), Some("main"));
     c.check(
         "runner: the page's tests are asked for Vitest's JSON report, and in a --since run only the tests the changes \
-         touch (--changed)",
+         touch (--changed), with Vitest's cache left alone",
         args == [
             "--reporter=default",
             "--reporter=json",
             r"--outputFile.json=C:\out\page.json",
+            "--fsModuleCache=false",
             "--changed",
             "main",
             "--passWithNoTests",

@@ -297,7 +297,8 @@ test("averages: the target's rig first, then the rig with more; a copy starts wi
   await settled();
   // (the hashes in the order of the list, the average named after the model searched for)
   expect(asks("cmp_average")).toEqual([{ keys: ["h1", "h4"], name: "Model" }]);
-  expect(stand.told.map((m) => m.type)).toEqual(["FileUsed"]);
+  // (Rust tells Make an EQ, tests\e2e\compare.test.mts)
+  expect([stand.told, asks("win_close").length]).toEqual([[], 1]);
 });
 
 // ---------------------------------------------------------------- the chart
@@ -451,7 +452,7 @@ test("ui: Which measurement's Use puts the top one in use", async () => {
   await fireEvent.click(uses()[0]);
   await waitFor(() => expect(asks("win_close")).toHaveLength(1));
   expect(asks("files_use")).toEqual([{ src: "db", id: "x0", kind: "measurement" }]);
-  expect(stand.told).toMatchObject([{ type: "FileUsed", say: "", answer: { kind: "measurement", name: "x0" } }]);
+  expect(stand.told).toEqual([]);
 });
 
 test("which measurement: Use and the average's Use leave the list where it was while their job runs, the focus on Close, and give the focus back to the button when the job is refused (the list scrolled to the next measurement's Use)", async () => {

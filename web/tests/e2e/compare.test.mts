@@ -134,6 +134,28 @@ Make an EQ takes its file away and puts the measurement back",
     c.done();
   });
 
+  it("an average put in use shows in Make an EQ also when its window closes at once", LIMIT, async () => {
+    const c = new Checks("Other measurements: closed right after Use the average");
+    const was = await inUse();
+    for (const wait of [0, 15, 40]) {
+      const page = await openOthers();
+      const cards = page.locator(".card:not(.average)");
+      await search(page, ENTRY);
+      await cards.nth(2).waitFor({ timeout: 30_000 * TIME_FACTOR });
+      await page.locator("[data-guide^='others-use-average:']").click();
+      await new Promise((r) => setTimeout(r, wait));
+      await run.fire(page, "win_close", { args: {} }).catch(() => {});
+      await run.until((x) => !x.windows.others && x.active === "main");
+      const said = main.locator(".bubble", { hasText: "Measurement set to" });
+      const told = await until(async () => (await said.count()) === 1);
+      const now = await inUse();
+      c.check(`EW-O24: closed ${wait} ms after the click, the average is in use and said with Undo`, told && now.includes("average"), { told, now });
+      if (told) await said.getByRole("button", { name: "Undo" }).click();
+      await until(async () => (await inUse()) === was);
+    }
+    c.done();
+  });
+
   it("a website's entry that gives no file is traced from a picture", LIMIT, async () => {
     const c = new Checks("Other measurements: a website's entry is traced from a picture");
     await run.invoke(main, "app_set_offline", { args: { on: false } });

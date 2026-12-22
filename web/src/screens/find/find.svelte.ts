@@ -308,7 +308,7 @@ export class Finder {
           await this.#refused(answer.list_only, at);
           return;
         }
-        await this.#tellMain({ type: "FileUsed", answer: answer as unknown as JsonValue, say: "" });
+        // (Rust tells the main window)
       }
       this.close();
     } catch (e) {

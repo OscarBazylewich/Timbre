@@ -52,7 +52,7 @@
     const before = shown;
     shown = id;
     try {
-      await call("win_tell", { to: "main", message: { type: "ShowResult", id } });
+      await call("win_tell", { to: "main", message: { type: "ShowResult", run: given!.run, id } });
     } catch (e) {
       shown = before;
       boxes.say(studioError(e, "").words, "All results");

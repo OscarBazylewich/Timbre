@@ -431,6 +431,28 @@ describe("the list of each IEM", () => {
     await waitFor(() => expect(over).toBe(true));
   });
 
+  test("a change made while the list waits to be read again stays in sight", async () => {
+    const w = await openRows({ list: pins(3) });
+    const [first, second] = [held<void>(), held<void>()];
+    const { player } = w;
+    let calls = 0;
+    also({
+      listen_save: (a) => (calls++ ? second.answer : first.answer).then(() => player.save(a)) as never,
+    });
+    w.guide("compare-graph:1")!.click();
+    const read = count("listen_list");
+    await told({ type: "ListenChanged", device: HD600 });
+    w.listen.compared.rename("c", "Third");
+    await tick();
+    first.give();
+    await waitFor(() => expect([count("listen_list"), calls]).toEqual([read + 1, 2]));
+    await tick();
+    expect(names(w)).toEqual(["Crinacle's EQ", "oratory1990", "Third"]);
+    second.give();
+    await w.done();
+    expect([names(w), kept(w)]).toEqual([names(w), ["Crinacle's EQ", "oratory1990", "Third"]]);
+  });
+
   test("a change that can't be saved is said, and the list is as it is kept", async () => {
     const w = await openRows({ list: pins(2) });
     also({ listen_save: () => Promise.reject(cmdError("words", "Couldn't save: the disk is full")) as never });

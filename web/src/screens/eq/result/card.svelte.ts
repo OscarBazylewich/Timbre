@@ -110,7 +110,7 @@ export class YourResult {
     eq.onLive = (live, id) => this.#wrote(live, id);
     this.#offs = [
       eq.shell.keep("eq-result", () => this.#kept()),
-      eq.on("ShowResult", ({ id }) => this.runs.select(id)),
+      eq.on("ShowResult", ({ run, id }) => this.#showOf(run, id)),
       eq.on("ShowHistoryEntry", ({ entry }) => void this.showEntry(entry as HistoryEntry)),
       eq.on("KeepToCompare", (kept) => void this.#keepFromHistory(kept)),
       on("live-edit", ({ id, words: say, undo }) => this.#wrote({ say, undo }, id)),
@@ -188,6 +188,14 @@ export class YourResult {
     const count = results.length;
     const args = { count, run: n, mode, pick, best, ear_db, results, shown: result.id };
     void this.eq.open("results", args as unknown as JsonValue);
+  }
+
+  /** A result clicked in All results: of its own run, also when another one has ended since. */
+  #showOf(n: number, id: number): void {
+    const run = this.runs.list.find((r) => r.n === n);
+    if (!run) return;
+    if (run.key !== this.runs.run?.key) this.runs.show(run);
+    this.runs.select(id);
   }
 
   // ---------------------------------------------------------------- the EQ at a click

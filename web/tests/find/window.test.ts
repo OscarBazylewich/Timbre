@@ -376,12 +376,10 @@ test("ui: Find…'s Use puts a file from this PC into the app and in use", async
   const { stand } = await open();
   await fireEvent.click(button(row("Truthear Gate (oratory1990)"), "Use"));
   await settled();
-  const [told] = stand.told as Extract<(typeof stand.told)[0], { type: "FileUsed" }>[];
-  expect([asks("files_use"), told.type, (told.answer as { names: string[] }).names, told.say, asks("win_close").length]).toEqual([
+  // (Rust tells Make an EQ, tests\e2e\find.test.mts)
+  expect([asks("files_use"), stand.told, asks("win_close").length]).toEqual([
     [{ src: "pc", id: "p1", kind: "measurement" }],
-    "FileUsed",
-    ["Truthear Gate (oratory1990).txt"],
-    "",
+    [],
     1,
   ]);
 });
@@ -596,7 +594,7 @@ test("find: a move or a deletion that Rust refuses is said in a box with its nam
 // ---------------------------------------------------------------- the keys
 
 test("find: the search box has the focus as it opens; ↑ ↓ move over the rows only, Enter uses the one chosen, Esc closes", async () => {
-  const { stand } = await open();
+  await open();
   await search("gate");
   const at = document.activeElement === guide("find-search");
   const chosen = () => rows().findIndex((r) => r.classList.contains("selected"));
@@ -607,7 +605,7 @@ test("find: the search box has the focus as it opens; ↑ ↓ move over the rows
   }
   await key("Enter");
   await settled();
-  const used = [asks("files_use")[0]?.id, stand.told.length];
+  const used = [asks("files_use")[0]?.id, asks("win_close").length];
   await key("Escape");
   expect([at, seen, used, asks("win_close").length]).toEqual([true, [0, 1, 2, 1], ["p1", 1], 2]);
 });

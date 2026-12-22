@@ -95,6 +95,9 @@ pub fn extra_args(part: &str, report: &Path, since: Option<&str>) -> Vec<String>
                 format!("--outputFile.json={}", report.display()),
             ];
             if let Some(reference) = since {
+                // (its cache left alone: what such a run writes there makes the next whole run refuse the fixtures read
+                // as text, "Denied ID ... ?raw")
+                a.push("--fsModuleCache=false".to_owned());
                 a.extend(["--changed".to_owned(), reference.to_owned(), "--passWithNoTests".to_owned()]);
             }
             a

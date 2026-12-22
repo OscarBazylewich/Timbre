@@ -152,6 +152,24 @@ describe("the tracer's Guide", () => {
     c.done();
   });
 
+  it("the main window closed to the tray leaves the tracer's Guide open", LIMIT, async () => {
+    const c = new Checks("tracer's Guide: the main window closes to the tray meanwhile");
+    const page = await run.window("tracer");
+    await page.locator("[data-guide='trace-guide']").click();
+    await page.locator(".guide-card").getByText("1 of 14").waitFor();
+    await page.locator("[data-guide='guide-next']").click();
+    await run.call("post_close", { label: "main" });
+    await run.until((w) => w.windows.main?.shown === false);
+    await page.locator("[data-guide='guide-next']").click();
+    await page.locator(".guide-card").getByText("3 of 14").waitFor();
+    c.check("the Guide goes on in the tracer's window", (await shows(page)).guide, await shows(page));
+    await page.keyboard.press("Escape");
+    await page.locator(".guide-card").waitFor({ state: "detached" });
+    await run.call("show_main");
+    await run.until((w) => w.windows.main?.shown === true);
+    c.done();
+  });
+
   it("the run ends cleanly", LIMIT, async () => {
     const c = new Checks("tracer's Guide: the run ends cleanly");
     endChecks(c, await run.stop());

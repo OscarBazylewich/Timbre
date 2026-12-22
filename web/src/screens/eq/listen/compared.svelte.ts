@@ -115,11 +115,12 @@ export class Compared {
   }
 
   #again(device: string): void {
-    void this.#inTurn(() => this.#read(device)).catch((e: unknown) => fault("Couldn't read the EQs to compare", e));
+    // (counted now: a change made while this read waits for its turn is newer than what it reads)
+    const changes = this.#changes;
+    void this.#inTurn(() => this.#read(device, false, changes)).catch((e: unknown) => fault("Couldn't read the EQs to compare", e));
   }
 
-  async #read(device: string, refused = false): Promise<void> {
-    const changes = this.#changes;
+  async #read(device: string, refused = false, changes = this.#changes): Promise<void> {
     let answer: { eqs: Raw[]; max: number } | null = null;
     try {
       answer = await call("listen_list", { device });
