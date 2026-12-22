@@ -82,6 +82,8 @@ export default defineConfig({
         },
         test: {
           name: "layout",
+          // (the next free port when another run of these tests has theirs; server.strictPort above is for Tauri only)
+          api: { strictPort: false },
           include: ["tests/layout/**/*.test.ts"],
           setupFiles: ["tests/layout/setup.ts"],
           browser: {

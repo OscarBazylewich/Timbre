@@ -375,10 +375,11 @@ pub fn run_start(s: &Studio, a: RunArgs) -> Result<RunStarted, CmdError> {
         log: s.check_log(),
     };
     let page = analysis_of(a.analysis.as_ref());
-    std::thread::Builder::new()
-        .name("Calculate".to_owned())
-        .spawn(move || job.run(cfg, page))
-        .map_err(|e| words(base::words::win_worded(e).to_string()))?;
+    std::thread::Builder::new().name("Calculate".to_owned()).spawn(move || job.run(cfg, page)).map_err(|e| {
+        let why = base::words::win_worded(e).to_string();
+        s.run.end(id, RunStatus::Error, Some(why.clone()), None);
+        words(why)
+    })?;
     Ok(RunStarted { id })
 }
 

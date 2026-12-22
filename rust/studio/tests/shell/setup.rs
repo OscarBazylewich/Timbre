@@ -391,6 +391,20 @@ fn an_enabled_eq_file_that_a_profile_cant_hold() {
             && now(&k) == (texts(&["Samson"]), Vec::new(), None, false),
         &(&i, &answer, now(&k)),
     );
+
+    let k = fresh("setup switcher held", b"# only a note\r\n", setup());
+    let switchers = k.conf.join("EQ Switcher").join("switcher.txt");
+    write(&switchers, b"Device: Headset\r\nInclude: profiles\\a.txt\r\n");
+    write(&k.conf.join("config.txt"), b"Include: EQ Switcher\\switcher.txt\r\n# Include: Samson.txt\r\n");
+    let held = base::files::open_exclusive(&switchers).unwrap();
+    let answer = k.ask("apo_add", all(&info(&k)));
+    drop(held);
+    c.check(
+        "set up: EQ Switcher's own goes off without a word also while another program holds it",
+        answer == Ok(json!({ "problems": [], "words": null }))
+            && now(&k) == (texts(&["Samson"]), Vec::new(), None, false),
+        &(&answer, now(&k)),
+    );
     c.done();
 }
 

@@ -138,7 +138,7 @@ fn nothing_lost(apo: &Apo, file: &Path, why: &switcher::profiles::Error) -> bool
         switcher::profiles::Error::NotAnEqFile(why) => {
             eqtext::summary("").is_err_and(|none| none.0 == why.0) || switchers()
         }
-        switcher::profiles::Error::Io(_) => false,
+        switcher::profiles::Error::Io(_) => switchers(),
     }
 }
 

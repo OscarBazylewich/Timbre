@@ -17,8 +17,11 @@ const EACH_THREAD: (&str, u64) = ("RUST_MIN_STACK", 70 << 40);
 fn calculate_with_no_thread_to_start() {
     let t = studio("no thread");
     let s = common::small(t.must("eq_state", json!({}))["settings"].clone());
-    let said = t.ask("run_start", json!({ "mode": "best_fit", "settings": s }));
-    println!("said: {}", said.err().unwrap_or_else(|| "it started".to_owned()));
+    for n in ["said", "then"] {
+        let said = t.ask("run_start", json!({ "mode": "best_fit", "settings": s }));
+        println!("{n}: {}", said.err().unwrap_or_else(|| "it started".to_owned()));
+    }
+    println!("state: {}", t.must("run_state", json!({}))["status"].as_str().unwrap_or_default());
 }
 
 #[test]
@@ -34,13 +37,20 @@ fn calculate_says_why_its_thread_can_t_start() {
         .output()
         .unwrap();
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
-    let said = text.lines().find_map(|l| l.split_once("said: ")).map(|(_, w)| w.to_owned());
+    let line = |name: &str| text.lines().find_map(|l| l.split_once(name)).map(|(_, w)| w.to_owned());
+    let said = line("said: ");
     // (ERROR_NOT_ENOUGH_MEMORY)
     c.check(
         "calculate: when Windows can't start its thread, the error says Windows' words as 1.7.17's boxes said them \
          (“[WinError n] …”), with no “(os error n)”",
         said.as_deref() == Some(base::words::win_error(8).as_str()),
         &(&said, out.status.code(), String::from_utf8_lossy(&out.stderr)),
+    );
+    let (then, state) = (line("then: "), line("state: "));
+    c.check(
+        "calculate: a run whose thread couldn't start has ended, so the next Calculate tries again",
+        said.is_some() && then == said && state.as_deref() == Some("error"),
+        &(&then, &state),
     );
     c.done();
 }
