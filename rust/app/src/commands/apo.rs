@@ -1,26 +1,32 @@
-//! The page's commands of this part (plan section 2), each a thin wrapper over studio's function of the same name
-//! once R26b (W3 for the page) builds it; until then each answers "not built yet".
+//! Equalizer APO's commands (W3): Set up's parts, Add and Remove, and what opens its folders and its Configurator, each
+//! studio's function of the same name.
 
+use studio::apo::{ApoOpen, SetupArgs};
 use studio::contract::{CmdError, Stub};
+use tauri::AppHandle;
 
-use super::stub;
+use super::settings::whole;
+use super::studio;
 
 #[tauri::command]
-pub async fn apo_setup_info(args: Stub) -> Result<Stub, CmdError> {
-    stub("apo_setup_info", args)
+pub async fn apo_setup_info(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "apo_setup_info", args).await
+}
+
+/// Add to APO. With no list of files it is refused: an empty call would write config.txt.
+#[tauri::command]
+pub async fn apo_add(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    whole::<SetupArgs>(&args, &["files"])?;
+    studio(&app, "apo_add", args).await
 }
 
 #[tauri::command]
-pub async fn apo_add(args: Stub) -> Result<Stub, CmdError> {
-    stub("apo_add", args)
+pub async fn apo_remove(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    studio(&app, "apo_remove", args).await
 }
 
 #[tauri::command]
-pub async fn apo_remove(args: Stub) -> Result<Stub, CmdError> {
-    stub("apo_remove", args)
-}
-
-#[tauri::command]
-pub async fn apo_open(args: Stub) -> Result<Stub, CmdError> {
-    stub("apo_open", args)
+pub async fn apo_open(app: AppHandle, args: Stub) -> Result<Stub, CmdError> {
+    whole::<ApoOpen>(&args, &["what"])?;
+    studio(&app, "apo_open", args).await
 }
