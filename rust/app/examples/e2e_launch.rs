@@ -51,8 +51,9 @@ use windows::Win32::System::StationsAndDesktops::{
     GetUserObjectInformationW, HDESK, SetThreadDesktop, UOI_NAME,
 };
 use windows::Win32::System::Threading::{
-    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess,
-    PROCESS_INFORMATION, ResumeThread, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+    CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW, GetExitCodeProcess, OpenProcess,
+    PROCESS_INFORMATION, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+    ResumeThread, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput,
@@ -455,6 +456,26 @@ fn wait_for(limit: Duration, mut done: impl FnMut() -> bool) -> Option<u64> {
     }
 }
 
+/// The programs of the run that haven't ended, each with its number: what the report names when they outlast the test
+/// build.
+fn left_of(job: HANDLE) -> Vec<String> {
+    job_pids(job).into_iter().map(|pid| format!("{pid} {}", program_of(pid))).collect()
+}
+
+fn program_of(pid: u32) -> String {
+    let Ok(p) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else {
+        return "(gone)".to_owned();
+    };
+    let mut name = [0u16; 1024];
+    let mut len = name.len() as u32;
+    let got = unsafe { QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(name.as_mut_ptr()), &mut len) };
+    let ended = unsafe { WaitForSingleObject(p, 0) } == WAIT_OBJECT_0;
+    let _ = unsafe { CloseHandle(p) };
+    let name = String::from_utf16_lossy(&name[..if got.is_ok() { len as usize } else { 0 }]);
+    let name = name.rsplit('\\').next().unwrap_or_default();
+    if ended { format!("{name} (ended)") } else { name.to_owned() }
+}
+
 /// The run's processes and windows shown, and the test build's memory, measured from outside as Task Manager does:
 /// its private bytes (commit), its working set and its private working set (Task Manager's "Memory" column), in bytes.
 fn measure(job: HANDLE, process: HANDLE, desk: HDESK) -> Value {
@@ -761,6 +782,7 @@ fn main() {
     // (the web view's processes end by themselves once the test build has; the job ends any that don't)
     let ms_all_gone =
         if ended_by_itself { wait_for(Duration::from_secs_f64(3.0 * tf), || job_pids(job).is_empty()) } else { None };
+    let left = if ended_by_itself && ms_all_gone.is_none() { left_of(job) } else { Vec::new() };
     stop.store(true, Ordering::Relaxed);
     let _ = watcher.join();
     let code = if ended_by_itself { exit_code() } else { None };
@@ -777,6 +799,7 @@ fn main() {
         "exit_code": code,
         "ms_to_exit": ms_to_exit,
         "ms_all_gone": ms_all_gone,
+        "left": left,
         "test_build_gone": gone,
         "processes": s.processes,
         "polls": s.polls,

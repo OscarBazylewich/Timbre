@@ -65,6 +65,8 @@ export interface Ended {
   exit_code: number | null;
   ms_to_exit: number | null;
   ms_all_gone: number | null;
+  /** The programs that outlasted the test build past the launcher's limit (ms_all_gone null). */
+  left: string[];
   test_build_gone: boolean;
   processes: number;
   polls: number;
