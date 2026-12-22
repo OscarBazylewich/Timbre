@@ -9,7 +9,11 @@ import { button, key, open, stageSize } from "../tracer/page";
 import { STATES } from "../tracer/stand";
 import { withSample } from "./session";
 
-beforeAll(stageSize);
+beforeAll(async () => {
+  stageSize();
+  // (the button loads the steps' code at its first click: compiled here, it isn't waited for in a test's own limit)
+  await import("../../src/lib/guide/steps/tracer/start");
+});
 afterEach(() => {
   closeBubble("say");
   cleanup();
