@@ -11,9 +11,10 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use base::text_reader::{ReadError, Word};
 use common::*;
 use testkit::checks;
+use tracer::core_axes::CANT_READ_AXES;
 use tracer::labels::{
-    OCR_SIDE, Pair, Part, Reader, db_num, db_pairs, hz_num, hz_pairs, join_words, pairs_on_one_line, read_region,
-    zoom_linear,
+    HZ_NOT_READ, LabelsRead, OCR_SIDE, Pair, Part, Reader, db_num, db_pairs, hz_num, hz_pairs, join_words,
+    pairs_on_one_line, read_region, zoom_linear,
 };
 use tracer::{CalLine, Line, Rgb, Tracer, Typed, ValueBox};
 
@@ -441,4 +442,96 @@ fn the_note_while_reading() {
     );
     let mut empty = Tracer::new();
     c.check("labels: with no picture no label read starts", empty.start_label_read().is_none(), &());
+}
+
+/// Labels as read beside these grid lines: (position, value).
+fn labels(at: &[(f64, f64)]) -> Option<Vec<Pair>> {
+    let word = |p: f64, v: f64| Word { text: v.to_string(), x0: p - 5.0, y0: 5.0, x1: p + 5.0, y1: 15.0 };
+    Some(at.iter().map(|&(p, v)| Pair { p, v, w: word(p, v) }).collect())
+}
+
+/// A label read that ended with these labels, used.
+fn used(t: &mut Tracer, hz: Option<Vec<Pair>>, db: Option<Vec<Pair>>) {
+    let job = t.start_label_read().expect("a picture to read");
+    t.use_labels(&LabelsRead { token: job.token, hz, db }, &job.before);
+}
+
+fn axis_values(t: &Tracer) -> [&str; 4] {
+    [&t.v.d1, &t.v.d2, &t.v.f1, &t.v.f2].map(String::as_str)
+}
+
+#[test]
+fn a_whole_page_gives_no_axis_values() {
+    let mut c = checks();
+    // (its menu's lines gave 9e-05 Hz and 1.2e+58 Hz, and "Sample IEM 5" and "6" beside it gave 5 and 6 dB)
+    let mut page = Tracer::new();
+    page.load(png("auto/w1000-page.png"), "A page", false);
+    let loaded = (page.v.f1.clone(), page.v.f2.clone(), page.axis_note.clone());
+    let menu = || labels(&[(60.0, 5.0), (90.0, 6.0)]);
+    let mut t = page.clone();
+    used(&mut t, None, menu());
+    c.check(
+        "trace: a picture of a whole page, whose lines give impossible frequencies: the 4 axis values stay empty also \
+         with numbers of its menu read as dB, no green box, and 1 Axes says to crop the image",
+        loaded == (String::new(), String::new(), CANT_READ_AXES.to_owned())
+            && axis_values(&t) == [""; 4]
+            && t.label_words.is_empty()
+            && t.axis_note == CANT_READ_AXES,
+        &(loaded, axis_values(&t), &t.axis_note),
+    );
+    let mut t = page.clone();
+    used(&mut t, labels(&[(300.0, 20.0), (600.0, 632.0), (900.0, 20000.0)]), labels(&[(100.0, 90.0), (500.0, 40.0)]));
+    c.check(
+        "trace: the same page with its Hz labels read: they and the dB labels are used",
+        axis_values(&t) == ["90", "40", "20", "20000"]
+            && t.axis_note.starts_with("Detected labels: dB +90 to +40; frequency 20 Hz to 20 kHz.")
+            && !t.axis_note.contains(HZ_NOT_READ),
+        &(axis_values(&t), &t.axis_note),
+    );
+    let (mut nothing, mut no_reader) = (page.clone(), page.clone());
+    used(&mut nothing, None, None);
+    let job = no_reader.start_label_read().expect("a picture to read");
+    no_reader.labels_unread(job.token, &job.before, "No text reader.");
+    c.check(
+        "trace: a page with no labels read, or with no text reader: the note says one time only to enter the values",
+        nothing.axis_note == CANT_READ_AXES
+            && no_reader.axis_note == format!("{CANT_READ_AXES} Couldn't read axis labels: No text reader.")
+            && axis_values(&no_reader) == [""; 4],
+        &(&nothing.axis_note, &no_reader.axis_note),
+    );
+    // (you typed the Hz values, then Read labels: the dB labels are the graph's)
+    let mut t = page.clone();
+    t.typed(ValueBox::F1, "20");
+    t.typed(ValueBox::F2, "20000");
+    t.typed = Default::default();
+    used(&mut t, None, menu());
+    c.check(
+        "trace: with the Hz values entered, Read labels on the same picture takes its dB labels",
+        axis_values(&t) == ["5", "6", "20", "20000"],
+        &(axis_values(&t), &t.axis_note),
+    );
+}
+
+#[test]
+fn hz_values_no_label_confirmed_are_said() {
+    let mut c = checks();
+    let note = |hz: Option<Vec<Pair>>, type_hz: bool| {
+        let mut t = loaded(form(0));
+        if type_hz {
+            t.typed(ValueBox::F1, "20");
+        }
+        used(&mut t, hz, labels(&[(100.0, 90.0), (500.0, 40.0)]));
+        t.axis_note
+    };
+    let alone = note(None, false);
+    let with_hz = note(labels(&[(300.0, 20.0), (900.0, 20000.0)]), false);
+    let typed = note(None, true);
+    c.check(
+        "trace: with only the dB labels read, 1 Axes says to check the blue lines' values (they are the grid's guess); \
+         not with Hz labels read too, nor with the values typed",
+        alone == format!("Detected labels: dB +90 to +40. Verify the green boxes against the image. {HZ_NOT_READ}")
+            && !with_hz.contains(HZ_NOT_READ)
+            && !typed.contains(HZ_NOT_READ),
+        &(alone, with_hz, typed),
+    );
 }

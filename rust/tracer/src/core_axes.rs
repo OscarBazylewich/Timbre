@@ -22,7 +22,7 @@ use base::words;
 use eqset::py::{float_of, fmt_g};
 
 use crate::picture::Rgb;
-use crate::values::{Auto, Values};
+use crate::values::{Auto, Values, hz_allowed};
 
 /// How far from the background colour a pixel must be to count as drawn.
 pub const INK: u32 = 60;
@@ -34,6 +34,10 @@ pub const LABELS: [&str; 6] = ["L", "R", "L2", "R2", "L3", "R3"];
 pub const MAX_CURVES: usize = LABELS.len();
 /// The name of a picture that has none (a pasted one).
 pub const NO_NAME: &str = "Traced graph";
+/// The grid's note when a frequency comes out beyond what the blue lines' boxes take: the picture is most likely a
+/// whole web page, whose menus and buttons were taken for grid lines.
+pub const CANT_READ_AXES: &str =
+    "Couldn't read the axes. Crop the image to the graph and its labels, or enter the values manually.";
 /// The round values of grid lines within a decade (NICE is their log10).
 const NICE_VALUES: [f64; 13] = [1.0, 1.2, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0];
 
@@ -466,7 +470,8 @@ impl Tracer {
     }
 
     /// The grid lines, the plot's frame, the calibration lines on grid lines and the grid lines' frequencies. Returns
-    /// the note of the grid, which 1 Axes shows; the dB values are emptied (read or typed after).
+    /// the note of the grid, which 1 Axes shows; the dB values are emptied (read or typed after), and the Hz values too
+    /// when the frequencies come out impossible (CANT_READ_AXES; 1.7.17 put them in the boxes).
     pub fn detect(&mut self) -> String {
         let (w, h) = (self.width as i64, self.height as i64);
         self.bg = self.background();
@@ -494,6 +499,12 @@ impl Tracer {
             Some(vals) => vl.iter().zip(vals).filter_map(|(l, v)| v.map(|v| GridLine { p: l.pos, v })).collect(),
             None => Vec::new(),
         };
+        // (a page's menus and buttons give lines too: a frequency that no graph has means that none of them is right)
+        let ends = [self.grid_x.first(), self.grid_x.last()];
+        let impossible = self.grid_x.len() >= 2 && ends.iter().flatten().any(|g| !hz_allowed(g.v));
+        if impossible {
+            self.grid_x.clear();
+        }
         let gx = &self.grid_x;
         let note = if gx.len() >= 2 {
             let (a, b) = (gx[0], gx[gx.len() - 1]);
@@ -517,14 +528,19 @@ impl Tracer {
             let two = vl.len() >= 2;
             self.cal.x1 = if two { vl[0].pos } else { w as f64 * 0.1 };
             self.cal.x2 = if two { vl[vl.len() - 1].pos } else { w as f64 * 0.9 };
-            if self.v.f1.is_empty() {
-                self.v.f1 = "20".to_owned();
+            if impossible {
+                (self.v.f1, self.v.f2) = (String::new(), String::new());
+                CANT_READ_AXES.to_owned()
+            } else {
+                if self.v.f1.is_empty() {
+                    self.v.f1 = "20".to_owned();
+                }
+                if self.v.f2.is_empty() {
+                    self.v.f2 = "20000".to_owned();
+                }
+                "Couldn't read the frequency axis. Align the blue lines to two labeled grid lines and enter their Hz values."
+                    .to_owned()
             }
-            if self.v.f2.is_empty() {
-                self.v.f2 = "20000".to_owned();
-            }
-            "Couldn't read the frequency axis. Align the blue lines to two labeled grid lines and enter their Hz values."
-                .to_owned()
         };
         (self.v.d1, self.v.d2) = (String::new(), String::new());
         self.label_words = Vec::new();

@@ -32,7 +32,7 @@
           typed={(text) => set(tracer, key, text)}
           left={(text) => leave(tracer, key, text)}
           {name}
-          placeholder={db && tracer.hasPicture ? "Enter dB" : ""}
+          placeholder={tracer.hasPicture ? (db ? "Enter dB" : "Enter Hz") : ""}
           tooltip={rangeTip(`#tr-${key}`, db ? s.values.allowed_db : s.values.allowed_hz)}
           data-guide={`trace-${key}`}
           data-help={`#tr-${key}`}

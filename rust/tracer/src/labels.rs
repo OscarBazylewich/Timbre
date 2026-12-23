@@ -12,7 +12,7 @@ use eqset::py::{float_of, fmt_g};
 use regex::Regex;
 
 use crate::core_axes::{
-    Frame, GridLine, Line, Tracer, fmt_db, fmt_hz, js_round, py_max, py_min, round_3_digits, sentences,
+    CANT_READ_AXES, Frame, GridLine, Line, Tracer, fmt_db, fmt_hz, js_round, py_max, py_min, round_3_digits, sentences,
 };
 use crate::picture::Rgb;
 
@@ -21,6 +21,8 @@ use crate::picture::Rgb;
 pub const OCR_SIDE: usize = 9000;
 /// What 1 Axes' note says while the labels are read (after the grid's note).
 pub const READING: &str = "Reading axis labels…";
+/// 1 Axes' note, after the dB labels read, when no Hz labels were: the Hz values are then only the grid's guess.
+pub const HZ_NOT_READ: &str = "Couldn't read the Hz labels: check the blue line values.";
 
 /// A part of the picture given to the reader: where it is in the picture (pixels x0..x1, y0..y1), the enlargement
 /// asked (`scale`) and the one made (`k`), and how (`treatment`: "linear", SciPy's zoom of order 1, for the labels
@@ -107,6 +109,12 @@ impl Tracer {
             return None;
         }
         let (hz, db) = (&res.hz, &res.db);
+        if hz.is_none() && before == CANT_READ_AXES && self.v.f1.is_empty() && self.v.f2.is_empty() {
+            // (dB labels alone are then most likely numbers of a page's menu: not used, nor boxed in green)
+            self.label_words = Vec::new();
+            self.axis_note = before.to_owned();
+            return Some(self.axis_note.clone());
+        }
         self.label_words = db.iter().chain(hz).flatten().map(|p| p.w.clone()).collect();
         let mut parts = Vec::new();
         if let Some(db) = db.as_ref().filter(|_| !self.typed.d && !self.moved.d) {
@@ -120,11 +128,15 @@ impl Tracer {
         }
         self.fit_settings();
         self.axis_note = if !parts.is_empty() {
-            format!("Detected labels: {}. Verify the green boxes against the image.", parts.join("; "))
+            let read = format!("Detected labels: {}. Verify the green boxes against the image.", parts.join("; "));
+            let hz_guessed = hz.is_none() && !self.typed.f && !self.moved.f;
+            sentences(&[&read, if hz_guessed { HZ_NOT_READ } else { "" }])
         } else {
             // (sentences: before can be the automatic read's note, which has no end period)
             let none = "Couldn't read axis labels. Enter the red and blue line values manually.";
-            sentences(&[before, if db.is_some() || hz.is_some() { "" } else { none }])
+            // (CANT_READ_AXES says so already)
+            let said = db.is_some() || hz.is_some() || before == CANT_READ_AXES;
+            sentences(&[before, if said { "" } else { none }])
         };
         Some(self.axis_note.clone())
     }
@@ -135,8 +147,9 @@ impl Tracer {
         if token != self.label_token {
             return None;
         }
-        let why = format!("Couldn't read axis labels: {}. Enter the values manually.", reason.trim_end_matches('.'));
-        self.axis_note = sentences(&[before, &why]);
+        let why = format!("Couldn't read axis labels: {}.", reason.trim_end_matches('.'));
+        let then = if before == CANT_READ_AXES { "" } else { "Enter the values manually." };
+        self.axis_note = sentences(&[before, &why, then]);
         Some(self.axis_note.clone())
     }
 
