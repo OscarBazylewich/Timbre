@@ -404,13 +404,13 @@ function goesBack(a: Element, b: Element): string | null {
   return rb.top < ra.bottom && rb.right <= ra.left ? "to the left in its row" : null;
 }
 
-/** The controls that `n` real keys give the focus to, from `first`. */
-async function keysFrom(first: HTMLElement, key: string, n: number): Promise<Element[]> {
+/** The controls that real `keys` give the focus to, from `first`. */
+async function keysFrom(first: HTMLElement, keys: string): Promise<Element[]> {
   first.focus({ preventScroll: true });
   const got: Element[] = [first];
   const heard = (e: FocusEvent) => void got.push(e.target as Element);
   document.addEventListener("focusin", heard);
-  await userEvent.keyboard(key.repeat(n));
+  await userEvent.keyboard(keys);
   document.removeEventListener("focusin", heard);
   return got;
 }
@@ -420,8 +420,10 @@ async function wrong(w: EqWindow): Promise<string[]> {
   await settle();
   await frames();
   const all = stops(w);
-  const there = await keysFrom(all[0], "{Tab}", all.length - 1);
-  const back = await keysFrom(all.at(-1)!, "{Shift>}{Tab}{/Shift}", all.length - 1);
+  const tabs = "{Tab}".repeat(all.length - 1);
+  const there = await keysFrom(all[0], tabs);
+  // (Shift held all the way, as by hand: pressed anew for each step it was three keys a step, and a busy PC ran out of time)
+  const back = await keysFrom(all.at(-1)!, `{Shift>}${tabs}{/Shift}`);
   const out = there.slice(1).flatMap((b, i) => (goesBack(there[i], b) ? [`${nameOf(there[i])} -> ${nameOf(b)}: ${goesBack(there[i], b)}`] : []));
   const names = all.map(nameOf);
   // (the page has more controls than this in each state)
@@ -438,7 +440,7 @@ const startFrom = async (w: EqWindow, name: string) => {
   await userEvent.click(page.getByRole("option", { name }));
 };
 /** One key on `from`, and what has the focus then. */
-const after = async (from: HTMLElement, key = "{Tab}") => (await keysFrom(from, key, 1)).at(-1) as HTMLElement;
+const after = async (from: HTMLElement, key = "{Tab}") => (await keysFrom(from, key)).at(-1) as HTMLElement;
 
 test("eq page: with no result, the Tab sequence goes down the page (never back up, nor back to the left in a row), stops at every control of the Tab order that shows, and Shift+Tab goes the opposite way: Automatic, Settings open, and Manual with Settings open and closed", async () => {
   const w = await eqWindow("curves");
