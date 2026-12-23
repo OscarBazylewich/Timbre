@@ -567,6 +567,26 @@ fn curves_that_are_safe_in_a_file_ask_nothing() {
         traced && added == true && drawn && after_add == [false; 3],
         &(traced, &added, drawn, &after_add),
     );
+    let (d1, f2) = (k.state()["values"]["d1"].clone(), k.state()["values"]["f2"].clone());
+    let arrow = |to: &str| k.go("trace_line", json!({ "line": "y2", "arrow": to, "zoom": 1.0 }));
+    let mut corrected = Vec::new();
+    let mut back = Vec::new();
+    for (what, wrong, right) in [("d1", "77", &d1), ("f2", "15000", &f2)] {
+        k.set(what, json!(wrong));
+        corrected.push(asks());
+        k.set(what, right.clone());
+        back.push(asks());
+    }
+    arrow("down");
+    corrected.push(asks());
+    arrow("up");
+    back.push(asks());
+    c.check(
+        "tracer: an axis value or line corrected after the add makes a new picture ask, as the file has the old scale; put \
+         back, it asks nothing",
+        corrected == [true; 3] && back == [false; 3],
+        &(&corrected, &back),
+    );
     // (the selected curve alone goes into a target)
     edit("smooth");
     k.set("shows", json!("target"));
@@ -644,7 +664,13 @@ fn the_line_of_words_after_another_step() {
         left.starts_with("Adjusted to 194") && clicked == left && later.is_empty(),
         &(&left, &clicked, &later),
     );
-    k.remove();
+    let removed = k.remove()["status"].clone();
+    let after_remove = status(k.set("tab", json!(2)));
+    c.check(
+        "tracer: “Image removed” goes with another tab too",
+        removed == "Image removed" && after_remove.is_empty(),
+        &(&removed, &after_remove),
+    );
     let poor = k.traced(Reads::Poor("trace_curve", "The reason of this check"));
     let tabs = [0, 2].map(|t| status(k.set("tab", json!(t))));
     c.check(

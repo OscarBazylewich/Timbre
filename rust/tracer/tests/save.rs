@@ -464,6 +464,11 @@ fn what_an_add_needs_and_saves() {
     let empty = t.save_need();
     t.load(filled(400, 300, 255), "White", false);
     let no_values = t.save_need();
+    // (an impossible frequency guess leaves both Hz boxes empty)
+    (t.v.f1, t.v.f2) = (String::new(), String::new());
+    let all_empty = t.save_need();
+    (t.v.d1, t.v.d2) = ("90".into(), "40".into());
+    let no_hz = t.save_need();
     (t.v.f1, t.v.f2, t.v.d1, t.v.d2) = ("20".into(), "20000".into(), "90".into(), "40".into());
     (t.cal.x1, t.cal.x2, t.cal.y1, t.cal.y2) = (0.0, 399.0, 50.0, 250.0);
     let no_curve = t.save_need();
@@ -477,6 +482,13 @@ fn what_an_add_needs_and_saves() {
             && no_curve.as_deref() == Some("Trace a curve to save it")
             && nothing.is_none(),
         &(empty, no_values, no_curve, nothing),
+    );
+    c.check(
+        "save: 3 Save's note asks for the blue Hz values when their boxes are empty, and for the red dB values only when \
+         those are",
+        all_empty.as_deref() == Some(&format!("To save, enter the red dB and blue Hz line values on 1{NBSP}Axes")[..])
+            && no_hz.as_deref() == Some(&format!("To save, enter the blue Hz line values on 1{NBSP}Axes")[..]),
+        &(all_empty, no_hz),
     );
     // (the automatic read's target line beside a measurement curve: its own button, its own name, left out of Add
     // as measurement; changed by the user, it loses its mark and is said)

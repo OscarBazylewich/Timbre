@@ -151,7 +151,7 @@ test("help: the sentences that a correction wrote are whole", () => {
       "app download their files.",
     "It sorts them for your target and gives the causes (rig, consensus, bass, averaging, data). It can also " +
       "calculate the average of more than one measurement from one rig.",
-    "Select it as Your EQ app. Save filters writes its file to your Saved EQs folder",
+    "Select it as Your EQ app. For Equalizer APO, click Use on device. For other apps, Save filters writes the file to your Saved EQs folder",
     "Add as measurement saves the curve and does not change it.",
     "Add as target saves the selected curve as a target and does not change it.",
     // (the tracer keeps its result while no curve from the picture is added, the target line too: "the curve")
@@ -454,6 +454,7 @@ test("readme: README.txt has the facts of the On tick box, the message of Update
     "the measurement does not include that part. The text on 3 Save gives the frequencies.",
     "AutoEQ Studio keeps each device in its list after the first time, until you remove it.",
     "Remove (after Rename) removes a device that is not connected from Devices.",
+    "End test shows the names again.",
   ];
   expect(facts.filter((f) => !flatText.includes(f))).toEqual([]);
   expect([count(flatText, "show only the target"), count(flatText, "click Add as target")]).toEqual([1, 1]);

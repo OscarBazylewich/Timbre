@@ -27,7 +27,7 @@ use tracer::auto::read::{self as auto_read, AutoRead};
 use tracer::auto::{Want, read_with};
 use tracer::picture::{self, MAX_PIXELS, SYNC_PIXELS};
 use tracer::save::Shows;
-use tracer::{CANT_READ, LabelsRead, Mark, Refusal, Rgb, Setting, Tracer, ValueBox};
+use tracer::{CANT_READ, Calib, LabelsRead, Mark, Refusal, Rgb, Setting, Tracer, ValueBox};
 
 use crate::eq::{Studio, fault_words, lock};
 
@@ -113,6 +113,12 @@ impl Entry {
             Entry::Kept(e) | Entry::New(e) => Some(e),
         }
     }
+}
+
+/// A curve as a file has it: its points, and the axes that made them Hz and dB (other axis values make another curve).
+pub struct Written {
+    pub ys: Vec<f64>,
+    pub axes: Option<Calib>,
 }
 
 /// What a picture that can't be read says.
@@ -232,9 +238,9 @@ pub(crate) struct Inner {
     late: Option<Answered>,
     entry: Option<Dict>,
     added: bool,
-    /// The points of each curve as an add or Save .txt wrote it. (Copies, not a mark on the curve: a curve changed
-    /// after it, and one that Undo brings back to it, tell themselves apart, and Add as target writes one curve only.)
-    written: Vec<Vec<f64>>,
+    /// Each curve as an add or Save .txt wrote it. (Copies, not a mark on the curve: a curve changed after it, and one
+    /// that Undo brings back to it, tell themselves apart, and Add as target writes one curve only.)
+    written: Vec<Written>,
     read_ok: Option<bool>,
     read_target: bool,
     auto_note: String,
@@ -443,16 +449,20 @@ impl Inner {
         self.sample || (self.entry.is_some() && self.read_ok.is_some() && !self.users_work())
     }
 
-    /// The curves of the user's that another picture would lose: with points that no add and no Save .txt wrote. (Not
-    /// `unadded_curves`, Find…'s: there one add of any curve is enough, and a saved file counts as nothing.)
+    /// The curves of the user's that another picture would lose: with points, or an axis scale, that no add and no
+    /// Save .txt wrote. (Not `unadded_curves`, Find…'s: there one add of any curve is enough, and a saved file counts
+    /// as nothing.)
     fn unsaved_curves(&self) -> usize {
         if self.not_users_curves() {
             return 0;
         }
+        let axes = self.t.calib();
         let written = |ys: &[f64]| {
-            self.written
-                .iter()
-                .any(|w| w.len() == ys.len() && w.iter().zip(ys).all(|(a, b)| a == b || a.is_nan() && b.is_nan()))
+            self.written.iter().any(|w| {
+                w.axes == axes
+                    && w.ys.len() == ys.len()
+                    && w.ys.iter().zip(ys).all(|(a, b)| a == b || a.is_nan() && b.is_nan())
+            })
         };
         self.t.curves.iter().filter(|c| c.has_data() && !c.target && !written(&c.ys)).count()
     }
@@ -1233,7 +1243,7 @@ impl Inner {
         self.t.remove_picture();
         self.picture = 0;
         self.changed();
-        self.status = REMOVED.to_owned();
+        self.say(REMOVED);
     }
 
     // ------------------------------------------------------------ 1 Axes and 3 Save's values
@@ -1363,13 +1373,13 @@ impl Inner {
 
     // ------------------------------------------------------------ 3 Save
 
-    /// `written`: the points of the curves added.
-    pub fn added(&mut self, note: String, written: Vec<Vec<f64>>) {
+    /// `written`: the curves added.
+    pub fn added(&mut self, note: String, written: Vec<Written>) {
         self.added = true;
         self.saved(note, written);
     }
 
-    pub fn saved(&mut self, note: String, written: Vec<Vec<f64>>) {
+    pub fn saved(&mut self, note: String, written: Vec<Written>) {
         self.written.extend(written);
         self.saved = Some(note);
     }

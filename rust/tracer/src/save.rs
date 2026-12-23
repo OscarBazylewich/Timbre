@@ -478,7 +478,16 @@ impl Tracer {
         if !self.has_image() {
             Some(String::new())
         } else if self.calib().is_none() {
-            Some(format!("To save, enter the red dB line values on 1{NBSP}Axes and check the blue Hz values"))
+            // (an impossible guess leaves the Hz boxes empty)
+            let empty = |a: &str, b: &str| words::strip(a).is_empty() || words::strip(b).is_empty();
+            let (no_db, no_hz) = (empty(&self.v.d1, &self.v.d2), empty(&self.v.f1, &self.v.f2));
+            Some(if no_db && no_hz {
+                format!("To save, enter the red dB and blue Hz line values on 1{NBSP}Axes")
+            } else if no_hz {
+                format!("To save, enter the blue Hz line values on 1{NBSP}Axes")
+            } else {
+                format!("To save, enter the red dB line values on 1{NBSP}Axes and check the blue Hz values")
+            })
         } else if !self.curves.iter().any(Curve::has_data) {
             Some(TRACE_TO_SAVE.to_owned())
         } else {

@@ -240,7 +240,7 @@ EQ method) and Your result. Listen is at the bottom of the window.
   Same level gives them all the same loudness. So, you compare the EQ, not the volume.
   Blind test shows the versions as A, B, C… in a random sequence. Listen to each. Then click "This one sounds best"
   while your favorite plays: the names show, with the version that you picked. "Try again" mixes them again and
-  counts how often you picked each version. Stop shows the names again.
+  counts how often you picked each version. End test shows the names again.
   If the active device has its EQ on (Devices), you also hear that EQ: Listen tells you, with "Disable it".
 
 
