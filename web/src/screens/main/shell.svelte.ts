@@ -18,7 +18,7 @@ import { untrack } from "svelte";
 import { call, on, tellAll } from "../../lib/api";
 import { studioError } from "../../lib/api/errors";
 import { fault } from "../../lib/api/faults";
-import { message } from "../../lib/api/message";
+import { message, type SayOptions } from "../../lib/api/message";
 import type { AppState } from "../../lib/api/types/AppState.gen";
 import type { JsonValue } from "../../lib/api/types/JsonValue.gen";
 import type { Nav } from "../../lib/api/types/Nav.gen";
@@ -247,7 +247,7 @@ export class Shell {
   }
 
   /** A message of the main window, near the control you used last (lib\api\message.ts). */
-  say(words: string, o: { ms?: number | null; undo?: () => void } = {}): void {
+  say(words: string, o: SayOptions = {}): void {
     void message(words, o);
   }
 

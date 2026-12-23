@@ -8,7 +8,7 @@ import type { RunPayload } from "../../src/lib/api/types/RunPayload.gen";
 import Filters from "../../src/screens/eq/filters/Filters.svelte";
 import { inSight } from "../eq-method/sight";
 import { fromRust } from "../main/fixture";
-import { argsOf, line, louder, openResult, OTHER_RUN, peak, ResultStudio, RUN, settle, told, undo, type ResultPage } from "./fixture";
+import { argsOf, FEATURES, line, louder, openResult, OTHER_RUN, peak, ResultStudio, RUN, settle, told, undo, type ResultPage } from "./fixture";
 
 beforeEach(() => inSight());
 
@@ -37,7 +37,7 @@ const shownNow = (w: ResultPage) => ({ title: w.words("result-title"), filters: 
 test("the EQ shown: its title, the error with its filters now and without them, its pre-amp, gain and Q; how it was made is in the title's tooltip, and a line only when it was made for something else", async () => {
   const w = await openResult();
   const { rms } = w.eq.numbers!;
-  expect(w.words("result-title")).toBe("Best fit  ·  recommended");
+  expect(w.words("result-title")).toBe("Best fit");
   expect(w.words("result-error")).toBe(`Error  ${rms!.toFixed(2)} dB`);
   expect(w.words("result-without")).toBe("Without EQ: 2.23 dB");
   expect(w.words("result-gain")).toBe("Maximum gain  +6.0 dB");
@@ -70,21 +70,21 @@ test("an EQ made for another target isn't called recommended: its title says wha
   expect(argsOf("win_open").at(-1)).toMatchObject({ label: "results", args: { pick: -1 } });
   w.eq.inputs = { ...w.eq.inputs, active_target: target };
   await settle();
-  expect([w.words("result-title"), w.words("filter-count")]).toEqual(["Best fit  ·  recommended", "5 filters  ·  0.24 dB  ✓ recommended"]);
+  expect([w.words("result-title"), w.words("filter-count")]).toEqual(["Best fit", "5 filters  ·  0.24 dB  ✓ recommended"]);
 });
 
 test("with nothing in use (the measurement removed, its curves gone) the EQ shown keeps its title", async () => {
   const w = await openResult();
   w.eq.curves = null;
   await settle();
-  expect(w.words("result-title")).toBe("Best fit  ·  recommended");
+  expect(w.words("result-title")).toBe("Best fit");
 });
 
 test("an EQ with edits that was made for another target says “edited” in its row of “EQs that you made”: its title has no room for it", async () => {
   const w = await openResult({ runs: [RUN, RUN] });
   await w.edit(louder);
   const row = async () => (await w.rows("made-eqs"))[0].includes("edited");
-  expect([w.words("result-title"), await row()]).toEqual(["Best fit  ·  recommended  ·  edited", false]);
+  expect([w.words("result-title"), await row()]).toEqual(["Best fit  ·  edited", false]);
   w.eq.inputs = { ...w.eq.inputs, active_target: "Flat.txt" };
   await settle();
   expect([w.words("result-title"), await row()]).toEqual(["Made for another target. Click Calculate.", true]);
@@ -96,6 +96,33 @@ test("an EQ made by hand keeps its title when the target changes", async () => {
   w.eq.inputs = { ...w.eq.inputs, active_target: "Flat.txt" };
   await settle();
   expect([title!.startsWith("Manual"), w.words("result-title")]).toEqual([true, title]);
+});
+
+test("while Manual is hidden, the line with no EQ doesn't name it", async () => {
+  const w = await openResult({ runs: [], shown: FEATURES.filter((f) => f !== "manual") });
+  expect(w.words("no-result")).toBe("Calculate an EQ first");
+});
+
+test("while a calculation goes on, Your result says so in place of how to get an EQ, and over an EQ from before; canceled, the line is as it was", async () => {
+  const w = await openResult({ runs: [] });
+  const lines = () => [w.words("no-result"), w.words("result-running")];
+  const calculate = async () => {
+    w.eq.pane = "choose";
+    await w.click("calculate");
+    w.eq.pane = "result";
+    await settle();
+  };
+  await calculate();
+  expect(lines()).toEqual(["Calculating…", null]);
+  await w.studio.ends("cancelled");
+  expect(lines()).toEqual(["Calculate an EQ or create a manual EQ first", null]);
+  await calculate();
+  await w.studio.ends();
+  expect([lines(), w.words("result-title")]).toEqual([[null, null], "Best fit"]);
+  await calculate();
+  expect([lines(), w.words("result-title")]).toEqual([[null, "Calculating a new EQ…"], "Best fit"]);
+  await w.studio.ends();
+  expect(lines()).toEqual([null, null]);
 });
 
 test("with no EQ the card is not there, and a line says how to get one; with no measurement an EQ by hand has no error, and no line without EQ", async () => {
@@ -114,7 +141,7 @@ test("ui: editing a filter: the error, the title (edited), the file name (…, e
   const before = w.words("result-error");
   await w.edit(louder);
   expect(w.words("result-error")).not.toBe(before);
-  expect(w.words("result-title")).toBe("Best fit  ·  recommended  ·  edited");
+  expect(w.words("result-title")).toBe("Best fit  ·  edited");
   expect(w.guide<HTMLInputElement>("file-name")!.value).toBe("HD 600 to Harman 2018 - 5 filters, edited");
   expect(w.words("result-note")).toBe(`Edited: within ${w.eq.numbers!.ear!.toFixed(2)} dB of target (limit: 0.25 dB)`);
 });
@@ -128,9 +155,9 @@ test("review: the result shows Max Q; the Sliders view edits each filter's frequ
   }
 });
 
-test("result: the app's pick has one word, “recommended”, in the title, Number of filters and All results…", async () => {
+test("result: the app's pick has one word, “recommended”, in Number of filters and All results…; the title doesn't repeat it", async () => {
   const w = await openResult();
-  expect(w.words("result-title")).toMatch(/· {2}recommended$/);
+  expect(w.words("result-title")).toBe("Best fit");
   expect(w.words("filter-count")).toBe("5 filters  ·  0.24 dB  ✓ recommended");
   await w.click("all-results");
   // (its window marks the result that it is given as the pick)
@@ -191,12 +218,27 @@ test("review: EQs that you made lists the runs newest first, as made (never A to
   w.runs.list = [...w.runs.list, { ...w.runs.list[0], key: "h", history: "x", when: "Monday 14:05" } as never];
   await settle();
   expect(await w.rows("made-eqs")).toEqual([
-    "From History (Monday 14:05)  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018",
+    "From History (Monday 14:05)  ·  Best fit  ·  0.24 dB  ·  HD 600 → Harman 2018",
     "#3  ·  Manual  ·  HD 600 → Harman 2018",
     "#2  ·  Best fit  ·  0.50 dB  ·  IE 900 → Harman 2018",
-    "#1  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018",
+    "#1  ·  Best fit  ·  0.24 dB  ·  HD 600 → Harman 2018",
   ]);
   expect(w.tip("made-eqs")).toBe("EQs from this session and History");
+});
+
+test("EQs that you made and Number of filters give the EQ shown the same error, also after another number of filters; a row has no error when it isn't the EQ's any more: with edits, or for another target", async () => {
+  const w = await openResult({ runs: [RUN, OTHER_RUN, RUN] });
+  const error = (words: string | null) => /\d\.\d\d dB/.exec(words ?? "")?.[0];
+  const both = () => [error(w.words("made-eqs")), error(w.words("filter-count"))];
+  expect(both()).toEqual(["0.24 dB", "0.24 dB"]);
+  await w.choose("filter-count", "4 filters  ·  0.31 dB");
+  expect(both()).toEqual(["0.31 dB", "0.31 dB"]);
+  await w.edit(louder);
+  expect(w.words("made-eqs")).toBe("#3  ·  Best fit  ·  HD 600 → Harman 2018");
+  w.runs.select(3);
+  w.eq.inputs = { ...w.eq.inputs, active_target: "Flat.txt" };
+  await settle();
+  expect(w.words("made-eqs")).toBe("#3  ·  Best fit  ·  HD 600 → Harman 2018");
 });
 
 test("an EQ chosen in EQs that you made shows as you left it: its number of filters and its edits", async () => {
@@ -204,9 +246,9 @@ test("an EQ chosen in EQs that you made shows as you left it: its number of filt
   await w.choose("filter-count", "4 filters  ·  0.31 dB");
   await w.edit(louder);
   const mine = w.eq.shown!.filters;
-  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018");
-  expect(shownNow(w)).toMatchObject({ title: "Best fit  ·  recommended", filters: RUN.results[2].filters });
-  await w.choose("made-eqs", "#2  ·  Best fit  ·  edited  ·  0.11 dB  ·  HD 600 → Harman 2018");
+  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.24 dB  ·  HD 600 → Harman 2018");
+  expect(shownNow(w)).toMatchObject({ title: "Best fit", filters: RUN.results[2].filters });
+  await w.choose("made-eqs", "#2  ·  Best fit  ·  edited  ·  HD 600 → Harman 2018");
   expect(shownNow(w)).toMatchObject({ title: "Best fit  ·  edited", filters: mine });
 });
 
@@ -220,14 +262,14 @@ test("Undo all shows the calculated filters again also for an EQ that came back 
   expect(undoAll().disabled).toBe(true);
   w.runs.show(w.runs.list[1]);
   await settle();
-  expect([w.words("result-title"), undoAll().disabled]).toEqual(["Best fit  ·  recommended  ·  edited", false]);
+  expect([w.words("result-title"), undoAll().disabled]).toEqual(["Best fit  ·  edited", false]);
   await w.click("filter-undo-all");
-  expect([w.words("result-title"), w.eq.shown!.filters]).toEqual(["Best fit  ·  recommended", calculated]);
+  expect([w.words("result-title"), w.eq.shown!.filters]).toEqual(["Best fit", calculated]);
 });
 
 test("eq page: Remove takes the run shown off this session's runs with Undo in the window's line, which puts it back and shows it again", async () => {
   const w = await openResult({ runs: [RUN, RUN, RUN] });
-  await w.choose("made-eqs", "#2  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018");
+  await w.choose("made-eqs", "#2  ·  Best fit  ·  0.24 dB  ·  HD 600 → Harman 2018");
   await w.edit(louder);
   const mine = w.eq.shown!.filters;
   await w.click("made-remove");
@@ -237,7 +279,7 @@ test("eq page: Remove takes the run shown off this session's runs with Undo in t
   await undo();
   expect([w.runs.list.map((r) => r.n), w.runs.run!.n, w.eq.shown!.filters]).toEqual([[1, 2, 3], 2, mine]);
   // (Remove goes with the list that it is in: the focus to the next control)
-  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018");
+  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.24 dB  ·  HD 600 → Harman 2018");
   await w.click("made-remove");
   await w.click("made-remove");
   expect([w.guide("made-remove"), document.activeElement]).toEqual([null, w.guide("filter-count")]);
@@ -304,7 +346,7 @@ test("File name follows the EQ until you type in it, then it is yours, spaces ar
   await settle();
   expect(box.value).toBe("HD 600 to Harman 2018 - 5 filters, edited");
   await w.type(box, "Mine");
-  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018");
+  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.24 dB  ·  HD 600 → Harman 2018");
   expect(box.value).toBe("HD 600 to Harman 2018 - 5 filters");
 });
 
@@ -323,6 +365,6 @@ test("the EQs are kept while the window is hidden: the EQ shown, its edits and i
   expect(look()).toEqual(before);
   // (it still leaves with its measurement)
   await w2.measure(...IE900);
-  expect(w2.words("result-title")).toBe("Best fit  ·  recommended");
+  expect(w2.words("result-title")).toBe("Best fit");
   expect(w2.runs.run!.n).toBe(2);
 });

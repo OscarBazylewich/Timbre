@@ -2,7 +2,6 @@
 
 import type { EqFilter } from "../../../lib/api/types/EqFilter.gen";
 import type { LayoutRow } from "../../../lib/api/types/LayoutRow.gen";
-import type { HistoryEntry } from "../layout/history";
 import { dayOf } from "../layout/history";
 import { stem } from "../layout/files";
 import { modeName, type Result, type Run } from "../method/runs.svelte";
@@ -43,10 +42,11 @@ export interface Look {
   layouts: readonly LayoutRow[];
 }
 
-/** other: madeForOther's, for a calculated EQ: what it was made for isn't what is in use any more. */
+/** other: madeForOther's, for a calculated EQ: what it was made for isn't what is in use any more. (That an EQ is the
+ * app's pick is in Number of filters below it, not here too.) */
 export function titleOf({ run, result, edited }: Look, other = ""): string {
   if (other && run.mode !== "manual") return `Made for another ${other}. Click Calculate.`;
-  const tag = run.mode === "manual" ? "" : result.id === run.pick ? "recommended" : result.id === run.best ? "lowest error" : "";
+  const tag = run.mode !== "manual" && result.id !== run.pick && result.id === run.best ? "lowest error" : "";
   return [modeName(run.mode), tag, edited ? "edited" : ""].filter(Boolean).join("  ·  ");
 }
 
@@ -134,9 +134,12 @@ export function noteOf(
 
 // ---------------------------------------------------------------- the lists
 
-/** "#3", or "From History (Monday 14:05)", and its way, "edited", lowest error, measurement and target. */
-export function runRow(run: Run, edited = false): string {
-  const errors = run.results.map((r) => r.rms).filter(isNumber);
+/** "#3", or "From History (Monday 14:05)", and its way, "edited", error, measurement and target. The error is of the
+ * result that the run shows (the lowest of its results is of an EQ that you don't have), and it is left out when it is
+ * `old`: of the EQ before its edits, or on another target. */
+export function runRow(run: Run, edited = false, old = edited): string {
+  const its = run.results.find((r) => r.id === (run.selected ?? run.pick));
+  const errors = old ? [] : (its ? [its] : run.results).map((r) => r.rms).filter(isNumber);
   const parts = [run.history ? `From History (${run.when})` : `#${run.n}`, modeName(run.mode)];
   if (edited) parts.push("edited");
   if (errors.length) parts.push(`${fixed(Math.min(...errors), 2)} dB`);
@@ -185,9 +188,18 @@ export function willSave(formats: Readonly<Record<string, unknown>>): string {
   return on.length ? `Will save: ${on.map((f) => FORMAT_NAMES[f]).join(", ")}` : NO_FORMAT;
 }
 
-const baseName = (path: string): string => path.split(/[\\/]/).at(-1) ?? path;
-export const savedLine = (paths: readonly string[], notes: readonly string[]): string =>
-  sentences([`Saved ${paths.map(baseName).join(", ")} to Saved EQs.`, ...notes]);
+/** (short, so that it soon leaves Use on device, which it covers: the name is in File name above) */
+export const savedLine = (notes: readonly string[]): string => sentences(["Saved to Saved EQs", ...notes]);
+
+/** A name as a profile's, which has 80 letters at most. A longer one is cut before its last " - ": the end
+ * ("- 14 filters, edited") tells automatic names apart. */
+export function profileName(name: string): string {
+  const [letters, at] = [[...name], name.lastIndexOf(" - ")];
+  if (letters.length <= 80) return name;
+  const end = at < 0 ? [] : [...name.slice(at)];
+  if (!end.length || end.length > 40) return letters.slice(0, 80).join("");
+  return `${letters.slice(0, 79 - end.length).join("").trimEnd()}…${end.join("")}`;
+}
 
 // ---------------------------------------------------------------- History
 
@@ -207,8 +219,7 @@ export function missing(files: boolean, target: boolean): string {
 export const fitRangeChanged = (then: readonly number[], now: readonly number[]): string =>
   `Fit range changed from ${then.map(numberText).join("–")} Hz to ${now.map(numberText).join("–")} Hz, so the displayed error differs from History`;
 
-export const fromHistory = (e: HistoryEntry, when: string): string =>
-  `From History: ${String(e.device)} → ${String(e.target)}, ${when}`;
+export const FROM_HISTORY = "Loaded from History";
 
 /** Is the EQ shown for another "measurement" or "target" than the ones in use? ("": no. Its line then shows under the
  * title. Nor with nothing in use.) */

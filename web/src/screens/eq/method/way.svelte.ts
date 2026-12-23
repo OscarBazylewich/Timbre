@@ -2,7 +2,7 @@
 // by hand from each source. The components draw it and move the focus.
 
 import { open } from "@tauri-apps/plugin-dialog";
-import { untrack } from "svelte";
+import { tick, untrack } from "svelte";
 import { call } from "../../../lib/api";
 import { fault } from "../../../lib/api/faults";
 import { settled } from "../../../lib/forms";
@@ -67,6 +67,8 @@ export class Method {
   name = $state("");
   text = $state("");
   settingsOpen = $state(false);
+  /** The first box of Settings with a wrong text (Settings' own answer; none while Settings is hidden). */
+  wrongBox: (() => Promise<{ box: HTMLElement; words: string } | null>) | null = null;
 
   /** The panel's tab changed since Calculate: the result doesn't bring its own to the front. */
   #moved = false;
@@ -142,7 +144,8 @@ export class Method {
     return note ? NO_CURVES : NO_FILES;
   }
 
-  /** Begins a calculation with exactly the settings now. */
+  /** Begins a calculation with exactly the settings now. With a wrong text in Settings, which isn't used, it shows you
+   * that box instead: the EQ would be made with a value that you don't see. */
   async calculate(): Promise<void> {
     if (this.#starting || this.job.running) return;
     this.#starting = true;
@@ -150,6 +153,8 @@ export class Method {
     try {
       // (what you typed just before is a setting once Rust has answered)
       await settled();
+      const wrong = await this.wrongBox?.();
+      if (wrong) return await this.#toBox(wrong.box, wrong.words);
       if (eq.setting("auto.enabled") === true) await auto.now();
       this.setWay("auto");
       // (Rust saves the settings of a calculation: an older save must not come after it)
@@ -161,6 +166,14 @@ export class Method {
     } finally {
       this.#starting = false;
     }
+  }
+
+  async #toBox(box: HTMLElement, words: string): Promise<void> {
+    this.settingsOpen = true;
+    await tick();
+    box.scrollIntoView?.({ block: "center" });
+    box.focus({ preventScroll: true });
+    this.eq.say(words, { anchor: box });
   }
 
   cancel(): void {
@@ -184,7 +197,11 @@ export class Method {
     if (!shown) {
       const words = `EQ #${run.n} is ready. Your manual EQ stays here: select #${run.n} in “EQs that you made”.`;
       eq.say(words, { ms: 10000 });
-    } else if (!this.#moved) eq.pane = "result";
+      return;
+    }
+    if (!this.#moved) eq.pane = "result";
+    // (you are looking elsewhere: on another screen, or on Choose, to which you went back meanwhile)
+    if (eq.shell.screen !== "eq" || eq.pane !== "result") eq.say(`EQ #${run.n} is ready in Your result.`, { ms: 10000 });
   }
 
   // ---------------------------------------------------------------- Manual

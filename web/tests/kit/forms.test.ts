@@ -392,14 +392,25 @@ test("forms: a value that comes while you type in the box waits; with the caret 
 });
 
 test(
-  "settings boxes: a wrong value turns the box red with its reason as its tooltip, said while you type in it, and " +
-    "isn't used; leaving a value past a limit moves it there and says “Adjusted to …”; an emptied box shows the " +
-    "value in use again",
+  "settings boxes: a wrong value turns the box red with its reason as its tooltip, and isn't used; its reason is said " +
+    "as you leave the box or press Enter, not while you type; leaving a value past a limit moves it there and says " +
+    "“Adjusted to …”; an emptied box shows the value in use again",
   async () => {
     const p = page([BEST_FIT], { [COUNTS]: [4, 5, 6], [Q]: 0.5, [Q_TO]: [1, 2] }, { allowed: (path) => (path === Q ? "Allowed: 0.03 to 27" : "") });
     const q = p.box("Q from");
     await type(q, "1.5");
     const wrong = { invalid: q.getAttribute("aria-invalid"), tip: q.getAttribute("aria-description"), said: [...p.said], used: p.S[Q] };
+    await key(q, "Enter");
+    const entered = [...p.said];
+    q.blur();
+    await settled();
+    const left = [...p.said];
+    // (put right before you leave it: nothing to say)
+    await type(q, "1.5");
+    await type(q, "0.5");
+    q.blur();
+    await settled();
+    const right = [p.said.length, q.getAttribute("aria-invalid")];
     await type(q, "0.01");
     q.blur();
     await settled();
@@ -407,13 +418,64 @@ test(
     await type(q, "");
     q.blur();
     await settled();
-    expect({ wrong, adjusted, emptied: q.value }).toEqual({
-      wrong: { invalid: "true", tip: "Must be less than 1", said: ["Must be less than 1"], used: 0.5 },
+    expect({ wrong, entered, left, right, adjusted, emptied: q.value }).toEqual({
+      wrong: { invalid: "true", tip: "Must be less than 1", said: [], used: 0.5 },
+      entered: ["Must be less than 1"],
+      left: ["Must be less than 1", "Must be less than 1"],
+      right: [2, null],
       adjusted: { text: "0.03", used: 0.03, said: "Adjusted to 0.03 (allowed: 0.03 to 27)", invalid: null, tip: "Allowed: 0.03 to 27" },
       emptied: "0.03",
     });
   },
 );
+
+test("settings boxes: a text that was wrong because of its pair's other box is used once that box is changed: on leaving, and when the page asks for a wrong one", async () => {
+  const p = page([BEST_FIT], { [COUNTS]: [4, 5, 6], [Q]: 0.5, [Q_TO]: [1, 2] });
+  const q = p.box("Q from");
+  const form = p.r.component as unknown as { wrong(): Promise<{ box: HTMLElement; words: string } | null> };
+  await type(q, "1.5");
+  expect(await form.wrong()).toEqual({ box: q, words: "Must be less than 1" });
+  p.S[Q_TO] = [2, 3];
+  await p.update();
+  expect([await form.wrong(), p.S[Q], q.getAttribute("aria-invalid")]).toEqual([null, 1.5, null]);
+  await type(q, "2.5");
+  p.S[Q_TO] = [4];
+  await p.update();
+  q.blur();
+  await settled();
+  expect([p.S[Q], q.value, q.getAttribute("aria-invalid"), p.said]).toEqual([2.5, "2.5", null, []]);
+});
+
+test("settings boxes: after you typed a number the wheel scrolls the page and leaves the number; it steps it again after ↑ ↓, a new click in the box, or the focus given to it again", async () => {
+  const p = page([BEST_FIT], { [COUNTS]: [4, 5, 6], [Q]: 0.4, [Q_TO]: [1, 2] });
+  const q = p.box("Q from");
+  /** The number after a notch down, and whether the page scrolls. */
+  const wheel = async () => {
+    const scrolls = await fireEvent.wheel(q, { deltaY: 120 });
+    await settled();
+    return [q.value, scrolls];
+  };
+  await type(q, "0.8");
+  const typed = await wheel();
+  await key(q, "Enter");
+  const entered = await wheel();
+  await key(q, "ArrowUp");
+  const stepped = await wheel();
+  await type(q, "0.6");
+  await fireEvent.pointerDown(q);
+  const clicked = await wheel();
+  await type(q, "0.7");
+  q.blur();
+  q.focus();
+  const again = await wheel();
+  expect({ typed, entered, stepped, clicked, again }).toEqual({
+    typed: ["0.8", true],
+    entered: ["0.8", true],
+    stepped: ["0.8", false],
+    clicked: ["0.5", false],
+    again: ["0.6", false],
+  });
+});
 
 test(
   "settings boxes: Adjust the target's boxes have two small arrows at their right (“Increase (or press ↑)” and " +

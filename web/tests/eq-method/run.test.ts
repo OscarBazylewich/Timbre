@@ -4,6 +4,7 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import { cmdError as error } from "../../src/lib/api/mock";
 import type { RunState } from "../../src/lib/api/types/RunState.gen";
+import { closeBubble } from "../../src/lib/ui/bubbles.svelte";
 import { filtersKey, runsOf } from "../../src/screens/eq/method/runs.svelte";
 import { savesDone } from "../../src/screens/eq/layout/saves";
 import { FILTERS, argsOf, box, count, held, press } from "../eq/fixture";
@@ -123,6 +124,35 @@ test("Your result stays where you put it while the calculation went on", async (
   await settle();
   await w.studio.ends();
   expect([w.eq.pane, w.eq.shown?.id]).toEqual(["choose", "run:1:0"]);
+  expect(line()).toBe("EQ #1 is ready in Your result.");
+});
+
+test("a calculation that ends while you are on another screen says so there; with Your result in front nothing is said: the EQ shows", async () => {
+  const w = await openMethod();
+  const ends = async () => {
+    closeBubble("say");
+    await w.studio.ends();
+    return [w.eq.pane, line()];
+  };
+  await w.click("calculate");
+  const stayed = await ends();
+  w.eq.pane = "choose";
+  await settle();
+  await w.click("calculate");
+  w.shell.screen = "devices";
+  await settle();
+  const away = await ends();
+  w.shell.screen = "eq";
+  w.eq.pane = "choose";
+  await settle();
+  await w.click("calculate");
+  w.eq.pane = "result";
+  await settle();
+  expect([stayed, away, await ends()]).toEqual([
+    ["result", ""],
+    ["result", "EQ #2 is ready in Your result."],
+    ["result", ""],
+  ]);
 });
 
 test("eq page: a manual EQ begun while a calculation goes on: Manual shows, with the calculation's progress line under it and Cancel in its row", async () => {

@@ -1,8 +1,10 @@
 <!-- A settings box that is typed in (forms.py's Field: a number, a list of whole numbers, a list of numbers). Its text
      is the value in use, never written over what you are typing; Rust checks what you type (a wrong value: the box red,
-     its reason as its tooltip and said while you type, not used), moves a value past a limit to the limit as you leave
-     the box ("Adjusted to …", said), and steps a number box at ↑ ↓, the wheel (only while the box has the focus) and
-     its two small arrows. A click that puts the value back to its default (`back`) wins over what you typed. -->
+     its reason as its tooltip, not used; the reason is said at Enter and as you leave the box, not while you type: the
+     first keys of a right value are often a wrong one), moves a value past a limit to the limit as you leave the box
+     ("Adjusted to …", said), and steps a number box at ↑ ↓, the wheel (only while the box has the focus, and not after
+     you typed in it: turned then to scroll on, it changed the number) and its two small arrows. A click that puts the
+     value back to its default (`back`) wins over what you typed. -->
 <script lang="ts">
   import { untrack } from "svelte";
   import Field from "../ui/Field.svelte";
@@ -56,15 +58,13 @@
   // (the box got the focus from its tag and wasn't typed in since: it shows each new value, the automatic one that
   // comes after a "custom ↺" too)
   let fromTag = false;
+  /** What is in the box is what you typed: the wheel scrolls the page until you step the number, click in the box again
+   * or leave it. */
+  let typing = false;
   const inTurn = turns((e) => say(studioError(e, "").words));
 
   function editing(): boolean {
     return el !== undefined && document.activeElement === el;
-  }
-
-  function mark(words: string): void {
-    bad = words;
-    if (words && editing()) say(words);
   }
 
   /** `t` in the box; not while you type in it, unless `force`. */
@@ -75,7 +75,15 @@
     el.value = t;
     // (a list longer than its box shows its start)
     if (!editing()) el.setSelectionRange(0, 0);
-    mark("");
+    bad = "";
+    typing = false;
+  }
+
+  /** Why the text in the box is wrong, or "". Asked again: the other box of its pair can have changed since, and a text
+   * that is right by now is used. */
+  export async function wrong(): Promise<string> {
+    if (bad) await check();
+    return bad;
   }
 
   /** The focus from the tag beside the box, which is going: the box shows each new value until you type in it. */
@@ -121,17 +129,22 @@
 
   function typed(): void {
     fromTag = false;
+    typing = true;
+    void check();
+  }
+
+  function check(): Promise<void> {
     const [t, asked] = [el?.value ?? "", back];
-    void inTurn(async () => {
+    return inTurn(async () => {
       const a = await answer(asked, () => rules.typed(path, kind, t));
       if (!a) return;
-      if (a.do === "bad") return mark(a.words);
-      mark("");
-      onchange(path, a.value);
+      bad = a.do === "bad" ? a.words : "";
+      if (a.do === "use") onchange(path, a.value);
     });
   }
 
   function leave(): void {
+    void wrong();
     const [t, asked] = [el?.value ?? "", back];
     void inTurn(async () => {
       const a = await answer(asked, () => rules.left(path, kind, t));
@@ -142,17 +155,19 @@
       // text stays, red, so you see what was refused)
       else if (!bad && el && el.value !== text) show(text);
       if (a.say) say(a.say);
+      else if (bad) say(bad);
     });
   }
 
   function step(n: 1 | -1): void {
+    typing = false;
     const [t, asked] = [el?.value ?? "", back];
     void inTurn(async () => {
       const a = await answer(asked, () => rules.step(path, t, n));
       if (!a || a.do === "nothing" || !el) return;
       if (a.do === "show_in_use") return show(a.text, true);
       el.value = a.text;
-      mark("");
+      bad = "";
       onchange(path, a.value);
     });
   }
@@ -166,7 +181,7 @@
   }
 
   function wheel(e: WheelEvent): void {
-    if (!stepping || !editing()) return; // (the page scrolls by: no value changes under the pointer)
+    if (!stepping || !editing() || typing) return; // (the page scrolls by: no value changes under the pointer)
     e.preventDefault();
     if (e.deltaY) step(e.deltaY < 0 ? 1 : -1);
   }
@@ -183,9 +198,10 @@
     onkeydown: keydown,
     onblur: () => {
       // (a click in the box later is no focus from its tag; another window in front leaves the focus in the box)
-      if (!editing()) fromTag = false;
+      if (!editing()) fromTag = typing = false;
       leave();
     },
+    onpointerdown: () => (typing = false),
     onwheel: wheel,
   });
 </script>

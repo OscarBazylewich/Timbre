@@ -86,6 +86,17 @@ test(
   },
 );
 
+test("message: at the control that it is given, also when another one has the focus by then; at the window's bottom after a minute without the keyboard and the mouse", async () => {
+  const h = host(`<input id="left" type="text"><input id="next" type="text">`);
+  const [left, next] = [...h.querySelectorAll("input")];
+  next.focus();
+  await message("Must be less than 1", { anchor: left });
+  const recent = where();
+  also({ app_idle_ms: RECENT_MS });
+  await message("Must be less than 1", { anchor: left });
+  expect([recent, where()]).toEqual(["left", "bottom"]);
+});
+
 test("message: when Windows can't say how long since the last key or mouse use, near the control you used (as 1.7.17)", async () => {
   const h = host(`<button id="use">Use</button>`);
   also({

@@ -157,13 +157,17 @@ test("a value changed in Make an EQ (an Undo there, a restore of the settings) s
   expect([w.input("air_gain").value, w.input("air_freq").disabled]).toEqual(["-2", false]);
 });
 
-test("a wrong value is red, said and not used; past a limit it moves to it as you leave the box", async () => {
+test("a wrong value is red and not used, and nothing is said while you type; past a limit it moves to it as you leave the box, said", async () => {
   const w = await open();
   await w.type("tilt", "9");
-  expect([w.input("tilt").ariaInvalid, w.value("tilt"), w.message()]).toEqual(["true", 0, "Allowed: -3.7 to 3.7"]);
+  expect([w.input("tilt").ariaInvalid, w.value("tilt"), w.message()]).toEqual(["true", 0, ""]);
   w.input("tilt").blur();
   await done();
-  expect([w.input("tilt").value, w.value("tilt")]).toEqual(["3.7", 3.7]);
+  expect([w.input("tilt").value, w.value("tilt"), w.message()]).toEqual(["3.7", 3.7, "Adjusted to 3.7 (allowed: -3.7 to 3.7)"]);
+  await w.type("tilt", "abc");
+  w.input("tilt").blur();
+  await done();
+  expect([w.input("tilt").value, w.value("tilt"), w.message()]).toEqual(["abc", 3.7, "Enter a number"]);
 });
 
 test("ui: Adjust…: the column title Value has no tooltip (the ⓘ after it has the words); Hz and Q have theirs", async () => {

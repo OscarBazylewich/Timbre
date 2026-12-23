@@ -80,6 +80,17 @@ test("a device row makes a profile of the EQ as it is, with the File name (80 le
   expect(box("Use on device")!.textContent).toContain("The profile can't be written");
 });
 
+test("a long automatic name keeps its end, which tells the profiles apart: its measurement and target are cut", async () => {
+  const [device, target_name] = ["Sennheiser HD560S (center) (EA HP)", "Filk v2 Target (Filk (Headphones)) (AutoEq)"];
+  const w = await openResult({ runs: [{ ...RUN, device, target_name }] });
+  await w.edit(louder);
+  await w.pick("Speakers");
+  await w.pick("Update a profile", "Daily");
+  const name = "Sennheiser HD560S (center) (EA HP) to Filk v2 Target (Filk… - 5 filters, edited";
+  expect([argsOf("eq_use_on_device")[0].name, argsOf("eq_update_profile")[0].name]).toEqual([name, name]);
+  expect([...name].length).toBeLessThanOrEqual(80);
+});
+
 test("an Update row puts the EQ into the profile, with Undo in the message that puts the profile's own EQ back; an EQ by hand begun from the profile has its own row", async () => {
   const w = await openResult();
   await w.pick("Update a profile", "Daily");
@@ -276,7 +287,7 @@ test("a change that can't be written is said also when another EQ is shown by th
   await w.pick("Headset");
   const { id } = w.eq.shown!;
   await w.edit(louder);
-  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018");
+  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.24 dB  ·  HD 600 → Harman 2018");
   await fromRust("live-edit", { id, words: "Couldn't update “Daily”: the file is in use", undo: true });
   await settle();
   expect([line(), w.guide("undo-changes")]).toEqual(["Couldn't update “Daily”: the file is in use", null]);
@@ -287,7 +298,7 @@ test("Undo changes shows only for the EQ that has changes in a profile; another 
   await w.pick("Headset");
   await w.edit(louder);
   const mine = w.eq.shown!.filters;
-  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018");
+  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.24 dB  ·  HD 600 → Harman 2018");
   expect(w.guide("undo-changes")).toBeNull();
   await choose(w, 2);
   expect(w.guide("undo-changes")).not.toBeNull();

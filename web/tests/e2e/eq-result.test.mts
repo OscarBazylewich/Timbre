@@ -85,7 +85,7 @@ describe("Your result", () => {
 its file into the session's Saved EQs under the File name",
       /^Best fit/.test(title) &&
         /^Error\s+\d+\.\d\d dB$/.test(error) &&
-        saved.startsWith("Saved My test EQ - filters.txt to Saved EQs.") &&
+        saved.startsWith("Saved to Saved EQs") &&
         output_dir.startsWith(run.session) &&
         /Preamp: -?[\d.]+ dB[^]*Filter 1: ON /.test(text),
       { title, error, saved, output_dir, text },
@@ -236,7 +236,7 @@ back byte for byte as it was before those edits, and the filters here as they we
     const { entries } = await run.invoke<{ entries: Record<string, unknown>[] }>(main, "hist_list", { args: {} });
     const none = await by("no-result").count();
     await run.invoke(main, "win_tell", { args: { to: "main", message: { type: "ShowHistoryEntry", entry: entries[0] } } });
-    const shows = await said("From History: Test IEM");
+    const shows = await said("Loaded from History");
     const tip = await by("result-title").getAttribute("aria-description");
     const curve = await main.locator("[data-curve='with']").count();
     c.check(

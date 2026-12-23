@@ -6,6 +6,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { EqFilter } from "../../src/lib/api/types/EqFilter.gen";
 import Compare from "../../src/screens/eq/listen/Compare.svelte";
 import { listenOf } from "../../src/screens/eq/listen/listen.svelte";
+import { messageMs } from "../../src/lib/ui/message";
 import { savesDone } from "../../src/screens/main/settings/saves";
 import { inSight } from "../eq-method/sight";
 import { also, cmdError } from "../kit";
@@ -27,8 +28,37 @@ test("ui: Save filters writes the file under the File name", async () => {
   // (a filter switched off goes too: the file keeps it as an OFF line)
   expect(sent).toMatchObject({ name: "UI check", filters: w.eq.shown!.filters, preamp: w.eq.numbers!.preamp_raw });
   expect(sent.replace).toBeUndefined();
-  expect(line()).toBe("Saved UI check - filters.txt to Saved EQs.");
+  expect(line()).toBe("Saved to Saved EQs");
   expect(w.studio.history).toMatchObject([{ saved: true, device: "HD 600", label: expect.stringMatching(/ \(edited\)$/) }]);
+});
+
+test("the messages of Save filters, Use on device and History's Show go as soon as their words are read: they lie over the next button", async () => {
+  const w = await openResult();
+  const e = { ...RUN.results[2], when: 1, base: "b", device: "HD 600", target: "Harman 2018", target_file: "Harman 2018.txt", meas_files: ["HD 600 L.txt", "HD 600 R.txt"] };
+  const acts: [string, () => Promise<unknown>][] = [
+    ["Saved to Saved EQs", () => w.click("save-filters")],
+    ["is now", () => w.pick("Headset")],
+    ["Loaded from History", async () => (w.eq.told({ type: "ShowHistoryEntry", entry: e as never }), await settle(), await settle())],
+  ];
+  const waits = vi.spyOn(globalThis, "setTimeout");
+  for (const [words, act] of acts) {
+    waits.mockClear();
+    await act();
+    expect(line()).toContain(words);
+    const longest = Math.max(...waits.mock.calls.map(([, ms]) => ms ?? 0));
+    expect(longest, words).toBe(messageMs(line()));
+  }
+  waits.mockRestore();
+});
+
+test("with Equalizer APO as Your EQ app the main button is Use on device, which makes the EQ play; with another app or none it is Save filters", async () => {
+  const accents: Record<string, (string | undefined)[]> = {};
+  for (const eq_app of ["apo", "peace", "hiby", ""]) {
+    const w = await openResult({ studio: new ResultStudio().with({ eq_app }) });
+    accents[eq_app] = [...w.card()!.querySelectorAll<HTMLElement>(".btn.accent")].map((b) => b.dataset.guide);
+    w.unmount();
+  }
+  expect(accents).toEqual({ apo: ["use-on-device"], peace: ["save-filters"], hiby: ["save-filters"], "": ["save-filters"] });
 });
 
 test("Save filters asks before it writes over files of these names: Cancel, the default, writes nothing; Replace writes them", async () => {
@@ -49,7 +79,7 @@ test("Save filters asks before it writes over files of these names: Cancel, the 
   press(box("Save filters")!, "Replace");
   await settle();
   expect(argsOf("eq_export").at(-1)).toMatchObject({ name: NAME, replace: true });
-  expect(line()).toBe(`Saved ${FILE} to Saved EQs.`);
+  expect(line()).toBe("Saved to Saved EQs");
   expect(w.eq.history).toHaveLength(1);
 });
 
@@ -137,7 +167,7 @@ test("a file that can't be written is said in a box titled Save filters; one sav
   const w = await openResult();
   also({ hist_add: () => Promise.reject(cmdError("words", "the disk is full")) });
   await w.click("save-filters");
-  expect(line()).toBe(`Saved ${FILE} to Saved EQs. Couldn't add EQ to History: the disk is full`);
+  expect(line()).toBe("Saved to Saved EQs. Couldn't add EQ to History: the disk is full");
   also({ eq_export: () => Promise.reject(cmdError("words", "Couldn't write the file")) });
   await w.click("save-filters");
   expect(box("Save filters")!.textContent).toContain("Couldn't write the file");

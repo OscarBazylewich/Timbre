@@ -48,8 +48,8 @@
     onchange: (path: string, value: unknown) => void;
     /** "custom ↺" clicked: the setting back to its automatic value */
     onmakeauto?: (path: string) => void;
-    /** words for the page's message (a wrong value's reason, "Adjusted to …") */
-    say: (words: string) => void;
+    /** words for the page's message (a wrong value's reason, "Adjusted to …") about `box`, which you have left by then */
+    say: (words: string, box?: HTMLElement) => void;
   }
   let {
     sections,
@@ -136,6 +136,21 @@
     tagsBefore = now;
   });
 
+  /** The first box with a wrong text, and why it is wrong; null: none in a row that shows. */
+  export async function wrong(): Promise<{ box: HTMLElement; words: string } | null> {
+    for (const [s, sec] of sections.entries()) {
+      for (const [r, row] of sec.rows.entries()) {
+        if (isNote(row) || layout[s]?.hidden || !layout[s]?.showing[r]) continue;
+        for (const { path } of row.boxes) {
+          const words = await fields[path]?.wrong();
+          const box = inputs[path];
+          if (words && box) return { box, words };
+        }
+      }
+    }
+    return null;
+  }
+
   function makeAuto(path: string): void {
     if (tagOf(path) === "yours") onmakeauto?.(path);
   }
@@ -207,7 +222,7 @@
                     back={backs(spec.path)}
                     {rules}
                     {onchange}
-                    {say}
+                    say={(words) => say(words, inputs[spec.path])}
                   />
                 {/if}
               {/each}

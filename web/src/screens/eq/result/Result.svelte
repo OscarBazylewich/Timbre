@@ -1,11 +1,13 @@
 <!-- Your result (demo I): what the EQ shown is, how near the target it is, its name, and saving, copying or using it.
-     The EQs made in this session and Number of filters choose another one. With no EQ only a line says how to get one. -->
+     The EQs made in this session and Number of filters choose another one. With no EQ only a line says how to get one,
+     or that one is being calculated. -->
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { Button, Dialog, Field, Icon, LongSelect, Menu, tip } from "../../../lib/ui";
   import { editingOf } from "../filters/editing.svelte";
   import type { MakeEq } from "../layout/eq.svelte";
   import Close from "../method/Close.svelte";
+  import { methodOf } from "../method/way.svelte";
   import { numberText } from "../method/words";
   import { YourResult } from "./card.svelte";
   import * as w from "./words";
@@ -24,14 +26,21 @@
   const db = (v: number | null | undefined, places: number, sign = "") =>
     typeof v === "number" ? `${sign}${w.fixed(v, places)} dB` : "–";
 
+  // (methodOf's list isn't followed: this part is made after EQ method, which stands before it on the page)
+  const running = $derived(methodOf(eq)?.seen.job.running ?? false);
+
   const made = $derived(
-    (example ? [] : [...runs.list]).reverse().map((run) => ({
-      key: run.key,
-      // (the one shown says it in its title, which has no room for it when made for something else)
-      words: w.runRow(run, run.key === runs.run?.key ? !!elsewhere && runs.edited : !!run.edit),
-    })),
+    (example ? [] : [...runs.list]).reverse().map((run) => {
+      const mine = run.key === runs.run?.key;
+      const changed = mine ? runs.edited : !!run.edit;
+      const other = mine && !!elsewhere;
+      // (the one shown says "edited" in its title, which has no room for it when made for something else)
+      return { key: run.key, words: w.runRow(run, changed && (!mine || other), changed || other) };
+    }),
   );
   const counts = $derived(look ? w.counts(look.run, look.result.id, elsewhere) : []);
+  // (Equalizer APO plays the EQ from Use on device: a file does nothing for it)
+  const apo = $derived(eq.setting("eq_app") === "apo");
   const formats = $derived(w.willSave((eq.setting("export") ?? {}) as Record<string, unknown>));
 
   let root = $state<HTMLElement>();
@@ -82,6 +91,7 @@
 
 {#if look}
   <section class="result" aria-label="Your result" bind:this={root}>
+    {#if running}<p class="line running" data-guide="result-running">Calculating a new EQ…</p>{/if}
     <div class="head">
       <p class="title" use:tip={[line, note.asked ? note.words : ""].filter(Boolean).join("\n")} data-guide="result-title">
         {w.titleOf(look, elsewhere)}
@@ -172,7 +182,8 @@
     <div class="actions">
       <Button
         bind:el={save}
-        kind="accent"
+        class="save"
+        kind={apo ? undefined : "accent"}
         icon="save"
         tooltip={formats}
         data-guide="save-filters"
@@ -197,6 +208,7 @@
     <div class="actions">
       <Button
         bind:el={use}
+        kind={apo ? "accent" : undefined}
         class={card.menu ? "has-menu open" : "has-menu"}
         aria-haspopup="menu"
         aria-expanded={card.menu !== null}
@@ -218,7 +230,9 @@
     <Menu items={card.menu} anchor={use} name="Use on device" onclose={() => (card.menu = null)} />
   {/if}
 {:else}
-  <p class="line" bind:this={none} data-guide="no-result">Calculate an EQ or create a manual EQ first</p>
+  <p class="line" bind:this={none} data-guide="no-result">
+    {running ? "Calculating…" : eq.shows("manual") ? "Calculate an EQ or create a manual EQ first" : "Calculate an EQ first"}
+  </p>
 {/if}
 
 <Dialog
@@ -263,6 +277,9 @@
   }
   .head + .line {
     margin-top: 4px;
+  }
+  .running {
+    margin-bottom: 8px;
   }
   .error {
     width: fit-content;
@@ -329,7 +346,7 @@
     gap: 4px 2px;
     margin-top: 14px;
   }
-  .actions > :global(.accent) {
+  .actions > :global(.save) {
     margin-right: 4px;
   }
   .actions + .actions {

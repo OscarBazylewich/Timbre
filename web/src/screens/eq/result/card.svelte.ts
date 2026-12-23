@@ -332,7 +332,7 @@ export class YourResult {
       all ? "" : `${w.missing(hasFiles, hasTarget)} not found. Showing EQ filters on your current measurement and target.`,
       then && String(then) !== String(now) ? w.fitRangeChanged(then, now) : "",
     ].filter(Boolean);
-    eq.say(w.sentences([w.fromHistory(e, when), ...more]), { ms: more.length ? 10000 : 8000 });
+    eq.say(w.sentences([w.FROM_HISTORY, ...more]), { ms: more.length ? 10000 : undefined });
   }
 
   async #useFiles(e: HistoryEntry, target: string, files: readonly string[]): Promise<void> {
@@ -395,7 +395,8 @@ export class YourResult {
         const files = Object.values(answer.written);
         if (!files.length) return null;
         const failed = await this.#add(entry);
-        eq.say(w.sentences([w.savedLine(files, answer.notes), failed]), { ms: 10000 });
+        const more = [...answer.notes, failed].filter(Boolean);
+        eq.say(w.savedLine(more), { ms: more.length ? 10000 : undefined });
         return null;
       };
       const first = write(false);
@@ -482,13 +483,13 @@ export class YourResult {
     });
   }
 
-  /** What Use on device and an Update row send: a name of 80 letters at most, as a profile's is. */
+  /** What Use on device and an Update row send. */
   #used({ id, filters, preamp, name }: Shot) {
     return {
       shown: id,
       filters: usable(filters),
       preamp,
-      name: [...name].slice(0, 80).join(""),
+      name: w.profileName(name),
       settings: this.eq.settings,
     };
   }
@@ -498,7 +499,7 @@ export class YourResult {
       const { words: said, id: pid } = await call("eq_use_on_device", { ...this.#used(shot), device });
       if (this.live && (this.live.id === shot.id || this.live.pid === pid)) this.live = null;
       this.#follows(shot, pid);
-      this.eq.say(said, { ms: 10000 });
+      this.eq.say(said);
     });
   }
 

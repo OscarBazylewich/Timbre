@@ -367,7 +367,7 @@ impl Limits<'_> {
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum Typed {
-    /// The box goes red with these words (its tooltip; said when it has the focus); nothing is used.
+    /// The box goes red with these words (its tooltip; said at Enter and as you leave it); nothing is used.
     Bad { words: String },
     /// The value is used, the box's red mark gone.
     Use {

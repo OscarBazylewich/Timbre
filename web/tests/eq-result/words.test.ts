@@ -82,11 +82,19 @@ test("ui: the result's own name is <IEM> to <target> - <n> filters; a graphic EQ
 test("ui: the message line after Save filters gives a note with no period one when a sentence follows it (never two periods), and leaves the last note as it is", () => {
   const skipped = "Skipped convolution file: couldn't generate one from these filters";
   const many = "Note: this EQ has 25 filters (some apps limit imports to 20).";
-  const start = "Saved A - filters.txt to Saved EQs.";
-  const file = ["C:\\Saved EQs\\A - filters.txt"];
-  expect(w.savedLine(file, [])).toBe(start);
-  expect(w.savedLine(file, [many, skipped])).toBe(`${start} ${many} ${skipped}`);
-  expect(w.savedLine(file, [skipped, many])).toBe(`${start} ${skipped}. ${many}`);
+  expect(w.savedLine([])).toBe("Saved to Saved EQs");
+  expect(w.savedLine([many, skipped])).toBe(`Saved to Saved EQs. ${many} ${skipped}`);
+  expect(w.savedLine([skipped, many])).toBe(`Saved to Saved EQs. ${skipped}. ${many}`);
+});
+
+test("a profile's name has 80 letters at most: a longer automatic one is cut before its end, one typed with no “ - ” or a long part after it at its end", () => {
+  const long = "x".repeat(90);
+  expect(w.profileName("A to B - 5 filters")).toBe("A to B - 5 filters");
+  expect(w.profileName(`${"x".repeat(68)} - 5 filters`)).toBe(`${"x".repeat(68)} - 5 filters`);
+  expect(w.profileName(`${long} - 5 filters`)).toBe(`${"x".repeat(67)}… - 5 filters`);
+  expect(w.profileName(long)).toBe("x".repeat(80));
+  expect(w.profileName(`A - ${long}`)).toBe(`A - ${"x".repeat(76)}`);
+  expect([...w.profileName(`${"🎧".repeat(90)} - 5 filters`)].length).toBe(80);
 });
 
 test("a number that is exactly in the middle of two goes to the even digit, as in the files and in 1.7.17", () => {

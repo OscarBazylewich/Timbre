@@ -142,7 +142,7 @@ after it saves its settings",
 
     await page.locator(".h-row", { hasText: "Test IEM 7" }).getByRole("button", { name: "Show" }).click().catch(() => {});
     const w = await r.until((x) => !x.windows.history && x.active === "main");
-    await main.locator("[data-bubble='say'] .words", { hasText: "From History: Test IEM 7 → Test target" }).waitFor();
+    await main.locator("[data-bubble='say'] .words", { hasText: "Loaded from History" }).waitFor();
     c.check(
       "EW-H08: Show closes History and shows the EQ in Make an EQ, over its measurement and target",
       !w.windows.history && ((await by("result-title").getAttribute("aria-description")) ?? "").startsWith("History ("),

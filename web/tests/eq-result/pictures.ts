@@ -32,6 +32,10 @@ export interface Look {
   noFormat?: boolean;
   saved?: boolean;
   history?: boolean;
+  /** Your EQ app is Equalizer APO */
+  apo?: boolean;
+  /** a calculation goes on */
+  running?: boolean;
 }
 
 const LONG = "Truthear x Crinacle Zero Red (Wide Bore Tips) (L800 IEM)";
@@ -44,6 +48,7 @@ async function show(look: Look = {}): Promise<void> {
   const files = structuredClone(FILES);
   if (look.nothing) files.measurements = [];
   const studio = new ResultStudio(files).with({ "auto.enabled": false, "export.apo": !look.noFormat });
+  if (look.apo) studio.with({ eq_app: "apo" });
   if (look.long) {
     studio.menu = {
       ...MENU,
@@ -70,6 +75,10 @@ async function show(look: Look = {}): Promise<void> {
     const { filters, ...about } = RUN.results[2];
     const entry = { base: "x", when: 1_796_000_000, device: "HD 650", target: "Flat", target_file: "Gone.txt", meas_files: ["Gone.txt"], mode: "best_fit", filters, result: about, band: [20, 16000] };
     eq.told({ type: "ShowHistoryEntry", entry } as unknown as Message);
+  }
+  if (look.running) {
+    document.querySelector<HTMLElement>("[data-guide='calculate']")!.click();
+    await settle();
   }
   eq.pane = "result";
   await settle();
