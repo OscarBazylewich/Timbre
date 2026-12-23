@@ -126,7 +126,7 @@ test("graph: the space of the line that has no name does nothing when clicked", 
   expect([w.curves(), w.names()]).toEqual([["target", "meas"], { Target: true, Measurement: true }]);
 });
 
-test("graph: Files shows only with Channels ticked and more than one file; its menu has a ticked row for each file, and a row with its tick cleared takes that file's curve out of the graph", async () => {
+test("graph: Files shows only with Channels ticked and more than one file; its menu has a ticked row for each file, and a row with its tick cleared takes that file's curve out of the graph; the menu stays open for the next file, until Esc or a click elsewhere", async () => {
   also(new Studio().handlers());
   const w = await openEq();
   const lines = () => w.c.querySelectorAll(".channel").length;
@@ -134,13 +134,33 @@ test("graph: Files shows only with Channels ticked and more than one file; its m
   await fireEvent.click(w.guide("graph-channels")!);
   expect([!!w.guide("graph-files"), lines()]).toEqual([true, 2]);
   await fireEvent.click(w.guide("graph-files")!);
-  const rows = [...document.querySelectorAll<HTMLElement>(".mi")];
-  expect(rows.map((r) => [r.textContent!.trim(), r.ariaChecked])).toEqual([
+  const rows = () => [...document.querySelectorAll<HTMLElement>(".mi")];
+  expect(rows().map((r) => [r.textContent!.trim(), r.ariaChecked])).toEqual([
     ["HD 600 L.txt", "true"],
     ["HD 600 R.txt", "true"],
   ]);
-  await fireEvent.click(rows[1]);
-  expect(lines()).toBe(1);
+  const ticks = () => [rows().map((r) => r.ariaChecked), lines()];
+  await fireEvent.click(rows()[1]);
+  const seen = [ticks()];
+  await fireEvent.click(rows()[1]);
+  seen.push(ticks());
+  await fireEvent.pointerMove(rows()[1]);
+  await fireEvent.keyDown(document.querySelector(".menu")!, { key: " " });
+  seen.push(ticks());
+  await fireEvent.pointerDown(document.body);
+  seen.push(ticks());
+  await fireEvent.click(w.guide("graph-files")!);
+  await fireEvent.click(rows()[1]);
+  await fireEvent.click(rows()[1]);
+  await fireEvent.keyDown(document.querySelector(".menu")!, { key: "Escape" });
+  seen.push(ticks());
+  expect(seen).toEqual([
+    [["true", "false"], 1],
+    [["true", "true"], 2],
+    [["true", "false"], 1],
+    [[], 1],
+    [[], 1],
+  ]);
   w.eq.chooseDevice("IE 900");
   await waitFor(() => expect(w.guide("graph-channels")).toBeNull());
   expect([w.guide("graph-files"), lines()]).toEqual([null, 0]);

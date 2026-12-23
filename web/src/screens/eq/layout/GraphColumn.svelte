@@ -126,7 +126,7 @@
               tooltip="Select which files Channels shows"
               menu={files.map((name) => {
                 const on = !eq.filesOff.has(name);
-                return { text: name, checked: on, onclick: () => eq.showFile(name, !on) };
+                return { text: name, checked: on, stays: true, onclick: () => eq.showFile(name, !on) };
               })}
               data-guide="graph-files"
               data-help="#opt-files">Files</Button

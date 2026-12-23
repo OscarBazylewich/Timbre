@@ -222,6 +222,23 @@ test("buttons: a button with a menu shows a chevron at its right and opens its m
   });
 });
 
+test("menu: a ticked row closes it as any other, unless the row stays: then the next one can be chosen in the same menu", async () => {
+  const seen = [];
+  for (const stays of [undefined, true]) {
+    const chosen: string[] = [];
+    const menu = ["L", "R"].map((text) => ({ text, stays, checked: true, onclick: () => chosen.push(text) }));
+    const { getByRole, unmount } = render(Button, { children: words("Files"), menu });
+    await fireEvent.click(getByRole("button", { name: "Files" }));
+    for (const i of [0, 1]) {
+      const row = document.querySelectorAll("[role='menuitemcheckbox']")[i];
+      if (row) await fireEvent.click(row);
+    }
+    seen.push(chosen);
+    unmount();
+  }
+  expect(seen).toEqual([["L"], ["L", "R"]]);
+});
+
 test(
   "number box: its two small arrows (named \"<label> higher\" and \"lower\", tooltips \"Increase (or press ↑)\" " +
     "and \"Decrease (or press ↓)\", not in the Tab order) step it once, then again and again while held",
