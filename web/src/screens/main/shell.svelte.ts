@@ -253,21 +253,23 @@ export class Shell {
 
   // -------------------------------------------------------------- the banner and the compare bar
 
-  /** The shown screen's banner: never on Make an EQ, and on Settings only what its own card doesn't say. */
+  /** The shown screen's banner: on Make an EQ its own (an EQ is on that can't play), and on Settings only what its own
+   * card doesn't say. */
   readonly banner = $derived.by(() => {
+    if (this.screen === "eq") return this.app?.eq_banner ?? null;
     const b = this.app?.banner;
-    if (!b || this.screen === "eq" || (this.screen === "settings" && !b.on_settings)) return null;
-    return b;
+    return !b || (this.screen === "settings" && !b.on_settings) ? null : b;
   });
 
   /** The banner's button; Set up is the Settings unit's window (setUp, below). */
   bannerAction(): void {
-    const action = this.app.banner?.action;
+    const action = this.banner?.action;
     if (action === "setup") {
       this.setUp();
       return;
     }
-    const done = action === "download" ? call("open_url", { url: APO_PAGE }) : call("apo_open", { what: "config" });
+    const what = action === "configurator" ? "configurator" : "config";
+    const done = action === "download" ? call("open_url", { url: APO_PAGE }) : call("apo_open", { what });
     done.catch((e: unknown) => this.say(wordsOf(e)));
   }
 

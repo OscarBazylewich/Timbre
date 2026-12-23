@@ -305,7 +305,7 @@ file a profile that is the playing device's active EQ",
     );
     c.check(
       "SH-SE-06, SH-SE-10: the card then says that Equalizer APO loads AutoEQ Studio, and Remove has the focus",
-      (await words(main.locator(".state"))).includes("Connected to Equalizer APO") &&
+      (await words(main.locator(".state"))).includes("✓ Linked to Equalizer APO") &&
         (await poll(() => main.evaluate(() => (document.activeElement as HTMLElement)?.dataset.guide), (g) => g === "apo-remove")) === "apo-remove",
       await words(main.locator(".state")),
     );

@@ -45,8 +45,8 @@ pub const NOT_FOUND: &str = "Device not found in Windows. Connect it first.";
 pub const ID_REFUSED: &str = "This device's id isn't one Windows gives. Remove the device and connect it again.";
 pub const NO_BENCHMARK: &str = "Benchmark tool not found. Install Equalizer APO 1.3 or newer.";
 
-const NOT_LOADING: &str = "Equalizer APO isn't loading AutoEQ Studio: config.txt doesn't include it. Click Add AutoEQ \
-                           Studio to APO at the top of Devices.";
+const NOT_LOADING: &str = "Equalizer APO isn't linked to AutoEQ Studio. Click Add AutoEQ Studio to APO at the top of \
+                           Devices.";
 const NO_SECTION: &str =
     "No APO section for this device: APO reads AutoEQ Studio's config, but doesn't apply EQ to this device";
 const OFF: &str = "EQ is off for this device (APO sees its section with no active profile)";
@@ -108,7 +108,8 @@ pub fn benchmark_found(stdout: &str, stderr: &str) -> Found {
 
 /// The plain words for what Benchmark found: (ok, the words). On a device without APO (`apo_on_device` false) the
 /// words say so too and it is not ok; `said_on_card`: the device's card says that already (its own warning bar), so
-/// that sentence is left out and ok is the configuration's own (the owner, 2026-11-25).
+/// that sentence is left out, ok is the configuration's own (the owner, 2026-11-25), and an EQ that is loaded "will
+/// apply when APO is enabled" there (2026-12-22).
 pub fn explain(
     apo: &Apo,
     found: &Found,
@@ -129,7 +130,12 @@ pub fn explain(
         lines.push(NO_SECTION.to_owned());
     } else if let Some(name) = name {
         if file.is_some_and(loads) {
-            lines.push(format!("APO is using “{name}”: device section found and EQ file loaded"));
+            // (under the card's "EQ won't apply", "APO is using" it would say the opposite)
+            lines.push(if said_on_card && !apo_on_device {
+                format!("“{name}” will apply when APO is enabled on this device")
+            } else {
+                format!("APO is using “{name}”: device section found and EQ file loaded")
+            });
             ok = true;
         } else {
             let missing = if file.is_some_and(|f| !f.is_file()) { " (file missing from APO folder)" } else { "" };

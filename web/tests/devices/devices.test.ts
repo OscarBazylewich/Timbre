@@ -556,7 +556,7 @@ describe("does the EQ apply?", () => {
     const w = await open();
     await until(() => line(w) === GOOD.words);
     const rest: CheckLine = {
-      words: "APO is using “EarPods”",
+      words: "“EarPods” will apply when APO is enabled on this device",
       look: "muted",
       answer: "APO is using “EarPods”: device section found and EQ file loaded. But Equalizer APO isn't installed on this device",
     };

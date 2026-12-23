@@ -26,9 +26,9 @@ export const apoState = (how: "linked" | "not" | "none"): AppState["apo"] => ({
   configurator: how !== "none",
   state:
     how === "linked"
-      ? "✓ Connected to Equalizer APO (linked in config.txt)"
+      ? "✓ Linked to Equalizer APO"
       : how === "not"
-        ? "Not connected to Equalizer APO"
+        ? "Not linked to Equalizer APO"
         : "Equalizer APO isn't installed, or its config folder couldn't be found",
   folder_line: how === "none" ? null : `Config folder: ${CONFIG}`,
 });

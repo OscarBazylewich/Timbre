@@ -24,7 +24,16 @@ autostart: boolean,
 /**
  * Your files' folder, and whether it is the default (Documents\AutoEQ Studio) or one you chose.
  */
-files_folder: string, files_custom: boolean, features: Features, apo: ApoState, banner: Banner | null, compare: CompareBar | null, ui: UiSettings, 
+files_folder: string, files_custom: boolean, features: Features, apo: ApoState, 
+/**
+ * Devices', Profiles' and Settings' banner.
+ */
+banner: Banner | null, 
+/**
+ * Make an EQ's: only while the device that plays has an EQ on that can't play, so that who only makes files never
+ * sees it.
+ */
+eq_banner: Banner | null, compare: CompareBar | null, ui: UiSettings, 
 /**
  * The file pickers' start folders and names: Documents (backups), Save a backup's name, Import EQ files' folder.
  */

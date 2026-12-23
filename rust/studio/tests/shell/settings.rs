@@ -6,8 +6,10 @@
 use base::pyjson::{Dict, Value};
 use serde_json::{Value as J, json};
 use studio::settings::{features_of, graph_of, listen_of};
+use switcher::Endpoint;
+use switcher::devices::ACTIVE;
 
-use crate::kit::{EQ, KEY, Kit, Setup, kit, kit_with, open, prepare, write};
+use crate::kit::{EQ, KEY, KEY2, Kit, Setup, headset, kit, kit_with, open, prepare, write};
 
 fn state(k: &Kit) -> J {
     k.must("app_state", json!({ "probe": true }))
@@ -33,7 +35,7 @@ fn the_state_and_the_banner() {
             && s["autostart"] == json!(false)
             && s["files_custom"] == json!(true)
             && s["apo"]["linked"] == json!(true)
-            && s["apo"]["state"] == json!("✓ Connected to Equalizer APO (linked in config.txt)")
+            && s["apo"]["state"] == json!("✓ Linked to Equalizer APO")
             && s["banner"].is_null(),
         &s,
     );
@@ -52,7 +54,8 @@ fn the_state_and_the_banner() {
          Equalizer APO it says to install it",
         unlinked["banner"]["action"] == json!("setup")
             && unlinked["banner"]["on_settings"] == json!(false)
-            && unlinked["banner"]["words"] == json!("Equalizer APO isn't loading AutoEQ Studio. Check config.txt.")
+            && unlinked["banner"]["words"] == json!("Equalizer APO isn't linked to AutoEQ Studio, so EQ won't apply.")
+            && unlinked["apo"]["state"] == json!("Not linked to Equalizer APO")
             && no_apo["banner"]["action"] == json!("download")
             && no_apo["banner"]["on_settings"] == json!(true)
             && no_apo["apo"]["folder_line"].is_null()
@@ -81,6 +84,63 @@ fn the_state_and_the_banner() {
             })
             && allowed.is_null(),
         &(&refused, &allowed),
+    );
+    c.done();
+}
+
+/// Make an EQ's banner: its words and its button's action (none: no banner).
+fn eq_banner(k: &Kit) -> Option<(String, String)> {
+    let b = state(k)["eq_banner"].clone();
+    Some((b["words"].as_str()?.to_owned(), b["action"].as_str()?.to_owned()))
+}
+
+#[test]
+fn make_an_eqs_banner_is_for_an_eq_that_cant_play() {
+    let mut c = testkit::checks();
+    let said = |words: &str, action: &str| Some((words.to_owned(), action.to_owned()));
+    let not_linked = "Equalizer APO isn't linked to AutoEQ Studio, so EQ won't apply.";
+
+    let k = kit_with("eq banner unlinked", Setup { linked: false, ..Setup::default() });
+    k.endpoints(vec![headset(), Endpoint::new("{6}", "Speakers", "Realtek", ACTIVE, true)]);
+    let none_on = eq_banner(&k);
+    k.profiles(&[("Night", &[(KEY2, "on")])], EQ);
+    let on_another = eq_banner(&k);
+    k.profiles(&[("Day", &[(KEY, "on")])], EQ);
+    let on_it = eq_banner(&k);
+    k.sw(|sw| sw.compare_toggle(Some(KEY)).map(|_| ())).unwrap();
+    let off_to_compare = eq_banner(&k);
+    k.sw(|sw| sw.compare_toggle(Some(KEY)).map(|_| ())).unwrap();
+    let again = eq_banner(&k);
+    write(&k.conf.join("config.txt"), b"Include: AutoEQ Studio\\switcher.txt\r\n");
+    let linked = eq_banner(&k);
+    c.check(
+        "settings: Make an EQ's banner shows only while the device that plays has an EQ on that can't play: not with \
+         none on, not for another device's, not while it is off to compare, not once APO is linked",
+        [&none_on, &on_another, &off_to_compare, &linked].iter().all(|b| b.is_none())
+            && on_it == said(not_linked, "setup")
+            && again == on_it,
+        &(&none_on, &on_another, &on_it, &off_to_compare, &again, &linked),
+    );
+
+    let k = kit("eq banner device");
+    k.endpoints(vec![Endpoint::new("{5}", "Headset", "EarPods", ACTIVE, false)]);
+    k.profiles(&[("Day", &[(KEY, "on")])], EQ);
+    let words = "Equalizer APO isn't installed on Headset (EarPods), so EQ won't apply.";
+    let no_configurator = eq_banner(&k);
+    write(&k.install.join("DeviceSelector.exe"), b"");
+    let on_device = eq_banner(&k);
+    let others = state(&k)["banner"].clone();
+    base::files::remove_tree(&k.conf).unwrap();
+    let gone = eq_banner(&k);
+    c.check(
+        "settings: with Equalizer APO not on the device that plays, Make an EQ's banner names the device and opens APO's \
+         Configurator (its download page when that isn't there), and the other screens have none; with APO gone it says \
+         that APO is required",
+        no_configurator == said(words, "download")
+            && on_device == said(words, "configurator")
+            && others.is_null()
+            && gone.as_ref().is_some_and(|(w, a)| w.starts_with("Equalizer APO is required.") && a == "download"),
+        &(&no_configurator, &on_device, &others, &gone),
     );
     c.done();
 }

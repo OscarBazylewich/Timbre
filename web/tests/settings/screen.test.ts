@@ -362,8 +362,8 @@ describe("Equalizer APO", () => {
     }
     const [conf, folder] = ["Open APO's Configurator", "Open APO's config folder"];
     expect(seen).toEqual([
-      ["✓ Connected to Equalizer APO (linked in config.txt)", true, 0, [conf, folder, "Remove AutoEQ Studio from APO"]],
-      ["Not connected to Equalizer APO", false, 1, ["Add AutoEQ Studio to APO", conf, folder]],
+      ["✓ Linked to Equalizer APO", true, 0, [conf, folder, "Remove AutoEQ Studio from APO"]],
+      ["Not linked to Equalizer APO", false, 1, ["Add AutoEQ Studio to APO", conf, folder]],
       ["Equalizer APO isn't installed, or its config folder couldn't be found", false, 1, []],
     ]);
   });
@@ -454,7 +454,7 @@ describe("Equalizer APO", () => {
     expect(document.activeElement).toBe(w.box("notify"));
   });
 
-  test("settings: no banner on Settings when APO isn't loading AutoEQ Studio (its card has the same button); the banner stays on Devices and Profiles, and on Settings when APO's config folder cannot be written", async () => {
+  test("settings: no banner on Settings when APO isn't linked to AutoEQ Studio (its card has the same button); the banner stays on Devices and Profiles, and on Settings when APO's config folder cannot be written", async () => {
     rust.put({ apo: apoState("not"), banner: BANNERS.setup });
     const w = await settings();
     const shown = () => w.c.querySelectorAll(".infobar").length;

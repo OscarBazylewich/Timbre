@@ -31,11 +31,19 @@ export const BANNERS: Record<"download" | "folder" | "setup", Banner> = {
     on_settings: true,
   },
   setup: {
-    words: "Equalizer APO isn't loading AutoEQ Studio. Check config.txt.",
+    words: "Equalizer APO isn't linked to AutoEQ Studio, so EQ won't apply.",
     button: "Add AutoEQ Studio to APO",
     action: "setup",
     on_settings: false,
   },
+};
+
+/** Make an EQ's own: Equalizer APO isn't on the device that plays. */
+export const DEVICE_BANNER: Banner = {
+  words: "Equalizer APO isn't installed on Headphones (Realtek(R) Audio), so EQ won't apply.",
+  button: "Open APO's Configurator",
+  action: "configurator",
+  on_settings: false,
 };
 
 export const COMPARE = {
@@ -71,6 +79,7 @@ export function appState(o: Partial<AppState> = {}): AppState {
       folder_line: null,
     },
     banner: null,
+    eq_banner: null,
     compare: null,
     ui: {} as AppState["ui"],
     documents: "",

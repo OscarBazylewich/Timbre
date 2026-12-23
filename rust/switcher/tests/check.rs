@@ -98,7 +98,7 @@ fn said_plainly() {
             && off.0
             && off.1.contains("off for this device")
             && !not_ours.0
-            && not_ours.1.contains("isn't loading AutoEQ Studio")
+            && not_ours.1.contains("isn't linked to AutoEQ Studio")
             && !no_section.0
             && no_section.1.contains("No APO section")
             && !missing.0
@@ -137,7 +137,8 @@ fn sentences_without_a_full_stop_joined() {
 #[test]
 fn the_card_says_apo_is_not_installed() {
     // (the owner decided: Devices' card of a device without APO says so in its own warning bar, so its line leaves
-    // that sentence out (said_on_card) and keeps every other finding; ok is then the configuration's own. Without
+    // that sentence out (said_on_card) and keeps every other finding; ok is then the configuration's own, and an EQ
+    // that is loaded isn't said to be in use, which would be the opposite of that bar (2026-12-22). Without
     // said_on_card the answer is all of it, as Check again's bubble shows it)
     let mut c = checks();
     let b = bench("said on the card");
@@ -147,12 +148,13 @@ fn the_card_says_apo_is_not_installed() {
     let with_apo = b.explain(&b.found, Some("My IEM"), true, true);
     c.check(
         "check: with the card saying that APO isn't installed on the device, the answer leaves that sentence out and \
-         keeps the other findings; without it, the answer has all",
+         keeps the other findings (the EQ that is loaded will apply when APO is enabled there); without it, the \
+         answer has all",
         right
             == (
                 true,
-                "APO is using “My IEM”: device section found and EQ file loaded. config.txt also loads these files \
-                 for this device: Loudness.txt"
+                "“My IEM” will apply when APO is enabled on this device. config.txt also loads these files for this \
+                 device: Loudness.txt"
                     .to_owned(),
             )
             && problem
@@ -330,16 +332,16 @@ fn an_answer_and_the_line_it_shows() {
     ];
     c.check(
         "check: on a device without APO the whole answer says so (for Check again's bubble) and the line shows the \
-         rest, a gray note when the configuration is right; an answer it applies is “✓ ” and green, a bad one a \
-         warning, one that couldn't be read gray with its reason in the tooltip",
+         rest, a gray note when the configuration is right, which doesn't say that APO is using the EQ; an answer it \
+         applies is “✓ ” and green, a bad one a warning, one that couldn't be read gray with its reason in the \
+         tooltip",
         applies.ok == Some(false)
             && applies.text.starts_with("Equalizer APO isn't installed on this device")
-            && applies.line
-                == Some((true, "APO is using “EarPods”: device section found and EQ file loaded".to_owned()))
+            && applies.line == Some((true, "“EarPods” will apply when APO is enabled on this device".to_owned()))
             && shown
                 == Some((
-                    "APO is using “EarPods”".to_owned(),
-                    "APO is using “EarPods”: device section found and EQ file loaded".to_owned(),
+                    "“EarPods” will apply when APO is enabled on this device".to_owned(),
+                    "“EarPods” will apply when APO is enabled on this device".to_owned(),
                     Look::Muted,
                 ))
             && failed

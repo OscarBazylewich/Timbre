@@ -139,8 +139,8 @@ nothing asked for (the app looks at the devices by itself), and the one before o
     c.done();
   });
 
-  it("the banner says that Equalizer APO isn't loading AutoEQ Studio", async () => {
-    const c = new Checks("main: the banner says that Equalizer APO isn't loading AutoEQ Studio");
+  it("the banner says that Equalizer APO isn't linked to AutoEQ Studio", async () => {
+    const c = new Checks("main: the banner says that Equalizer APO isn't linked to AutoEQ Studio");
     const main = await run.window("main");
     const playing = await standIns();
     writeFileSync(CONFIG(), "Preamp: 0 dB\r\n");
@@ -153,8 +153,8 @@ nothing asked for (the app looks at the devices by itself), and the one before o
     const words = await bar(main, "banner").locator("p").innerText();
     c.check(
       "SW-005, SH-BN-03: with config.txt not including AutoEQ Studio the banner says so on Devices and Profiles, not \
-on Settings, whose card says it, nor on Make an EQ",
-      on.join() === "Profiles,Devices" && words === "Equalizer APO isn't loading AutoEQ Studio. Check config.txt.",
+on Settings, whose card says it; on Make an EQ too, as the device that plays has an EQ on",
+      on.join() === "Make an EQ,Profiles,Devices" && words === "Equalizer APO isn't linked to AutoEQ Studio, so EQ won't apply.",
       { on, words },
     );
     writeFileSync(CONFIG(), LINKED);
