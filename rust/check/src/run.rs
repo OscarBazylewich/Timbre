@@ -80,8 +80,13 @@ pub fn jobs_for(o: &Options, cpus: usize) -> usize {
 }
 
 /// The settings each test program and page script gets, unless they are set already (`given`: a busy PC, or
-/// several runs at once, sets its own): its test threads, the size of the thread pools its tests make, and how much
-/// longer timed checks may take with parts side by side.
+/// several runs at once, sets its own): its test threads, the size of the thread pools its tests make, how many workers
+/// Vitest starts, and how much longer timed checks may take with parts side by side.
+///
+/// Vitest's workers: a quarter of the processors, 2 to 8. Its own choice is every processor but one, whatever runs
+/// beside it: with the tracer's and the fits' tests beside them the first page test of a file then took 16 s, not 1.2 s,
+/// and ran out of time. On 32 processors, alone, 8 workers take 23 s for the page's tests (31 take 20 s) and 123 s for
+/// the layout tests (31 take 152 s; measured 2026-12-22).
 pub fn shared_settings(
     jobs: usize,
     cpus: usize,
@@ -94,6 +99,9 @@ pub fn shared_settings(
     }
     if !set("AUTOEQSTUDIO_MAX_WORKERS") {
         out.push(("AUTOEQSTUDIO_MAX_WORKERS", (cpus / (2 * jobs)).clamp(1, 4).to_string()));
+    }
+    if !set("VITEST_MAX_WORKERS") {
+        out.push(("VITEST_MAX_WORKERS", (cpus / 4).clamp(2, 8).to_string()));
     }
     if jobs > 1 && !set("AUTOEQSTUDIO_TIME_FACTOR") {
         out.push(("AUTOEQSTUDIO_TIME_FACTOR", "2".to_owned()));

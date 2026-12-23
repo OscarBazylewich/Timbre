@@ -782,13 +782,20 @@ fn command_line() {
     let alone = check::run::shared_settings(1, 4, &none);
     let kept = check::run::shared_settings(8, 32, &given);
     c.check(
-        "runner: each test program gets its share of the processors as threads, its pools' size and, with parts side \
-         by side, a time factor of 2; what is set already is kept",
+        "runner: each test program gets its share of the processors as threads, its pools' size, Vitest a quarter of the \
+         processors as workers (it took all of them, and the page's tests ran out of time) and, with parts side by \
+         side, a time factor of 2; what is set already is kept",
         side == [
             ("RUST_TEST_THREADS", "4".to_owned()),
             ("AUTOEQSTUDIO_MAX_WORKERS", "2".to_owned()),
+            ("VITEST_MAX_WORKERS", "8".to_owned()),
             ("AUTOEQSTUDIO_TIME_FACTOR", "2".to_owned()),
-        ] && alone == [("RUST_TEST_THREADS", "4".to_owned()), ("AUTOEQSTUDIO_MAX_WORKERS", "2".to_owned())]
+        ] && alone
+            == [
+                ("RUST_TEST_THREADS", "4".to_owned()),
+                ("AUTOEQSTUDIO_MAX_WORKERS", "2".to_owned()),
+                ("VITEST_MAX_WORKERS", "2".to_owned()),
+            ]
             && kept == [("RUST_TEST_THREADS", "4".to_owned())],
         &(side, alone, kept),
     );
