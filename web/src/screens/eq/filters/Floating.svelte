@@ -64,11 +64,16 @@
       filters: box(editing.editor),
       control: editing.editor?.contains(activeElement) ? box(activeElement) : null,
       cancel: box(editing.cancel),
+      undo: box(editing.editor?.querySelector("[data-guide='undo-changes']")),
     };
   }
 
+  /** A slider, a knob or a handle is held. Undo changes comes with the first step of a drag: the graph makes way for
+   * it once that is let go, not under your eyes. */
+  const held = () => eq.held !== null || !!editing.editor?.querySelector(".held");
+
   function put(): void {
-    if (drag) return;
+    if (drag || (at && held())) return;
     const now = wanted ? measure() : null;
     if (now) origin = { x: now.x, y: now.y };
     const over = editing.adjust;
@@ -96,10 +101,13 @@
     if (stage) sizes?.observe(stage);
     // (the graph column's scroll, and the panel's, which moves Cancel)
     el?.addEventListener("scroll", soon, { passive: true, capture: true });
+    // (a slider or a knob let go)
+    el?.addEventListener("lostpointercapture", soon);
     return () => {
       cancelAnimationFrame(next);
       sizes?.disconnect();
       el?.removeEventListener("scroll", soon, { capture: true });
+      el?.removeEventListener("lostpointercapture", soon);
     };
   });
   $effect(() => {
@@ -117,7 +125,8 @@
     return () => follow.disconnect();
   });
   $effect(() => {
-    void [wanted, eq.onPage, eq.curves, eq.graphSeen, editing.place, editing.editor, editing.cancel, editing.adjust];
+    void [wanted, eq.onPage, eq.curves, eq.graphSeen, eq.held];
+    void [editing.place, editing.editor, editing.cancel, editing.adjust, editing.undoChanges];
     untrack(soon);
   });
 

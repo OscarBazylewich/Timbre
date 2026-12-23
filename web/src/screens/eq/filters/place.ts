@@ -40,6 +40,8 @@ export interface Around {
   filters: Box | null;
   control: Box | null;
   cancel: Box | null;
+  /** Undo changes, which a message tells you to click */
+  undo: Box | null;
   /** Adjust the target's window */
   adjust: Box | null;
   /** the place you gave it */
@@ -49,7 +51,7 @@ export interface Around {
 /** Its place now, or null where it doesn't show: the graph in sight, neither the filters nor Adjust's window there, no
  * room, or over the Cancel of a job. */
 export function placeOf(at: Around): Box | null {
-  const { page, stage, mine, adjust, control } = at;
+  const { page, stage, mine, adjust, control, undo } = at;
   const seen = (box: Box | null) => (box && meet(box, stage) ? common(box, stage) : null);
   const [filters, graph] = [seen(at.filters), seen(at.graph)];
   const graphUnder = adjust !== null && graph !== null && size(common(graph, adjust)) * 2 >= size(graph);
@@ -72,11 +74,13 @@ export function placeOf(at: Around): Box | null {
       const least = places.reduce((a, b) => (size(common(b, adjust)) < size(common(a, adjust)) ? b : a));
       places = clear.length ? clear : [least];
     }
-    // (clear of the filters if it can be; else of the control in use; else where it covers the fewest rows of them)
+    // (clear of the filters if it can be; else of the control in use and Undo changes; else of the control only; else
+    // where it covers the fewest rows of them)
     const covers = (p: Box) => (filters ? common(p, filters) : { w: 0, h: 0 });
     const rows = (p: Box) => (covers(p).w ? covers(p).h : 0);
     place =
       places.find((p) => !filters || !meet(p, filters)) ??
+      (undo ? places.find((p) => !meet(p, undo) && !(control && meet(p, control))) : undefined) ??
       (control ? places.find((p) => !meet(p, control)) : undefined) ??
       places.reduce((a, b) => (rows(b) < rows(a) ? b : a));
   }
