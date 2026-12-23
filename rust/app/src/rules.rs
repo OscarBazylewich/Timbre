@@ -159,6 +159,15 @@ pub fn place(over: Rect, frame: (i32, i32), area: Rect) -> (i32, i32) {
     (x.min(area.x + area.w - frame.0).max(area.x), y.min(area.y + area.h - frame.1).max(area.y))
 }
 
+/// Where a window opens (its top-left, physical pixels): Adjust the target at the main window's right edge, over the
+/// panel, so the graph that it changes stays in sight; every other window centred (`place`).
+pub fn opens_at(label: &str, over: Rect, frame: (i32, i32), area: Rect) -> (i32, i32) {
+    if label != "adjust" {
+        return place(over, frame, area);
+    }
+    place(Rect { x: over.x + over.w - frame.0, w: frame.0, ..over }, frame, area)
+}
+
 /// What Help does when it is asked for, or when a window under it closes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum HelpMove {
@@ -360,6 +369,31 @@ mod tests {
             "windows: a window opens centred over the window it opens from, moved inside its monitor's work area",
             got == [(510, 220), (1020, 440), (0, 0), (1920, 0)],
             &got,
+        );
+    }
+
+    #[test]
+    fn adjust_the_target_opens_at_the_right_beside_the_graph() {
+        let mut c = testkit::checks();
+        let area = Rect { x: 0, y: 0, w: 1920, h: 1140 };
+        let main = Rect { x: 360, y: 190, w: 1200, h: 760 };
+        let frame = (410, 396);
+        let got = [
+            opens_at("adjust", main, frame, area),
+            // (the main window half out of the screen, and one narrower than Adjust at the screen's left edge)
+            opens_at("adjust", Rect { x: 1300, ..main }, frame, area),
+            opens_at("adjust", Rect { x: 0, w: 300, ..main }, frame, area),
+        ];
+        let others: Vec<&str> = SPECS
+            .iter()
+            .map(|s| s.label)
+            .filter(|l| *l != "adjust" && opens_at(l, main, frame, area) != place(main, frame, area))
+            .collect();
+        c.check(
+            "windows: Adjust the target opens at the main window's right edge, beside the graph, inside the work area; \
+             every other window opens centred",
+            got == [(1150, 372), (1510, 372), (0, 372)] && others.is_empty(),
+            &(got, others),
         );
     }
 
