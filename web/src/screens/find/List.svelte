@@ -1,7 +1,7 @@
 <!-- Find's list (demo J's rows): the headings, the rows, a measurement's files under it, and the notes, each as Rust
      words them. Only the lines in sight are in the page (lines.ts). -->
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { guideName } from "../../lib/api/conventions";
   import type { FileRow } from "../../lib/api/types/FileRow.gen";
   import type { FoundRow } from "../../lib/api/types/FoundRow.gen";
@@ -11,6 +11,9 @@
   import { drawnLines, idOf, Parts, topsOf } from "./lines";
 
   let { finder }: { finder: Finder } = $props();
+  const SLOW_MS = 300;
+  /** How Rust's words begin for This PC with nothing in it, its search over (rust\find\src\answer.rs). */
+  const NOTHING_NEW = "No new ";
   let el = $state<HTMLDivElement>();
   let top = $state(0);
   // (no height until the page is laid out: a list's usual one)
@@ -24,8 +27,20 @@
   const kept = $derived(focused ? lines.findIndex((l, i) => idOf(l, i) === focused) : -1);
   const parts = new Parts();
   const drawn = $derived(parts.take(lines, drawnLines(tops, top, height || 600, kept)));
+  /** The first answer takes a while (Rust makes the online rows once): said only then, so it doesn't flash. */
+  let slow = $state(false);
+  onMount(() => {
+    const timer = setTimeout(() => (slow = true), SLOW_MS);
+    return () => clearTimeout(timer);
+  });
   /** One note and nothing else: the list's empty words, in its middle. */
-  const empty = $derived(lines.length === 1 && lines[0].line === "note" ? lines[0].words : finder.failed);
+  const empty = $derived.by(() => {
+    if (lines.length === 1 && lines[0].line === "note") {
+      const { words } = lines[0];
+      return words.startsWith(NOTHING_NEW) && finder.shows("sources") ? `${words}. Click Sources to add a folder.` : words;
+    }
+    return finder.failed || (slow && !finder.answer ? "Loading…" : "");
+  });
 
   $effect(() => {
     if (!el || typeof ResizeObserver === "undefined") return;

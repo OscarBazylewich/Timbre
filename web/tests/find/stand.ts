@@ -56,6 +56,7 @@ export const FLOW = [
 ];
 export const NEEDS_INTERNET =
   "This entry isn't downloaded, and the app is offline. Untick Offline in Settings to download it.";
+export const NOTHING_NEW = "No new files on this PC";
 export const LOADING = "Loading online lists…";
 export const OFFLINE = "Offline: downloaded online entries are still available";
 
@@ -239,7 +240,11 @@ export class FindStand {
     part("app", "In the app", own, Infinity);
     part("pc", "This PC", found.pc.map((e) => ({ line: "row", row: this.#row(e, "pc", ask) })), most(40));
     part("db", "Online databases", found.db.map((e) => ({ line: "row", row: this.#row(e, "db", ask) })), most(120));
-    if (!lines.length) lines.push({ line: "note", words: this.loading ? "No results · Still loading online lists…" : "No results" });
+    if (!lines.length) {
+      const pc = this.scanning ? "Searching this PC…" : NOTHING_NEW;
+      const none = this.loading ? "No results · Still loading online lists…" : "No results";
+      lines.push({ line: "note", words: ask.tab === "pc" && !ws.length ? pc : none });
+    }
     const list = (any: string, value: string, all: string[]): Choices => {
       const by = new Map<string, number>();
       for (const v of all) by.set(v, (by.get(v) ?? 0) + 1);

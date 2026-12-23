@@ -297,6 +297,36 @@ fn hit(hay: &str, ws: &[String]) -> bool {
     ws.iter().all(|w| hay.contains(w.as_str()))
 }
 
+/// Whether an entry is of the model typed itself: the words typed, run together, are the last words of its name,
+/// anything in brackets left out ("hd 600" is "Sennheiser HD600"; a pad "(… HD600 Pads)", "HD424 (600 Ohm)" and "HD600 S"
+/// are others). `typed`: the letters and digits typed, in lower case. Read from the name's end without making a text:
+/// asked of up to 55,000 names at a key.
+fn is_model(name: &str, typed: &[char]) -> bool {
+    let mut left = typed.iter().rev();
+    let mut open = 0usize;
+    for ch in name.chars().rev() {
+        let inside = open > 0;
+        match ch {
+            ')' => open += 1,
+            '(' => open = open.saturating_sub(1),
+            _ => {}
+        }
+        if inside {
+            continue;
+        }
+        let whole = left.len() == 0;
+        if !ch.is_alphanumeric() {
+            // (the words typed are over at a word's start)
+            if whole {
+                return true;
+            }
+        } else if whole || !left.next().is_some_and(|t| ch.to_lowercase().eq([*t])) {
+            return false;
+        }
+    }
+    left.len() == 0
+}
+
 /// The app's measurements as devices (the page's groups): each device's files A to Z, the devices A to Z.
 pub(crate) fn devices(inputs: &InputsState) -> Vec<(String, Vec<(String, bool)>)> {
     let mut files: Vec<(String, bool)> = inputs.measurements.iter().map(|m| (m.name.clone(), m.included)).collect();
@@ -316,8 +346,9 @@ pub(crate) fn devices(inputs: &InputsState) -> Vec<(String, Vec<(String, bool)>)
 }
 
 impl Find {
-    /// The online rows for the words (their places in `made`): with words typed, the names that start with the first
-    /// word first, each part still A to Z.
+    /// The online rows for the words (their places in `made`): with words typed, the model typed itself first (the
+    /// owner, 2026-12-22: Enter takes the first row), then the names that start with the first word, each part still A
+    /// to Z.
     pub(crate) fn db_rows(
         &self,
         ask: &FindAsk,
@@ -327,7 +358,21 @@ impl Find {
         let made = self.made(view.online, ask.kind, ask.any_kind);
         let mut out: Vec<usize> = (0..made.len()).filter(|&i| hit(&made[i].0, ws)).collect();
         if let Some(first) = ws.first() {
-            out.sort_by_key(|&i| !made[i].0.starts_with(first.as_str()));
+            let typed: Vec<char> = ws.iter().flat_map(|w| w.chars()).filter(|c| c.is_alphanumeric()).collect();
+            // (three lists, not a sort: a letter typed finds nearly every row)
+            let mut parts: [Vec<usize>; 3] = Default::default();
+            for i in out {
+                let (hay, row) = &made[i];
+                let part = if !typed.is_empty() && is_model(&row.name, &typed) {
+                    0
+                } else if hay.starts_with(first.as_str()) {
+                    1
+                } else {
+                    2
+                };
+                parts[part].push(i);
+            }
+            out = parts.concat();
         }
         (made, out)
     }

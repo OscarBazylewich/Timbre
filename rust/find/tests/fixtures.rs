@@ -152,15 +152,39 @@ fn with_trace(line: &Value) -> Value {
     }
 }
 
+/// The recorded lines in the order the owner chose (2026-12-22): of the online rows, those of the model typed itself
+/// first, where 1.7.17 had only the names that start with the first word first.
+fn model_first(lines: &[Value], words: &str) -> Vec<Value> {
+    let models: &[&str] = match words {
+        "gate" => &[
+            "Linked Gate",
+            "Tangzu XuanWu Gate",
+            "Truthear Gate",
+            "Truthear GATe (Narrow Bore Tips)",
+            "Truthear GATe (Wide Bore Tips)",
+        ],
+        _ => &[],
+    };
+    let of = |l: &Value, k: &str| list(l).get(1).and_then(|r| r.get(k)).and_then(Value::as_str).map(str::to_owned);
+    let online = |l: &Value| of(l, "src").as_deref() == Some("db");
+    let mut lines = lines.to_vec();
+    if let Some(from) = lines.iter().position(online) {
+        let to = from + lines[from..].iter().take_while(|l| online(l)).count();
+        lines[from..to].sort_by_key(|l| !of(l, "name").is_some_and(|n| models.contains(&n.as_str())));
+    }
+    lines
+}
+
 /// What differs between Find…'s answer and the recorded window, in words ([] when nothing).
 fn differences(a: &FindAnswer, case: &Value) -> Vec<String> {
     let mut out = Vec::new();
     let got: Vec<Value> = a.lines.iter().map(line_value).collect();
-    let want = list(case.get("lines").expect("lines"));
+    let words = case.get("ask").and_then(|a| a.get("words")).map_or("", text);
+    let want = model_first(list(case.get("lines").expect("lines")), words);
     if got.len() != want.len() {
         out.push(format!("{} lines, not {}", got.len(), want.len()));
     }
-    for (i, (g, w)) in got.iter().zip(want).enumerate() {
+    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
         let w = with_trace(w);
         if *g != w {
             out.push(format!("line {i}: {g:?}\n  not {w:?}"));
@@ -212,7 +236,7 @@ fn find_s_drawing_as_1_7_17_s() {
     }
     c.check(
         "find: each drawing of Find… (its lines, rows, rig tags, marks, buttons, filters' lists, tabs and the line \
-         under the filters) is 1.7.17's",
+         under the filters) is 1.7.17's, but the model typed comes first",
         wrong.is_empty() && cases.len() >= 50,
         &wrong,
     );

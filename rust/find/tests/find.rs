@@ -15,7 +15,7 @@ use base::places::{Env, Facts, Places};
 use base::pyjson::{self, Value};
 use common::{ask, data, find, view, with_filters};
 use databases::{ListFiles, Lists};
-use find::{DOWNLOAD_TIP, Filters, FindAnswer, LOADING, Line, Mark, Src, TRACE_TIP, TRACE_WORDS, Tab};
+use find::{DOWNLOAD_TIP, Filters, FindAnswer, LOADING, Line, Mark, Src, TRACE_TIP, TRACE_WORDS, Tab, View};
 use library::{Folders, Library};
 use rigs::UnitConv;
 use store::Kind;
@@ -55,6 +55,98 @@ fn searches_three_sources() {
         "ui: Find… searches the app's files, this PC and the online lists (offline: the saved ones)",
         srcs == HashSet::from([Src::App, Src::Pc, Src::Db]) && a.status.contains("Offline"),
         &(srcs, &a.status),
+    );
+}
+
+/// An online measurement.
+fn online(name: &str) -> databases::Row {
+    databases::Row {
+        id: name.to_owned(),
+        kind: "m".to_owned(),
+        name: name.to_owned(),
+        sub: "Somebody".to_owned(),
+        site: "Site".to_owned(),
+        link: None,
+        rig: String::new(),
+        form: String::new(),
+    }
+}
+
+#[test]
+fn the_model_typed_comes_first() {
+    let mut c = checks();
+    let d = data();
+    let names = [
+        "Capra Audio Satyr 2 (S1 | Satyr 2 HD600 Pads w/ Front Foam)",
+        "Etymotic ER4S (Kameleon Filter) HD600 Filter",
+        "HD600 Clone",
+        "HiFiMAN HE600",
+        "Sennheiser HD424 (600 Ohm)",
+        "Sennheiser HD600",
+        "Sennheiser HD600 (worn (2019))",
+        "Sennheiser HD600 S",
+        "Sennheiser HD6000",
+    ];
+    let rows = Arc::new(names.map(online).to_vec());
+    let v = View { online: &rows, ..view(d, &d.empty_inputs, true, false, false, false) };
+    let own = find::Find::new(d.words.clone());
+    let found = |words: &str| -> Vec<String> {
+        let a = own.rows(&ask(Kind::Measurement, Tab::Db, words), &v);
+        self::rows(&a).iter().map(|r| r.name.clone()).collect()
+    };
+    let [spaced, joined, brand, part] = ["hd 600", "HD600", "sennheiser hd 600", "600"].map(found);
+    let models = ["Sennheiser HD600", "Sennheiser HD600 (worn (2019))"];
+    c.check(
+        "find: the model typed comes first, with its brand typed or not, before a pad, a filter or an impedance with the \
+         same words; then the names that start with the first word, then the rest, each A to Z",
+        spaced[..2] == models
+            && spaced[2..]
+                == [
+                    "HD600 Clone",
+                    "Capra Audio Satyr 2 (S1 | Satyr 2 HD600 Pads w/ Front Foam)",
+                    "Etymotic ER4S (Kameleon Filter) HD600 Filter",
+                    "Sennheiser HD424 (600 Ohm)",
+                    "Sennheiser HD600 S",
+                    "Sennheiser HD6000",
+                ]
+            && joined[..2] == models
+            && brand[..3] == [models[0], models[1], "Sennheiser HD424 (600 Ohm)"]
+            && part[0] == names[0],
+        &(spaced, joined, brand, part),
+    );
+}
+
+#[test]
+fn nothing_on_this_pc() {
+    let mut c = checks();
+    let d = data();
+    let of = |kind, tab, words: &str, groups: &[library::Group], scanning| {
+        let v = View { pc: groups, ..view(d, &d.empty_inputs, true, true, scanning, false) };
+        notes(&find().rows(&ask(kind, tab, words), &v)).join(" | ")
+    };
+    let measurements: Vec<_> = d.pc.iter().filter(|g| !g.in_app && g.kind == Kind::Measurement).cloned().collect();
+    let in_app: Vec<_> = measurements.iter().cloned().map(|g| library::Group { in_app: true, ..g }).collect();
+    let said = [
+        of(Kind::Measurement, Tab::Pc, "", &in_app, false),
+        of(Kind::Measurement, Tab::Pc, "", &in_app, true),
+        of(Kind::Target, Tab::Pc, "", &measurements, false),
+        of(Kind::Measurement, Tab::Pc, "zzzz", &in_app, true),
+        of(Kind::Measurement, Tab::App, "", &in_app, true),
+    ];
+    c.check(
+        "find: This PC with nothing in it says that there are no new files (those in the app aren't listed), of this \
+         window's kind when there are others, or that it is still searched; with words typed and on the other tabs as \
+         before",
+        !measurements.is_empty()
+            && said
+                == [
+                    "No new files on this PC",
+                    "Searching this PC…",
+                    "No new targets on this PC",
+                    "No results · Still loading online lists…",
+                    "No items · Still loading online lists…",
+                ],
+        &said,
     );
 }
 
