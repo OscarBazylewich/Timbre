@@ -116,6 +116,35 @@ test("handles: dragged with the mouse, a filter's frequency and gain follow it (
   expect([near(m.x, at.x, 1), near(m.y, at.y, 1.5)]).toEqual([true, true]);
 });
 
+test("with 30 filters, a press on a handle, or a right-click on it, brings its filter's column whole into sight beside the dB (it was far to the side); the page doesn't move, and a column in sight already stays where it is", async () => {
+  const w = await laidOut(1200, 760, { filters: many(30) });
+  await w.scrolled(60);
+  const strip = w.strip!;
+  /** Is the column whole in sight, and how far is it from the dB? */
+  const column = (n: number) => {
+    const [col, view, labels] = [w.c.querySelectorAll(".column")[n - 1], strip, strip.querySelector(".labels")!].map(rect);
+    return [col.left >= labels.right - 0.5 && col.right <= view.right + 0.5, Math.round(col.left - labels.right)];
+  };
+  const seen: unknown[] = [column(22)[0]];
+  await userEvent.click(w.handles()[21], { force: true });
+  seen.push(column(22), w.stage.scrollTop);
+  const at = strip.scrollLeft;
+  await userEvent.click(w.handles()[23], { force: true });
+  seen.push(column(24)[0], strip.scrollLeft === at);
+  await userEvent.click(w.handles()[1], { button: "right" });
+  await drawnAgain();
+  seen.push(document.querySelectorAll("[role='menu']").length, column(2), w.stage.scrollTop);
+  expect(seen).toEqual([false, [true, 0], 60, true, true, 1, [true, 0], 60]);
+});
+
+test("a press on a handle with the filters closed scrolls nothing", async () => {
+  const w = await laidOut(1200, 760, { filters: many(30), open: false });
+  await userEvent.click(w.handles()[21], { force: true });
+  w.guide<HTMLDetailsElement>("filters-fold")!.open = true;
+  await drawnAgain();
+  expect([w.strip!.scrollLeft, w.stage.scrollTop]).toEqual([0, 0]);
+});
+
 test("a handle dragged out of the graph stops at the limits of an edit and of the scale; a shelf's gain is twice how high its handle stands", async () => {
   const w = await laidOut(1200, 760, { filters: [peak(1000, 4), peak(200, 0, { type: "LSQ" })] });
   const top = range(w);

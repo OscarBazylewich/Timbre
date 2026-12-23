@@ -23,13 +23,12 @@
   const preamp = $derived((eq.onPage.numbers?.preamp ?? 0).toFixed(1));
   const place = (db: number) => down(db, top) * 156;
 
-  let strip: HTMLElement;
   let undoAll = $state<HTMLButtonElement>();
 
   async function add(): Promise<void> {
     editing.add();
     await tick();
-    strip.scrollLeft = strip.scrollWidth;
+    if (editing.strip) editing.strip.scrollLeft = editing.strip.scrollWidth;
   }
 </script>
 
@@ -74,7 +73,7 @@
     </div>
   </div>
 
-  <div class="strip" bind:this={strip}>
+  <div class="strip" bind:this={editing.strip}>
     <div class="labels">
       <span></span>
       <span>Gain (dB)</span>
