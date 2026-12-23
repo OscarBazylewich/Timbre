@@ -180,7 +180,7 @@ test("Find on the Target row and on the Measurement row opens Find for that kind
   also(new Studio().handlers());
   const w = await openEq();
   const tips = ["target", "measurement"].map((kind) => w.guide(`${kind}-find`)!.getAttribute("aria-description"));
-  expect(tips).toEqual(Array(2).fill("Search local files and online databases"));
+  expect(tips).toEqual(Array(2).fill("Find in local files and online databases"));
   for (const kind of ["target", "measurement"]) await fireEvent.click(w.guide(`${kind}-find`)!);
   await waitFor(() =>
     expect(argsOf("win_open").map((a) => [a.label, (a.args as { kind: string }).kind])).toEqual([

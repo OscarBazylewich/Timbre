@@ -318,11 +318,11 @@ test("ui: Find…'s Show draws the curve on the graph without using it", async (
   expect([stand.told[1], !!button(row(GATE), "Preview")]).toEqual([{ type: "PreviewRemove", key: `app:${GATE}` }, true]);
 });
 
-test("ui: after Preview, Find…'s message line says that the curve is on the graph behind the window", async () => {
+test("ui: after Preview, Find…'s message line says that the curve is on the graph, and to move the window to see it", async () => {
   await open();
   await fireEvent.click(button(row(GATE), "Preview"));
   await settled();
-  expect(line()).toBe("Shown on the graph behind this window");
+  expect(line()).toBe("Shown on the graph. Move this window to see it.");
 });
 
 test("find: a second Preview of a row while it loads is ignored, and five previews leave the newest four on the graph", async () => {

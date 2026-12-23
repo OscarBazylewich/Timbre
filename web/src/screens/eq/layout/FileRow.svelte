@@ -34,7 +34,7 @@
   <Button
     icon="find"
     name="Find"
-    tooltip="Search local files and online databases"
+    tooltip="Find in local files and online databases"
     data-guide={`${kind}-find`}
     onclick={() => void eq.find(kind)}
   />

@@ -281,7 +281,7 @@ export class Finder {
       await this.#tellMain({ type: "PreviewAdd", key, name, kind, vals, body: body as JsonValue });
       // (Make an EQ keeps the newest ones: the oldest goes)
       this.#previews = [...this.#previews, key].slice(-PREVIEWS);
-      this.#say("Shown on the graph behind this window");
+      this.#say("Shown on the graph. Move this window to see it.");
       void this.ask();
     } catch (e) {
       boxes.say(words(e), "Preview");
