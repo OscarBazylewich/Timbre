@@ -43,7 +43,8 @@ export const heard = (filters: readonly Partial<EqFilter>[]): EqFilter[] =>
     .filter((f) => f.enabled !== false && f.freq && f.q)
     .map((f) => ({ type: f.type || "PK", freq: f.freq!, gain: f.gain ?? 0, q: f.q!, enabled: true }));
 
-const signature = (filters: readonly EqFilter[]): string =>
+/** One text for the same filters, in any order. */
+export const signature = (filters: readonly EqFilter[]): string =>
   filters
     .filter((f) => f.enabled !== false)
     .map((f) => [f.type, f.freq, f.gain, f.q].join(" "))

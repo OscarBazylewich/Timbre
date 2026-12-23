@@ -40,10 +40,10 @@ test("blind test: Blind test shows the versions as A, B, C… with no names, in 
   }
 });
 
-test("blind test: while the names are hidden, This one sounds best and Stop show; Blind test and Try again do not, nor the line of the pick", async () => {
+test("blind test: while the names are hidden, This one sounds best and End test show; Blind test and Try again do not, nor the line of the pick", async () => {
   const w = await four();
   await w.click("listen-blind");
-  expect([w.blind(), w.picked()]).toEqual([["This one sounds best", "Stop"], null]);
+  expect([w.blind(), w.picked()]).toEqual([["This one sounds best", "End test"], null]);
 });
 
 test("blind test: the keys 1-9 choose by letter (2 is B, 4 is D, 1 is A), not by the versions' own sequence", async () => {
@@ -82,11 +82,11 @@ test("blind test: the line under the buttons says which version was the pick: �
   expect(w.picked()).toBe(`You picked B = ${names(w)[second]}`);
 });
 
-test("blind test: after the pick, Try again and Stop show; Blind test and This one sounds best do not", async () => {
+test("blind test: after the pick, Try again and End test show; Blind test and This one sounds best do not", async () => {
   const w = await four();
   await w.click("listen-blind");
   await w.click("listen-blind-best");
-  expect(w.blind()).toEqual(["Try again", "Stop"]);
+  expect(w.blind()).toEqual(["Try again", "End test"]);
 });
 
 test("blind test: a second This one sounds best in the same round counts nothing", async () => {
@@ -99,12 +99,12 @@ test("blind test: a second This one sounds best in the same round counts nothing
   expect([w.picked(), w.listen.versions.kept().rounds]).toEqual([said, 1]);
 });
 
-test("blind test: Try again hides the names again (A, B, C…), mixed again with A playing; This one sounds best and Stop show", async () => {
+test("blind test: Try again hides the names again (A, B, C…), mixed again with A playing; This one sounds best and End test show", async () => {
   const w = await four();
   await w.click("listen-blind");
   await w.click("listen-blind-best");
   await w.click("listen-blind-again");
-  expect([w.texts(), w.blind(), w.picked()]).toEqual([LETTERS, ["This one sounds best", "Stop"], null]);
+  expect([w.texts(), w.blind(), w.picked()]).toEqual([LETTERS, ["This one sounds best", "End test"], null]);
   expect(w.active()).toBe(order(w)![0]);
   expect([...order(w)!].sort()).toEqual(["a", "b", "off", "sel"]);
 });
@@ -133,7 +133,7 @@ test("blind test: a new Blind test starts its counts again", async () => {
 });
 
 for (const picked of [false, true]) {
-  test(`blind test: Stop (${picked ? "after" : "before"} a pick) shows the versions with their names in their own sequence, hides the line of the pick, and only Blind test shows`, async () => {
+  test(`blind test: End test (${picked ? "after" : "before"} a pick) shows the versions with their names in their own sequence, hides the line of the pick, and only Blind test shows`, async () => {
     const w = await four();
     await w.click("listen-blind");
     if (picked) await w.click("listen-blind-best");
@@ -142,7 +142,7 @@ for (const picked of [false, true]) {
   });
 }
 
-test("blind test: after Stop, the keys 1-9 choose the versions in their own sequence again", async () => {
+test("blind test: after End test, the keys 1-9 choose the versions in their own sequence again", async () => {
   const w = await four();
   await w.click("listen-blind");
   await w.click("listen-blind-stop");
@@ -156,7 +156,7 @@ test("blind test: with one version, Blind test starts nothing and says in a bubb
   await w.click("listen-blind");
   expect([w.texts(), w.blind()]).toEqual([["1 EQ off"], ["Blind test"]]);
   expect(bubbleWords("tell")).toBe(
-    "Blind test requires two versions. Calculate an EQ, create a manual EQ, or add an EQ to compare.",
+    "Blind test requires two different versions. Calculate an EQ, create a manual EQ, or add an EQ to compare.",
   );
 });
 
@@ -166,7 +166,7 @@ test("blind test: an EQ to compare removed during a test: the test goes on with 
   await press1to9(w, order(w)!.indexOf("a") + 1);
   await w.listen.compared.remove("a");
   await w.done();
-  expect([w.texts(), w.blind()]).toEqual([LETTERS.slice(0, 3), ["This one sounds best", "Stop"]]);
+  expect([w.texts(), w.blind()]).toEqual([LETTERS.slice(0, 3), ["This one sounds best", "End test"]]);
   expect([...order(w)!].sort()).toEqual(["b", "off", "sel"]);
   expect(order(w)).toContain(w.active());
 });
@@ -190,6 +190,49 @@ test("a test ends when only one version is left, and another EQ shown keeps it g
   w.eq.showEq(null);
   await w.done();
   expect([order(w), w.texts(), w.blind()]).toEqual([null, ["1 EQ off"], ["Blind test"]]);
+});
+
+test("blind test: an EQ just kept to compare plays as the Selected EQ does, so the test leaves it out (Try again too) while Listen's versions keep it; after an edit, a new test has it", async () => {
+  const w = await openListen(also, { list: [pin("copy", "#1: Best fit, 3 filters", { filters: FILTERS })] });
+  expect(w.texts()).toHaveLength(3);
+  await w.click("listen-blind");
+  expect([w.texts(), [...order(w)!].sort()]).toEqual([["1 A", "2 B"], ["off", "sel"]]);
+  await w.click("listen-blind-best");
+  await w.click("listen-blind-again");
+  expect([...order(w)!].sort()).toEqual(["off", "sel"]);
+  await w.click("listen-blind-stop");
+  expect(w.texts()).toHaveLength(3);
+  w.eq.showEq({ id: "run:1:0", filters: FILTERS.map((f, i) => (i ? f : { ...f, gain: f.gain + 1 })) });
+  await w.done();
+  await w.click("listen-blind");
+  expect([...order(w)!].sort()).toEqual(["copy", "off", "sel"]);
+});
+
+test("blind test: the Selected EQ kept to compare during a test doesn't mix it again; another EQ added does, still without the copy, and a version of the new sequence plays", async () => {
+  const w = await openListen(also);
+  await w.click("listen-blind");
+  const mixed = order(w);
+  await w.listen.compared.add("Copy", FILTERS);
+  await w.done();
+  expect([order(w), w.listen.versions.all.length]).toEqual([mixed, 3]);
+  w.listen.versions.choose(w.list()[0].key);
+  await w.listen.compared.add("New", [{ freq: 50, gain: 1, q: 1 }]);
+  await w.done();
+  expect([...order(w)!].sort()).toEqual([w.list()[1].key, "off", "sel"].sort());
+  expect(w.active()).toBe(order(w)![0]);
+  await w.click("listen-blind-best");
+  expect(w.picked()).toMatch(/^You picked A = /);
+});
+
+test("blind test: a Selected EQ with no filter on is EQ off: alone it starts no test, and with an EQ to compare the test leaves it out", async () => {
+  const w = await openListen(also, { filters: FILTERS.map((f) => ({ ...f, enabled: false })) });
+  stubLayout();
+  await w.click("listen-blind");
+  expect([order(w), bubbleWords("tell")]).toEqual([null, expect.stringMatching(/^Blind test requires two different versions\./)]);
+  await w.listen.compared.add("New", [{ freq: 50, gain: 1, q: 1 }]);
+  await w.done();
+  await w.click("listen-blind");
+  expect([...order(w)!].sort()).toEqual([w.list()[0].key, "off"].sort());
 });
 
 test("blind test: a version removed during a test: the line of the last pick goes, and the next line counts only versions that are there (no key shown)", async () => {
@@ -225,7 +268,7 @@ test("blind test: shown again, only Blind test shows, and no test runs", async (
   expect([w.blind(), order(w)]).toEqual([["Blind test"], null]);
 });
 
-test("listen: Blind test, used with a click or with Space, gives the focus to This one sounds best; that one gives it to Try again, and Stop gives it back to Blind test; each button that goes out of view gives the focus to the one in its place, in the same row, and the page does not move", async () => {
+test("listen: Blind test, used with a click or with Space, gives the focus to This one sounds best; that one gives it to Try again, and End test gives it back to Blind test; each button that goes out of view gives the focus to the one in its place, in the same row, and the page does not move", async () => {
   const w = await four();
   await w.click("listen-blind");
   expect(focused()).toBe("listen-blind-best");
@@ -246,7 +289,7 @@ test("a version's button keeps the focus as Try again mixes them, and one that g
   expect(focused()).toBe(`listen-version:${w.active()}`);
 });
 
-test("listen: Blind test names the versions A, B, C … (A playing) until This one sounds best; Stop gives their names back", async () => {
+test("listen: Blind test names the versions A, B, C … (A playing) until This one sounds best; End test gives their names back", async () => {
   const w = await openListen(also, { list: pins(1) });
   await w.click("listen-blind");
   expect([w.texts(), w.active()]).toEqual([["1 A", "2 B", "3 C"], order(w)![0]]);
@@ -278,7 +321,7 @@ test("help: Same level and Blind test keep the tooltip of their own, which a scr
   ]);
 });
 
-test("help: the 4 buttons of the blind test open the entry Blind test, and a screen reader names each by its words (Stop: “Stop the blind test”), not “Blind test” for each", async () => {
+test("help: the 4 buttons of the blind test open the entry Blind test, and a screen reader names each by its words, not “Blind test” for each", async () => {
   const w = await four();
   const seen = () =>
     [...w.bar().querySelectorAll<HTMLElement>(".blind button")].map((b) => [
@@ -289,7 +332,7 @@ test("help: the 4 buttons of the blind test open the entry Blind test, and a scr
   expect(entry).toBeTruthy();
   expect(seen()).toEqual([["Blind test", entry]]);
   await w.click("listen-blind");
-  expect(seen()).toEqual([["This one sounds best", entry], ["Stop the blind test", entry]]);
+  expect(seen()).toEqual([["This one sounds best", entry], ["End test", entry]]);
   await w.click("listen-blind-best");
-  expect(seen()).toEqual([["Try again", entry], ["Stop the blind test", entry]]);
+  expect(seen()).toEqual([["Try again", entry], ["End test", entry]]);
 });

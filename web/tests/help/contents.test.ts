@@ -24,10 +24,12 @@ function shown(c: Contents): Shown {
   return { rows: c.rows().map((r) => r.id), open: c.openGroups(), current: c.current, page: c.page };
 }
 
-/** What 2.0 says otherwise: an EQ's edits stay with it (2026-12-22), so nothing waits for them any more. */
+/** What 2.0 says otherwise. An EQ's edits stay with it (2026-12-22), so nothing waits for them any more. */
 const REWORDED: [string, string][] = [
   [" Start begins it again. If the calculated EQ shown has edits, a profile starts only with Start.", " Start begins it again."],
   [" A calculated EQ shown stays in EQs that you made.", " A calculated EQ shown stays in EQs that you made, with its edits. Add filter in Your result adds a filter to the EQ shown."],
+  // (the player's Stop is in the same bar: 2026-12-22)
+  [" Stop shows the versions with their names again.", " End test shows the versions with their names again."],
 ];
 const GONE =
   "If the calculated EQ shown has edits, it starts nothing, so the edits aren't lost. Use Add filter in Your result, or Undo all first. Add filter in Your result adds a filter to the EQ shown.";

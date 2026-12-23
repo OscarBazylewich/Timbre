@@ -90,6 +90,11 @@ describe("the versions", () => {
     expect(name()).toBe("2 Selected EQ (#3, edited)");
   });
 
+  test("an EQ made by hand is “manual” also after its first filter, so its button stays as wide (“edited” made the bar jump to two lines)", async () => {
+    const w = await openListen(also, { card: { n: 2, mode: "manual", edited: true } });
+    expect(w.texts()[1]).toBe("2 Selected EQ (manual)");
+  });
+
   test("listen: keys 1 and 2 switch to EQ off and the selected EQ", async () => {
     const w = await openListen(also);
     key("1");
@@ -661,7 +666,7 @@ test("the page made again after its web view went has the bar as it was: the ver
   const again = await openListen((h) => also({ ...h, session_load: session as never }), { player });
   await again.done();
   expect(again.listen.versions.kept()).toEqual(before);
-  expect([before.rounds, before.order!.length, again.blind()]).toEqual([1, 4, ["This one sounds best", "Stop"]]);
+  expect([before.rounds, before.order!.length, again.blind()]).toEqual([1, 4, ["This one sounds best", "End test"]]);
   expect(again.bar().querySelector(".file .muted")!.textContent).toBe("a.mp3 (12 s, loops)");
   // (Rust still has the file: Play asks for none)
   await again.click("listen-play");
