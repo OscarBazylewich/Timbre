@@ -711,7 +711,7 @@
      "id": "target",
      "title": "Target",
      "body": [
-      "The curve that your EQ aims for. A target is for one rig. If your measurement comes from another rig, a line below the graph tells you. Rig change adjusts the target for that rig."
+      "The curve that your EQ aims for. A target is for one rig. If your measurement comes from another rig, Rig change adjusts the target for that rig. The target's name above the graph shows it, for example “Target (for the 5128)”."
      ],
      "see": [
       "measurement",
@@ -925,7 +925,7 @@
        "6-10 kHz: 3.7 → 2.7 dB."
       ],
       "Above 10 kHz, much of the difference stays. So, you must adjust the treble while you listen.",
-      "The app does not change the target for pairs of rigs without enough data. An example is IEMs between a 5128 and an HMS. The message tells you this. Rig change (below Measurement) disables it.",
+      "The app does not change the target for pairs of rigs without enough data. An example is IEMs between a 5128 and an HMS. The target's name above the graph is then only “Target”. Rig change (below Measurement) turns the change off.",
       "Some pairs have few models, such as IEMs between a 711 and an HMS. A measurement file can also stop before 40 Hz or 15 kHz. Then the app adds an average difference: that of its database, or that of the two rigs."
      ],
      "see": [
@@ -940,7 +940,7 @@
      "body": [
       "The equipment of a person can be different from the rig in the database. The difference can be a copy of a 711 coupler, the IEM depth or the calibration. It can also be none of the 4 rigs. So, a database and the sources on a rig can have enough models that are the same. Then the app compares their curves. Then it calculates a rig change for that database. The app keeps it only if it is always better than the rig average. This is tested on models that it did not use. 92 were kept, for 64 databases.",
       "The app uses it when the rig of the database is the rig of the target, or is not known. Between two known rigs, the app uses the curve of your measurement, and adds what is different in that database.",
-      "If your measurement comes from such a database, the message below the graph gives its name. The search list shows ⇄."
+      "When the app uses it, the target's name above the graph has the name of the database. The search list shows ⇄."
      ],
      "see": [
       "rig-conversion",
@@ -1012,7 +1012,7 @@
      "id": "tracer",
      "title": "Trace a graph image",
      "body": [
-      "It changes an image of a frequency response graph into curve files. It reads the axes, follows a curve by its color, and saves it as a measurement or a target. Trace a graph image (in the menu of Add) opens it. Drag, paste or open a image there. Its window also has a Guide. Find also opens it for an entry that the app cannot download."
+      "It changes an image of a frequency response graph into curve files. It reads the axes, follows a curve by its color, and saves it as a measurement or a target. Trace a graph image (in the menu of Add) opens it. Drag, paste or open an image there. Its window also has a Guide. Find also opens it for an entry that the app cannot download."
      ],
      "see": [
       "compensated",
@@ -1355,6 +1355,7 @@
    "body": [
     "Gains above 0 dB must have headroom, or music with a high volume causes clipping. The pre-amp decreases the volume by the highest gain of the EQ. So, the volume is lower. Increase the volume of your player to correct it. Set the pre-amp in your EQ app with the filters. Most saved files include it."
    ],
+   "words": "quieter, too quiet, less loud",
    "see": [
     "preamp"
    ]
@@ -1374,7 +1375,7 @@
    "id": "q-rigs",
    "q": "Your measurement and target come from different rigs.",
    "body": [
-    "A message below the graph tells you this. The app changes the target for the rig of the measurement (Rig change, below Measurement, disables it). This removes most of the difference between the rigs below 6 kHz, and less above 6 kHz. But a target for the rig of your measurement is best. A measurement from the rig of the target is best too."
+    "The target's name above the graph shows this, for example “Target (for the 5128)”. The app changes the target for the rig of the measurement (Rig change, below Measurement, disables it). This removes most of the difference between the rigs below 6 kHz, and less above 6 kHz. But a target for the rig of your measurement is best. A measurement from the rig of the target is best too."
    ],
    "see": [
     "rig-conversion",
@@ -1475,7 +1476,7 @@
    "id": "q-load",
    "q": "How do you put the EQ into your app?",
    "body": [
-    "Select it as Your EQ app. Save filters writes its file to your Saved EQs folder (“Open the Saved EQs folder” in Your result). For apps without a file, enter the filters from the boxes in Your result into the app.",
+    "Select it as Your EQ app. For Equalizer APO, click Use on device. For other apps, Save filters writes the file to your Saved EQs folder (“Open the Saved EQs folder” in Your result). For apps without a file, enter the filters from the boxes in Your result into the app.",
     "The steps for each app are in “Load the EQ in your EQ app” (the first link below)."
    ],
    "see": [
@@ -1514,7 +1515,7 @@
     [
      "APO is not installed on that device (use APO's Configurator, then restart).",
      "config.txt has no line for AutoEQ Studio (Add AutoEQ Studio to APO at the top of Devices).",
-     "In config.txt, the EQ of a different app is also active."
+     "In config.txt, the EQ of a different app is also on."
     ]
    ],
    "words": "can't hear, no sound change, does nothing, doesn't work, not working, not playing, won't apply, no effect, restart windows, link, linked, profile missing",
@@ -1525,9 +1526,10 @@
    "q": "Where are your files? Does the app upload data?",
    "body": [
     "All your data stays on this PC. Your targets, measurements and saved EQs are in Documents\\AutoEQ Studio, or in the folder that you selected. Their folders there are Targets, Measurements and Saved EQs. Settings › Your files shows it and changes it.",
-    "The settings, History and log of the app are in AppData\\Roaming\\AutoEQ Studio if you installed it. If you started it from its folder, they are in its data folder. The downloaded curves are in AppData\\Local\\AutoEQ Studio (its downloads folder).",
+    "The settings, History and log of the app are in AppData\\Roaming\\AutoEQ Studio if you installed it. If you started it from its folder, they are in its data folder. The downloaded curves are in AppData\\Local\\AutoEQ Studio (its downloads folder). If you uninstall the app, your targets, measurements and saved EQs stay. The uninstaller asks if it also deletes the settings, History and downloaded curves.",
     "The app downloads only two kinds of data. These are the lists of the databases and the curves that you use or show as a preview. When Offline is ticked in Settings, it does not download data."
    ],
+   "words": "move my files",
    "see": [
     "databases"
    ]
@@ -1586,7 +1588,7 @@
      "title": "Revert to defaults",
      "body": [
       "The app sets default values for your measurement and target. These are the fit range, the filter counts, the minimum and maximum gain, the Q limits and the shelves. A setting that you change shows “custom”, and the app keeps it. Its “custom ↺” makes that setting default again.",
-      "This button sets every setting of Settings back to its default. These are your custom values, the sliders of a graphic EQ, the file types, the sample rate and the CPU cores. Your EQ app stays, with its limits and its file type. Undo, adjacent to the message at the bottom, puts your settings back."
+      "This button sets every setting of Settings back to its default. These are your custom values, the sliders of a graphic EQ, the file types, the sample rate and the CPU cores. Your EQ app stays, with its limits and its file type. Undo in the message puts your settings back."
      ]
     }
    ]
@@ -1966,7 +1968,7 @@
      "title": "Close (a manual EQ)",
      "body": [
       "In Your result, for a manual EQ, on the right side of its title. It shows the page as it was before the manual EQ: the result that you had, or no result.",
-      "A manual EQ that you changed stays in EQs that you made, with your changes (Remove there removes it). The app removes an empty manual EQ, because it has no filters to keep. It also removes a manual EQ with no changes (pasted, from a file, a profile or a copy). Then the window shows Undo at the bottom. Save filters keeps it in a file."
+      "A manual EQ that you changed stays in EQs that you made, with your changes (Remove there removes it). The app removes an empty manual EQ, because it has no filters to keep. It also removes a manual EQ with no changes (pasted, from a file, a profile or a copy). Then the message has Undo. Save filters keeps it in a file."
      ]
     },
     {
@@ -2111,7 +2113,7 @@
      "key": "#snd-blind",
      "title": "Blind test",
      "body": [
-      "Blind test shows the versions as A, B, C… in a random sequence. So, the names do not have an effect on the sound that you hear. Listen to each version (the buttons, or the keys 1–9). Then click This one sounds best while your favorite plays. The names show, and a line tells you which version you picked.",
+      "Blind test shows the versions as A, B, C… in a random sequence. So, the names do not have an effect on the sound that you hear. The test leaves out an EQ that plays the same as another. Listen to each version (the buttons, or the keys 1–9). Then click This one sounds best while your favorite plays. The names show, and a line tells you which version you picked.",
       "Try again hides the names and mixes the versions again. From the second round, the line also shows how often you picked each version. End test shows the versions with their names again."
      ]
     },
@@ -2339,7 +2341,7 @@
      "key": "#features-select",
      "title": "Select features",
      "body": [
-      "Opens a window with a tick box for each feature, in the parts of the app. With Custom, a tick shows or hides the feature immediately. With Simple, the window shows the features that Simple hides. With Advanced, it shows all of them. You cannot change them there. The window has the Features list too: select Custom there to tick your own, or another selection to see what it shows."
+      "Opens a window with a tick box for each feature, in the parts of the app. With Custom, a tick shows or hides the feature immediately. With Simple, the window shows the features that Simple hides. With Advanced, it shows all of them. You cannot change them there. The window has the Features list too: select Custom there to tick your own."
      ]
     },
     {
@@ -2536,7 +2538,7 @@
    ]
   }
  ],
- "settings_intro": "Each setting in full. Some settings also have a short line in their tooltip. In a number box of Settings (Make an EQ) that you clicked, ↑ ↓ or the mouse wheel change the value by one step.",
+ "settings_intro": "Each setting in full. Some settings also have a short line in their tooltip. In a number box of Settings (Make an EQ) that you clicked, ↑ ↓ or the mouse wheel change the value by one step. After you type, the wheel scrolls the page until you click the box again.",
  "load_eq": [
   {
    "platform": "Windows",

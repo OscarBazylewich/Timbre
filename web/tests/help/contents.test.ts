@@ -49,6 +49,58 @@ const REWORDED: [string, string][] = [
   [" A calculated EQ shown stays in EQs that you made.", " A calculated EQ shown stays in EQs that you made, with its edits. Add filter in Your result adds a filter to the EQ shown."],
   // (the player's Stop is in the same bar: 2026-12-22)
   [" Stop shows the versions with their names again.", " End test shows the versions with their names again."],
+  [
+    "If your measurement comes from another rig, a line below the graph tells you. Rig change adjusts the target for that rig.",
+    "If your measurement comes from another rig, Rig change adjusts the target for that rig. The target's name above the graph shows it, for example “Target (for the 5128)”.",
+  ],
+  [
+    "The message tells you this. Rig change (below Measurement) disables it.",
+    "The target's name above the graph is then only “Target”. Rig change (below Measurement) turns the change off.",
+  ],
+  [
+    "If your measurement comes from such a database, the message below the graph gives its name.",
+    "When the app uses it, the target's name above the graph has the name of the database.",
+  ],
+  [
+    "A message below the graph tells you this. The app changes",
+    "The target's name above the graph shows this, for example “Target (for the 5128)”. The app changes",
+  ],
+  [
+    "Drag, paste or open a image there.",
+    "Drag, paste or open an image there.",
+  ],
+  [
+    "Select it as Your EQ app. Save filters writes its file to your Saved EQs folder (“Open the Saved EQs folder” in Your result).",
+    "Select it as Your EQ app. For Equalizer APO, click Use on device. For other apps, Save filters writes the file to your Saved EQs folder (“Open the Saved EQs folder” in Your result).",
+  ],
+  [
+    "In config.txt, the EQ of a different app is also active.",
+    "In config.txt, the EQ of a different app is also on.",
+  ],
+  [
+    "(its downloads folder).",
+    "(its downloads folder). If you uninstall the app, your targets, measurements and saved EQs stay. The uninstaller asks if it also deletes the settings, History and downloaded curves.",
+  ],
+  [
+    "Undo, adjacent to the message at the bottom, puts your settings back.",
+    "Undo in the message puts your settings back.",
+  ],
+  [
+    "Then the window shows Undo at the bottom.",
+    "Then the message has Undo.",
+  ],
+  [
+    "the names do not have an effect on the sound that you hear. Listen",
+    "the names do not have an effect on the sound that you hear. The test leaves out an EQ that plays the same as another. Listen",
+  ],
+  [
+    "The window has the Features list too: select Custom there to tick your own, or another selection to see what it shows.",
+    "The window has the Features list too: select Custom there to tick your own.",
+  ],
+  [
+    "↑ ↓ or the mouse wheel change the value by one step.",
+    "↑ ↓ or the mouse wheel change the value by one step. After you type, the wheel scrolls the page until you click the box again.",
+  ],
 ];
 const GONE =
   "If the calculated EQ shown has edits, it starts nothing, so the edits aren't lost. Use Add filter in Your result, or Undo all first. Add filter in Your result adds a filter to the EQ shown.";
@@ -72,11 +124,19 @@ test("help: every page of Help says what 1.7.17's said, line for line, but for w
   });
 });
 
+/** A search that finds one entry more here, first of its group: "How do you put the EQ into your app?" names Equalizer
+ * APO now, so that search opens it. */
+function wider(s: (typeof PY.searches)[number]): typeof s {
+  if (s.q !== "Equalizer APO") return s;
+  const rows = s.rows.flatMap((r) => (r === "questions" ? [r, "q-load"] : [r]));
+  return { ...s, rows, current: "q-load", page: "q-load", found: (s.found ?? 0) + 1 };
+}
+
 test("help: the contents and the page follow 1.7.17's for each search and each entry gone to (the rows in sight, the groups open, the current row, the page, the count found)", () => {
   const c = new Contents();
   const seen: unknown[] = [shown(c)];
   const want: unknown[] = [PY.first];
-  for (const s of PY.searches) {
+  for (const s of PY.searches.map(wider)) {
     c.setSearch("");
     c.showEntry(s.cleared ? "start" : (s.start ?? ""));
     c.setSearch(s.q);
@@ -168,6 +228,24 @@ test("help: what people type when their EQ does nothing finds the question about
   });
   const { container } = render(HelpPage, { page: "q-applies", onEntry: () => {} });
   expect([missed, container.textContent?.includes("does nothing")]).toEqual([[], false]);
+});
+
+test("help: “quieter”, “too quiet”, “move my files” and “uninstall” find the question that answers them, whose page says what uninstalling does to your files", () => {
+  const first = ["quieter", "too quiet", "move my files", "uninstall"].map((q) => {
+    const c = new Contents();
+    c.setSearch(q);
+    return c.page;
+  });
+  const { container } = render(HelpPage, { page: "q-files", onEntry: () => {} });
+  expect([first, container.textContent?.includes("your targets, measurements and saved EQs stay")]).toEqual([
+    ["q-preamp", "q-preamp", "q-files", "q-files"],
+    true,
+  ]);
+});
+
+test("help: nothing says that a message below the graph tells of another rig (this app has none: the target's name above the graph shows the rig), nor calls an EQ active", () => {
+  const texts = [...BY_ID.values()].flatMap((e) => e.body.flat());
+  expect(texts.filter((t) => /(line|message) below the graph|EQ[^.]* is (also )?active/.test(t))).toEqual([]);
 });
 
 test("help: a search with results after one without shows a result on the page (not “No results”), chosen in the contents", () => {
