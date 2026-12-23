@@ -567,8 +567,8 @@ struct Plan {
     parts: Vec<String>,
     left_out: LeftOut,
     full: bool,
-    /// The reference the page's tests run against (Vitest's --changed): a --since run that chose them for page
-    /// files only; None when they run whole.
+    /// The reference the page's tests run against (Vitest's --changed): a --since run that chose them for the
+    /// page's own files only; None when they run whole.
     page_since: Option<String>,
 }
 
@@ -619,7 +619,7 @@ pub fn run(o: &Options) -> i32 {
         }
         let choice = chooser::choose(&changes, &ws);
         chosen = choice.chosen(&ws);
-        if choice.everything.is_empty() {
+        if choice.everything.is_empty() && !choice.whole_page {
             page_since = Some(reference.clone());
         }
         described = Some((choice, reference));

@@ -40,7 +40,9 @@ fn run(places: &Places, web: &Arc<StandIn>, only: &str, dry_run: bool) -> Run {
     let o = DownloadOptions { only: only.to_owned(), dry_run, help: false };
     let say = |line: &str| said.lock().unwrap().push(line.to_owned());
     let net = Net::with_fetcher("2.0.0", web.clone());
-    let code = all(places, net, clock_at(2026, 12, 19, 12, 0, 0), &o, Duration::ZERO, &say);
+    let temporary = session().folder("download all, temporary").join("lists");
+    let code = all(places, &temporary, net, clock_at(2026, 12, 19, 12, 0, 0), &o, Duration::ZERO, &say);
+    assert!(!temporary.exists(), "the copy of the lists is still there");
     Run { code, said: said.into_inner().unwrap() }
 }
 
@@ -81,13 +83,21 @@ fn every_curve_of_the_app_s_lists() {
     let time = base::clock::Clock::now(&*old).unix;
     let lists = places.cache.join("databases.json");
     let sites = ["https://one.example/", "https://two.example/", "https://three.example/"];
+    // (one that you removed: its list stays in the file; and one address written in two ways)
+    let (removed, twice) = ("https://removed.example/", "https://ONE.example");
     let text = [
         record(sites[0], &["Aria", "Gate"], time),
         record(sites[1], &["Blessing", "Gone"], time),
         record(sites[2], &["Refused", "Second"], time),
+        record(removed, &["Not wanted"], time),
+        record(twice, &["Aria", "Gate"], time),
     ];
     files::make_folder(&places.cache).unwrap();
     files::write_atomic(&lists, format!(r#"{{{}}}"#, text.join(",")).as_bytes()).unwrap();
+    let settings = format!(r#"{{"databases":{{"extra":["{}","{twice}"]}}}}"#, sites.join("\",\""));
+    files::make_folder(places.eq_settings.parent().unwrap()).unwrap();
+    files::write_atomic(&places.eq_settings, settings.as_bytes()).unwrap();
+    let kept = std::fs::read(&lists).unwrap();
     for (site, name) in [(sites[0], "Aria"), (sites[0], "Gate"), (sites[1], "Blessing")] {
         for side in ["L", "R"] {
             web.page(&format!("{site}data/{name}%20{side}.txt"), &curve());
@@ -103,10 +113,9 @@ fn every_curve_of_the_app_s_lists() {
         }
     }
     let dry = run(&places, &web, "", true);
-    let kept = std::fs::read(&lists).unwrap();
     c.check(
         "download-all: --dry-run counts the entries and their websites, and downloads nothing (lists of any age: a \
-         refresh is the app's)",
+         refresh is the app's); a database that isn't on in Sources is left out, and one address counts once",
         dry.code == Ok(0)
             && dry.said[0].starts_with("6 entries in 3 databases; 0 left out")
             && dry.said[0].ends_with("6 to get, from 3 websites.")
@@ -120,16 +129,19 @@ fn every_curve_of_the_app_s_lists() {
     let log = files::read(&places.data.join("download_all.log")).unwrap_or_default();
     let asked = web.asked();
     c.check(
-        "download-all: every entry's files are in the app's downloads folder; an entry that failed is said and in the \
-         log, and the others go on; a website that refuses is not asked for its next entry",
+        "download-all: every entry's files are where the app's Use looks for them; an entry that failed is said and in \
+         the log, and the others go on; a website that refuses is not asked for its next entry, and the log names the \
+         entry that it refused",
         first.code == Ok(0)
             && downloaded(&places).len() == 6
+            && places.downloads.join("one.example").join("Aria (T) L.txt").is_file()
             && first
                 .said
                 .iter()
                 .any(|l| l.starts_with("Done: 3 entries downloaded or already there, 1 failed, 2 refused"))
-            && log.lines().count() == 1
+            && log.lines().count() == 2
             && log.contains("Gone")
+            && log.contains("Refused: its website refused the download")
             && !asked.iter().any(|a| a.contains("Second")),
         &(&first.code, &first.said, downloaded(&places), &log, &asked),
     );

@@ -27,10 +27,15 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
 use std::time::Instant;
 
+use base::clock::{Clock, Moment, SystemClock};
 use base::files;
 use base::places::{self, Env};
+use base::pyjson::{Dict, Value};
+use databases::{ListFiles, Lists};
+use net::Net;
 
 use crate::cli::{self, InstallerOptions};
 use crate::procs;
@@ -392,7 +397,7 @@ fn exe_checked(exe: &Path, version: &str) -> Result<(), String> {
 }
 
 /// A new folder in TEMP (short names: a program's deepest file is over 100 characters below it).
-fn temporary(name: &str) -> PathBuf {
+pub(crate) fn temporary(name: &str) -> PathBuf {
     let temp = base::guard::long_path(&run::temp_folder());
     let pid = std::process::id();
     (0..).map(|n| temp.join(format!("{name}-{pid}-{n}"))).find(|p| !p.exists()).unwrap_or(temp)
@@ -419,23 +424,59 @@ pub fn main_with(args: &[String]) -> i32 {
     }
 }
 
+/// New lists of the online databases that are on in a new installation, downloaded into `folder` as the app downloads
+/// them. A database that doesn't answer keeps the list it has there, and is said.
+pub fn new_lists(folder: &Path, net: Net, clock: Arc<dyn Clock>, say: &dyn Fn(&str)) -> Result<(), String> {
+    files::make_folder(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+    say("New lists of the online databases are on their way …");
+    net.set_offline(false);
+    let lists = Lists::new(ListFiles::in_folder(folder), net, clock);
+    lists.directory(true);
+    lists.refresh_now(&lists.sites_for(&Value::Dict(Dict::new())), true);
+    let sites = lists.status().sites;
+    let failed: Vec<_> = sites.iter().filter_map(|s| s.error.as_ref().map(|e| (s, e))).collect();
+    for (site, why) in &failed {
+        say(&format!("  {}: {why}", site.name));
+    }
+    if failed.len() == sites.len() {
+        return Err("No online database answered. The lists stay as they were.".to_owned());
+    }
+    say(&format!("{} new lists, {} databases didn't answer.", sites.len() - failed.len(), failed.len()));
+    Ok(())
+}
+
+/// From when the lists in `folder` are, in words; a missing one stops the installer.
+pub fn lists_words(folder: &Path) -> Result<String, String> {
+    if let Some(name) = LISTS.iter().find(|n| !folder.join(n).is_file()) {
+        return Err(format!(
+            "{name} is not in {}. Add --lists to download it. The tool made no installer.",
+            folder.display()
+        ));
+    }
+    let times = databases::load_cache(&folder.join(LISTS[0]));
+    let newest = times.values().filter_map(|r| r.get("time")?.as_f64()).fold(0.0, f64::max);
+    Ok(format!("The installer's lists of the online databases are from {}.", Moment::local(newest).date()))
+}
+
 fn make(o: &InstallerOptions) -> Result<i32, String> {
     let root = run::own_project();
     let version = version(&root)?;
     let quick = cli::Options { quick: true, ..cli::Options::default() };
     let iscc = can_make(find_iscc(&Env::from_process()), || o.no_test || run::run(&quick) == 0)?;
     let tried = o.try_it || o.try_back;
+    let lists = root.join("data").join("eq").join("cache");
+    if o.lists {
+        let net = Net::with_windows_proxy(&version, winsys::proxy::windows_proxy(&winsys::registry::Windows));
+        new_lists(&lists, net, Arc::new(SystemClock), &|line| println!("{line}"))?;
+    }
+    // (a trial and a test build do without them: a fresh clone has none)
+    if !tried && !o.test_build {
+        println!("{}", lists_words(&lists)?);
+    }
     let (exe, launcher) = build(&root, tried)?;
     exe_checked(&exe, &version)?;
     let names = if o.test_build || tried { TEST_BUILD } else { RELEASED };
-    let lists = root.join("data").join("eq").join("cache");
     let entries = staged(&root, &exe, &lists, &names)?;
-    for name in LISTS.iter().filter(|n| !entries.iter().any(|e| e.to.ends_with(&format!("/cache/{n}")))) {
-        println!(
-            "Note: {name} is not in {}: a new installation first has to get the online lists itself.",
-            lists.display()
-        );
-    }
     if tried {
         let back = o.try_back;
         return Ok(trial::run(&trial::Given {

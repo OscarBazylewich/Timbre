@@ -18,5 +18,5 @@ measurements\
                                          mostly in the treble (the app marks rigs that don't match the target)
   Astro A20X headset - Gadgetry          a gaming headset, left and right
 
-Sources: the AutoEq project (github.com/jaakkopasanen/AutoEq), listener800's 5128 database, Earphones Archive
-and Gadgetry Tech on squig.link. They're shared here only so the app can be tried out.
+Sources: the AutoEq project (github.com/jaakkopasanen/AutoEq; its licence: AutoEq LICENSE.txt), listener800's
+5128 database, Earphones Archive and Gadgetry Tech on squig.link. They're shared here only so the app can be tried out.

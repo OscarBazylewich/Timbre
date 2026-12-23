@@ -1,6 +1,7 @@
 //! The project's own files that the runner stands behind: GitHub's workflow (the same one command as on the PC, on
 //! GitHub's Windows machine), "Make installer.bat", and the AI notes' length.
 
+use check::chooser::READ_BY_THE_PAGE;
 use testkit::checks;
 
 fn read(path: &[&str]) -> String {
@@ -95,4 +96,45 @@ fn claude_s_notes_short() {
     }
     let long = too_long(&read(&["NOTES.md"]), &read(&[".claude", "notes", "WORKLOG.md"]));
     c.check(NOTES, long.is_empty(), &long);
+}
+
+/// The .ts files below `folder`, but the e2e tests' (every change of the program or the page runs those whole).
+fn page_tests(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if entry.file_name() != "e2e" {
+                out.extend(page_tests(&path));
+            }
+        } else if path.extension().is_some_and(|e| e == "ts") {
+            out.push(path);
+        }
+    }
+    out
+}
+
+#[test]
+fn the_chooser_knows_what_the_page_s_tests_read() {
+    let mut c = checks();
+    let mut read = std::collections::BTreeSet::new();
+    let web = testkit::project().join("web");
+    for file in page_tests(&web.join("tests")) {
+        let text = std::fs::read_to_string(&file).unwrap_or_default();
+        // (as many "../" as the file is deep lead out of web\)
+        let deep = file.strip_prefix(&web).unwrap().components().count();
+        let out_of_web = format!("from \"{}", "../".repeat(deep));
+        for (before, folder) in [(out_of_web.as_str(), ""), ("rustSource(\"", "rust/")] {
+            for after in text.split(before).skip(1) {
+                let path = after.split(['"', '?']).next().unwrap_or_default();
+                read.insert(format!("{folder}{path}"));
+            }
+        }
+    }
+    let known: std::collections::BTreeSet<String> = READ_BY_THE_PAGE.iter().map(|f| (*f).to_owned()).collect();
+    c.check(
+        "chooser: its list of the files outside web\\ that the page's tests read is exactly what they read",
+        read == known && known.iter().all(|f| testkit::project().join(f).is_file()),
+        &read.symmetric_difference(&known).collect::<Vec<_>>(),
+    );
 }

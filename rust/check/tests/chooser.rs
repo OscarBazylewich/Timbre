@@ -133,17 +133,28 @@ fn how_a_change_chooses() {
                 .all(|p| !app.parts.contains_key(*p) && !studio.parts.contains_key(*p)),
         &(&app.parts, &studio.parts, &good.parts),
     );
-    let read = chosen(&["README.md", "installer/Timbre.iss"]);
+    let read = chosen(&["LICENSE", "installer/Timbre.iss"]);
+    let words = chosen(&["README.txt"]);
+    let python = chosen(&["docs/pictures.py", ".github/x.bat"]);
     let unknown = chosen(&["elsewhere/notes.xyz"]);
     let not_a_crate = chosen(&["rust/newthing/src/lib.rs"]);
     c.check(
         "chooser: a file of the main folder or of installer\\ chooses the rules (they read every file); a file \
          no rule covers, or a folder of rust\\ that isn't a crate, chooses everything",
         parts(&read) == set(&["build", "rules"])
-            && read.parts["rules"] == "reads README.md"
+            && read.parts["rules"] == "reads LICENSE"
             && unknown.everything == ["elsewhere/notes.xyz: no rule covers it"]
             && not_a_crate.everything == ["rust/newthing/src/lib.rs: a folder of rust\\ that isn't a crate"],
         &(&read.parts, &unknown.everything, &not_a_crate.everything),
+    );
+    c.check(
+        "chooser: README.txt, which the page's tests read, chooses all of them; a .py or .bat file anywhere chooses the \
+         rules, which allow only one",
+        parts(&words) == set(&["build", "page", "rules"])
+            && words.whole_page
+            && !chosen(&["web/src/App.svelte"]).whole_page
+            && parts(&python) == set(&["build", "rules"]),
+        &(&words.parts, &python.parts),
     );
     let several = chosen(&["rust/bad/src/lib.rs", "web/src/main.ts", "rust/kit/Cargo.toml"]);
     c.check(
@@ -396,7 +407,7 @@ fn changes_from_git() {
     let lines: Vec<String> = said.lines().map(str::to_owned).collect();
     let w = "svelte-check".len();
     let web = "web/src/main.ts";
-    // (git lists the changes by name, then the new files; this project has no rules crate to read README.md)
+    // (git lists the changes by name, then the new files)
     let want = [
         "Changed since main: 7 files".to_owned(),
         "  README.md".to_owned(),
@@ -413,11 +424,10 @@ fn changes_from_git() {
         row("kit", "rust/kit/src/lib.rs", w),
         row("clippy", "rust/good/src/lib.rs: Rust code", w),
         row("svelte-check", web, w),
-        row("page", web, w),
+        row("page", "README.md, which its tests read", w),
         row("layout", web, w),
         row("speed", web, w),
         row("e2e", web, w),
-        "Nothing for README.md: no part reads it".to_owned(),
         "Nothing for docs/home.md: the GitHub page's words and pictures".to_owned(),
         "Nothing for docs/index.md: the GitHub page's words and pictures".to_owned(),
     ];
@@ -437,13 +447,17 @@ fn changes_from_git() {
             ("good", "rust/good/src/lib.rs"),
             ("kit", "rust/kit/src/lib.rs"),
         ]),
-        want[want.len() - 3..].to_vec(),
+        want[want.len() - 2..].to_vec(),
     ]
     .concat();
     let only_want = [
         vec!["Parts to run: 3 of 10".to_owned()],
-        rows(&[("build", "the chosen crates' tests"), ("kit", "rust/kit/src/lib.rs"), ("page", web)]),
-        want[want.len() - 3..].to_vec(),
+        rows(&[
+            ("build", "the chosen crates' tests"),
+            ("kit", "rust/kit/src/lib.rs"),
+            ("page", "README.md, which its tests read"),
+        ]),
+        want[want.len() - 2..].to_vec(),
     ]
     .concat();
     c.check(

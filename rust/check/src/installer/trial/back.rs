@@ -359,20 +359,46 @@ fn differ<'a, T: PartialEq>(a: &'a [(String, T)], b: &'a [(String, T)]) -> Vec<&
 }
 
 /// 1.7.17's code, for a trial that needs it: why it can't be made here ("" when it can).
-pub(super) fn missing(root: &Path) -> &'static str {
+pub(super) fn missing(root: &Path) -> String {
     if python(root).is_none() {
-        return "1.7.17's Python (.venv) isn't on this PC";
+        return "1.7.17's Python (.venv) isn't on this PC".to_owned();
     }
-    let mut git = Command::new("git");
-    git.args(["rev-parse", "--verify", "--quiet", "python-final^{commit}"]).current_dir(root);
-    git.stdout(Stdio::null()).stderr(Stdio::null());
-    let there = procs::start(&mut git).and_then(|mut s| s.child.wait()).is_ok_and(|s| s.success());
-    if there { "" } else { "1.7.17's code (the git tag python-final) isn't here" }
+    missing_tag(root, "git")
+}
+
+/// The first of the two git tags that isn't here, in words ("" when both are).
+fn missing_tag(root: &Path, git: &str) -> String {
+    for tag in ["python-final", "python-tools"] {
+        let mut run = Command::new(git);
+        run.args(["rev-parse", "--verify", "--quiet", &format!("{tag}^{{commit}}")]).current_dir(root);
+        run.stdout(Stdio::null()).stderr(Stdio::null());
+        match procs::start(&mut run).and_then(|mut s| s.child.wait()) {
+            Ok(s) if s.success() => {}
+            Ok(_) => return format!("1.7.17's code (the git tag {tag}) isn't here"),
+            Err(e) => return format!("git couldn't be started ({e})"),
+        }
+    }
+    String::new()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_missing_tag_and_a_missing_git_are_told_apart() {
+        let mut c = testkit::checks();
+        let folder = testkit::session().folder("no tags");
+        let init = Command::new("git").args(["init", "--quiet"]).current_dir(&folder).status();
+        let (tag, git) = (missing_tag(&folder, "git"), missing_tag(&folder, "no-such-git"));
+        c.check(
+            "installer: --try-back says which git tag is missing, or that git itself couldn't be started",
+            init.is_ok_and(|s| s.success())
+                && tag == "1.7.17's code (the git tag python-final) isn't here"
+                && git.starts_with("git couldn't be started"),
+            &(&tag, &git),
+        );
+    }
 
     #[test]
     fn a_setup_is_started_only_with_the_test_build_s_id() {

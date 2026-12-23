@@ -10,6 +10,8 @@
 //!   imports), its layout and speed tests the same way, and the e2e tests;
 //! - the rules crate (when there is one) for any file of rust\, web\, installer\ or the main folder itself: its scans
 //!   read them all;
+//! - a file outside web\ that the page's tests read, README.txt for one: all of the page's tests (READ_BY_THE_PAGE);
+//! - a .py or .bat file anywhere: the rules crate, which allows only one;
 //! - GitHub's files and docs\: nothing (NO_PART);
 //! - a file in a folder of rust\ that isn't a crate's, and anything else: everything ("no rule covers it").
 //!
@@ -60,6 +62,20 @@ pub const EVERYTHING: &[(&str, &str)] = &[
 pub const NO_PART: &[(&str, &str)] =
     &[(".github/**", "a file for GitHub"), ("docs/**", "the GitHub page's words and pictures")];
 
+/// Files outside web\ that the page's tests read: a change to one runs all of the page's tests (Vitest's --changed run
+/// doesn't follow such an import: tried 2026-12-23).
+pub const READ_BY_THE_PAGE: &[&str] = &[
+    "README.md",
+    "README.txt",
+    "rust/eqset/data/eq_apps.json",
+    "rust/store/tests/fixtures/store.json",
+    "rust/studio/tests/fixtures/service.json",
+    "rust/winsys/tests/fixtures/winsys.json",
+    "rust/databases/src/lists_sites.rs",
+    "rust/find/src/answer.rs",
+    "rust/studio/src/eq.rs",
+];
+
 /// Every part, in the order they are listed: fmt, build, each crate, clippy, then the page's.
 pub fn all_parts(ws: &Workspace) -> Vec<String> {
     let mut parts = vec![FMT.to_owned(), BUILD.to_owned()];
@@ -79,6 +95,8 @@ pub struct Choice {
     pub parts: BTreeMap<String, String>,
     /// Changed files that need no part, with why.
     pub none: Vec<String>,
+    /// All of the page's tests are needed, not only those that Vitest finds for the changes.
+    pub whole_page: bool,
 }
 
 impl Choice {
@@ -155,7 +173,13 @@ pub fn choose(changes: &Changes, ws: &Workspace) -> Choice {
             choice.everything.push(format!("{path}: a folder of rust\\ that isn't a crate"));
             continue;
         }
-        let read_by_rules = !low.contains('/') || ["rust/", "web/", "installer/"].iter().any(|f| low.starts_with(f));
+        if READ_BY_THE_PAGE.iter().any(|f| f.eq_ignore_ascii_case(path)) {
+            add(PAGE, format!("{path}, which its tests read"));
+            choice.whole_page = true;
+        }
+        let read_by_rules = !low.contains('/')
+            || ["rust/", "web/", "installer/"].iter().any(|f| low.starts_with(f))
+            || [".py", ".bat"].iter().any(|e| low.ends_with(e));
         if has_rules && read_by_rules {
             add(RULES, format!("reads {path}"));
         }

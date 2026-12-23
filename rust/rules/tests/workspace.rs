@@ -454,23 +454,26 @@ fn project_text_files() -> Vec<PathBuf> {
     out
 }
 
-/// Folders that git leaves out: what is made on this PC (.gitignore), and the AI tools' files.
-const NOT_THE_PROJECT_S: [&str; 14] = [
-    ".git",
-    ".venv",
-    ".claude",
-    ".backups",
-    ".ruff_cache",
-    "target",
-    "node_modules",
-    "dist",
-    "data",
-    "downloads",
-    "releases",
-    "reports",
-    "test-output",
-    "gen",
-];
+/// The files that git has or would add (what .gitignore names is left out), "/" in their paths, and that are there.
+fn files_of_git() -> Vec<String> {
+    let mut git = std::process::Command::new("git");
+    git.args(["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).current_dir(project());
+    let out = git.output().expect("git lists the project's files");
+    assert!(out.status.success(), "git ls-files: {}", String::from_utf8_lossy(&out.stderr));
+    let all = String::from_utf8_lossy(&out.stdout).into_owned();
+    all.split('\0').filter(|f| !f.is_empty() && project().join(f).is_file()).map(str::to_owned).collect()
+}
+
+/// What is of the Python app in these files: a .py file, a .bat file but "Make installer.bat", anything in its folders.
+fn of_the_python_app(files: &[String]) -> Vec<&String> {
+    let left = |f: &str| {
+        let low = f.to_lowercase();
+        low.ends_with(".py")
+            || low.ends_with(".bat") && f != "Make installer.bat"
+            || ["app/", "tests/", "spikes/", "rust/tools/"].iter().any(|d| low.starts_with(d))
+    };
+    files.iter().filter(|f| left(f)).collect()
+}
 
 #[test]
 fn the_project_s_files_hold_no_control_characters() {
@@ -503,17 +506,11 @@ fn the_project_s_files_hold_no_control_characters() {
         invisible.is_empty(),
         &invisible,
     );
-    let python: Vec<String> = files_under(&project(), &["py", "bat"], &NOT_THE_PROJECT_S)
-        .iter()
-        .map(|f| rel(f))
-        .chain(
-            ["app", "tests", "spikes", "rust/tools"].iter().filter(|d| project().join(d).is_dir()).map(|d| (*d).into()),
-        )
-        .filter(|f| f != "Make installer.bat")
-        .collect();
+    let of_git = files_of_git();
+    let python = of_the_python_app(&of_git);
     c.check(
         "files: nothing of the Python app is left (no .py file, no .bat but \"Make installer.bat\", none of its folders)",
-        python.is_empty(),
+        python.is_empty() && of_git.iter().any(|f| f == "rust/Cargo.toml"),
         &python,
     );
     // (the deepest file of the build's output and of node_modules must fit under Windows' 260-character limit below
@@ -538,6 +535,14 @@ fn the_project_s_files_hold_no_control_characters() {
 fn each_rule_catches_a_planted_case() {
     let mut c = checks();
     let crate_dir = Path::new(r"C:\p\rust\eqtext");
+    let planted =
+        ["Make installer.bat", "rust/rigs/data/x.py", "web/x.BAT", "app/start.txt", "web/tests/a.ts", "rust/app/b.rs"]
+            .map(str::to_owned);
+    c.check(
+        "rules: a .py or .bat file in any folder, and a file in one of the Python app's folders, is found",
+        of_the_python_app(&planted) == ["rust/rigs/data/x.py", "web/x.BAT", "app/start.txt"],
+        &of_the_python_app(&planted),
+    );
     let file = crate_dir.join("src").join("lib.rs");
 
     let lock = "[[package]]\nname = \"boa_engine\"\n\n[[package]]\nname = \"rquickjs-core\"\n\n[[package]]\nname = \"js-sys\"\n\n[[package]]\nname = \"v8\"\n";

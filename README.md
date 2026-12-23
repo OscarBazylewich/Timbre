@@ -113,8 +113,8 @@ AppData if you installed the app. This repository does not contain your data.
 
 ## Code and data from other sources
 
-- [AutoEq](https://github.com/jaakkopasanen/AutoEq) by Jaakko Pasanen (MIT): its measurements, and the targets in
-  `samples`.
+- [AutoEq](https://github.com/jaakkopasanen/AutoEq) by Jaakko Pasanen ([MIT](samples/AutoEq%20LICENSE.txt)): its
+  measurements, and the targets in `samples`.
 - [squig.link](https://squig.link): the measurement databases.
 - [Poppins](https://fonts.google.com/specimen/Poppins), the font of the app (`web/src/theme/fonts`, SIL Open Font
   License).

@@ -2,10 +2,10 @@
 # crate needs no change here.
 [workspace]
 members = ["*"]
-# (target: cargo's build output; tools: the fixture recorders, in Python; .cargo: cargo's own settings, if any. Any
+# (target: cargo's build output; .cargo: cargo's own settings, if any. Any
 # other folder here must have a Cargo.toml: one without stops every cargo command with "failed to load manifest for
 # workspace member")
-exclude = ["target", "tools", ".cargo"]
+exclude = ["target", ".cargo"]
 resolver = "3"
 
 # Every crate from crates.io, at the versions of 2026-12-19. A crate writes `x = { workspace = true }`

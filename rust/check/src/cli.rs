@@ -53,6 +53,8 @@ It runs the quick checks, builds the app and makes releases\\Timbre Setup <versi
                 touches your own installation
 --out DIR       put the installer in DIR (else the project's releases folder)
 --no-test       leave out the quick checks
+--lists         first download new lists of the online databases into the project's data\\eq\\cache (the installer
+                packs them, for a first start without internet)
 --try           make the test build in a temporary folder, install, start, update and uninstall it there, and say
                 what was right; no installer is left (half a minute once the app is built)
 --try-back      the same for going over from 1.7.17 and back: make 1.7.17's own test build too, use both over each
@@ -65,8 +67,8 @@ pub const DOWNLOAD_ALL: &str = "download-all";
 
 /// What download-all --help prints.
 pub const DOWNLOAD_ALL_USAGE: &str = "\
-Every curve of every online database, downloaded for the installed Timbre, so that Find… has them offline. From the
-rust folder:
+Every curve of the online databases that are on in Timbre's Sources, downloaded for the installed Timbre, so that Find…
+has them offline. From the rust folder:
 
     cargo run -p check --release -- download-all [options]
 
@@ -196,12 +198,13 @@ pub struct InstallerOptions {
     pub test_build: bool,
     pub out: Option<PathBuf>,
     pub no_test: bool,
+    pub lists: bool,
     pub try_it: bool,
     pub try_back: bool,
     pub help: bool,
 }
 
-/// The installer command's options (after its name), or what is wrong with them, in words.
+/// download-all's options.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct DownloadOptions {
     pub only: String,
@@ -209,6 +212,7 @@ pub struct DownloadOptions {
     pub help: bool,
 }
 
+/// download-all's options (after its name), or what is wrong with them, in words.
 pub fn parse_download_all(args: &[String]) -> Result<DownloadOptions, String> {
     let mut o = DownloadOptions::default();
     let mut rest = args.iter();
@@ -226,6 +230,7 @@ pub fn parse_download_all(args: &[String]) -> Result<DownloadOptions, String> {
     Ok(o)
 }
 
+/// The installer command's options (after its name), or what is wrong with them, in words.
 pub fn parse_installer(args: &[String]) -> Result<InstallerOptions, String> {
     let mut o = InstallerOptions::default();
     let mut rest = args.iter();
@@ -233,6 +238,7 @@ pub fn parse_installer(args: &[String]) -> Result<InstallerOptions, String> {
         match arg.as_str() {
             "--test-build" => o.test_build = true,
             "--no-test" => o.no_test = true,
+            "--lists" => o.lists = true,
             "--try" => o.try_it = true,
             "--try-back" => o.try_back = true,
             "--help" | "-h" => o.help = true,

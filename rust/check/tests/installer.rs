@@ -4,12 +4,14 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use base::files;
 use base::places::{Env, Facts, Places};
 use check::cli::{InstallerOptions, parse_installer};
 use check::installer::{self, MOST_BELOW, NEVER, Names, OLD_EXE, OLD_ICON, RELEASED, Source, TEST_BUILD, exe};
-use testkit::{checks, project, session};
+use net::{Net, StandIn};
+use testkit::{checks, clock_at, project, session};
 
 fn read(path: &Path) -> String {
     String::from_utf8_lossy(&std::fs::read(path).unwrap_or_default()).into_owned()
@@ -45,6 +47,7 @@ fn the_staged_files_are_exactly_the_list() {
         "first-start/sources.json",
         "runtime/Timbre.exe",
         "runtime/installed.txt",
+        "samples/AutoEq LICENSE.txt",
         "samples/README.txt",
         "samples/measurements/Apple EarPods - B&K 5128/Apple EarPods (EA IEM) L.txt",
         "samples/measurements/Apple EarPods - B&K 5128/Apple EarPods (EA IEM) R.txt",
@@ -597,6 +600,62 @@ fn over_1_7_17_the_script_keeps_what_finds_the_app_and_its_data() {
 }
 
 #[test]
+fn the_online_lists_that_it_packs() {
+    let mut c = checks();
+    let folder = session().folder("lists for the installer");
+    let none = installer::lists_words(&folder);
+    c.check(
+        "installer: without the online lists it stops, and says how to get them",
+        none.as_ref().is_err_and(|e| e.contains("databases.json is not in") && e.contains("Add --lists")),
+        &none,
+    );
+
+    // (two databases with a list from before; squig.link and one of the two answer now)
+    let site = "https://fake.squig.link/";
+    let old = |url: &str, name: &str| {
+        let item = format!(r#"{{"kind":"measurement","name":"{name}","sub":"","tag":"T","ref":{{"file":"{name}"}}}}"#);
+        format!(r#""{url}":{{"time":1000.0,"v":{},"conf":null,"items":[{item}]}}"#, databases::LIST_VERSION)
+    };
+    let autoeq = databases::known_sites().into_iter().find(|s| s.autoeq).unwrap().url;
+    let text = format!("{{{},{}}}", old(site, "Before"), old(&autoeq, "Kept"));
+    files::write_atomic(&folder.join("databases.json"), text.as_bytes()).unwrap();
+    let web = Arc::new(StandIn::new());
+    let answer = r#"[{"name":"Fake","username":"fake","urlType":"subdomain","dbs":[{"type":"IEMs","folder":"/"}]}]"#;
+    web.page(databases::DIRECTORY_URL, answer);
+    web.page(site, r#"<script src="config.js"></script>"#);
+    web.page(&format!("{site}config.js"), r#"DIR = "data/";"#);
+    web.page(&format!("{site}data/phone_book.json"), r#"[{"name":"Brand","phones":[{"name":"Now","file":"Now"}]}]"#);
+    let said = Mutex::new(Vec::new());
+    let say = |line: &str| said.lock().unwrap().push(line.to_owned());
+    let clock = clock_at(2026, 12, 23, 12, 0, 0);
+    let got = installer::new_lists(&folder, Net::with_fetcher("2.0.0", web.clone()), clock, &say);
+    let lists = files::read(&folder.join("databases.json")).unwrap();
+    let words = installer::lists_words(&folder);
+    let said = said.into_inner().unwrap();
+    c.check(
+        "installer: --lists downloads new lists of the online databases; one that doesn't answer is said and keeps its \
+         list; the installer says from when the lists are",
+        got.is_ok()
+            && lists.contains("Now")
+            && !lists.contains("Before")
+            && lists.contains("Kept")
+            && folder.join("squigsites.json").is_file()
+            && said.iter().any(|l| l.trim_start().starts_with("AutoEq"))
+            && said.last().is_some_and(|l| l.starts_with("1 new lists"))
+            && words == Ok("The installer's lists of the online databases are from 2026-12-23.".to_owned()),
+        &(&got, &said, &words),
+    );
+    let gone = Net::with_fetcher("2.0.0", Arc::new(StandIn::new()));
+    let none = installer::new_lists(&folder, gone, clock_at(2026, 12, 24, 12, 0, 0), &|_| {});
+    c.check(
+        "installer: --lists with no internet says so and leaves the lists as they were",
+        none == Err("No online database answered. The lists stay as they were.".to_owned())
+            && files::read(&folder.join("databases.json")).unwrap() == lists,
+        &none,
+    );
+}
+
+#[test]
 fn what_making_the_installer_says() {
     let mut c = checks();
     let iscc = || Some(PathBuf::from(r"C:\Inno Setup 6\ISCC.exe"));
@@ -737,10 +796,12 @@ fn the_command_s_options() {
             test_build: true,
             out: Some(PathBuf::from("C:/x")),
             no_test: true,
+            lists: false,
             try_it: false,
             try_back: false,
             help: false,
         }) && back
+            && parsed(&["--lists"]).is_ok_and(|o| o.lists)
             && bad.iter().all(Result::is_err),
         &(good, bad, back),
     );

@@ -24,9 +24,13 @@ export const python = (window = false) => join(venv()!, "Scripts", window ? "pyt
 /** Why 1.7.17's code can't run on this PC ("" when it can). */
 export function missing(): string {
   if (!venv()) return "1.7.17's Python (.venv) isn't on this PC";
-  const isHere = (tag: string) =>
-    spawnSync("git", ["-C", ROOT, "rev-parse", "--verify", "--quiet", `${tag}^{commit}`], { windowsHide: true }).status === 0;
-  const gone = [TAG, TOOLS_TAG].filter((tag) => !isHere(tag));
+  const asked = [TAG, TOOLS_TAG].map((tag) => {
+    const git = spawnSync("git", ["-C", ROOT, "rev-parse", "--verify", "--quiet", `${tag}^{commit}`], { windowsHide: true });
+    return { tag, ...git };
+  });
+  const fault = asked.find((a) => a.error)?.error;
+  if (fault) return `git couldn't be started (${fault.message})`;
+  const gone = asked.filter((a) => a.status !== 0).map((a) => a.tag);
   return gone.length ? `1.7.17's code (the git tag ${gone.join(" and ")}) isn't here` : "";
 }
 

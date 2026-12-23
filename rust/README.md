@@ -21,9 +21,11 @@ decided). The Rust version is pinned in `rust-toolchain.toml`.
   tests): one line per part, a FAIL line per failed check, the slowest tests, exit 0, 1 or 2. It also makes the
   installer: `cargo run -p check --release -- installer`; `--test-build` makes "Timbre (test)", which never
   touches an installed Timbre, and `--try` installs, starts, updates and uninstalls that one in a temporary
-  folder. `--try-back` does the same from 1.7.17's test build to the new one and back (about 5 minutes; it needs the
-  .venv, both git tags and Inno Setup 6). `cargo run -p check --release -- download-all` downloads every curve of the
-  online databases for the installed Timbre.
+  folder. `--try-back` does the same from 1.7.17's test build to the new one and back (about 5 minutes; it needs
+  both git tags, Inno Setup 6, and a .venv with the packages of `git show python-final:app/requirements.txt`).
+  `--lists` first downloads new lists of the online databases, for a first start without internet.
+  `cargo run -p check --release -- download-all` downloads every curve of the online databases that are on in the
+  installed Timbre.
 - `eqset\`: Make an EQ's settings (defaults, limits, choices, loading and saving as 1.7.17 does), the EQ apps
   (`eqset\data\eq_apps.json`, the table from now on) and the layouts, and the rules of the settings boxes.
 - `eqtext\`: Equalizer APO's filter lines, EQ text from APO, REW and Peace, a profile file's summary, and the
