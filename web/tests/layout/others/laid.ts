@@ -1,6 +1,6 @@
 // Other measurements, All results and History as Edge lays them out: opening one, its sizes, and what doesn't fit.
 
-import { cleanup, render } from "@testing-library/svelte";
+import { cleanup, render, waitFor } from "@testing-library/svelte";
 import type { Component } from "svelte";
 import { commands, page } from "vitest/browser";
 import { standIn, standInOff, type Handlers } from "../../../src/lib/api/mock";
@@ -30,6 +30,10 @@ export async function openWindow(window: Component, handlers: Handlers, width: n
   host.style.cssText = "position: fixed; inset: 0";
   document.body.append(host);
   render(window, { target: host });
+  // (All results draws nothing until its font is read from its file, which takes longer on a busy PC)
+  await waitFor(() => {
+    if (!host.querySelector("main")) throw new Error("the window has drawn nothing yet");
+  });
   await still();
 }
 

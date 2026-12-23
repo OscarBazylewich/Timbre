@@ -305,11 +305,12 @@ describe("the window's start", () => {
   test("window: a state that is long in coming: the top bar shows meanwhile, before Rust shows the window without its page; a screen chosen there stays", async () => {
     let give: ((s: AppState) => void) | undefined;
     also({ app_state: () => new Promise<AppState>((r) => (give = r)) });
-    // (the page's own wait is held here and ends when the test says so; every other timer runs)
+    // (the page's own wait, the first that long, is held here and ends when the test says so; every other timer runs:
+    // with a time factor of 3 waitFor's own is as long)
     const real = globalThis.setTimeout;
     let ends: (() => void) | undefined;
     vi.spyOn(globalThis, "setTimeout").mockImplementation(((f: () => void, ms?: number, ...rest: unknown[]) =>
-      ms === LATE_MS ? real((ends = f) && (() => {}), 0) : real(f, ms, ...rest)) as typeof setTimeout);
+      ms === LATE_MS && !ends ? real((ends = f) && (() => {}), 0) : real(f, ms, ...rest)) as typeof setTimeout);
     const opening = open();
     await waitFor(() => expect([ends, give]).not.toContain(undefined));
     const before = document.querySelector(".topbar");

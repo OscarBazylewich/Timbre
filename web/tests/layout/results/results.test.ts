@@ -36,6 +36,12 @@ test("all results: opens within a laptop's screen at 150 % and 175 % (above the 
   expect(bad).toEqual({});
 });
 
+test("all results: a window whose contents are long in coming is looked at once it has drawn them (the test looked at an empty one on a busy PC)", async () => {
+  const late = () => new Promise((r) => setTimeout(() => r(RUN), 200));
+  await openWindow(Window, { win_args: late as never, win_tell: null, win_close: null, help_hover: null }, 940, 720);
+  expect(all(".table tbody tr").length).toBeGreaterThan(0);
+});
+
 test("all results: opened, its whole grid is in sight when the screen has room (nine filter counts by six Q limits scrolled sideways)", async () => {
   // (the width that the page asks for: Rust gives it, at most 90 % of the screen's, tests\e2e\results.test.mts)
   const asked: number[] = [];
