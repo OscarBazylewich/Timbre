@@ -8,9 +8,11 @@
 </script>
 
 <script lang="ts">
+  import { untrack } from "svelte";
   import { call } from "../../lib/api";
   import { Button, Icon, type IconName } from "../../lib/ui";
   import { fault } from "../../lib/api/faults";
+  import { focusBeside } from "../../lib/ui/focus-back";
   import { newestLast } from "./newest";
   import type { Shell } from "./shell.svelte";
 
@@ -25,6 +27,14 @@
     (h: number) => call("win_bars", { h }).catch((e: unknown) => fault("Couldn't make room for the bars", e)),
     0,
   );
+
+  /** A bar that goes with the focus (Enable it again) gives it to the other bar's button, else to the tab over it. */
+  const beside = () =>
+    bars?.querySelector("button") ?? document.querySelector<HTMLElement>("[data-guide='screens'] [aria-selected='true']");
+  $effect.pre(() => {
+    void [banner, compare];
+    untrack(() => focusBeside(bars, beside));
+  });
 
   // (measured at the window's smallest width, whatever its width is: a drag of the window's side changes nothing. The
   // width is put back before anything is drawn)

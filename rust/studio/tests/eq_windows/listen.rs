@@ -495,7 +495,7 @@ fn the_playing_device_s_own_eq() {
                 d.key == key
                     && d.words
                         == format!(
-                            "{device} has “Bass boost” active, which also affects the sound you hear in Listen. \
+                            "{device} has “Bass boost” on, which also affects the sound you hear in Listen. \
                              Disable it while comparing."
                         )
             })

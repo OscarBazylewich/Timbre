@@ -235,6 +235,22 @@ test("blind test: a Selected EQ with no filter on is EQ off: alone it starts no 
   expect([...order(w)!].sort()).toEqual([w.list()[0].key, "off"].sort());
 });
 
+test("blind test: with every filter turned off during a test, Try again ends it, as one version is left to test, and says at Blind test that it needs two, as Blind test does", async () => {
+  const w = await openListen(also);
+  stubLayout();
+  await w.click("listen-blind");
+  w.eq.showEq({ id: "same", filters: FILTERS.map((f) => ({ ...f, enabled: false })) });
+  await w.done();
+  await w.click("listen-blind-best");
+  await w.click("listen-blind-again");
+  await w.done();
+  const ended = [order(w), w.blind(), w.picked(), focused(), bubbleWords("tell")];
+  closeBubble("tell");
+  await w.click("listen-blind");
+  expect(ended).toEqual([null, ["Blind test"], null, "listen-blind", bubbleWords("tell")]);
+  expect(bubbleWords("tell")).toMatch(/^Blind test requires two different versions\./);
+});
+
 test("blind test: a version removed during a test: the line of the last pick goes, and the next line counts only versions that are there (no key shown)", async () => {
   const w = await four();
   await w.click("listen-blind");

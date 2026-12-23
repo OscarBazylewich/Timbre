@@ -585,7 +585,7 @@ describe("the playing device's own EQ", () => {
     key: "dev-1",
     device: "Headphones (USB DAC)",
     words:
-      "Headphones (USB DAC) has “UI check” active, which also affects the sound you hear in Listen. Disable it while comparing.",
+      "Headphones (USB DAC) has “UI check” on, which also affects the sound you hear in Listen. Disable it while comparing.",
   };
   const withEq = () => {
     const player = new Player();
@@ -599,7 +599,7 @@ describe("the playing device's own EQ", () => {
     expect(card(w)).toBeNull();
     w.player.device = DEVICE;
     await emit("switcher", { what: "profiles" });
-    await waitFor(() => expect(card(w)?.textContent).toContain("“UI check” active, which also affects the sound"));
+    await waitFor(() => expect(card(w)?.textContent).toContain("“UI check” on, which also affects the sound"));
   });
 
   test("listen: the device's own EQ is said in Windows 11's warning card, as the banner: the warning symbol (read as “Warning”) in the warning colour, the words wrapping, Switch it off at the right", async () => {
@@ -615,6 +615,26 @@ describe("the playing device's own EQ", () => {
     await w.click("listen-device-eq-off");
     await waitFor(() => expect(card(w)).toBeNull());
     expect([argsOf("sw_compare_off"), count("sw_set_active"), bubbleWords("say")]).toEqual([[{ key: "dev-1" }], 0, ""]);
+  });
+
+  test("listen: Disable it, which goes once it has done its work, gives the focus to Play beside it; one that goes by itself leaves the focus where you are", async () => {
+    const w = await withEq();
+    const goes = async (from: string, press: boolean) => {
+      w.guide(from)!.focus();
+      if (press) await w.click("listen-device-eq-off");
+      else {
+        w.player.device = null;
+        await emit("switcher", { what: "profiles" });
+      }
+      await waitFor(() => expect(card(w)).toBeNull());
+      await w.done();
+      return focused();
+    };
+    const pressed = await goes("listen-device-eq-off", true);
+    w.player.device = DEVICE;
+    await emit("switcher", { what: "profiles" });
+    await waitFor(() => expect(card(w)).toBeTruthy());
+    expect([pressed, await goes("listen-same-level", false)]).toEqual(["listen-play", "listen-same-level"]);
   });
 
   test("a device's EQ that can't be switched off says why, and its warning stays", async () => {

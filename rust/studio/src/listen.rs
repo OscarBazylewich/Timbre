@@ -522,7 +522,7 @@ pub struct DeviceEq {
     /// The device's key (Disable it: sw_compare_off).
     pub key: String,
     pub device: String,
-    /// "<device> has “<profile>” active, which also affects the sound you hear in Listen. Disable it while comparing."
+    /// "<device> has “<profile>” on, which also affects the sound you hear in Listen. Disable it while comparing."
     pub words: String,
 }
 
@@ -542,8 +542,8 @@ pub fn device_eq_of(sw: &switcher::Switcher) -> Option<DeviceEq> {
     Some(DeviceEq {
         key: key.to_owned(),
         words: format!(
-            "{device} has \u{201c}{name}\u{201d} active, which also affects the sound you hear in Listen. Disable it \
-             while comparing."
+            "{device} has \u{201c}{name}\u{201d} on, which also affects the sound you hear in Listen. Disable it while \
+             comparing."
         ),
         device,
     })
