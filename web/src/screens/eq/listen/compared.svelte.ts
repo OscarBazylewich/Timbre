@@ -28,8 +28,8 @@ import {
 } from "./pins";
 
 const BOX = "EQs to compare";
-export const NO_EQ = "No EQ to add. Calculate an EQ or create a manual EQ first.";
 export const NO_DEVICE = "Select a measurement first. Comparison lists are stored per IEM or headphone.";
+const ALREADY = "Already in EQs to compare";
 
 /** The EQ on the card, as its version's button and its name in the list say it. */
 export interface Card {
@@ -78,6 +78,10 @@ export class Compared {
   /** The most EQs a list holds, as Rust gave it. */
   max = 12;
   readonly names = $derived(graphNames(this.list));
+
+  get #full(): string {
+    return `EQs to compare is full (max ${this.max}). Remove one first.`;
+  }
 
   #wanted: string | null = null;
   #last: Promise<unknown> = Promise.resolve();
@@ -205,10 +209,12 @@ export class Compared {
   // ---------------------------------------------------------------- off the list, and back
 
   async remove(key: string): Promise<void> {
-    const [{ device }, gone] = [this, this.#now.find((p) => p.key === key)];
+    const { device } = this;
+    const place = this.#now.findIndex((p) => p.key === key);
+    const gone = this.#now[place];
     if (!gone || device === null) return;
     if (!(await this.#keep(this.#now.filter((p) => p !== gone)))) return;
-    this.eq.say(`Removed “${gone.name}” from EQs to compare`, { undo: () => void this.#putBack(device, gone) });
+    this.eq.say(`Removed “${gone.name}” from EQs to compare`, { undo: () => void this.#putBack(device, gone, place) });
   }
 
   /** The ✕ of a name over the graph. */
@@ -217,22 +223,20 @@ export class Compared {
     if (p) void this.remove(p.key);
   }
 
-  /** Undo of ✕: back in the list it came from, also after another IEM was chosen. */
-  async #putBack(device: string, gone: Kept): Promise<void> {
+  /** Undo of ✕: back as it was (its key, its colour, its Graph) and in its place in the list it came from, also after
+   * another IEM was chosen. */
+  async #putBack(device: string, gone: Kept, place: number): Promise<void> {
     await this.#last;
-    const restored = () => this.eq.say(`Restored “${gone.name}” to EQs to compare for ${device}`, { ms: 6000 });
-    if (device === this.device) {
-      const said = (already: string) => this.eq.say(already);
-      const { name, filters, note, engine } = gone;
-      if (await this.add(name, filters, note, { engine, say: said, quiet: true })) restored();
-      return;
-    }
-    const back = this.#inTurn(async () => {
-      const { eqs } = await call("listen_list", { device });
-      await call("listen_save", { device, eqs: [...eqs, gone as unknown as Raw] });
-    });
-    saving(back.catch(() => {}));
-    await back.then(restored, (e: unknown) => boxes.say(words(e), BOX));
+    /** The list with it again; null: refused, and said why (in the place of Undo's message: it has no button). */
+    const back = (list: readonly Kept[]): Kept[] | null => {
+      const why = twin(list, gone.filters) ? ALREADY : list.length >= this.max ? this.#full : "";
+      if (why) this.eq.say(why);
+      return why ? null : list.toSpliced(place, 0, gone);
+    };
+    const here = device === this.device;
+    const next = here ? back(this.#now) : null;
+    if (!(await (here ? next && this.#keep(next) : this.#keepOther(device, back)))) return;
+    this.eq.say(`Restored “${gone.name}” to EQs to compare for ${device}`, { ms: 6000 });
   }
 
   // ---------------------------------------------------------------- an EQ into the list
@@ -242,13 +246,11 @@ export class Compared {
     name: string,
     filters: readonly Partial<EqFilter>[],
     note = "",
-    { engine, at = null, say, quiet = false, device: asked }: Adding & { quiet?: boolean } = {},
+    { engine, at = null, say, device: asked }: Adding = {},
   ): Promise<boolean> {
     await this.#last; // (the list of the measurement shown is in by then)
     const refused = (why: string) => {
-      // (Undo has no button of its own to point at: its answer takes its message's place)
-      if (quiet) this.eq.say(why);
-      else tell(at, why);
+      tell(at, why);
       return false;
     };
     if (this.device === null) return refused(NO_DEVICE);
@@ -258,11 +260,11 @@ export class Compared {
     /** The list with the EQ in it; null: refused, and said why. */
     const joined = (list: readonly Kept[]): Kept[] | null => {
       if (twin(list, own)) {
-        (say ?? ((said: string) => this.eq.say(said)))("Already in EQs to compare");
+        (say ?? ((said: string) => this.eq.say(said)))(ALREADY);
         return null;
       }
       if (list.length >= this.max) {
-        refused(`EQs to compare is full (max ${this.max}). Remove one first.`);
+        refused(this.#full);
         return null;
       }
       const added: Kept = {
@@ -279,7 +281,7 @@ export class Compared {
     const here = device === this.device;
     const next = here ? joined(this.#now) : null;
     if (!(await (here ? next && this.#keep(next) : this.#keepOther(device, joined)))) return false;
-    if (!quiet && !say) this.eq.say(`Added “${name}” to EQs to compare for ${device}`);
+    if (!say) this.eq.say(`Added “${name}” to EQs to compare for ${device}`);
     return true;
   }
 
@@ -288,7 +290,8 @@ export class Compared {
     const { shown, curves, settings } = this.eq;
     const card = this.#card();
     if (!shown || !card) {
-      tell(at ?? null, NO_EQ);
+      const first = this.eq.shows("manual") ? "Calculate an EQ or create a manual EQ first." : "Calculate an EQ first.";
+      tell(at ?? null, `No EQ to add. ${first}`);
       return;
     }
     if (!curves) {

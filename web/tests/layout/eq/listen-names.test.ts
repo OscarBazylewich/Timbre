@@ -98,7 +98,7 @@ test("a new name, then ✕ of its own row removes that EQ, with its new name in 
   await userEvent.click(document.querySelector(".bubble .undo")!);
   await w.drawn();
   expect(bubbleWords("say")).toContain(`Restored “${NEW}” to EQs to compare for HD 600`);
-  expect(kept(w)).toEqual(["oratory1990", "My warm one", NEW]);
+  expect(kept(w)).toEqual([NEW, "oratory1990", "My warm one"]);
 });
 
 test("a new name is recorded as another program takes the keyboard, so that a quit from the tray keeps it, and the list and its version show it", async () => {
