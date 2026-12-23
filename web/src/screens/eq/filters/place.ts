@@ -32,7 +32,7 @@ export interface Around {
   page: Box;
   /** the graph column, which scrolls */
   stage: Box;
-  /** less than half of the graph is in sight */
+  /** less than ENOUGH_SEEN of the graph is in sight */
   graphAway: boolean;
   /** the graph itself */
   graph: Box | null;

@@ -10,6 +10,7 @@
   import { Button } from "../../../lib/ui";
   import { isShown } from "../../../lib/ui/dom";
   import { tip } from "../../../lib/ui/tooltip";
+  import { ENOUGH_SEEN } from "../layout/eq.svelte";
   import type { PartProps } from "../layout/slots";
   import { editingOf } from "./editing.svelte";
   import { CURSORS, dragged, edgesAt, placeOf, type Box } from "./place";
@@ -78,7 +79,7 @@
     if (now) origin = { x: now.x, y: now.y };
     const over = editing.adjust;
     const adjust = now && over && { ...over, x: over.x - now.x, y: over.y - now.y };
-    at = now && placeOf({ ...now, graphAway: eq.graphSeen < 0.5, adjust, mine: editing.place });
+    at = now && placeOf({ ...now, graphAway: eq.graphSeen < ENOUGH_SEEN, adjust, mine: editing.place });
   }
 
   // (once a frame, however much of the page changes in it)

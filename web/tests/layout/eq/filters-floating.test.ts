@@ -8,6 +8,7 @@ import { commands, userEvent } from "vitest/browser";
 import type { AppState } from "../../../src/lib/api/types/AppState.gen";
 import { drawnAgain, dragBy, laidOut, meets, onTop, putBack, rect, WINDOWS, type Laid } from "../../eq-filters/laid";
 import { many } from "../../eq-filters/fixture";
+import { ENOUGH_SEEN } from "../../../src/screens/eq/layout/eq.svelte";
 import { argsOf } from "../../eq/fixture";
 import { computed } from "../drawn";
 
@@ -219,7 +220,7 @@ test("adjust: with the graph and the filters out of sight, the copy shows while 
   under.style.cssText = "flex: none; height: 700px";
   (w.guide("filters-fold")!.parentElement as HTMLElement).append(under);
   await w.scrolled(100000);
-  const seen = [w.eq.graphSeen < 0.5, w.card() !== null];
+  const seen = [w.eq.graphSeen < ENOUGH_SEEN, w.card() !== null];
   w.editing.adjust = { x: 700, y: 20, w: 360, h: 300 };
   await drawnAgain();
   seen.push(w.card() !== null);

@@ -8,7 +8,7 @@
   import Graph from "../../../lib/graph/Graph.svelte";
   import { readout } from "../../../lib/graph/drawing";
   import { Button, Check, Fold, Select } from "../../../lib/ui";
-  import type { MakeEq } from "./eq.svelte";
+  import { ENOUGH_SEEN, type MakeEq } from "./eq.svelte";
   import Slot from "./Slot.svelte";
   import type { Parts } from "./slots";
 
@@ -55,7 +55,7 @@
     if (open && byYou) void slidersInSight();
   }
   /** The column scrolled down until the sliders show, never past the Filters title. No further than that: with less
-   * than half of the graph in sight its floating copy comes, over the filters. */
+   * than ENOUGH_SEEN of the graph in sight its floating copy comes. */
   async function slidersInSight(): Promise<void> {
     await tick(); // (the graph gets lower as the fold opens)
     const fold = stage?.querySelector(".filters");
@@ -87,7 +87,7 @@
         const now = seen.at(-1);
         if (now) untrack(() => (eq.graphSeen = now.intersectionRatio));
       },
-      { root: stage, threshold: [0, 0.25, 0.5, 0.75, 1] },
+      { root: stage, threshold: [0, ENOUGH_SEEN, 1] },
     );
     watch.observe(graph);
     return () => watch.disconnect();

@@ -108,6 +108,10 @@ const noCurves = (missing: string) => `No curves yet. Select ${missing}.`;
 export const NO_CURVES = noCurves("a target and a measurement");
 const NOT_SELECTED = ["No target selected", "No measurement selected"];
 
+/** With less of the graph than this in sight, its floating copy shows: the curves are mostly in its upper part, and with
+ * half of it, the lower one, no curve was left (1200 x 760 with the warning bar, after a click on Filters). */
+export const ENOUGH_SEEN = 2 / 3;
+
 export const words = (e: unknown): string => studioError(e, "").words;
 
 export class MakeEq {

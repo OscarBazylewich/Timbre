@@ -595,10 +595,17 @@ test("Play all steps goes through the steps and their demos to the last one", as
   ]);
   atOnce(g.guide);
   const seen: string[] = [];
-  g.guide.setAll(true);
-  await until(() => {
+  const note = () => {
     const now = `${g.title()}${g.guide.playing ? " plays" : ""}`;
     if (seen.at(-1) !== now) seen.push(now);
+  };
+  // (a step with no demo lasts 5 ms here: a busy PC draws no frame of it)
+  const changes = new MutationObserver(note);
+  changes.observe(document.body, { subtree: true, childList: true, characterData: true });
+  onTestFinished(() => changes.disconnect());
+  g.guide.setAll(true);
+  await until(() => {
+    note();
     return g.guide.last && seen.includes("Three plays") && !g.guide.playing;
   });
   expect(seen.filter((s) => s.endsWith("plays"))).toEqual(["One plays", "Three plays"]);

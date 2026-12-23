@@ -122,7 +122,8 @@ test("with Undo changes showing, a click on Filters leaves the sliders free of t
   expect(seen).toEqual([
     [1200, 632, false, true, []],
     [1200, 632, true, true, []],
-    [1200, 760, true, false, []],
+    // (more than half of the graph was still there: the part without its curves)
+    [1200, 760, true, true, []],
   ]);
 });
 
