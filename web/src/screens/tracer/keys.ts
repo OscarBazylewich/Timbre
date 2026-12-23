@@ -45,7 +45,7 @@ export function keyDown(tracer: Tracer, e: KeyboardEvent): void {
   }
   if (paste) {
     e.preventDefault();
-    if (!e.repeat) void tracer.go("trace_load", { from: "clipboard" });
+    if (!e.repeat) void tracer.load({ from: "clipboard" });
     return;
   }
   if (e.ctrlKey || e.altKey || e.metaKey) return;

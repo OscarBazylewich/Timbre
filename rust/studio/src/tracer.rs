@@ -29,7 +29,7 @@ use ts_rs::TS;
 use crate::contract::{CmdError, Command, Event};
 use crate::eq::{PreviewAnswer, SourceArgs, Studio, WithSettings, args, fault_words};
 use crate::files::AddArgs;
-use crate::tracer_session::{Entry, Inner, Session, Source, Tool, Unread};
+use crate::tracer_session::{Entry, Inner, Session, Tool};
 use crate::tracer_state::TraceState;
 
 /// How long trace_state's `wait` holds the page's question before it answers all the same (a page that closed
@@ -53,10 +53,14 @@ pub struct TraceLoadArgs {
     #[serde(default)]
     #[ts(optional, type = "string")]
     pub path: Option<Value>,
-    /// Asked for on Make an EQ's page: the tracer's window says what there is to say.
+    /// Asked for on Make an EQ's page: the tracer's window says what there is to say (but the question, `ask`).
     #[serde(default)]
     #[ts(optional, type = "boolean")]
     pub away: Option<Value>,
+    /// Yes to the question about the traced curves that the picture replaces.
+    #[serde(default)]
+    #[ts(optional, type = "boolean")]
+    pub yes: Option<Value>,
     #[serde(default)]
     #[ts(optional, type = "number")]
     pub have: Have,
@@ -379,7 +383,7 @@ fn setting(what: &str) -> Option<Setting> {
 /// 2 Trace shows for a step asked for with its key, so you see what it changed (TR-901, 902, 904).
 fn show_trace(s: &mut Inner, key: Option<&Value>) {
     if args::on(key) && s.t.has_image() {
-        s.tab = 1;
+        s.show_tab(1);
     }
 }
 
@@ -394,31 +398,38 @@ fn follow_targets(studio: &Studio, session: &Session) {
     }
 }
 
+/// A picture of the user's into the tracer; the question first when curves that were neither added nor saved would go.
 pub fn trace_load(studio: &Studio, a: TraceLoadArgs) -> Result<TraceAnswer, CmdError> {
     let session = Session::of(studio);
-    let away = args::on(a.away.as_ref());
+    let (away, yes) = (args::on(a.away.as_ref()), args::on(a.yes.as_ref()));
     follow_targets(studio, &session);
-    match text(&a.from, "from")? {
-        "file" => session.load_file(text(&a.path, "path")?, Entry::None),
-        "drop" => session.load_file(text(&a.path, "path")?, session.kept_entry()),
-        from @ ("clipboard" | "files") => paste(studio, &session, from == "files"),
+    let asks = match text(&a.from, "from")? {
+        "file" => session.load_file(text(&a.path, "path")?, Entry::None, yes),
+        "drop" => session.load_file(text(&a.path, "path")?, session.kept_entry(), yes),
+        from @ ("clipboard" | "files") => paste(studio, &session, from == "files", yes),
         _ => return Err(missing("from")),
-    }
-    Ok(answer(&session, &a.have, Says { away, ..Says::default() }))
+    };
+    let words = if away {
+        "Replace the image and traced curves in the tracer?"
+    } else {
+        "Replace this image and its traced curves?"
+    };
+    let ask = asks.then(|| TraceBox { title: "Replace image".to_owned(), words: words.to_owned() });
+    Ok(answer(&session, &a.have, Says { away, ask, ..Says::default() }))
 }
 
 /// Ctrl+V: the clipboard's picture data (`files`: or a picture file copied in File Explorer), with the entry it
-/// keeps; none, and the status line says so.
-fn paste(studio: &Studio, session: &Arc<Session>, files: bool) {
+/// keeps; none, and the status line says so. True: the question first (Session::load_file).
+fn paste(studio: &Studio, session: &Arc<Session>, files: bool, yes: bool) -> bool {
     use winsys::clipboard::{Found, clipboard_picture};
     let entry = session.kept_entry();
     match clipboard_picture(&*studio.clipboard, files, Some) {
-        Some((Found::File { path, .. }, _)) => session.load_file(&path, entry),
-        Some((Found::Data(data), _)) => {
-            let bytes = data.bytes().to_vec();
-            session.load(Source::Bytes(bytes), tracer::core_axes::NO_NAME, false, entry, Unread::Clipboard);
+        Some((Found::File { path, .. }, _)) => session.load_file(&path, entry, yes),
+        Some((Found::Data(data), _)) => session.load_pasted(data.bytes().to_vec(), entry, yes),
+        None => {
+            session.nothing_pasted();
+            false
         }
-        None => session.nothing_pasted(),
     }
 }
 
@@ -505,7 +516,7 @@ pub fn trace_set(studio: &Studio, a: TraceSetArgs) -> Result<TraceAnswer, CmdErr
         }
         "tab" => {
             let tab = finite(a.value.as_ref()).filter(|x| [0.0, 1.0, 2.0].contains(x)).ok_or_else(value)?;
-            session.step(|s| s.tab = tab as usize);
+            session.step(|s| s.show_tab(tab as usize));
         }
         "default" => {
             let which = text(&a.value, "value")?;
@@ -539,7 +550,7 @@ pub fn trace_line(studio: &Studio, a: TraceLineArgs) -> Result<TraceAnswer, CmdE
         session.step(|s| {
             if s.t.arrow_key(line, arrow, shift, zoom) {
                 // (the line's values are 1 Axes')
-                s.tab = 0;
+                s.show_tab(0);
             }
         });
     } else {
@@ -711,7 +722,7 @@ pub fn trace_add(studio: &Studio, a: TraceAddArgs) -> Result<TraceAnswer, CmdErr
         Ok(comp) => comp,
         Err(first) => return nothing(Some(first)),
     };
-    let (outs, kind, source) = {
+    let (outs, written, kind, source) = {
         let s = session.lock();
         let note = s.source_note();
         let target = line.is_some() || s.shows.as_target();
@@ -732,9 +743,13 @@ pub fn trace_add(studio: &Studio, a: TraceAddArgs) -> Result<TraceAnswer, CmdErr
                 return nothing(Some(first));
             }
         };
+        let written = match line {
+            Some(_) => points_of(s.t.target_line()),
+            None => points_of(s.t.curves_to_save(target)),
+        };
         // (a measurement's source record has the entry's own name; a target's has the target's)
         let name = target.then(|| ntpath::splitext(&outs[0].file).0.to_owned());
-        (outs, if target { Kind::Target } else { Kind::Measurement }, s.source_record(name.as_deref()))
+        (outs, written, if target { Kind::Target } else { Kind::Measurement }, s.source_record(name.as_deref()))
     };
     let names = match add_files(studio, kind, &outs, source) {
         Ok(names) => names,
@@ -753,10 +768,16 @@ pub fn trace_add(studio: &Studio, a: TraceAddArgs) -> Result<TraceAnswer, CmdErr
     follow_targets(studio, &session);
     session.change(|s| {
         let only = line.is_none() && kind == Kind::Target && s.t.only_selected_added();
-        s.added(added_words(kind == Kind::Target, &names, only));
+        s.added(added_words(kind == Kind::Target, &names, only), written);
     });
     let bubble = Some(gaps_text(&outs)).filter(|g| !g.is_empty());
     Ok(answer(&session, &a.have, Says { bubble, added: true, ..Says::default() }))
+}
+
+/// The points of the curves that an add or Save .txt writes, kept to know a curve that is safe in a file
+/// (Inner's `written`).
+fn points_of<'a>(curves: impl IntoIterator<Item = &'a tracer::Curve>) -> Vec<Vec<f64>> {
+    curves.into_iter().map(|c| c.ys.clone()).collect()
 }
 
 /// The files into the app as one set (one number for all when a name is taken, so they stay one device). A traced
@@ -800,10 +821,11 @@ pub fn trace_save_txt(studio: &Studio, a: TraceSaveTxtArgs) -> Result<TraceAnswe
     }
     let outs = compensation(studio, &session).and_then(|comp| {
         let s = session.lock();
-        s.t.save_outputs(false, comp.as_ref(), &s.source_note())
+        let outs = s.t.save_outputs(false, comp.as_ref(), &s.source_note())?;
+        Ok((outs, points_of(s.t.curves_to_save(false))))
     });
-    let outs = match outs {
-        Ok(outs) => outs,
+    let (outs, written) = match outs {
+        Ok(got) => got,
         Err(first) => return says(Says { bubble: Some(first), ..Says::default() }),
     };
     let names = || outs.iter().map(|o| o.file.clone()).collect::<Vec<_>>();
@@ -835,7 +857,7 @@ pub fn trace_save_txt(studio: &Studio, a: TraceSaveTxtArgs) -> Result<TraceAnswe
             return says(Says::default());
         }
     }
-    session.change(|s| s.saved(saved_words(&paths)));
+    session.change(|s| s.saved(saved_words(&paths), written));
     says(Says { bubble: Some(gaps_text(&outs)).filter(|g| !g.is_empty()), ..Says::default() })
 }
 

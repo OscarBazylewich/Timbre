@@ -313,7 +313,18 @@ export class Tracer {
         { name: "All files", extensions: ["*"] },
       ],
     });
-    if (path) await this.go("trace_load", { from: "file", path });
+    if (path) await this.load({ from: "file", path });
+  }
+
+  /** A picture opened, pasted or dropped; the question first when traced curves that aren't added or saved would go. */
+  async load(args: Omit<Args<"trace_load">, "have" | "yes">): Promise<void> {
+    const had = focused();
+    const a = await this.go("trace_load", args);
+    if (!a?.ask) return;
+    const yes = await this.ask(a.ask);
+    await tick();
+    if (had && isShown(had)) this.#focus(had);
+    if (yes) await this.go("trace_load", { ...args, yes: true });
   }
 
   /** A yes or no question, over the window. */
