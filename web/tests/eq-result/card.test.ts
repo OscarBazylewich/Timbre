@@ -53,6 +53,51 @@ test("the EQ shown: its title, the error with its filters now and without them, 
   expect(w.words("result-line")).toBe("#1 · 5 filters, Q ≤ 5, gain ≤ +10 dB · HD 600 → Harman 2018");
 });
 
+test("an EQ made for another target isn't called recommended: its title says what to do, and Number of filters and All results… have no pick and no old error", async () => {
+  const w = await openResult();
+  const target = w.eq.inputs.active_target;
+  await w.edit((all) => [...all]);
+  w.eq.inputs = { ...w.eq.inputs, active_target: "Flat.txt" };
+  await settle();
+  expect([w.words("result-title"), w.words("filter-count"), w.guide("result-note")]).toEqual([
+    "Made for another target. Click Calculate.",
+    "5 filters",
+    null,
+  ]);
+  expect(await w.rows("filter-count")).toEqual(["3 filters", "4 filters", "5 filters", "6 filters"]);
+  expect(w.words("result-line")).toBe("#1 · 5 filters, Q ≤ 5, gain ≤ +10 dB · HD 600 → Harman 2018");
+  await w.click("all-results");
+  expect(argsOf("win_open").at(-1)).toMatchObject({ label: "results", args: { pick: -1 } });
+  w.eq.inputs = { ...w.eq.inputs, active_target: target };
+  await settle();
+  expect([w.words("result-title"), w.words("filter-count")]).toEqual(["Best fit  ·  recommended", "5 filters  ·  0.24 dB  ✓ recommended"]);
+});
+
+test("with nothing in use (the measurement removed, its curves gone) the EQ shown keeps its title", async () => {
+  const w = await openResult();
+  w.eq.curves = null;
+  await settle();
+  expect(w.words("result-title")).toBe("Best fit  ·  recommended");
+});
+
+test("an EQ with edits that was made for another target says “edited” in its row of “EQs that you made”: its title has no room for it", async () => {
+  const w = await openResult({ runs: [RUN, RUN] });
+  await w.edit(louder);
+  const row = async () => (await w.rows("made-eqs"))[0].includes("edited");
+  expect([w.words("result-title"), await row()]).toEqual(["Best fit  ·  recommended  ·  edited", false]);
+  w.eq.inputs = { ...w.eq.inputs, active_target: "Flat.txt" };
+  await settle();
+  expect([w.words("result-title"), await row()]).toEqual(["Made for another target. Click Calculate.", true]);
+});
+
+test("an EQ made by hand keeps its title when the target changes", async () => {
+  const w = await openResult({ runs: [], hand: { filters: [peak(100, 3)], name: "Mine" } });
+  const title = w.words("result-title");
+  w.eq.inputs = { ...w.eq.inputs, active_target: "Flat.txt" };
+  await settle();
+  expect([title!.startsWith("Manual"), w.words("result-title")]).toEqual([true, title]);
+});
+
 test("with no EQ the card is not there, and a line says how to get one; with no measurement an EQ by hand has no error, and no line without EQ", async () => {
   const w = await openResult({ runs: [] });
   expect([w.card(), w.words("no-result")]).toEqual([null, "Calculate an EQ or create a manual EQ first"]);
@@ -161,8 +206,23 @@ test("an EQ chosen in EQs that you made shows as you left it: its number of filt
   const mine = w.eq.shown!.filters;
   await w.choose("made-eqs", "#1  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018");
   expect(shownNow(w)).toMatchObject({ title: "Best fit  ·  recommended", filters: RUN.results[2].filters });
-  await w.choose("made-eqs", "#2  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018");
+  await w.choose("made-eqs", "#2  ·  Best fit  ·  edited  ·  0.11 dB  ·  HD 600 → Harman 2018");
   expect(shownNow(w)).toMatchObject({ title: "Best fit  ·  edited", filters: mine });
+});
+
+test("Undo all shows the calculated filters again also for an EQ that came back with your edits", async () => {
+  const w = await openResult({ runs: [RUN, RUN], parts: { filters: async () => ({ default: Filters as never }) } });
+  const calculated = w.eq.shown!.filters;
+  const undoAll = () => w.guide<HTMLButtonElement>("filter-undo-all")!;
+  await w.edit(louder);
+  w.runs.show(w.runs.list[0]);
+  await settle();
+  expect(undoAll().disabled).toBe(true);
+  w.runs.show(w.runs.list[1]);
+  await settle();
+  expect([w.words("result-title"), undoAll().disabled]).toEqual(["Best fit  ·  recommended  ·  edited", false]);
+  await w.click("filter-undo-all");
+  expect([w.words("result-title"), w.eq.shown!.filters]).toEqual(["Best fit  ·  recommended", calculated]);
 });
 
 test("eq page: Remove takes the run shown off this session's runs with Undo in the window's line, which puts it back and shows it again", async () => {
@@ -252,7 +312,7 @@ test("the EQs are kept while the window is hidden: the EQ shown, its edits and i
   const w = await openResult({ runs: [RUN, OTHER_RUN, RUN] });
   await w.edit(louder);
   await w.type(w.guide<HTMLInputElement>("file-name")!, "Mine");
-  const look = () => [w2.runs.list.map((r) => r.n), w2.words("result-title"), w2.eq.shown, w2.guide<HTMLInputElement>("file-name")!.value];
+  const look = () => [w2.runs.list.map((r) => r.n), w2.words("result-title"), { id: w2.eq.shown!.id, filters: w2.eq.shown!.filters }, w2.guide<HTMLInputElement>("file-name")!.value];
   let w2 = w;
   const before = look();
   await fromRust("window-hiding");

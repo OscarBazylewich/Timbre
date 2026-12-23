@@ -221,11 +221,34 @@ test("knobs: dragged 50 px up, a Q is a sixth of its turn higher (in ratio); the
   expect(w.at("q-knob", 1).classList.contains("held")).toBe(false);
 });
 
-test("the mouse wheel over a slider, a knob or a handle while you type in its box: the box shows the new value and keeps the focus, and what you type next is used", async () => {
+test("the mouse wheel over the page's sliders and knobs scrolls the page and changes no filter; over the one you clicked last it changes that one, and the page stays", async () => {
+  const w = await laidOut(1200, 420, { filters: THREE });
+  w.editing.live = false; // (the graph over the page would be under the pointer)
+  await drawnAgain();
+  const was = JSON.stringify(w.filters());
+  for (const [part, name] of [["slider", "gain"], ["freq-knob", "freq"], ["q-knob", "q"]] as const) {
+    (document.activeElement as HTMLElement).blur();
+    const el = w.at(part, 3);
+    el.scrollIntoView({ block: "center" });
+    await drawnAgain();
+    const at = w.stage.scrollTop;
+    await userEvent.wheel(el, { delta: { y: -100 } });
+    await expect.poll(() => [part, w.stage.scrollTop < at]).toEqual([part, true]);
+    expect(JSON.stringify(w.filters())).toBe(was);
+    el.scrollIntoView({ block: "center" });
+    await userEvent.click(el);
+    const [value, top] = [w.filters()[2][name], w.stage.scrollTop];
+    await userEvent.wheel(el, { delta: { y: -100 } });
+    await expect.poll(() => [part, w.filters()[2][name] > value]).toEqual([part, true]);
+    expect(w.stage.scrollTop).toBe(top);
+    w.editing.undoAll();
+    await drawnAgain();
+  }
+});
+
+test("the mouse wheel over a handle while you type in its box: the box shows the new value and keeps the focus, and what you type next is used", async () => {
   const w = await laidOut(1200, 760, { filters: THREE });
   const cases = [
-    { name: "gain", n: 1, turner: w.at("slider", 1), typed: ["5", "8"], then: ["+5.3", 8, "+8.0"] },
-    { name: "freq", n: 3, turner: w.at("freq-knob", 3), typed: ["2000", "3000"], then: ["2070", 3000, "3000"] },
     { name: "q", n: 3, turner: w.handles()[2], typed: ["2", "4"], then: ["2.2", 4, "4"] },
   ] as const;
   for (const { name, n, turner, typed, then } of cases) {

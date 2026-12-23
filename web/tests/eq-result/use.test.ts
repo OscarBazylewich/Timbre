@@ -173,9 +173,9 @@ test("an edit's answer that comes after another EQ is shown stays with the EQ ed
   expect([w.eq.shown!.filters, line()]).toEqual([used, "Restored previous EQ for “Daily”"]);
 });
 
-/** The EQ `n` of the session's three, chosen in the list. */
-const choose = (w: Awaited<ReturnType<typeof openResult>>, n: number) =>
-  w.choose("made-eqs", `#${n}  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018`);
+/** The EQ `n` of the session's three, chosen in the list (one left with edits says so there). */
+const choose = async (w: Awaited<ReturnType<typeof openResult>>, n: number) =>
+  w.choose("made-eqs", (await w.rows("made-eqs")).find((row) => row.startsWith(`#${n} `))!);
 
 test("an EQ that comes back before its first live edit is answered, also by way of two others: Undo changes puts back the filters it had before that edit", async () => {
   for (const [by, late] of [[[1], true], [[2, 1], true], [[2, 1], false]] as const) {
@@ -289,7 +289,7 @@ test("Undo changes shows only for the EQ that has changes in a profile; another 
   const mine = w.eq.shown!.filters;
   await w.choose("made-eqs", "#1  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018");
   expect(w.guide("undo-changes")).toBeNull();
-  await w.choose("made-eqs", "#2  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018");
+  await choose(w, 2);
   expect(w.guide("undo-changes")).not.toBeNull();
   also({ eq_live_undo: { words: "Can't undo: “Daily” was modified externally", done: false } });
   await w.click("undo-changes");

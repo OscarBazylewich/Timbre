@@ -413,6 +413,7 @@ fn the_on_off_hotkey_does_nothing_while_no_device_plays() {
     // is "no profiles" only for a device that plays)
     let mut c = checks();
     let mut m = Mine::new("no device plays");
+    m.sw.add_to_apo(false).unwrap();
     m.devices.set_playing(None);
     m.sw.refresh(false).unwrap();
     let txt = switcher_txt(&m.sw);

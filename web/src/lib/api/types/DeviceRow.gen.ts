@@ -13,11 +13,11 @@ name: string,
  */
 state: string, 
 /**
- * "EQ: <profile>", "EQ off" or "Compare: EQ off".
+ * "EQ: <profile>", "EQ off", "Compare: EQ off" or "EQ not playing".
  */
 eq: string, 
 /**
- * The dot: "playing", "connected" or "away".
+ * The dot: "playing", "connected", "away", or "blocked" (its EQ can't play).
  */
 dot: string, 
 /**

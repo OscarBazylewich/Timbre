@@ -2,7 +2,10 @@
 //! an EQ chosen, Remove and its Undo, a profile taken off and back in its place, "does the EQ apply?" asked of a
 //! stand-in Benchmark and kept until something changes.
 
+use std::sync::atomic::Ordering;
+
 use serde_json::json;
+use studio::shell;
 use switcher::Endpoint;
 use switcher::devices::ACTIVE;
 use winsys::programs::{Asked, Ran};
@@ -92,6 +95,64 @@ fn the_list_and_the_card() {
                 .as_str()
                 .is_some_and(|n| n.starts_with("Pre-amp -") && n.ends_with("dB, for the same loudness as “EQ 2”")),
         &off,
+    );
+    c.done();
+}
+
+#[test]
+fn an_eq_that_cant_play_says_so_in_the_list() {
+    let mut c = testkit::checks();
+    let k = kit("devices blocked");
+    let tv = || Endpoint::new("{7}", "TV", "NVIDIA", ACTIVE, false);
+    k.endpoints(vec![headset(), tv(), away("{6}", "Speakers", "Realtek")]);
+    k.profiles(&[("Night", &[(KEY, "on"), ("TV|NVIDIA", "on"), (KEY2, "on")])], EQ);
+    let rows = || -> Vec<(String, String)> {
+        let v = k.must("sw_devices", json!({}));
+        let t = |r: &serde_json::Value, key: &str| r[key].as_str().unwrap().to_owned();
+        v["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| (format!("{} · {}", t(r, "state"), t(r, "eq")), t(r, "dot")))
+            .collect()
+    };
+    let want = |rows: &[(&str, &str)]| rows.iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect::<Vec<_>>();
+    let linked = rows();
+    let told = k.tray.changes.load(Ordering::SeqCst);
+    let config = k.conf.join("config.txt");
+    let was = std::fs::read(&config).unwrap();
+    write(&config, b"# another program took the line out\r\n");
+    shell::poll(&k.studio);
+    let tray_told = k.tray.changes.load(Ordering::SeqCst) > told;
+    let unlinked = rows();
+    k.must("sw_set_active", json!({ "key": "TV|NVIDIA" }));
+    k.sw(|sw| sw.compare_toggle(Some(KEY)).map(|_| ())).unwrap();
+    let off = rows();
+    write(&config, &was);
+    c.check(
+        "devices: a connected device whose EQ can't play (no Equalizer APO on it, or config.txt doesn't include the \
+         app) says “EQ not playing” with a dot of its own; one that isn't connected, or has its EQ off, as before; the \
+         tray is told when config.txt changes",
+        linked
+            == want(&[
+                ("Active · EQ: Night", "playing"),
+                ("Connected · EQ not playing", "blocked"),
+                ("Not connected · EQ: Night", "away"),
+            ])
+            && unlinked
+                == want(&[
+                    ("Active · EQ not playing", "blocked"),
+                    ("Connected · EQ not playing", "blocked"),
+                    ("Not connected · EQ: Night", "away"),
+                ])
+            && off
+                == want(&[
+                    ("Active · Compare: EQ off", "playing"),
+                    ("Connected · EQ off", "connected"),
+                    ("Not connected · EQ: Night", "away"),
+                ])
+            && tray_told,
+        &(linked, unlinked, off, tray_told),
     );
     c.done();
 }

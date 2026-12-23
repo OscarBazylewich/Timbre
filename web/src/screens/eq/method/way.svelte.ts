@@ -15,6 +15,7 @@ import { boxes } from "../../main/boxes.svelte";
 import { editingOf } from "../filters/editing.svelte";
 import { words, type MakeEq } from "../layout/eq.svelte";
 import { listenOf } from "../listen/listen.svelte";
+import { madeForOther } from "../result/words";
 import { Auto } from "./auto.svelte";
 import { Job, type End } from "./job.svelte";
 import { modeName, runsOf, type Begun, type Runs } from "./runs.svelte";
@@ -116,7 +117,7 @@ export class Method {
     this.#way = way;
     if (way === "hand") {
       // (the time of the last calculation is about Calculate, which isn't here)
-      if (!this.job.running && this.job.line.startsWith("Done in ")) this.job.line = "";
+      this.notDone();
       void this.readProfiles();
     }
     if (!remember) return;
@@ -124,6 +125,11 @@ export class Method {
   }
 
   // ---------------------------------------------------------------- Calculate
+
+  /** "Done in …" goes: what is chosen now isn't what was calculated. */
+  notDone(): void {
+    if (!this.job.running && this.job.line.startsWith("Done in ")) this.job.line = "";
+  }
 
   /** Why there is nothing to calculate with, or "". */
   get missing(): string {
@@ -169,6 +175,8 @@ export class Method {
     }
     if (end.status !== "done") return;
     const { run, shown } = this.runs.finished(end.result, this.way === "hand");
+    // (another target or measurement chosen meanwhile)
+    if (madeForOther(run, eq.curves?.name, eq.inputs.active_target)) this.notDone();
     if (!shown) {
       const words = `EQ #${run.n} is ready. Your manual EQ stays here: select #${run.n} in “EQs that you made”.`;
       eq.say(words, { ms: 10000 });
@@ -189,15 +197,13 @@ export class Method {
     }
   }
 
-  /** A source chosen in Start from. One that needs nothing more begins at once: a copy of the EQ shown, and a profile,
-   * unless an EQ whose edits are nowhere else is shown. */
+  /** A source chosen in Start from. One that needs nothing more begins at once: a copy of the EQ shown, and a
+   * profile. */
   choose(source: string, start: HTMLElement | undefined): void {
     this.source = source;
     const profile = sources.profileOf(source);
     if (source === "copy" && this.runs.result) this.#beginCopy();
-    if (!profile) return;
-    if (this.runs.editsAtRisk) tell(start ?? null, sources.EDITS_FIRST);
-    else void this.beginProfile(profile, start);
+    if (profile) void this.beginProfile(profile, start);
   }
 
   /** Start. False: the text of Pasted filters has to be put right first. */
@@ -215,8 +221,7 @@ export class Method {
 
   /** Add filter: into the EQ made by hand that is shown, else into a new one. The panel stays where it is, for the
    * next one. */
-  addFilter(button: HTMLElement | undefined): void {
-    if (this.runs.editsAtRisk) return tell(button ?? null, sources.EDITS_SHOWN);
+  addFilter(): void {
     if (this.runs.run?.mode !== "manual") this.#begin({ filters: [], source: "from scratch" }, { stay: true });
     this.eq.edit([...(this.eq.shown?.filters ?? []), NEW_FILTER]);
   }

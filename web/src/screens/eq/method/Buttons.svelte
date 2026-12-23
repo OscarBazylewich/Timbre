@@ -1,6 +1,7 @@
 <!-- The way's main button, what is beside it, and Cancel at the row's end while a calculation goes on (never in
      Calculate's place: a double-click would cancel the one it began); its progress under them, with either way. A
-     button with the focus that goes gives it to the one that takes over, and gets it back. -->
+     button with the focus that goes gives it to the one that takes over, and gets it back. Choose keeps them in sight
+     at the panel's bottom. -->
 <script lang="ts">
   import { tick, untrack } from "svelte";
   import { Button, tell } from "../../../lib/ui";
@@ -50,6 +51,11 @@
     return start;
   }
 
+  /** One of them has the focus. */
+  export function focused(): boolean {
+    return [calculate, start, add, cancel].some(has);
+  }
+
   const file = $derived(source === "file");
   const words = $derived(file ? "Import an EQ file" : "Start");
 </script>
@@ -77,7 +83,7 @@
         tooltip="Add a 1 kHz peak (starts a manual EQ if needed)"
         data-guide="hand-add"
         data-help="#hand-add"
-        onclick={() => method.addFilter(add)}>Add filter</Button
+        onclick={() => method.addFilter()}>Add filter</Button
       >
     {/if}
   {/if}
@@ -105,7 +111,6 @@
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-top: 12px;
   }
   .row > :global(.main) {
     min-width: 120px;

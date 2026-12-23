@@ -138,9 +138,10 @@ pub fn on_sentences(sw: &Switcher, keys: &[String], unlinked: bool, short: bool)
     sentences(&out.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
-/// Whether Equalizer APO doesn't include AutoEQ Studio (config.txt read once for a menu or a message).
+/// Whether Equalizer APO doesn't include AutoEQ Studio (config.txt read once for a menu or a message; one that can't be
+/// read just now says nothing, as in the device list).
 fn unlinked(sw: &Switcher) -> bool {
-    !sw.apo().includes_studio().unwrap_or(false)
+    !sw.apo().includes_studio().unwrap_or(true)
 }
 
 // ---------------------------------------------------------------- the live edit's state
@@ -798,15 +799,15 @@ pub fn eq_use_on_device(s: &Studio, a: UseArgs) -> Result<UsedOn, CmdError> {
     let pid = made.map_err(|e| words(e.to_string()))?;
     let words = part.with_sw(s, |sw| {
         sw.add_to_device(&a.device, &pid, true, None, false).map_err(|e| words(e.to_string()))?;
-        let extra = if unlinked(sw) {
-            format!(" {NOT_LINKED}")
+        let device = switcher::shown(sw.record(&a.device));
+        // (an EQ that can't play isn't called active)
+        Ok::<String, CmdError>(if unlinked(sw) {
+            format!("Added to {device}, but Equalizer APO isn't linked. Click Add AutoEQ Studio to APO in Devices.")
         } else if sw.device(&a.device).is_some_and(|d| !d.apo()) {
-            " Equalizer APO isn't installed on this device (see Devices).".to_owned()
+            format!("Added to {device}, but Equalizer APO isn't installed on it (see Devices).")
         } else {
-            String::new()
-        };
-        let name = sw.profile_name(&pid).unwrap_or_default();
-        Ok::<String, CmdError>(format!("“{name}” is now active on {}.{extra}", switcher::shown(sw.record(&a.device))))
+            format!("“{}” is now active on {device}.", sw.profile_name(&pid).unwrap_or_default())
+        })
     })?;
     if let Some(id) = a.shown.as_deref() {
         let mut st = lock(&part.live);

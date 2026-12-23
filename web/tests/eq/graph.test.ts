@@ -3,7 +3,7 @@
 // test_live_graph_place.py, test_page.py and test_fixes_kept.py (names kept).
 
 import { fireEvent, waitFor } from "@testing-library/svelte";
-import { tick } from "svelte";
+import { createRawSnippet, tick } from "svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Pin } from "../../src/lib/graph/drawing";
 import { EDIT_MS, NO_CURVES } from "../../src/screens/eq/layout/eq.svelte";
@@ -373,6 +373,17 @@ test("eq page: the answers of its background loads (the curves, their analysis) 
   await eq.saved();
   await tick();
   expect([[eq.curves, eq.inputs], say.mock.calls]).toEqual([was, []]);
+});
+
+test("EQ method's buttons that fail say so in their place, and the rest of the panel works on", async () => {
+  also(new Studio().handlers());
+  also({ page_fault: null } as never);
+  const w = await openEq();
+  w.eq.foot = createRawSnippet(() => {
+    throw new Error("no buttons");
+  });
+  await waitFor(() => expect(document.querySelector("[data-stays]")!.textContent).toMatch(/Couldn't open EQ method: no buttons\nCheck .+ for details\.$/));
+  expect(w.guide("eq-method")).not.toBeNull();
 });
 
 test("the handles get the EQ graph's scale and its plot, with an EQ or none; a part that fails says so in its place, and the page works on", async () => {

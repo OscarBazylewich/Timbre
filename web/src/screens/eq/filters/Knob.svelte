@@ -1,5 +1,6 @@
 <!-- A filter's frequency or Q as a knob: three quarters of a circle, the same per cent at each step. Drag it up or
-     down; ↑ ↓ one step, Page Up and Down 20, the mouse wheel. -->
+     down; ↑ ↓ one step, Page Up and Down 20, the mouse wheel once
+     it has the focus. -->
 <script lang="ts">
   import { tip } from "../../../lib/ui/tooltip";
   import { KNOB_STEPS, knobNumber, knobStep, notches, numberText, WHEEL_STEPS, within, type Limit } from "./values";
@@ -50,6 +51,8 @@
 
   let turned = 0;
   function wheel(e: WheelEvent): void {
+    // (the page scrolls on over it: no value changes under a pointer that only passes)
+    if (document.activeElement !== el) return;
     const by = notches(e);
     if (disabled || e.ctrlKey || !by) return;
     e.preventDefault();

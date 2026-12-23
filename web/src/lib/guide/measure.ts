@@ -21,6 +21,27 @@ export function shownOf(found: Found | readonly Found[]): HTMLElement[] {
   return (Array.isArray(found) ? (found as readonly Found[]) : [found as Found]).filter(isShown);
 }
 
+/** How much of a part's height shows `el`: less where a bar stays at its bottom (data-stays: Choose's buttons) and the
+ * rest scrolls behind it. */
+function heightFor(part: HTMLElement, el: Element): number {
+  const bar = scrolls(part) ? part.querySelector("[data-stays]") : null;
+  if (!bar || bar.contains(el) || el.contains(bar) || scrollerOf(bar) !== part) return part.clientHeight;
+  const { top, height: tall } = bar.getBoundingClientRect();
+  const low = top - part.getBoundingClientRect().top - part.clientTop;
+  return tall ? Math.max(0, Math.min(part.clientHeight, low)) : part.clientHeight;
+}
+const scrolls = (el: Element): boolean => /auto|scroll/.test(getComputedStyle(el).overflowY);
+function scrollerOf(el: Element): Element | null {
+  let p = el.parentElement;
+  while (p && !scrolls(p)) p = p.parentElement;
+  return p;
+}
+/** In a bar that stays at `part`'s bottom: `part` doesn't scroll it. */
+const stays = (el: Element, part: Element): boolean => {
+  const bar = el.closest("[data-stays]");
+  return bar !== null && scrollerOf(bar) === part;
+};
+
 /** The parts round `el` that cut what they hold, the nearest first, each with what it shows. One that is fixed in the
  * window is cut by nothing further out. */
 function* cutters(el: Element): Generator<[HTMLElement, Box]> {
@@ -30,7 +51,7 @@ function* cutters(el: Element): Generator<[HTMLElement, Box]> {
     fixed = s.position === "fixed";
     if (s.overflowX === "visible" && s.overflowY === "visible") continue;
     const r = p.getBoundingClientRect();
-    yield [p, box(r.left + p.clientLeft, r.top + p.clientTop, p.clientWidth, p.clientHeight)];
+    yield [p, box(r.left + p.clientLeft, r.top + p.clientTop, p.clientWidth, heightFor(p, el))];
   }
 }
 
@@ -54,7 +75,7 @@ export function allSeen(el: Element, room = 0): boolean {
 }
 
 const scrollsDown = (el: Element): boolean =>
-  el.scrollHeight > el.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(el).overflowY);
+  el.scrollHeight > el.clientHeight + 1 && scrolls(el);
 
 /** The parts that scroll up and down with `el` in them, the nearest first, with what each shows. */
 export function pagesOf(el: Element): [HTMLElement, Box][] {
@@ -74,9 +95,10 @@ export function scrollIntoSight(el: Element, room = 60, beside = 40): void {
       if (low - keep < from || high - low > size) return low - keep - from;
       return high + keep > from + size ? high + keep - from - size : 0;
     };
-    if (/auto|scroll/.test(s.overflowY)) {
-      const seen = b.top <= r.top + part.clientTop && b.bottom >= r.top + part.clientTop + part.clientHeight;
-      if (!seen) part.scrollTop += near(b.top, b.bottom, r.top + part.clientTop, part.clientHeight, room);
+    if (/auto|scroll/.test(s.overflowY) && !stays(el, part)) {
+      const shows = heightFor(part, el);
+      const seen = b.top <= r.top + part.clientTop && b.bottom >= r.top + part.clientTop + shows;
+      if (!seen) part.scrollTop += near(b.top, b.bottom, r.top + part.clientTop, shows, room);
     }
     if (/auto|scroll/.test(s.overflowX)) {
       const seen = b.left <= r.left + part.clientLeft && b.right >= r.left + part.clientLeft + part.clientWidth;
@@ -90,15 +112,17 @@ export function scrollIntoSight(el: Element, room = 60, beside = 40): void {
 export function scrollAllIntoSight(els: readonly Element[]): void {
   if (!els.length) return;
   const page = pagesOf(els[0])[0]?.[0];
-  if (!page || !els.every((el) => page.contains(el))) {
+  const moving = els.filter((el) => page && !stays(el, page));
+  if (!page || !moving.length || !els.every((el) => page.contains(el))) {
     for (const el of els.toReversed()) scrollIntoSight(el);
     return;
   }
-  const all = els.map(whole).reduce(round);
+  const all = moving.map(whole).reduce(round);
+  const shows = heightFor(page, moving[0]);
   const from = page.getBoundingClientRect().top + page.clientTop;
   const [top, bottom] = [all.top - from, all.bottom - from];
-  const room = page.clientHeight - (bottom - top);
-  if (top < 8 || bottom > page.clientHeight - 8) page.scrollTop += top - (room >= 32 ? Math.max(16, room * 0.3) : 16);
+  const room = shows - (bottom - top);
+  if (top < 8 || bottom > shows - 8) page.scrollTop += top - (room >= 32 ? Math.max(16, room * 0.3) : 16);
   for (const [outer] of viewsOf(page)) if (scrollsDown(outer)) scrollIntoSight(els[0]);
 }
 

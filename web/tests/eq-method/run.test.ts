@@ -1,7 +1,7 @@
 // A calculation from Calculate to its end (test_run_keeps_the_page.py, test_run_and_result.py, test_page.py and
 // test_page_rules.py's checks of it, names kept).
 
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
 import { cmdError as error } from "../../src/lib/api/mock";
 import type { RunState } from "../../src/lib/api/types/RunState.gen";
 import { filtersKey, runsOf } from "../../src/screens/eq/method/runs.svelte";
@@ -9,7 +9,7 @@ import { savesDone } from "../../src/screens/eq/layout/saves";
 import { FILTERS, argsOf, box, count, held, press } from "../eq/fixture";
 import { also } from "../kit";
 import { fromRust } from "../main/fixture";
-import { AUTO, line, MethodStudio, openMethod, peak, profileEq, RESULT, settle, told, type Page } from "./fixture";
+import { AUTO, line, MethodStudio, openMethod, peak, profileEq, RESULT, settle, told, undo, type Page } from "./fixture";
 import { inSight } from "./sight";
 
 beforeEach(() => inSight());
@@ -293,21 +293,100 @@ test("the same filters in another order are no edit", async () => {
   w.eq.edit([...FILTERS].reverse());
   expect(runs.edited).toBe(false);
   w.eq.edit(FILTERS.slice(1));
-  expect([runs.edited, runs.editsAtRisk]).toEqual([true, true]);
+  expect(runs.edited).toBe(true);
   expect(filtersKey([])).toBe("");
 });
 
-test("another measurement's EQ keeps the edits of the one that leaves; another result or run doesn't", async () => {
+test("the edits of the EQ that leaves the page are kept: for another measurement, a new calculation or another run; another result of it says “Edits removed”, and Undo brings them back", async () => {
   const w = await openMethod();
   const runs = runsOf(w.eq);
   runs.finished(RESULT, false);
   const first = runs.run!;
   w.eq.edit([peak(500, 5)]);
-  runs.show(null, { keepEdits: true });
+  runs.show(null);
   expect([w.eq.shown, runs.run]).toEqual([null, null]);
   runs.show(first);
-  expect([w.eq.shown, runs.edited]).toEqual([{ id: "run:1:0", filters: [peak(500, 5)] }, true]);
+  expect([w.eq.shown, runs.edited]).toEqual([{ id: "run:1:0", filters: [peak(500, 5)], began: FILTERS }, true]);
   runs.finished(RESULT, false);
-  runs.show(first);
-  expect([w.eq.shown, runs.edited]).toEqual([{ id: "run:1:0#2", filters: FILTERS }, false]);
+  expect([w.eq.shown!.filters, runs.edited]).toEqual([FILTERS, false]);
+  const back = () => runs.show(runs.list.find((r) => r.n === 1)!);
+  back();
+  expect([w.eq.shown, runs.edited]).toEqual([{ id: "run:1:0", filters: [peak(500, 5)], began: FILTERS }, true]);
+  runs.select(1);
+  await settle();
+  expect([line(), runs.result!.id, runs.edited]).toEqual(["Edits removed", 1, false]);
+  await undo();
+  expect([w.eq.shown, runs.result!.id, runs.edited]).toEqual([{ id: "run:1:0", filters: [peak(500, 5)], began: FILTERS }, 0, true]);
+  // (Undo from another EQ: that one keeps its own edits)
+  runs.select(1);
+  await settle();
+  runs.show(runs.list.find((r) => r.n === 2)!);
+  w.eq.edit([peak(700, 2)]);
+  await undo();
+  expect([runs.run!.n, w.eq.shown!.filters]).toEqual([1, [peak(500, 5)]]);
+  expect(runs.list.find((r) => r.n === 2)!.edit).toEqual([peak(700, 2)]);
+  // (with no edits, nothing to say)
+  runs.show(runs.list.find((r) => r.n === 2)!);
+  w.eq.edit(FILTERS);
+  const say = vi.spyOn(w.eq, "say");
+  runs.select(1);
+  expect([runs.result!.id, say.mock.calls]).toEqual([1, []]);
+});
+
+test("Undo of “Edits removed” takes no edits away silently: those made to the other result since come back with Undo too", async () => {
+  const w = await openMethod();
+  const runs = runsOf(w.eq);
+  runs.finished(RESULT, false);
+  w.eq.edit([peak(500, 5)]);
+  runs.select(1);
+  w.eq.edit([peak(700, 2)]);
+  await settle();
+  await undo();
+  expect([runs.result!.id, w.eq.shown!.filters, line()]).toEqual([0, [peak(500, 5)], "Edits removed"]);
+  await undo();
+  expect([runs.result!.id, w.eq.shown!.filters]).toEqual([1, [peak(700, 2)]]);
+});
+
+test("with 20 EQs kept, a new calculation lets go of the oldest that has no edits and isn't shown", async () => {
+  const w = await openMethod();
+  const runs = runsOf(w.eq);
+  for (let i = 0; i < 20; i++) runs.finished(RESULT, false);
+  const numbers = () => runs.list.map((r) => r.n);
+  runs.show(runs.list[0]);
+  w.eq.edit([peak(500, 5)]);
+  runs.finished(RESULT, false);
+  expect([numbers().slice(0, 3), numbers().length]).toEqual([[1, 3, 4], 20]);
+  runs.finished(RESULT, false);
+  expect([numbers().slice(0, 3), numbers().length]).toEqual([[1, 4, 5], 20]);
+  runs.show(runs.list[0]);
+  expect(w.eq.shown!.filters).toEqual([peak(500, 5)]);
+});
+
+test("“Done in …” doesn't show for a calculation that ends after another target was chosen", async () => {
+  const w = await openMethod();
+  await w.click("calculate");
+  w.eq.inputs = { ...w.eq.inputs, active_target: "Flat.txt" };
+  await settle();
+  await w.studio.ends();
+  w.eq.pane = "choose";
+  await settle();
+  expect([runsOf(w.eq).list.length, w.words("progress-line")]).toEqual([1, null]);
+});
+
+test("“Done in …” goes when another target or measurement is chosen: it was about the EQ before", async () => {
+  const w = await openMethod();
+  const { inputs } = w.eq;
+  const measurements = inputs.measurements.map((m) => ({ ...m, name: `Other ${m.name}` }));
+  for (const change of [{ active_target: "Flat.txt" }, { measurements }]) {
+    await w.click("calculate");
+    await w.studio.ends();
+    w.eq.pane = "choose";
+    await settle();
+    expect(w.words("progress-line")).toBe("Done in 1.4 s");
+    w.eq.inputs = { ...inputs, ...change };
+    await settle();
+    expect(w.words("progress-line")).toBe(null);
+    w.eq.inputs = inputs;
+    await settle();
+  }
 });

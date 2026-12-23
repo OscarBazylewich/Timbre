@@ -1930,7 +1930,7 @@
      "title": "Start and Import an EQ file (Manual)",
      "body": [
       "Below Start from on the Manual tab. It starts a manual EQ from the item in Start from, and Your result shows it. For an EQ file, the button is Import an EQ file: you select the file, and the EQ starts.",
-      "A copy of the selected EQ or a device's profile starts when you select it. Start begins it again. If the calculated EQ shown has edits, a profile starts only with Start.",
+      "A copy of the selected EQ or a device's profile starts when you select it. Start begins it again.",
       "An empty EQ: add filters on the EQ graph (double-click) or with Add filter. A copy of the selected EQ: the EQ in Your result, to change it and keep the original EQ. Pasted filters: paste the lines in the Filters box first. A device's profile: Use on device › Update saves your changes into it."
      ]
     },
@@ -1938,8 +1938,7 @@
      "key": "#hand-add",
      "title": "Add filter (Manual)",
      "body": [
-      "Beside Start on the Manual tab, with An empty EQ in Start from. It adds a filter (1 kHz, 0 dB, Q 1) to the manual EQ in Your result. With no manual EQ there, it starts an empty one first. A calculated EQ shown stays in EQs that you made.",
-      "If the calculated EQ shown has edits, it starts nothing, so the edits aren't lost. Use Add filter in Your result, or Undo all first. Add filter in Your result adds a filter to the EQ shown."
+      "Beside Start on the Manual tab, with An empty EQ in Start from. It adds a filter (1 kHz, 0 dB, Q 1) to the manual EQ in Your result. With no manual EQ there, it starts an empty one first. A calculated EQ shown stays in EQs that you made, with its edits. Add filter in Your result adds a filter to the EQ shown."
      ]
     },
     {

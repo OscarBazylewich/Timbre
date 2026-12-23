@@ -94,6 +94,8 @@ pub struct Playing {
     /// The name of the profile in use; None when Off, or when no profile has its id or its name is empty (1.7.17's
     /// "if name": "EQ off" and the grey icon then).
     pub active_name: Option<String>,
+    /// The EQ in use can't play (the switcher's eq_blocked).
+    pub blocked: bool,
     /// Off to compare, and how its level was matched.
     pub comparing: Option<Level>,
     /// How "off" plays when the EQ is Off (Match loudness when EQ is off).
@@ -106,6 +108,9 @@ pub struct Playing {
 impl Playing {
     /// The device's EQ line (app.py eq_text): the tooltip's last line and a balloon's words.
     pub fn eq_line(&self) -> String {
+        if self.blocked && self.comparing.is_none() {
+            return switcher::compare::NOT_PLAYING.to_owned();
+        }
         words::eq_line(self.active_name.as_deref(), self.comparing, self.off_level)
     }
 }
@@ -139,9 +144,9 @@ impl TrayState {
         self.playing.as_ref().map(Playing::eq_line)
     }
 
-    /// Blue while the playing device has an EQ on and is not off to compare (SH-TR-01).
+    /// Blue while the playing device has an EQ on that can play and is not off to compare (SH-TR-01).
     pub fn icon_on(&self) -> bool {
-        self.playing.as_ref().is_some_and(|p| p.active_name.is_some() && p.comparing.is_none())
+        self.playing.as_ref().is_some_and(|p| p.active_name.is_some() && !p.blocked && p.comparing.is_none())
     }
 
     pub fn tooltip(&self, app_name: &str) -> String {
@@ -183,6 +188,7 @@ fn playing_of(sw: &Switcher, key: &str) -> Playing {
         profiles,
         active: rec.and_then(|r| r.active),
         active_name: sw.eq_name(key).filter(|n| !n.is_empty()),
+        blocked: sw.eq_blocked(key),
         comparing,
         off_level,
         plays_a_file: sw.eq_file(key).is_some(),

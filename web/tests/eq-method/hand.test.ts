@@ -152,14 +152,14 @@ test("by hand: Add filter in EQ method with a calculated EQ shown starts a new m
   expect([first.mode, first.results[0].filters, first.edit]).toEqual(["best_fit", FILTERS, undefined]);
 });
 
-test("by hand: Add filter in EQ method with a calculated EQ that has edits starts nothing and says why in a bubble at the button: the edits are still on the result card", async () => {
+test("by hand: Add filter in EQ method with a calculated EQ that has edits starts a manual EQ, and the edits stay with the calculated one in “EQs that you made”", async () => {
   const w = await calculated();
   const edited = [peak(500, 5)];
   w.eq.edit(edited);
   await settle();
   await w.click("hand-add");
-  expect(told()).toBe("Can't start an empty EQ: the EQ shown has edits. Use Add filter in Your result, or Undo all first.");
-  expect([w.eq.shown!.filters, runsOf(w.eq).list.length]).toEqual([edited, 1]);
+  const [first] = runsOf(w.eq).list;
+  expect([shown(w)!.mode, w.eq.shown!.filters, first.mode, first.edit]).toEqual(["manual", [peak(1000, 0)], "best_fit", edited]);
 });
 
 test("by hand: a device's profile opens as an EQ by hand; Use on device › Update puts the edit back into it (its name and device kept, still on)", async () => {
@@ -198,7 +198,7 @@ test("by hand: A copy of the selected EQ, selected with an EQ shown, starts at o
   expect([shown(w)!.mode, shown(w)!.source, w.eq.shown!.filters]).toEqual(["manual", "copy of #1 (Best fit)", FILTERS]);
 });
 
-test("by hand: with a calculated EQ shown that has edits, a profile selected starts nothing and a bubble at Start says why; Start then starts it", async () => {
+test("by hand: with a calculated EQ shown that has edits, a profile selected starts at once, and the edits stay with the calculated one", async () => {
   const w = await openMethod();
   w.studio.profiles = [profileRow("p1", "HD 600 quiet")];
   w.studio.profileEqs = { p1: profileEq("HD 600 quiet", [peak(100, 3)]) };
@@ -207,10 +207,7 @@ test("by hand: with a calculated EQ shown that has edits, a profile selected sta
   w.way("Manual");
   await settle();
   await w.choose("hand-source", "Profile: HD 600 quiet");
-  expect(told()).toBe("The EQ shown has edits. Click Start to replace it.");
-  expect(shown(w)!.mode).toBe("best_fit");
-  await w.click("hand-start");
-  expect(shown(w)!.profile).toBe("p1");
+  expect([shown(w)!.profile, runsOf(w.eq).list[0].edit]).toEqual(["p1", [peak(500, 5)]]);
 });
 
 test("two profiles selected one right after the other: the last one is shown, also when its answer comes first", async () => {

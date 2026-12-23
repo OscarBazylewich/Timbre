@@ -480,9 +480,16 @@ fn the_playing_device_s_own_eq() {
     sw.on_onoff();
     let off_for_now = studio::listen::device_eq_of(&sw);
     let device = switcher::shown(sw.playing().1);
+    // (Equalizer APO on another device only: the EQ chosen here can't play)
+    sw.on_onoff();
+    let settings = sw.path().to_owned();
+    drop(sw);
+    let devices = Devices::new(vec![Endpoint::new("{5}", "Headset", "EarPods", ACTIVE, false)], Some("{5}"));
+    let sw = Switcher::new(&settings, Apo::new(Some(conf.clone()), None), Box::new(devices)).unwrap();
+    let not_on_device = (sw.eq_name(&key), studio::listen::device_eq_of(&sw));
     c.check(
         "listen: the warning of the playing device's own EQ, in today's words, only while it is on and APO's \
-         config.txt has AutoEQ Studio's line (not while it is off for now)",
+         config.txt has AutoEQ Studio's line and APO is on the device (not while it is off for now)",
         not_in_apo.is_none()
             && on.as_ref().is_some_and(|d| {
                 d.key == key
@@ -493,8 +500,9 @@ fn the_playing_device_s_own_eq() {
                         )
                     && d.off_words == format!("Turned off EQ for {device}. Re-enable it in Devices or the system tray.")
             })
-            && off_for_now.is_none(),
-        &(not_in_apo, on, off_for_now),
+            && off_for_now.is_none()
+            && not_on_device == (Some("Bass boost".to_owned()), None),
+        &(not_in_apo, on, off_for_now, not_on_device),
     );
     c.done();
 }

@@ -1,5 +1,6 @@
 <!-- A filter's gain slider, filled from 0 dB. A press on its track moves the thumb there, one on the thumb keeps its
-     grip; a double-click: 0 dB; ↑ ↓ 0.1 dB, Page Up and Down 1 dB, the mouse wheel. -->
+     grip; a double-click: 0 dB; ↑ ↓ 0.1 dB, Page Up and Down 1 dB, the mouse wheel once
+     it has the focus. -->
 <script lang="ts">
   import { tip } from "../../../lib/ui/tooltip";
   import { down, gainText, notches, rounded, WHEEL_STEPS, within, type Limit } from "./values";
@@ -54,6 +55,8 @@
 
   let turned = 0;
   function wheel(e: WheelEvent): void {
+    // (the page scrolls on over it: no value changes under a pointer that only passes)
+    if (document.activeElement !== el) return;
     const by = notches(e);
     if (disabled || e.ctrlKey || !by) return;
     e.preventDefault();

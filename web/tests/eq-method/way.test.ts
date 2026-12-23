@@ -25,7 +25,7 @@ test("make the EQ: Your EQ app first, then the two ways as tabs (their words lin
   const w = await openMethod();
   expect(parts(w)).toEqual(["eq-app", "make-way", "settings-to-try", "eq-settings", "calculate"]);
   expect(w.wayNow()).toBe("Automatic");
-  const inOrder = [...w.root.querySelectorAll<HTMLElement>("[data-guide='eq-app'], [data-guide='make-way'], [data-guide='settings-to-try'], [data-guide='eq-settings'], [data-guide='calculate']")];
+  const inOrder = [...w.root.closest(".panel")!.querySelectorAll<HTMLElement>("[data-guide='eq-app'], [data-guide='make-way'], [data-guide='settings-to-try'], [data-guide='eq-settings'], [data-guide='calculate']")];
   expect(inOrder.map((e) => e.dataset.guide)).toEqual(["eq-app", "make-way", "settings-to-try", "eq-settings", "calculate"]);
   w.way("Manual");
   await settle();
@@ -170,7 +170,7 @@ test("what was typed for Manual, the EQs made and Settings open come back with t
   expect(again.guide<HTMLTextAreaElement>("hand-paste")!.value).toBe("100 3 1");
   expect((again.guide("eq-settings") as HTMLDetailsElement).open).toBe(true);
   const runs = runsOf(again.eq);
-  expect(again.eq.shown).toEqual({ id: "run:1:1", filters: [peak(100, 5)] });
+  expect(again.eq.shown).toMatchObject({ id: "run:1:1", filters: [peak(100, 5)] });
   expect([runs.list.length, runs.orig, runs.edited]).toEqual([1, [peak(100, 3)], true]);
   expect(runs.begin({ filters: [], source: "from scratch" }).n).toBe(2);
 });

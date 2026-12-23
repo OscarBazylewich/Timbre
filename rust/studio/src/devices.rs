@@ -30,9 +30,9 @@ pub struct DeviceRow {
     pub name: String,
     /// "Active", "Connected" or "Not connected".
     pub state: String,
-    /// "EQ: <profile>", "EQ off" or "Compare: EQ off".
+    /// "EQ: <profile>", "EQ off", "Compare: EQ off" or "EQ not playing".
     pub eq: String,
-    /// The dot: "playing", "connected" or "away".
+    /// The dot: "playing", "connected", "away", or "blocked" (its EQ can't play).
     pub dot: String,
     /// Both lines, and "Windows name: <name>" when you renamed it.
     pub tip: String,
@@ -211,7 +211,8 @@ fn worded<E: std::fmt::Display>(e: E) -> CmdError {
 
 // ---------------------------------------------------------------- the list and the card
 
-/// (where, its EQ) of a device: "Active", "Connected" or "Not connected"; "EQ: <name>", "EQ off" or "Compare: EQ off".
+/// (where, its EQ) of a device: "Active", "Connected" or "Not connected"; "EQ: <name>", "EQ not playing" (it can't:
+/// the switcher's eq_blocked), "EQ off" or "Compare: EQ off".
 fn device_state(sw: &Switcher, key: &str) -> (String, String) {
     let connected = sw.device(key).is_some_and(switcher::Device::connected);
     let place = if sw.playing_key() == Some(key) {
@@ -225,6 +226,7 @@ fn device_state(sw: &Switcher, key: &str) -> (String, String) {
         return (place.to_owned(), "Compare: EQ off".to_owned());
     }
     let eq = match sw.eq_name(key) {
+        Some(_) if sw.eq_blocked(key) => "EQ not playing".to_owned(),
         Some(name) if !name.is_empty() => format!("EQ: {name}"),
         _ => "EQ off".to_owned(),
     };
@@ -331,7 +333,9 @@ pub fn sw_devices(s: &Studio, a: DevicesArgs) -> Result<DevicesView, CmdError> {
                 let name = switcher::shown(rec);
                 let (state, eq) = device_state(sw, key);
                 let connected = sw.device(key).is_some_and(switcher::Device::connected);
-                let dot = if sw.playing_key() == Some(key.as_str()) {
+                let dot = if sw.eq_blocked(key) && sw.compare().is_none_or(|c| c.key != *key) {
+                    "blocked"
+                } else if sw.playing_key() == Some(key.as_str()) {
                     "playing"
                 } else if connected {
                     "connected"

@@ -43,7 +43,9 @@ export interface Look {
   layouts: readonly LayoutRow[];
 }
 
-export function titleOf({ run, result, edited }: Look): string {
+/** other: madeForOther's, for a calculated EQ: what it was made for isn't what is in use any more. */
+export function titleOf({ run, result, edited }: Look, other = ""): string {
+  if (other && run.mode !== "manual") return `Made for another ${other}. Click Calculate.`;
   const tag = run.mode === "manual" ? "" : result.id === run.pick ? "recommended" : result.id === run.best ? "lowest error" : "";
   return [modeName(run.mode), tag, edited ? "edited" : ""].filter(Boolean).join("  ·  ");
 }
@@ -114,22 +116,29 @@ export const NO_FILTERS = "No filters yet. Double-click the EQ graph or click Ad
 
 /** The line under the title: how the EQ sounds with its filters as they are now. ear: how far from the target they
  * are now (null: no curves). */
-export function noteOf({ run, result, edited }: Look, filters: readonly EqFilter[], ear: number | null): { words: string; asked: boolean } {
+export function noteOf(
+  { run, result, edited }: Look,
+  filters: readonly EqFilter[],
+  ear: number | null,
+  other = "",
+): { words: string; asked: boolean } {
   if (run.mode === "manual") {
     const near = ear === null ? "" : `Within ${fixed(ear, 2)} dB of target`;
     return { words: [filters.length ? "" : NO_FILTERS, near].filter(Boolean).join(" "), asked: false };
   }
-  if (!edited) return pickNote(run, result);
+  // (how near it was is about the target that it was made for)
+  if (!edited) return other ? { words: "", asked: false } : pickNote(run, result);
   if (!run.pick_case || ear === null) return { words: "", asked: false };
   return { words: `Edited: within ${fixed(ear, 2)} dB of target (limit: ${numberText(limitOf(run))} dB)`, asked: false };
 }
 
 // ---------------------------------------------------------------- the lists
 
-/** "#3", or "From History (Monday 14:05)", and its way, lowest error, measurement and target. */
-export function runRow(run: Run): string {
+/** "#3", or "From History (Monday 14:05)", and its way, "edited", lowest error, measurement and target. */
+export function runRow(run: Run, edited = false): string {
   const errors = run.results.map((r) => r.rms).filter(isNumber);
   const parts = [run.history ? `From History (${run.when})` : `#${run.n}`, modeName(run.mode)];
+  if (edited) parts.push("edited");
   if (errors.length) parts.push(`${fixed(Math.min(...errors), 2)} dB`);
   if (run.device && run.target_name) parts.push(`${run.device} → ${run.target_name}`);
   return parts.join("  ·  ");
@@ -137,8 +146,9 @@ export function runRow(run: Run): string {
 
 export const runName = (run: Run): string => `${run.history ? "From History" : `#${run.n}`} · ${modeName(run.mode)}`;
 
-/** Number of filters: each count's best result (the app's pick for its own count, the one shown for its own). */
-export function counts(run: Run, selected: number): { key: string; words: string }[] {
+/** Number of filters: each count's best result (the app's pick for its own count, the one shown for its own). For an EQ
+ * made for something else (`other`) only the counts: the errors and the pick are about what it was made for. */
+export function counts(run: Run, selected: number, other = ""): { key: string; words: string }[] {
   const by = new Map<number, Result>();
   for (const r of run.mode === "manual" ? [] : run.results) {
     const had = by.get(r.n_filters);
@@ -149,10 +159,10 @@ export function counts(run: Run, selected: number): { key: string; words: string
   if (now && by.size) by.set(now.n_filters, now);
   return [...by.values()]
     .sort((a, b) => a.n_filters - b.n_filters)
-    .map((r) => ({
-      key: String(r.id),
-      words: `${countWords(r.n_filters, r.engine)}  ·  ${isNumber(r.rms) ? fixed(r.rms, 2) : "–"} dB${r.id === run.pick ? "  ✓ recommended" : ""}`,
-    }));
+    .map((r) => {
+      const how = `  ·  ${isNumber(r.rms) ? fixed(r.rms, 2) : "–"} dB${r.id === run.pick ? "  ✓ recommended" : ""}`;
+      return { key: String(r.id), words: countWords(r.n_filters, r.engine) + (other ? "" : how) };
+    });
 }
 
 // ---------------------------------------------------------------- saving
@@ -200,8 +210,10 @@ export const fitRangeChanged = (then: readonly number[], now: readonly number[])
 export const fromHistory = (e: HistoryEntry, when: string): string =>
   `From History: ${String(e.device)} → ${String(e.target)}, ${when}`;
 
-/** Is the EQ shown for another measurement or target than the ones in use? (Its line then shows under the title.) */
-export function madeForOther(run: Run, device: string | undefined, target: string): boolean {
-  if (!run.device || !run.target_name) return false;
-  return run.device !== device || (run.target_file ? run.target_file !== target : run.target_name !== stem(target));
+/** Is the EQ shown for another "measurement" or "target" than the ones in use? ("": no. Its line then shows under the
+ * title. Nor with nothing in use.) */
+export function madeForOther(run: Run, device: string | undefined, target: string): "measurement" | "target" | "" {
+  if (!run.device || !run.target_name || device === undefined) return "";
+  if (run.device !== device) return "measurement";
+  return (run.target_file ? run.target_file !== target : run.target_name !== stem(target)) ? "target" : "";
 }

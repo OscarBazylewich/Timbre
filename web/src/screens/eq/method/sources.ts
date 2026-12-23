@@ -18,9 +18,6 @@ export const NO_PROFILES = "No device profiles yet. Add one in Devices first, th
 export const NO_EQ = "No EQ in results yet. Calculate one first or start from a different item.";
 export const PASTE_FIRST = "Paste filters in the Filters box first";
 export const PASTE_HINT = "Paste Equalizer APO lines, REW filters, or “frequency gain Q” (one per line)";
-export const EDITS_SHOWN =
-  "Can't start an empty EQ: the EQ shown has edits. Use Add filter in Your result, or Undo all first.";
-export const EDITS_FIRST = "The EQ shown has edits. Click Start to replace it.";
 
 /** The profile a source is, or null. */
 export const profileOf = (source: string): string | null =>

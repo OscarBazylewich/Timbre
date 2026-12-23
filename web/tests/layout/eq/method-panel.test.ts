@@ -65,7 +65,7 @@ const settings = async (w: Page) => {
 function problems(w: Page): string[] {
   const out: string[] = [];
   const within = rect(panel(w));
-  for (const el of w.root.querySelectorAll<HTMLElement>("*")) {
+  for (const el of [...w.root.querySelectorAll<HTMLElement>("*"), ...panel(w).querySelectorAll<HTMLElement>(".foot, .foot *")]) {
     if (!el.checkVisibility() || el.closest("svg")) continue;
     const r = rect(el);
     const name = el.dataset.guide ?? (el.className.toString() || el.tagName);
@@ -102,6 +102,58 @@ test("EQ method: each way, its Settings, a calculation and an EQ made by hand fi
     seen.push([width, "manual", problems(w)]);
   }
   expect(seen).toEqual(["automatic", "manual"].flatMap((way) => SIZES.map(([width]) => [width, way, []])));
+});
+
+test("Calculate stays in sight at the panel's bottom, with its progress, in each size of the window, also with Settings open; what scrolls behind it shows neither through nor under it, and at the end the last setting is clear of it", async () => {
+  const w = await at(1200, 760);
+  const p = panel(w);
+  const seen: unknown[] = [];
+  const look = (what: string, name: string) => {
+    const [button, box] = [w.guide(name)!, rect(p)];
+    const r = rect(button);
+    const row = button.closest<HTMLElement>(".foot")!;
+    const under = document.elementFromPoint(r.left + 20, Math.min(box.bottom - 2, r.bottom + 6));
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    const inside = r.top >= box.top && r.bottom <= box.bottom;
+    if (!(inside && button.contains(hit) && (under === null || row.contains(under)))) seen.push([innerWidth, what, r.top, box.bottom]);
+    if (getComputedStyle(row).backgroundColor !== computed("var(--bg)")) seen.push([innerWidth, what, "see-through"]);
+  };
+  const sizes = async (what: string, name: string) => {
+    for (const [width, height] of SIZES) {
+      await size(width, height);
+      for (const top of [0, 200, 100000]) {
+        p.scrollTop = top;
+        await frames();
+        look(`${what} at ${top}`, name);
+      }
+    }
+  };
+  await sizes("closed", "calculate");
+  await settings(w);
+  await sizes("Settings open", "calculate");
+  // (scrolled to the end, the fold ends above the buttons)
+  const [fold, row] = [rect(w.guide("eq-settings")!), rect(w.guide("calculate")!.closest(".foot")!)];
+  expect(fold.bottom).toBeLessThanOrEqual(row.top + 0.5);
+  await userEvent.click(w.guide("calculate")!);
+  await w.studio.progress(12, 36, "12 of 36 EQs", 1.6);
+  await sizes("while it runs", "cancel");
+  await sizes("its line", "progress-line");
+  expect(seen).toEqual([]);
+});
+
+test("while the panel has more behind Calculate, a line and a fade above it say so; at the panel's end they go", async () => {
+  const w = await at(1200, 760);
+  await settings(w);
+  const p = panel(w);
+  const line = () => getComputedStyle(w.guide("calculate")!.closest(".foot")!, "::before").borderBottomWidth;
+  const seen: string[] = [];
+  for (const top of [0, 100_000]) {
+    p.scrollTop = top;
+    await frames();
+    await frames();
+    seen.push(line());
+  }
+  expect(seen).toEqual(["1px", "0px"]);
 });
 
 test("make the EQ: with Pasted filters in the smallest window (841 px) the page has no sideways scroll, and the Filters box ends inside the card", async () => {
@@ -387,7 +439,8 @@ test("eq page: Tab in Manual's Filters box goes to the next control and does not
 });
 
 test("eq page: while a run goes on, Tab on Cancel gives the focus to the next control down the page, and the page does not go up (the focus went to the Target row's Adjust…, and the page to its top); Shift+Tab on Cancel goes to Settings", async () => {
-  const w = await eqWindow("curves");
+  const w = await eqWindow("curves", { size: [1200, 632] });
+  w.host.querySelector(".panel")!.scrollTop = 60;
   w.guide("calculate")!.focus();
   await userEvent.keyboard(" ");
   await w.studio.progress(3, 36, "3 of 36 EQs", 2);

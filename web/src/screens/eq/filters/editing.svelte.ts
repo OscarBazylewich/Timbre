@@ -101,7 +101,7 @@ export class Editing {
       const shown = this.eq.shown;
       if (shown?.id !== this.#id) {
         this.#id = shown?.id;
-        this.began = shown?.filters ?? [];
+        this.began = shown?.began ?? shown?.filters ?? [];
       }
       if (shown?.filters === this.#filters) return;
       this.#filters = shown?.filters;

@@ -89,47 +89,54 @@ test("gain box: the box shows the slider's gain while it is dragged or moved by 
   expect([w.filters()[0].gain, box.value, w.editing.made, w.at("gain", 1) === box]).toEqual([-5.4, "-5.4", made, true]);
 });
 
-test("a box you type in shows the value at once when the mouse wheel turns its slider, knob or handle, red no more, and what you type next is used", async () => {
+test("a box you type in shows the value at once when the mouse wheel turns its handle, red no more, and what you type next is used", async () => {
   const w = await three();
-  const turners: [string, number, HTMLElement][] = [
-    ["gain", 1, w.at("slider", 1)],
-    ["freq", 3, w.at("freq-knob", 3)],
-    ["q", 1, w.at("q-knob", 1)],
-    ["q", 3, w.handles()[2]],
-  ];
-  for (const [name, n, turner] of turners) {
-    const box = w.at(name, n);
-    const value = () => w.filters()[n - 1][name as "gain" | "freq" | "q"];
-    for (const words of ["5", "x"]) {
-      const typed = name === "freq" && words === "5" ? "5000" : words;
-      await w.type(name, n, typed);
-      const before = value();
-      await fireEvent.wheel(turner, { deltaY: -100 });
-      expect([name, value() > before, bad(box), focused()]).toEqual([name, true, false, `filter-${name}:${n}`]);
-      expect(box.value).toBe(name === "gain" ? `+${value().toFixed(1)}` : String(value()));
-    }
-    const next = name === "freq" ? 3000 : 8;
-    await w.type(name, n, String(next));
-    expect([name, value(), box.value]).toEqual([name, next, String(next)]);
-    await w.type(name, n, "y");
-    expect([name, bad(box)]).toEqual([name, true]);
-    await w.enter(name, n);
-    expect([name, value(), Number(box.value), bad(box)]).toEqual([name, next, next, false]);
+  const box = w.at("q", 3);
+  const value = () => w.filters()[2].q;
+  for (const typed of ["5", "x"]) {
+    await w.type("q", 3, typed);
+    const before = value();
+    await fireEvent.wheel(w.handles()[2], { deltaY: -100 });
+    expect([value() > before, bad(box), focused(), box.value]).toEqual([true, false, "filter-q:3", String(value())]);
+  }
+  await w.type("q", 3, "8");
+  expect([value(), box.value]).toEqual([8, "8"]);
+  await w.type("q", 3, "y");
+  expect(bad(box)).toBe(true);
+  await w.enter("q", 3);
+  expect([value(), Number(box.value), bad(box)]).toEqual([8, 8, false]);
+});
+
+test("the mouse wheel changes a slider or a knob only once it has the focus: over any other one nothing changes and the page gets the wheel", async () => {
+  const w = await three();
+  /** Did the page keep the wheel (it can scroll)? */
+  const wheel = (el: HTMLElement) => fireEvent.wheel(el, { deltaY: -100 });
+  for (const [name, part] of [["gain", "slider"], ["freq", "freq-knob"], ["q", "q-knob"]] as const) {
+    const turner = w.at(part, 1);
+    const value = () => w.filters()[0][name];
+    (document.activeElement as HTMLElement | null)?.blur();
+    const before = value();
+    const free = await wheel(turner);
+    w.at(name, 1).focus();
+    const typing = await wheel(turner);
+    expect([part, free, typing, value()]).toEqual([part, true, true, before]);
+    turner.focus();
+    expect([part, await wheel(turner), value() > before]).toEqual([part, false, true]);
   }
 });
 
 test("a value typed and not answered yet when the mouse wheel turns the same value is not used after it", async () => {
   const w = await three();
-  const box = w.at("gain", 1);
+  const box = w.at("q", 3);
   box.focus();
   void fireEvent.input(box, { target: { value: "9" } });
-  await fireEvent.wheel(w.at("slider", 1), { deltaY: -100 });
+  await fireEvent.wheel(w.handles()[2], { deltaY: -100 });
   // (typed on at once: the first words' answer comes after these began)
-  const { gain } = w.filters()[0];
+  const { q } = w.filters()[2];
   void fireEvent.input(box, { target: { value: "x" } });
   await settled();
   await tick();
-  expect([gain, w.filters()[0].gain, box.value, bad(box)]).toEqual([3.8, 3.8, "x", true]);
+  expect([q > 0.7 && q < 1, w.filters()[2].q, box.value, bad(box)]).toEqual([true, q, "x", true]);
 });
 
 test("gain box: a gain out of the limits (-40 dB) is red, with the limits as its tooltip, and isn't used", async () => {
@@ -176,6 +183,10 @@ test("gain box: a gain typed past the scale stays as typed when the wheel turns 
   for (const [typed, further] of [["20", -100], ["-20", 100]] as const) {
     await w.type("gain", 1, typed);
     const step = [w.filters()[0].gain, w.value("gain", 1)];
+    slider.focus();
+    await settled();
+    await tick();
+    w.editing.top = 12; // (leaving the box made the scale taller)
     await fireEvent.wheel(slider, { deltaY: further });
     step.push(w.filters()[0].gain, w.value("gain", 1));
     // (jsdom's rects are all 0: the thumb's middle, at the track's end)
@@ -184,11 +195,14 @@ test("gain box: a gain typed past the scale stays as typed when the wheel turns 
     step.push(w.filters()[0].gain);
     seen.push(step);
     await w.type("gain", 1, typed);
-    w.editing.top = 12; // (the press left the box, which made the scale taller)
+    slider.focus();
+    await settled();
+    await tick();
+    w.editing.top = 12;
     await fireEvent.wheel(slider, { deltaY: -further });
     seen.push(w.filters()[0].gain);
   }
-  expect(seen).toEqual([[20, "20", 20, "20", 20], 11.7, [-20, "-20", -20, "-20", -20], -11.7]);
+  expect(seen).toEqual([[20, "20", 20, "+20.0", 20], 11.7, [-20, "-20", -20, "-20.0", -20], -11.7]);
 });
 
 test("gain box: a filter that is off has its gain box gray, as its frequency and Q boxes and its slider (on: all can be used); it still shows its gain", async () => {
@@ -320,6 +334,7 @@ test("knobs: each filter of the Sliders view has a knob for its frequency and on
   expect(knobs.map(now)).toEqual([105, 0.7, 1000, 1.4, 8000, 0.7]);
   for (const knob of knobs.slice(2, 4)) {
     await key(knob, "ArrowUp");
+    knob.focus();
     await fireEvent.wheel(knob, { deltaY: -100 });
   }
   expect(w.filters()).toEqual(THREE);
@@ -379,6 +394,7 @@ test("the slider's keys: ↑ ↓ 0.1 dB, Page Up and Down 1 dB, Home and End the
   expect(seen).toEqual([3.6, 3.7, 3.6, 3.5, 4.5, 3.5, 12, -12]);
   await fireEvent.dblClick(slider);
   expect(gain()).toBe(0);
+  slider.focus();
   await fireEvent.wheel(slider, { deltaY: -100 });
   expect(gain()).toBe(0.3);
   await fireEvent.wheel(slider, { deltaY: -100, ctrlKey: true });

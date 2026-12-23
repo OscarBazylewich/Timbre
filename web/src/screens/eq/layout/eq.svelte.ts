@@ -34,6 +34,7 @@
 //   acts, saves or tells Rust reads eq.pane, eq.shown and eq.numbers, which never do.
 // Before the app restarts, or its files are put back, what the page saves is waited for (saves.ts, given to savesWait).
 
+import type { Snippet } from "svelte";
 import { untrack } from "svelte";
 import { call, on } from "../../../lib/api";
 import { studioError } from "../../../lib/api/errors";
@@ -80,6 +81,8 @@ export interface ShownEq {
   id: string;
   filters: readonly EqFilter[];
   preamp?: number;
+  /** an EQ that comes back with your edits: its calculated filters, which Undo all shows again */
+  began?: readonly EqFilter[];
 }
 
 /** A preview from Find, with what Find asked it with: it is worked out again when the settings change. */
@@ -129,6 +132,8 @@ export class MakeEq {
   staged = $state.raw<Partial<GraphViews> | null>(null);
   /** What a step of the Guide shows in place of yours: never saved, sent or kept. */
   guided = $state.raw<Guided | null>(null);
+  /** EQ method's buttons, which Choose keeps in sight at the panel's bottom (Method.svelte). */
+  foot = $state.raw<Snippet | null>(null);
   /** The files of the measurement shown that Files took out of Channels. */
   filesOff = $state.raw<ReadonlySet<string>>(new Set());
   graphSeen = $state(1);

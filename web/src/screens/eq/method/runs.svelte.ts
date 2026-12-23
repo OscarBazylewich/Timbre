@@ -2,9 +2,8 @@
 // its result shown. runsOf(eq) is the page's one list, for this unit and for Your result:
 // - runs.list, the oldest first (EQs that you made shows it the newest first); runs.run and runs.result: what is
 //   shown; runs.orig and runs.edited: its filters as they began, and whether eq.shown's differ;
-// - runs.show(run) puts a run on the page, runs.show(null) none, runs.select(id) another result of the run shown.
-//   { keepEdits: true }: the run that leaves keeps its edited filters (another measurement was selected). An EQ made
-//   by hand always keeps its own;
+// - runs.show(run) puts a run on the page, runs.show(null) none: the run that leaves keeps its edited filters.
+//   runs.select(id) puts another result of the run shown there, without the edits, which its message's Undo brings back;
 // - runs.close(): Close on an EQ made by hand, back to what was shown when it began;
 // - runs.ownName: the File name typed in Your result ("" for the one made by itself): a copy keeps it, and another
 //   run shown empties it;
@@ -125,10 +124,6 @@ export class Runs {
     const { shown } = this.eq;
     return this.run !== null && shown !== null && filtersKey(shown.filters) !== filtersKey(this.orig);
   });
-  /** A calculated EQ whose edits are nowhere but in the filters shown. */
-  readonly editsAtRisk = $derived.by(
-    () => this.run?.mode === "best_fit" && this.edited && !!this.eq.shown?.filters.length,
-  );
 
   #count = 0;
   /** The last EQ begun by hand, and the run shown when it was: what its Close goes back to. */
@@ -147,15 +142,21 @@ export class Runs {
 
   /** What the page keeps while its web view is gone. */
   kept(): JsonValue {
-    const list = this.run ? this.#left(this.run, true) : this.list;
+    const list = this.run ? this.#left(this.run) : this.list;
     const kept = { list, shown: this.run?.key ?? null, count: this.#count, before: this.#before };
     return kept as unknown as JsonValue;
   }
 
   // ---------------------------------------------------------------- the list
 
+  /** `run` as the newest; with KEPT_RUNS there already, the oldest goes that isn't shown and has no edits. */
   #keep(run: Run): void {
-    this.list = [...this.list.filter((r) => r.key !== run.key).slice(1 - KEPT_RUNS), run];
+    const rest = this.list.filter((r) => r.key !== run.key);
+    while (rest.length >= KEPT_RUNS) {
+      const at = rest.findIndex((r) => r.key !== this.run?.key && !r.edit);
+      rest.splice(Math.max(at, 0), 1);
+    }
+    this.list = [...rest, run];
   }
 
   #replace(run: Run): void {
@@ -163,14 +164,14 @@ export class Runs {
   }
 
   /** The list with the run that leaves the page as it stays in it. */
-  #left(run: Run, keepEdits: boolean): readonly Run[] {
+  #left(run: Run): readonly Run[] {
     const shown = this.eq.shown?.filters;
     if (!shown) return this.list;
     let now = run;
     if (run.mode === "manual") {
       const n = shown.filter((f) => f.enabled).length;
       now = { ...run, results: run.results.map((r) => ({ ...r, filters: shown, n_filters: n })) };
-    } else if (keepEdits && this.edited) now = { ...run, edit: shown };
+    } else if (this.edited) now = { ...run, edit: shown };
     return this.list.map((r) => (r.key === now.key ? now : r));
   }
 
@@ -226,14 +227,14 @@ export class Runs {
     const n = ++this.#count;
     const run: Run = { ...kept, key: `run:${n}`, n };
     this.#keep(run);
-    this.show(run, { keepEdits: true });
+    this.show(run);
   }
 
   // ---------------------------------------------------------------- what is shown
 
-  show(run: Run | null, { keepEdits = false } = {}): void {
+  show(run: Run | null): void {
     this.ownName = "";
-    if (this.run) this.list = this.#left(this.run, keepEdits);
+    if (this.run) this.list = this.#left(this.run);
     if (!run) {
       this.run = null;
       this.eq.showEq(null);
@@ -247,9 +248,32 @@ export class Runs {
     this.onHistory?.(this.run!);
   }
 
-  /** Another result of the calculated EQ shown, without the edits made to this one. */
+  /** Another result of the calculated EQ shown, without the edits made to this one: Undo brings them back. */
   select(id: number): void {
-    if (this.run?.results.some((r) => r.id === id)) this.#showResult(this.run, id);
+    const { run } = this;
+    if (run?.results.some((r) => r.id === id)) this.#leaveEdits(() => this.#showResult(run, id));
+  }
+
+  /** `go` puts another result of the run shown on the page: the edits that this removes come back with Undo. */
+  #leaveEdits(go: () => void): void {
+    const { run, edited } = this;
+    const edit = edited ? this.eq.shown?.filters : undefined;
+    go();
+    if (run && edit) this.eq.say("Edits removed", { undo: () => this.#editsBack({ ...run, edit }) });
+  }
+
+  /** The result that `was` shows, with its edits, in whatever its run is by now. */
+  #editsBack({ key, selected, shownId, edit }: Run): void {
+    if (this.run && this.run.key !== key) {
+      this.ownName = "";
+      this.list = this.#left(this.run);
+    }
+    const now = this.list.find((r) => r.key === key);
+    if (!now) return;
+    const back = () => this.#put({ ...now, selected, shownId, edit });
+    // (the result that it takes the place of can have edits of its own by then)
+    if (this.run?.key === key) this.#leaveEdits(back);
+    else back();
   }
 
   #change(changes: Partial<Run>): void {
@@ -275,7 +299,8 @@ export class Runs {
     const result = run.results.find((r) => r.id === run.selected);
     this.run = { ...run, edit: undefined };
     this.#replace(this.run);
-    this.eq.showEq({ id: run.shownId ?? run.key, filters: whole(run.edit ?? result?.filters ?? []) });
+    const began = run.edit && run.mode !== "manual" ? { began: whole(result?.filters ?? []) } : {};
+    this.eq.showEq({ id: run.shownId ?? run.key, filters: whole(run.edit ?? result?.filters ?? []), ...began });
   }
 
   // ---------------------------------------------------------------- Close

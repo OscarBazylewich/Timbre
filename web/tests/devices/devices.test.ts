@@ -87,6 +87,12 @@ describe("the list and the card", () => {
     ]);
   });
 
+  test("devices: a device whose EQ can't play says so in its row, with a dot of its own", async () => {
+    stand.devices[0].blocked = true;
+    const w = await open();
+    expect([w.rows()[0], w.q(".list-row .dot").className.split(" ").includes("blocked")]).toEqual([["Headset (EarPods)", "Active · EQ not playing"], true]);
+  });
+
   test("window: the device's choices are Off and its profile, the profile on", async () => {
     stand.devices[0].profiles = ["p1"];
     const w = await open();

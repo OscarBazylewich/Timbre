@@ -24,12 +24,22 @@ function shown(c: Contents): Shown {
   return { rows: c.rows().map((r) => r.id), open: c.openGroups(), current: c.current, page: c.page };
 }
 
-test("help: every page of Help says what 1.7.17's said, line for line (the start, All settings, each group, each entry, and a search with no result)", () => {
+/** What 2.0 says otherwise: an EQ's edits stay with it (2026-12-22), so nothing waits for them any more. */
+const REWORDED: [string, string][] = [
+  [" Start begins it again. If the calculated EQ shown has edits, a profile starts only with Start.", " Start begins it again."],
+  [" A calculated EQ shown stays in EQs that you made.", " A calculated EQ shown stays in EQs that you made, with its edits. Add filter in Your result adds a filter to the EQ shown."],
+];
+const GONE =
+  "If the calculated EQ shown has edits, it starts nothing, so the edits aren't lost. Use Add filter in Your result, or Undo all first. Add filter in Your result adds a filter to the EQ shown.";
+const said = (page: readonly string[] | undefined) =>
+  page?.filter((line) => line !== GONE).map((line) => REWORDED.reduce((s, [was, now]) => s.replace(was, now), line));
+
+test("help: every page of Help says what 1.7.17's said, line for line, but for what 2.0 does otherwise (the start, All settings, each group, each entry, and a search with no result)", () => {
   const differ: string[] = [];
   const all = anchors();
   for (const a of all) {
     const { container } = render(HelpPage, { page: a, onEntry: () => {} });
-    if (JSON.stringify(pageLines(container)) !== JSON.stringify(PY.pages[a])) differ.push(a);
+    if (JSON.stringify(pageLines(container)) !== JSON.stringify(said(PY.pages[a]))) differ.push(a);
     cleanup();
   }
   const { container } = render(HelpPage, { page: "start", noResults: true, onEntry: () => {} });

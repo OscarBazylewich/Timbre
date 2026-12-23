@@ -4,7 +4,7 @@
 // (Listen stops), and the page made again as it was. Ported from tests\ui\test_window.py, test_onoff_hotkey.py and test_window_eq_opening.py (names kept). One
 // start of the test build for the file.
 
-import { readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import type { Page } from "playwright";
@@ -25,6 +25,9 @@ interface StandIns {
   asked: string[];
 }
 
+const LINKED = "Include: AutoEQ Studio\\switcher.txt\r\n";
+const CONFIG = () => join(run.session, "apo", "config", "config.txt");
+
 before(async () => {
   run = await Run.start({
     env: { AUTOEQSTUDIO_WEBVIEW_LIFE_MS: String(LIFE_MS) },
@@ -36,7 +39,7 @@ before(async () => {
         profiles: { p1: { name: "Test EQ", file: "Test EQ.txt" } },
         devices: { [KEY]: { name: "Headset", conn: "EarPods", profiles: ["p1"], active: "p1" } },
       }),
-      "apo\\config\\config.txt": "Preamp: 0 dB\r\n",
+      "apo\\config\\config.txt": LINKED,
       "apo\\config\\AutoEQ Studio\\profiles\\Test EQ.txt": "Preamp: -3 dB\r\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\r\n",
     },
   });
@@ -139,6 +142,9 @@ nothing asked for (the app looks at the devices by itself), and the one before o
   it("the banner says that Equalizer APO isn't loading AutoEQ Studio", async () => {
     const c = new Checks("main: the banner says that Equalizer APO isn't loading AutoEQ Studio");
     const main = await run.window("main");
+    const playing = await standIns();
+    writeFileSync(CONFIG(), "Preamp: 0 dB\r\n");
+    const blocked = await poll(standIns, (s) => !s.icon_on, 15_000 * TIME_FACTOR);
     const on: string[] = [];
     for (const name of ["Make an EQ", "Settings", "Profiles", "Devices"]) {
       await tab(main, name).click();
@@ -150,6 +156,14 @@ nothing asked for (the app looks at the devices by itself), and the one before o
 on Settings, whose card says it, nor on Make an EQ",
       on.join() === "Profiles,Devices" && words === "Equalizer APO isn't loading AutoEQ Studio. Check config.txt.",
       { on, words },
+    );
+    writeFileSync(CONFIG(), LINKED);
+    const again = await poll(standIns, (s) => s.icon_on, 15_000 * TIME_FACTOR);
+    c.check(
+      "tray: with config.txt not including AutoEQ Studio its icon and tooltip don't say that the EQ is on, and they do \
+again once it does (the app looks at the file by itself)",
+      playing.icon_on && !blocked.icon_on && blocked.tooltip.endsWith("EQ not playing. See Devices.") && again.icon_on && again.tooltip === playing.tooltip,
+      { playing: playing.tooltip, blocked: blocked.tooltip, again: again.tooltip },
     );
     c.done();
   });
@@ -187,7 +201,8 @@ shown, with the key that turns it back on",
       return { inner: w.inner[1], least: w.smallest_inner[1], maximized: w.maximized };
     };
     const seen: Record<string, unknown> = {};
-    // (Make an EQ shows no banner)
+    // (what the banner is about; Make an EQ shows none)
+    writeFileSync(CONFIG(), "Preamp: 0 dB\r\n");
     await tab(main, "Make an EQ").click();
     const free = (await run.until((x) => x.windows.main.smallest_inner[1] <= 421)).windows.main.smallest_inner[1];
     await run.call("win_resize", { label: "main", w: 680, h: free });

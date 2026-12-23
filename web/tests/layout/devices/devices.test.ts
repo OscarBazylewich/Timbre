@@ -118,6 +118,8 @@ test("devices: the line between the list and the card is dragged; the list keeps
 test("icons: a device's dot has the colour of its kind in the theme of the moment, light and dark, 3:1 or more on the list and on the chosen row, in a contrast theme too", async () => {
   const seen: Record<string, string[]> = {};
   const low: string[] = [];
+  // (a fourth kind: its EQ can't play)
+  stand.devices.push({ key: "TV|HDMI", label: "TV (HDMI)", dot: "connected", blocked: true, apo: true, profiles: ["p2"], on: "p2" });
   for (const look of ["light", "dark", "contrast"]) {
     await commands.colorScheme(look === "light" ? "light" : "dark");
     await commands.forcedColors(look === "contrast");
@@ -128,7 +130,7 @@ test("icons: a device's dot has the colour of its kind in the theme of the momen
       row.click();
       await expect.poll(() => row.classList.contains("selected")).toBe(true);
       await Promise.all(row.getAnimations().map((a) => a.finished));
-      for (const on of [row, w.all(".list-row")[(i + 1) % 3]]) {
+      for (const on of [row, w.all(".list-row")[(i + 1) % 4]]) {
         const dot = on.querySelector(".dot")!;
         const under = drawn(getComputedStyle(on).backgroundColor, window);
         const ratio = contrast(drawn(getComputedStyle(dot).backgroundColor), under);
@@ -139,7 +141,7 @@ test("icons: a device's dot has the colour of its kind in the theme of the momen
     cleanup();
   }
   expect(low).toEqual([]);
-  expect([new Set(seen.light).size, new Set(seen.dark).size, seen.light[0] !== seen.dark[0]]).toEqual([3, 3, true]);
+  expect([new Set(seen.light).size, new Set(seen.dark).size, seen.light[0] !== seen.dark[0]]).toEqual([4, 4, true]);
 });
 
 test("devices: the empty list's line is in the list's middle, inside it", async () => {

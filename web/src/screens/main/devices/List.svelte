@@ -96,6 +96,9 @@
   .away {
     background: var(--muted);
   }
+  .blocked {
+    background: var(--warn);
+  }
   @media (forced-colors: active) {
     .dot {
       forced-color-adjust: none;
@@ -108,6 +111,9 @@
     }
     .away {
       background: GrayText;
+    }
+    .blocked {
+      background: CanvasText;
     }
     /* (the chosen row is filled with the highlight colour) */
     .selected .dot,

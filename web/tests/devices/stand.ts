@@ -15,6 +15,8 @@ export interface Device {
   label: string;
   nickname?: string;
   dot: "playing" | "connected" | "away";
+  /** its EQ can't play */
+  blocked?: boolean;
   /** Windows doesn't list it any more */
   gone?: boolean;
   apo?: boolean;
@@ -79,6 +81,7 @@ export class Stand {
 
   #eq(d: Device): string {
     if (this.compare === d.key) return "Compare: EQ off";
+    if (d.on && d.blocked) return "EQ not playing";
     return d.on ? `EQ: ${this.profile(d.on)?.name}` : "EQ off";
   }
   #name = (d: Device) => d.nickname || d.label;
@@ -93,7 +96,7 @@ export class Stand {
       name: this.#name(d),
       state: PLACE[d.dot],
       eq: this.#eq(d),
-      dot: d.dot,
+      dot: d.on && d.blocked && this.compare !== d.key ? "blocked" : d.dot,
       tip: `${this.#name(d)}\n${PLACE[d.dot]} · ${this.#eq(d)}${d.nickname ? `\nWindows name: ${d.label}` : ""}`,
     }));
     const d = (key === undefined ? list.find((x) => x.dot === "playing") : this.device(key)) ?? list[0];

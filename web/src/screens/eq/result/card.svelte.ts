@@ -71,6 +71,12 @@ export class YourResult {
     const now = run.mode === "manual" ? { ...result, n_filters: eq.shown.filters.filter(isOn).length } : result;
     return { run, result: now, edited: runs.edited, layouts: eq.state.layouts };
   });
+  /** What the calculated EQ shown was made for that isn't what is in use now: "measurement", "target", or "". */
+  readonly other = $derived.by(() =>
+    this.look && this.look.run.mode !== "manual"
+      ? w.madeForOther(this.look.run, this.eq.curves?.name, this.eq.inputs.active_target)
+      : "",
+  );
   readonly auto = $derived.by(() =>
     this.look ? w.autoName(this.look, this.eq.shown?.filters.filter(isOn).length ?? 0) : "",
   );
@@ -163,7 +169,7 @@ export class YourResult {
   /** Another EQ of the session, as you left it. */
   choose(key: string): void {
     const run = this.runs.list.find((r) => r.key === key);
-    if (run && key !== this.runs.run?.key) this.runs.show(run, { keepEdits: true });
+    if (run && key !== this.runs.run?.key) this.runs.show(run);
   }
 
   remove(): void {
@@ -171,13 +177,13 @@ export class YourResult {
     const { run, list } = runs;
     if (!run) return;
     const at = list.findIndex((r) => r.key === run.key);
-    runs.show(list.filter((r) => r.key !== run.key).at(-1) ?? null, { keepEdits: true });
+    runs.show(list.filter((r) => r.key !== run.key).at(-1) ?? null);
     // (as it left the page: with its edits)
     const gone = runs.list.find((r) => r.key === run.key) ?? run;
     runs.list = runs.list.filter((r) => r.key !== run.key);
     const undo = () => {
       runs.list = runs.list.toSpliced(at, 0, gone);
-      runs.show(gone, { keepEdits: true });
+      runs.show(gone);
     };
     this.eq.say(`Removed “${w.runName(run)}” from the list`, { undo });
   }
@@ -193,7 +199,7 @@ export class YourResult {
     if (run && (run.mode === "manual" || run.device === device)) return;
     const mine = runs.list.findLast((r) => r.mode !== "manual" && r.device === device);
     if (!run && !mine) return;
-    runs.show(mine ?? null, { keepEdits: true });
+    runs.show(mine ?? null);
     if (run && !mine) eq.say(`EQ for “${run.device}” hidden. Select that measurement to show it again.`);
   }
 
@@ -201,7 +207,9 @@ export class YourResult {
     const { run, result } = this.runs;
     if (!run || !result) return;
     const results = run.results.map(({ filters: _filters, ...about }) => about);
-    const { mode, n, pick, best, ear_db } = run;
+    const { mode, n, best, ear_db } = run;
+    // (no result is recommended for another target)
+    const pick = this.other ? -1 : run.pick;
     const count = results.length;
     const args = { count, run: n, mode, pick, best, ear_db, results, shown: result.id };
     void this.eq.open("results", args as unknown as JsonValue);

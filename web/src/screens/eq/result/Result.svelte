@@ -18,16 +18,20 @@
   const look = $derived(card.seen);
   const example = $derived(eq.guided?.run);
   const line = $derived(example?.line ?? (look ? w.lineOf(look.run, look.result, look.layouts) : ""));
-  const elsewhere = $derived(!!look && !example && w.madeForOther(look.run, eq.curves?.name, eq.inputs.active_target));
+  const elsewhere = $derived(look && !example ? w.madeForOther(look.run, eq.curves?.name, eq.inputs.active_target) : "");
   const numbers = $derived(eq.onPage.numbers);
-  const note = $derived(look ? w.noteOf(look, eq.onPage.shown?.filters ?? [], numbers?.ear ?? null) : { words: "", asked: false });
+  const note = $derived(look ? w.noteOf(look, eq.onPage.shown?.filters ?? [], numbers?.ear ?? null, elsewhere) : { words: "", asked: false });
   const db = (v: number | null | undefined, places: number, sign = "") =>
     typeof v === "number" ? `${sign}${w.fixed(v, places)} dB` : "–";
 
   const made = $derived(
-    (example ? [] : [...runs.list]).reverse().map((run) => ({ key: run.key, words: w.runRow(run) })),
+    (example ? [] : [...runs.list]).reverse().map((run) => ({
+      key: run.key,
+      // (the one shown says it in its title, which has no room for it when made for something else)
+      words: w.runRow(run, run.key === runs.run?.key ? !!elsewhere && runs.edited : !!run.edit),
+    })),
   );
-  const counts = $derived(look ? w.counts(look.run, look.result.id) : []);
+  const counts = $derived(look ? w.counts(look.run, look.result.id, elsewhere) : []);
   const formats = $derived(w.willSave((eq.setting("export") ?? {}) as Record<string, unknown>));
 
   let root = $state<HTMLElement>();
@@ -80,7 +84,7 @@
   <section class="result" aria-label="Your result" bind:this={root}>
     <div class="head">
       <p class="title" use:tip={[line, note.asked ? note.words : ""].filter(Boolean).join("\n")} data-guide="result-title">
-        {w.titleOf(look)}
+        {w.titleOf(look, elsewhere)}
       </p>
       {#if look.run.mode === "manual"}<Close onclose={() => void leaving(() => runs.close())} />{/if}
     </div>

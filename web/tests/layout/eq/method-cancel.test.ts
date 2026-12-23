@@ -53,7 +53,7 @@ test("live graph: a job begun with Calculate while the graph floats over the pag
   expect(rect(w.card()!).toJSON()).toEqual(before.toJSON());
 });
 
-test("live graph: while a job runs, the graph that you moved over the panel never lies over Cancel when Cancel comes under it: with Your result shown and Choose again, the panel scrolled, and Settings opened", async () => {
+test("live graph: while a job runs, the graph that you moved over the panel never lies over Cancel: with Your result shown and Choose again, Settings opened, and the panel scrolled (Cancel stays where it is)", async () => {
   const w = await floated();
   const make = w.c.querySelector(".make-eq")!;
   const panel = w.root.closest<HTMLElement>(".panel")!;
@@ -78,23 +78,18 @@ test("live graph: while a job runs, the graph that you moved over the panel neve
   await userEvent.click(w.tab("Choose"));
   await drawnAgain();
   expect([w.card(), clear()]).toEqual([null, [false, true]]);
-  // (Settings opened moves Cancel down, and the panel's scroll brings it back under the graph)
   w.guide<HTMLElement>("eq-settings")!.querySelector("summary")!.click();
   await drawnAgain();
+  const at = rect(w.guide("cancel")!).top;
+  expect(panel.scrollHeight).toBeGreaterThan(panel.clientHeight + 40);
+  for (const top of [0, 100000]) {
+    panel.scrollTop = top;
+    await drawnAgain();
+    expect([Math.abs(rect(w.guide("cancel")!).top - at) < 1, w.card(), clear()]).toEqual([true, null, [false, true]]);
+  }
+  await w.studio.ends("cancelled");
+  await drawnAgain();
   expect(w.card()).not.toBeNull();
-  panel.scrollTop = 100000;
-  const scroller = [panel, ...panel.querySelectorAll<HTMLElement>("*")].find((e) => e.scrollHeight > e.clientHeight + 40 && /auto|scroll/.test(getComputedStyle(e).overflowY))!;
-  scroller.scrollTop = 100000;
-  await drawnAgain();
-  over(w.guide("cancel")!);
-  await drawnAgain();
-  expect(w.card()).toBeNull();
-  scroller.scrollTop = 0;
-  await drawnAgain();
-  expect(w.card()).not.toBeNull();
-  scroller.scrollTop = 100000;
-  await drawnAgain();
-  expect([w.card(), clear()]).toEqual([null, [false, true]]);
 });
 
 test("live graph: in its own place, a job begun with Calculate while the graph floats over the page shows Cancel clear of it (the graph stays), a click at Cancel's middle would go to Cancel, and when the job is done the graph floats with the new result's curves", async () => {

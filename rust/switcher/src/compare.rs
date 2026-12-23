@@ -42,6 +42,8 @@ pub struct Notice {
 
 /// The notice of either hotkey on a device with no profiles (one text for both).
 pub const NO_PROFILES: &str = "No profiles for this device. Open Devices to add one.";
+/// A device's EQ line in the tray and the notifications when the EQ it has on can't play (Switcher::eq_blocked).
+pub const NOT_PLAYING: &str = "EQ not playing. See Devices.";
 /// The title of the window's bar while a device's EQ is off for now, and its button.
 pub const BAR_TITLE: &str = "EQ off, to compare";
 pub const ENABLE_AGAIN: &str = "Enable it again";
@@ -117,7 +119,11 @@ impl Switcher {
                 if !self.s.get("notify").is_some_and(truthy) {
                     return None;
                 }
-                compare_text(&t, text_of(&self.s, "onoff_hotkey").unwrap_or(""))
+                if matches!(t, Toggled::On { .. }) && self.eq_blocked(&key) {
+                    NOT_PLAYING.to_owned()
+                } else {
+                    compare_text(&t, text_of(&self.s, "onoff_hotkey").unwrap_or(""))
+                }
             }
         };
         Some(Notice { title, text })

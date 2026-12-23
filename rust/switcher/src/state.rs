@@ -697,6 +697,15 @@ impl Switcher {
         self.profile_name(text_of(self.record(key)?, "active")?)
     }
 
+    /// Whether a connected device has an EQ on that can't play: Equalizer APO isn't on the device, or config.txt
+    /// doesn't include AutoEQ Studio (one that can't be read just now says nothing).
+    pub fn eq_blocked(&self, key: &str) -> bool {
+        self.eq_name(key).is_some_and(|name| !name.is_empty())
+            && self
+                .device(key)
+                .is_some_and(|d| d.connected() && !(d.apo() && self.apo.includes_studio().unwrap_or(true)))
+    }
+
     /// The device's EQ off for now ended, quietly (another choice for it): true when it was.
     pub(crate) fn clear_compare(&mut self, key: &str) -> bool {
         if self.compare.as_ref().is_some_and(|c| c.key == key) {

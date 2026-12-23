@@ -5,6 +5,7 @@
 import { afterEach, expect, test } from "vitest";
 import { commands } from "vitest/browser";
 import { problems, type Guide } from "../../../src/lib/guide";
+import { allSeen, named, scrollAllIntoSight, scrollIntoSight } from "../../../src/lib/guide/measure";
 import { called } from "../../../src/lib/api/mock";
 import { listenOf } from "../../../src/screens/eq/listen/listen.svelte";
 import { runsOf } from "../../../src/screens/eq/method/runs.svelte";
@@ -59,6 +60,36 @@ for (const size of SIZES) {
     }
   });
 }
+
+test("what lies behind Calculate's bar is out of sight for the Guide, which scrolls it clear; the bar's own buttons scroll nothing", async () => {
+  const w = await eqWindow("curves");
+  (w.guide("eq-settings") as HTMLDetailsElement).open = true;
+  await drawnAgain();
+  const bar = w.host.querySelector<HTMLElement>("[data-stays]")!;
+  const panel = w.host.querySelector<HTMLElement>(".panel")!;
+  const calculate = named("calculate")!;
+  const behind = [...w.guide("eq-settings")!.querySelectorAll<HTMLElement>("input, button")].filter((el) => el.checkVisibility())[4];
+  const hide = () => {
+    panel.scrollTop += rect(behind).top - rect(bar).top - 4;
+    return allSeen(behind);
+  };
+  const clear = () => allSeen(behind) && rect(behind).bottom <= rect(bar).top;
+  const seen: Record<string, unknown> = {};
+  seen.hidden = hide();
+  scrollIntoSight(behind);
+  seen.one = clear();
+  hide();
+  scrollAllIntoSight([behind]);
+  seen.all = clear();
+  hide();
+  scrollAllIntoSight([behind, calculate]);
+  seen.withCalculate = clear() && allSeen(calculate);
+  const at = panel.scrollTop;
+  scrollIntoSight(calculate);
+  scrollAllIntoSight([calculate]);
+  seen.moved = panel.scrollTop - at;
+  expect(seen).toEqual({ hidden: false, one: true, all: true, withCalculate: true, moved: 0 });
+});
 
 test("guide: at the window's smallest size too every step of Make an EQ's Guide points at a control that's there and in sight", { timeout: 60_000 }, async () => {
   for (const kind of ["nothing", "result"] as const) {

@@ -1,5 +1,5 @@
 <!-- EQ method in Choose (demo I; EQ-WAY, EQ-RUN, EQ-SET, EQ-MAN): Your EQ app, Automatic or Manual with its own rows,
-     Settings, and the way's buttons. Made with the page and never gone: way.svelte.ts is its state, and
+     Settings, and the way's buttons, which Choose shows under it all (eq.foot). Made with the page and never gone: way.svelte.ts is its state, and
      runs.svelte.ts the EQs made, which Your result shows. -->
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
@@ -27,12 +27,14 @@
   ];
 
   onMount(() => {
+    eq.foot = foot;
     if (method.way === "hand") void method.readProfiles();
     const profile = eq.onProfile((id) => void method.beginProfile(id));
     const drawn = redraws(() => {
       if (method.way === "hand") void method.readProfiles();
     });
     return () => {
+      eq.foot = null;
       profile();
       drawn.stop();
       adjusted.end();
@@ -40,6 +42,13 @@
     };
   });
 
+  const made = $derived(`${eq.device}\n${eq.target}`);
+  let madeFor = untrack(() => made);
+  $effect(() => {
+    if (made === madeFor) return;
+    madeFor = made;
+    untrack(() => method.notDone());
+  });
   $effect(() => {
     void eq.curves;
     void eq.note;
@@ -59,11 +68,15 @@
     if (eq.pane === pane) return;
     pane = eq.pane;
     untrack(() => method.paneChanged());
-    if (!root?.contains(document.activeElement)) return;
-    const tabs = root.closest(".panel")?.querySelector("[data-guide='pane']");
+    if (!root?.contains(document.activeElement) && !buttons?.focused()) return;
+    const tabs = root?.closest(".panel")?.querySelector("[data-guide='pane']");
     void tick().then(() => tabs?.querySelector<HTMLElement>("[aria-selected='true']")?.focus());
   });
 </script>
+
+{#snippet foot()}
+  <Buttons bind:this={buttons} {method} ontext={() => manual?.focusText()} />
+{/snippet}
 
 <div class="eq-method" bind:this={root}>
   <EqApp {eq} />
@@ -87,7 +100,6 @@
     <Manual bind:this={manual} {method} start={() => buttons?.startButton()} />
   {/if}
   {#if eq.shows("settings")}<SettingsFold {method} />{/if}
-  <Buttons bind:this={buttons} {method} ontext={() => manual?.focusText()} />
 </div>
 
 <style>

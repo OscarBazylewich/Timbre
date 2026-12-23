@@ -921,6 +921,9 @@ test("guide: the checker lets the page settle after each step's preparation and 
   const w = await eqPage();
   const events: string[] = [];
   const late = document.createElement("div");
+  // (on a busy PC a frame can take longer than laidOut's 50 ms for a window that doesn't show: here only the frame counts)
+  const wait = window.setTimeout.bind(window);
+  const timers = vi.spyOn(window, "setTimeout").mockImplementation(((fn: () => void, ms?: number) => wait(fn, ms === 50 ? 5000 : ms)) as typeof setTimeout);
   const found = await problems([
     step("Late", "graph", {
       before: (staging) => {
@@ -936,6 +939,7 @@ test("guide: the checker lets the page settle after each step's preparation and 
       target: () => (events.push("measured"), late),
     }),
   ]);
+  timers.mockRestore();
   expect(found).toEqual([]);
   expect(events).toEqual(["before", "shown", "measured"]);
   expect(late.isConnected).toBe(false);

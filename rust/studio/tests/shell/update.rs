@@ -96,7 +96,7 @@ fn use_on_device() {
         k.active(KEY).as_deref() == Some(pid)
             && name.as_deref() == Some("UI check")
             && k.switcher_txt().contains("Include: profiles\\UI check.txt")
-            && words_of(&used).contains("is now active on Headset (EarPods)"),
+            && words_of(&used) == "“UI check” is now active on Headset (EarPods).",
         &used,
     );
     let text = k.eq("eq_copy", json!({ "filters": peak(1000.0, 4.5), "preamp": -4.5 })).unwrap()["apo"].clone();
@@ -127,9 +127,10 @@ fn use_on_device_says_when_apo_is_not_linked() {
         json!({ "device": KEY, "filters": peak(1000.0, 4.5), "name": "UI check, not linked" }),
     );
     c.check(
-        "ui: Use on device with Equalizer APO not linked to the app says so in a sentence of its own, and where to \
-         click",
-        words_of(&used).ends_with(&format!("is now active on Headset (EarPods). {NOT_LINKED}")),
+        "ui: Use on device with Equalizer APO not linked to the app says so, and where to click, and doesn't \
+         call the EQ active",
+        words_of(&used)
+            == "Added to Headset (EarPods), but Equalizer APO isn't linked. Click Add AutoEQ Studio to APO in Devices.",
         &used,
     );
     c.done();
@@ -143,9 +144,9 @@ fn use_on_a_device_without_equalizer_apo() {
     let used = k
         .must("eq_use_on_device", json!({ "device": "TV|NVIDIA", "filters": peak(1000.0, 4.5), "name": "For the TV" }));
     c.check(
-        "use on device: a device without Equalizer APO gets the EQ, and the message says that APO isn't installed on it",
-        words_of(&used)
-            == "“For the TV” is now active on TV (NVIDIA). Equalizer APO isn't installed on this device (see Devices)."
+        "use on device: a device without Equalizer APO gets the EQ, and the message says that APO isn't installed \
+         on it, and doesn't call the EQ active",
+        words_of(&used) == "Added to TV (NVIDIA), but Equalizer APO isn't installed on it (see Devices)."
             && k.active("TV|NVIDIA").as_deref() == used["id"].as_str(),
         &used,
     );

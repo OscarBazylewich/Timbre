@@ -401,6 +401,8 @@ pub fn poll(s: &Studio) {
     if changed {
         *lock(&part.writable) = None;
         emit(s, "switcher", &SwitcherChange::from(&Told::new(What::Apo)));
+        // (whether the EQ can play is in the tray too)
+        part.with_sw(s, |sw| part.tray.changed(sw));
     }
 }
 

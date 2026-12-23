@@ -31,6 +31,7 @@ fn put(path: &Path, bytes: &[u8]) -> PathBuf {
 /// "Mine" on it (quieter than no EQ, so "off" is matched to it).
 struct Setup {
     top: PathBuf,
+    devices: StandIn,
     sw: Switcher,
 }
 
@@ -41,12 +42,13 @@ fn setup(name: &str) -> Setup {
     put(&conf.join("config.txt"), testkit::apo::CONFIG);
     put(&conf.join("EarPods.txt"), testkit::apo::EARPODS);
     let devices = StandIn::new(vec![Endpoint::new("{5}", "Headset", "EarPods", ACTIVE, true)], Some("{5}"));
-    let mut sw = Switcher::new(&top.join("settings.json"), Apo::new(Some(conf), None), Box::new(devices))
+    let mut sw = Switcher::new(&top.join("settings.json"), Apo::new(Some(conf), None), Box::new(devices.clone()))
         .expect("the switcher starts");
+    sw.add_to_apo(false).expect("AutoEQ Studio's line in config.txt");
     let mine = put(&top.join("Mine.txt"), MINE);
     let pid = sw.import_profile(&mine, Some("Mine")).expect("Mine imported");
     sw.add_to_device(KEY, &pid, true, None, false).expect("Mine on the headset");
-    Setup { top, sw }
+    Setup { top, devices, sw }
 }
 
 impl Setup {
@@ -139,6 +141,48 @@ fn the_tray_texts() {
         tip == "AutoEQ Studio\nHeadset (EarPods)\nCompare: EQ off (same level)"
             && plain.as_deref() == Some("Compare: EQ off"),
         &(tip, plain),
+    );
+}
+
+#[test]
+fn an_eq_that_cant_play_is_not_called_on() {
+    let mut c = checks();
+    let mut s = setup("not playing");
+    let look = |s: &Setup| {
+        let state = s.state();
+        (
+            state.icon_on(),
+            state.eq_line().unwrap_or_default(),
+            eq_notice(&s.sw, KEY).map(|n| n.text).unwrap_or_default(),
+        )
+    };
+    let not = || (false, "EQ not playing. See Devices.".to_owned(), "EQ not playing. See Devices.".to_owned());
+    let linked = look(&s);
+    s.sw.remove_from_apo().expect("its line out of config.txt");
+    let unlinked = look(&s);
+    s.sw.compare_toggle(Some(KEY)).expect("off to compare");
+    let comparing = look(&s);
+    let back = s.sw.on_onoff().map(|n| n.text);
+    s.sw.set_active(KEY, None).expect("Off");
+    let off = look(&s);
+    s.sw.add_to_apo(false).expect("its line in config.txt again");
+    s.on("Second", MINE);
+    let again = look(&s);
+    s.devices.change(|e| *e = vec![Endpoint::new("{5}", "Headset", "EarPods", ACTIVE, false)]);
+    s.sw.refresh(true).expect("the devices read again");
+    let no_apo = look(&s);
+    c.check(
+        "tray: an EQ that can't play (config.txt doesn't include the app, or Equalizer APO isn't on the device) has the \
+         grey icon, and the tooltip and the notifications say “EQ not playing. See Devices.”; an EQ off, or off to \
+         compare, still says so",
+        linked == (true, "EQ: Mine".to_owned(), "EQ: Mine".to_owned())
+            && unlinked == not()
+            && comparing.1 == "Compare: EQ off (same level)"
+            && back.as_deref() == Some("EQ not playing. See Devices.")
+            && off.1 == "EQ off (same level)"
+            && again == (true, "EQ: Second".to_owned(), "EQ: Second".to_owned())
+            && no_apo == not(),
+        &(linked, unlinked, comparing, back, off, again, no_apo),
     );
 }
 
@@ -331,6 +375,7 @@ fn headphones(active: Option<&str>, comparing: Option<Level>) -> TrayState {
             profiles,
             active: active.map(String::from),
             active_name,
+            blocked: false,
             comparing,
             off_level: Level::None,
             plays_a_file: active.is_some(),
