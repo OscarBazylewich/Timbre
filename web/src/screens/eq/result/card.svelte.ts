@@ -353,10 +353,14 @@ export class YourResult {
   #runOf(e: HistoryEntry, when: string): Omit<Run, "key" | "n"> {
     const filters = e.filters as EqFilter[];
     const manual = e.mode === "manual";
-    const defaults = { n_filters: Number(e.n_filters ?? filters.length), rms: Number(e.rms ?? 0), max_boost: 0 };
     const about = (e.result ?? {}) as Partial<Result>;
+    // (`about` is the result as calculated: the entry's own numbers are of the filters as they were edited)
+    const own = {
+      n_filters: Number(e.n_filters) || filters.filter(isOn).length,
+      rms: !manual && typeof e.rms === "number" ? e.rms : null,
+    };
     const start = manual ? { start: filters } : {};
-    const result: Result = { ...defaults, ...about, id: 1, filters, ...start };
+    const result: Result = { max_boost: 0, ...about, ...own, id: 1, filters, ...start };
     return {
       mode: String(e.mode ?? "best_fit"),
       results: [result],

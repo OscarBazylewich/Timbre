@@ -457,6 +457,35 @@ describe("the bars", () => {
   });
 });
 
+describe("the focus of a bar that goes", () => {
+  test("onoff: Enable it again, which goes with its bar, gives the focus to the banner's button, or to the tab over it with no banner; one that goes by itself leaves the focus where you are", async () => {
+    let state: Partial<AppState> = {};
+    also({ app_state: () => appState(state), sw_compare_toggle: null });
+    const w = await open();
+    await fireEvent.click(w.tab("Devices"));
+    const back = () => w.c.querySelector<HTMLElement>("[data-guide='compare-back']");
+    const told = async (more: Partial<AppState>, there: boolean) => {
+      state = more;
+      await fromRust("switcher");
+      await waitFor(() => expect(!!back()).toBe(there));
+      await tick();
+    };
+    const goes = async (banner: AppState["banner"], from: () => HTMLElement) => {
+      await told({ banner, compare: COMPARE }, true);
+      from().focus();
+      if (from() === back()) await fireEvent.click(back()!);
+      await told({ banner }, false);
+      const at = document.activeElement as HTMLElement;
+      return at.dataset.guide ?? words(at);
+    };
+    expect([
+      await goes(BANNERS.download, () => back()!),
+      await goes(null, () => back()!),
+      await goes(null, () => w.tab("Profiles")),
+    ]).toEqual(["banner-action", "Devices", "Profiles"]);
+  });
+});
+
 describe("Make an EQ opening", () => {
   const opened = (w: Awaited<ReturnType<typeof open>>) => words(w.q(".slot[data-screen='eq']"));
 

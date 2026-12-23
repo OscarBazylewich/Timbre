@@ -353,7 +353,7 @@ for (const look of ["light", "dark"] as const) {
     await still();
     for (const width of [680, 900, 1000]) {
       await size(width, 720);
-      whole(`Moved “${name}” to Measurement`, width);
+      whole(`Moved “${name.replace(".txt", "")}” to Measurement`, width);
       const undo = rect(q(".message-line .undo"));
       if (undo.right > width || undo.left < rect(words()).right || undo.width < 40) bad.push([width, "Undo", undo.toJSON()]);
     }

@@ -50,8 +50,9 @@
      menu's row pointed at) */
   --danger: #a72336;
 
-  /* the graph: Lavender's own set, never the accent; c3, c5, c4 the app's extra curves (previews, EQs to compare),
-     which the demos have none of; c6 the EQs to compare's third, in c4's place */
+  /* the graph: Lavender's own set, never the accent; c3 to c6 the app's extra curves (previews, EQs to compare), which
+     the demos have none of; pin1 to pin4 the EQs to compare in their order (the previews' c3 and c4 are both green, so
+     only one of them is among these) */
   --g-meas: #b36b00;
   --g-tgt: #56565e;
   --g-with: #6250d6;
@@ -60,6 +61,10 @@
   --g-c5: #9373c0;
   --g-c4: #13a10e;
   --g-c6: #0050a0;
+  --g-pin1: var(--g-c3);
+  --g-pin2: var(--g-c5);
+  --g-pin3: var(--g-c6);
+  --g-pin4: var(--g-eq);
   --g-grid: rgb(0 0 0 / 0.07);
   --g-minor: rgb(0 0 0 / 0.035);
   --g-axis: rgb(0 0 0 / 0.16);
@@ -139,6 +144,11 @@
     --g-c5: #a080ce;
     --g-c4: #2caf26;
     --g-c6: #1c60e0;
+    /* (c5 is nearly "With the EQ" here, and c3 is near the measurement) */
+    --g-pin1: var(--g-c4);
+    --g-pin2: var(--g-c6);
+    --g-pin3: var(--g-eq);
+    --g-pin4: var(--g-c5);
     --g-grid: rgb(255 255 255 / 0.06);
     --g-minor: rgb(255 255 255 / 0.03);
     --g-axis: rgb(255 255 255 / 0.14);

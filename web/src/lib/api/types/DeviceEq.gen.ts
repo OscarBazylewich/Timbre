@@ -9,6 +9,6 @@ export type DeviceEq = {
  */
 key: string, device: string, 
 /**
- * "<device> has “<profile>” active, which also affects the sound you hear in Listen. Disable it while comparing."
+ * "<device> has “<profile>” on, which also affects the sound you hear in Listen. Disable it while comparing."
  */
 words: string, };

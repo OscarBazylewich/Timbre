@@ -82,7 +82,11 @@ export class Finder {
 
   /** The list was drawn for another search: it starts at its top. */
   onNewView: () => void = () => {};
-  readonly #say: (words: string, ms?: number, undo?: () => void) => void;
+  readonly #line: (words: string, ms?: number, undo?: () => void) => void;
+  /** The line offers an Undo that puts the choice of files back as it was. */
+  #undoShows = false;
+  /** How many ticks there were: an Undo made before the last one would take that one back too. */
+  #ticks = 0;
   readonly #asker: Asker;
 
   #expanded = new Set<string>();
@@ -100,9 +104,15 @@ export class Finder {
   #ended = false;
 
   constructor(say: (words: string, ms?: number, undo?: () => void) => void) {
-    this.#say = say;
-    this.#asker = { from: "find", say };
+    this.#line = say;
+    this.#asker = { from: "find", say: this.say };
   }
+
+  /** The window's own line. */
+  readonly say = (words: string, ms?: number, undo?: () => void): void => {
+    this.#undoShows = !!undo;
+    this.#line(words, ms, undo);
+  };
 
   async start(): Promise<void> {
     try {
@@ -120,7 +130,7 @@ export class Finder {
     this.#saveFilters = newestLast(
       (filters) =>
         call("app_set_ui", { key: "picker", value: { [kind]: filters } as JsonValue }).catch((e: unknown) =>
-          this.#say(words(e)),
+          this.say(words(e)),
         ),
       this.filters,
     );
@@ -273,7 +283,7 @@ export class Finder {
       if (this.#ended) return;
       if ("list_only" in answer) {
         // (its database refused the download: the lists' rows then have Trace, no Preview)
-        this.#say(answer.list_only.message, REFUSED_MS);
+        this.say(answer.list_only.message, REFUSED_MS);
         void this.ask();
         return;
       }
@@ -281,7 +291,7 @@ export class Finder {
       await this.#tellMain({ type: "PreviewAdd", key, name, kind, vals, body: body as JsonValue });
       // (Make an EQ keeps the newest ones: the oldest goes)
       this.#previews = [...this.#previews, key].slice(-PREVIEWS);
-      this.#say("Shown on the graph. Move this window to see it.");
+      this.say("Shown on the graph. Move this window to see it.");
       void this.ask();
     } catch (e) {
       boxes.say(words(e), "Preview");
@@ -331,7 +341,7 @@ export class Finder {
 
   /** The website refused the download: said, and the same Use goes on with the trace from the website. */
   async #refused({ id, message }: ListOnly, at?: HTMLElement | null): Promise<void> {
-    this.#say(message, REFUSED_MS);
+    this.say(message, REFUSED_MS);
     void this.ask();
     await traceFromWebsite(this.#asker, id, this.kind, at);
   }
@@ -340,6 +350,8 @@ export class Finder {
    * does: two headphones are never averaged by a tick (the owner, 2026-12-22). */
   async tick(file: FileRow, on: boolean): Promise<void> {
     this.#ticked(file.name, on);
+    const mine = ++this.#ticks;
+    if (this.#undoShows) this.say("");
     const device = deviceOf(file.name);
     let [before, made, switched]: [string[], string[], boolean] = [[], [], false];
     try {
@@ -355,10 +367,11 @@ export class Finder {
         return { ...files, excluded: made };
       });
       await this.#tellMain({ type: "FilesTicked", answer: null });
-      if (switched) this.#say(`Measurement set to “${device}”`, undefined, () => void this.#untick(made, before));
+      const undo = mine === this.#ticks ? () => void this.#untick(made, before) : undefined;
+      if (switched) this.say(`Measurement set to “${device}”`, undefined, undo);
     } catch (e) {
       this.#ticked(file.name, !on);
-      this.#say(`Couldn't apply selection: ${words(e)}`);
+      this.say(`Couldn't apply selection: ${words(e)}`);
     }
     void this.ask();
   }
@@ -373,7 +386,7 @@ export class Finder {
       });
       if (undone) await this.#tellMain({ type: "FilesTicked", answer: null });
     } catch (e) {
-      this.#say(`Couldn't apply selection: ${words(e)}`);
+      this.say(`Couldn't apply selection: ${words(e)}`);
     }
     void this.ask();
   }
@@ -387,15 +400,26 @@ export class Finder {
     this.answer = { ...this.answer, lines };
   }
 
+  /** What a message adds when the target in use went (moved or deleted): Rust uses the first one left. */
+  #targetNow(was: string | undefined, now: string): string {
+    return was && now && now !== was ? `. The target is now “${stem(now)}”.` : "";
+  }
+
   async move(kind: Kind, name: string): Promise<void> {
+    const ticks = this.#ticks;
     try {
-      const { settings } = await call("eq_state");
+      const { settings, inputs } = await call("eq_state");
       const before = (settings.files ?? {}) as FileChoice;
       const moved = await call("files_move", { kind, name });
       this.#inputs = moved.inputs;
       await this.#tellMain({ type: "FileMoved", kind, name: moved.name, before: before as JsonValue, say: "" });
-      const to = kind === "target" ? "Measurement" : "Target";
-      this.#say(`Moved “${name}” to ${to}`, undefined, () => void this.#moveBack(other(kind), moved.name, before));
+      const undo = ticks === this.#ticks ? () => void this.#moveBack(other(kind), moved.name, before) : undefined;
+      // (a target by its name as the list shows it, a measurement's file by its file name)
+      const said =
+        kind === "target"
+          ? `Moved “${stem(name)}” to Measurement${this.#targetNow(inputs.active_target, moved.inputs.active_target)}`
+          : `Moved “${name}” to Target`;
+      this.say(said, undefined, undo);
     } catch (e) {
       boxes.say(words(e), "Move");
     }
@@ -421,9 +445,7 @@ export class Finder {
       const { inputs } = await call("files_remove", { kind, names });
       this.#inputs = inputs;
       await this.#tellMain({ type: "InputsChanged" });
-      // (the target in use deleted: Rust uses the first one left; the list shows targets without their extension)
-      const now = inputs.active_target;
-      this.#say(`Deleted “${kind === "target" ? stem(label) : label}”${was && now && now !== was ? `. The target is now “${stem(now)}”.` : ""}`);
+      this.say(`Deleted “${label}”${this.#targetNow(was, inputs.active_target)}`);
     } catch (e) {
       boxes.say(words(e), "Delete");
     }
@@ -442,7 +464,7 @@ export class Finder {
       await openWindow("sources");
     } catch (e) {
       this.#sourcesOpened = false;
-      this.#say(words(e));
+      this.say(words(e));
     }
   }
 
@@ -459,7 +481,7 @@ export class Finder {
       await openWindow("tracer");
       this.close();
     } catch (e) {
-      this.#say(words(e));
+      this.say(words(e));
     }
   }
 

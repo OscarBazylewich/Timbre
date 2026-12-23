@@ -103,13 +103,12 @@
   const onControl = (e: Event) => !!(e.target as HTMLElement).closest("button, label, input");
 
   function rowMenu(row: FoundRow, at: HTMLElement): void {
-    const label = row.files_shown === null ? row.names[0] : row.name;
     const kind = row.files_shown === null ? "target" : "measurement";
     const first =
       row.files_shown === null
         ? { text: "Move to Measurement", onclick: () => void finder.move("target", row.names[0]) }
         : { text: row.files_shown ? "Hide files" : "Show files", onclick: () => finder.toggleFiles(row.name) };
-    openMenu(at, row.more ?? "", [first, ...remove(() => (finder.doomed = { kind, names: row.names, label }))]);
+    openMenu(at, row.more ?? "", [first, ...remove(() => (finder.doomed = { kind, names: row.names, label: row.name }))]);
   }
 
   function fileMenu(file: FileRow, at: HTMLElement): void {

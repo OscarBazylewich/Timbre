@@ -55,6 +55,24 @@ test("ui: History's Show brings the EQ back as a result of its own (its filters,
   expect(line()).toBe("Removed “From History · Best fit” from the list");
 });
 
+test("history: an edited EQ shown from History has the error and the count of its own filters in EQs that you made, in Number of filters and in its line, not those from before its edits", async () => {
+  const w = await openResult({ studio: studio() });
+  await show(w, entry({ label: "5 filters, Q ≤ 5, gain ≤ +10 dB (edited)", filters: (FILTERS as unknown[]).slice(1), rms: 1.37, n_filters: 4 }));
+  expect(ABOUT).toMatchObject({ rms: 0.24, n_filters: 5 });
+  expect([w.words("made-eqs"), w.words("filter-count"), w.tip("result-title").split(",")[0]]).toEqual([
+    "From History (3 December 2025 09:30)  ·  Best fit  ·  1.37 dB  ·  HD 600 → Harman 2018",
+    expect.stringMatching(/^4 filters {2}· {2}1\.37 dB/),
+    "History (3 December 2025 09:30) · 4 filters",
+  ]);
+});
+
+test("history: an EQ by hand of History has no error in EQs that you made, which would be of the filters before the next edit", async () => {
+  const w = await openResult({ studio: studio() });
+  await show(w, entry({ mode: "manual", result: { source: "from scratch" }, rms: 1.37 }));
+  expect(w.words("made-eqs")).not.toContain("1.37");
+  expect(w.words("made-eqs")).toMatch(/^From History \(3 December 2025 09:30\) {2}· {2}Manual/);
+});
+
 test("review: History's Show loads the measurement as a choice does (Listen's EQs to compare, Error without EQ)", async () => {
   const w = await openResult({ studio: studio({ "target_adjust.tilt": 1 }) });
   const adjust = { tilt: -0.5, bass_gain: 4 };

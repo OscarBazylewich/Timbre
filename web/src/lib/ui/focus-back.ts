@@ -8,6 +8,15 @@ import { tick } from "svelte";
 export const usable = (el: Element | null | undefined): el is HTMLElement =>
   el instanceof HTMLElement && el !== document.body && el.isConnected && !el.matches(":disabled");
 
+/** Called as the page is about to be drawn again ($effect.pre): a control of `part` that goes with the focus gives it to
+ * the one that `beside` names then. */
+export function focusBeside(part: Element | null | undefined, beside: () => HTMLElement | null | undefined): void {
+  if (!part?.contains(document.activeElement)) return;
+  void tick().then(() => {
+    if (document.activeElement === document.body) beside()?.focus({ preventScroll: true });
+  });
+}
+
 /** What had the focus as each dialog opened. */
 const openedFrom = new WeakMap<Element, Element | null>();
 /** The dialog that has just gone, until its focus is given back. */

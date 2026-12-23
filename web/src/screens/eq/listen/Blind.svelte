@@ -21,8 +21,10 @@
     });
   });
 
-  function start(): void {
-    if (versions.beginBlind()) return;
+  async function start(begins: () => boolean): Promise<void> {
+    if (begins()) return;
+    // (Try again: the test ended, and Blind test is there again)
+    await tick();
     const more = "Calculate an EQ, create a manual EQ, or add an EQ to compare.";
     tell(begin ?? null, `Blind test requires two different versions. ${more}`);
   }
@@ -30,12 +32,12 @@
 
 <div class="blind" data-help="#snd-blind" bind:this={el}>
   {#if !order}
-    <Button bind:el={begin} tooltip="Shuffles and hides names as A, B, C…" data-guide="listen-blind" onclick={start}>
+    <Button bind:el={begin} tooltip="Shuffles and hides names as A, B, C…" data-guide="listen-blind" onclick={() => void start(() => versions.beginBlind())}>
       Blind test
     </Button>
   {:else}
     {#if revealed}
-      <Button data-guide="listen-blind-again" onclick={() => versions.again()}>Try again</Button>
+      <Button data-guide="listen-blind-again" onclick={() => void start(() => versions.again())}>Try again</Button>
     {:else}
       <Button data-guide="listen-blind-best" onclick={() => versions.pick()}>This one sounds best</Button>
     {/if}

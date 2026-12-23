@@ -146,16 +146,20 @@ export class Versions {
 
   /** False: there is nothing to compare. */
   beginBlind(): boolean {
-    if (this.#tested().length < 2) return false;
     this.#picks = new Map();
     this.#rounds = 0;
-    this.again();
-    return true;
+    return this.again();
   }
 
-  again(): void {
+  /** The next round. False: there is nothing to compare any more (every filter was turned off, say), and the test ends. */
+  again(): boolean {
+    if (this.#tested().length < 2) {
+      this.endBlind();
+      return false;
+    }
     this.#mix();
     this.choose(this.order![0]);
+    return true;
   }
 
   /** This one sounds best: the version heard is this round's pick. */

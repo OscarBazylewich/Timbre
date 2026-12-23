@@ -88,9 +88,16 @@ fn the_state_and_the_banner() {
     c.done();
 }
 
-/// Make an EQ's banner: its words and its button's action (none: no banner).
+/// Whether Listen warns that the EQ on is heard too.
+fn listen_warns(k: &Kit) -> bool {
+    k.sw(|sw| studio::listen::device_eq_of(sw).is_some())
+}
+
+/// Make an EQ's banner: its words and its button's action (none: no banner). While it says that the EQ can't play,
+/// Listen never says that it is heard.
 fn eq_banner(k: &Kit) -> Option<(String, String)> {
     let b = state(k)["eq_banner"].clone();
+    assert!(b.is_null() || !listen_warns(k), "Listen says that an EQ is heard that can't play: {b}");
     Some((b["words"].as_str()?.to_owned(), b["action"].as_str()?.to_owned()))
 }
 
@@ -113,6 +120,8 @@ fn make_an_eqs_banner_is_for_an_eq_that_cant_play() {
     let again = eq_banner(&k);
     write(&k.conf.join("config.txt"), b"Include: AutoEQ Studio\\switcher.txt\r\n");
     let linked = eq_banner(&k);
+    let heard = listen_warns(&k);
+    c.check("listen: once APO is linked, the EQ on is heard, and Listen says so", heard, &heard);
     c.check(
         "settings: Make an EQ's banner shows only while the device that plays has an EQ on that can't play: not with \
          none on, not for another device's, not while it is off to compare, not once APO is linked",

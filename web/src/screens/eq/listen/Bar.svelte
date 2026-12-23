@@ -7,6 +7,7 @@
   import { fault } from "../../../lib/api/faults";
   import type { DeviceEq } from "../../../lib/api/types/DeviceEq.gen";
   import { anyPopupOpen, Button, Check, Icon, isTyping, LongSelect, sortItems, tip } from "../../../lib/ui";
+  import { focusBeside } from "../../../lib/ui/focus-back";
   import { redraws } from "../../main/devices/redraws";
   import { words, type MakeEq } from "../layout/eq.svelte";
   import Blind from "./Blind.svelte";
@@ -24,6 +25,8 @@
   let row = $state<VersionRow>();
   let bar = $state<HTMLElement>();
   let line = $state<HTMLElement>();
+  let warning = $state<HTMLElement>();
+  let playButton = $state<HTMLButtonElement>();
 
   // ---------------------------------------------------------------- what the page does, in Rust and on the graph
 
@@ -59,6 +62,10 @@
       fault("Couldn't look for the playing device's EQ", e);
     }
   }
+  $effect.pre(() => {
+    void device;
+    untrack(() => focusBeside(warning, () => playButton));
+  });
   /** Off for now: the window's bar says it, with the way back (Enable it again). */
   async function disable({ key }: DeviceEq): Promise<void> {
     try {
@@ -123,7 +130,7 @@
 
 <div class="bar" bind:this={bar} data-foot>
   {#if device}
-    <div class="infobar">
+    <div class="infobar" bind:this={warning}>
       <Icon name="warning" said="Warning" />
       <p>{device.words}</p>
       <Button icon="power" data-guide="listen-device-eq-off" onclick={() => device && void disable(device)}>Disable it</Button>
@@ -138,6 +145,7 @@
       </div>
       <div class="bar-main">
         <Button
+          bind:el={playButton}
           kind="accent"
           class="play"
           icon={sound.making ? undefined : playing ? "stop" : "play"}
