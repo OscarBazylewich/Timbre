@@ -41,6 +41,14 @@ pub const NO_OTHER_CURVE: &str = "No other curve found. Click a curve to trace i
 /// auto_trace's words when no curve is found at all.
 pub const NO_CURVE_FOUND: &str = "No curve detected automatically. Click a curve to trace it manually.";
 
+/// Trace automatically, in its search of any drawn line: a line in fewer of the graph's columns than this share is no
+/// curve (a watermark's or a title's letters: 55 px of them came as a second curve).
+const LEAST_COLUMNS: f64 = 0.10;
+/// And so is one whose longest unbroken stretch from the start is under this share: it jumps from letter to letter.
+/// (Both measured on 1500 drawn graphs, 5 clicks each: wrong traces 4625 -> 1643, true curves found 2126 -> 2339. A
+/// dashed target of the sample graph is in 0.15 of the columns, its stretch 0.8.)
+const LEAST_STRETCH: f64 = 0.25;
+
 /// A followed curve: its row per column ({column: row}, columns in order).
 pub type Followed = BTreeMap<i64, f64>;
 
@@ -632,7 +640,6 @@ impl Tracer {
             if seen.iter().any(|g| g.get(&sx).is_some_and(|gy| (gy - sy).abs() <= len as f64 / 2.0 + 3.0)) {
                 continue;
             }
-            tries += 1;
             let Some(c) = self.pick_colour(sx, js_round(sy) as i64, None) else { continue };
             let Some(g) = self.follow(sx, sy, c, Some(true), None, 0).filter(|g| g.len() >= 3) else { continue };
             // its width: only the unbroken stretch from the seed (a trace that jumped from a title's letters onto a
@@ -653,6 +660,12 @@ impl Tracer {
                 }
                 None => 0,
             };
+            if (g.len() as f64) < width as f64 * LEAST_COLUMNS || (span as f64) < width as f64 * LEAST_STRETCH {
+                seen.push(g);
+                continue;
+            }
+            // (only lines wide enough count: letters took all 40 tries before the curve's turn)
+            tries += 1;
             // (not another curve again)
             let mine = g.iter().filter(|&(&gx, &gy)| !taken(gx, gy)).count() as f64 / g.len() as f64;
             // (as wide as the best so far: the stronger colour wins, not a pale halo of it or a grid line's grey)

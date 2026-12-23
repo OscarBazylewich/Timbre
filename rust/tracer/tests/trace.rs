@@ -13,7 +13,7 @@ use base::pyjson::Value;
 use common::{field, list, number, same, text};
 use testkit::checks;
 use trace_kit::*;
-use tracer::trace::{Matches, hue_bin};
+use tracer::trace::{Matches, NO_OTHER_CURVE, hue_bin};
 use tracer::{Setting, Tracer};
 
 /// The sample graph traced 3 times, as test_trace_core.py's chain has it: the tracer, the messages, and each curve's
@@ -500,5 +500,21 @@ fn small_pictures_and_odd_frames_never_stop_the_tracer() {
         "trace: on small and hostile pictures (1 pixel, a row, a column, stripes), and with a frame partly or wholly beside the picture, clicks, Trace automatically, the tools and a save never stop the tracer",
         stopped.is_empty(),
         &stopped,
+    );
+}
+
+#[test]
+fn auto_trace_takes_no_short_piece_for_a_curve() {
+    let mut c = checks();
+    // (one curve, its title and a watermark: a second Trace automatically gave 55 px of the letters as a dashed line)
+    let mut t = Tracer::new();
+    t.load(common::png("auto/w1300-light-labels.png"), "One curve", false);
+    let said = [t.auto_trace(), t.auto_trace()];
+    let traced: Vec<usize> = t.curves.iter().map(|c| c.ys.iter().filter(|y| y.is_finite()).count()).collect();
+    c.check(
+        "trace: with the graph's one curve traced, Trace automatically again says that there is no other curve, and adds \
+         none for the letters of a watermark",
+        said[0].starts_with("Traced 1200 px") && said[1] == NO_OTHER_CURVE && traced == [1200],
+        &(&said, &traced),
     );
 }
