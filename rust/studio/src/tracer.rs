@@ -29,7 +29,7 @@ use ts_rs::TS;
 use crate::contract::{CmdError, Command, Event};
 use crate::eq::{PreviewAnswer, SourceArgs, Studio, WithSettings, args, fault_words};
 use crate::files::AddArgs;
-use crate::tracer_session::{Entry, Inner, Session, Tool};
+use crate::tracer_session::{Entry, Inner, Session, Tool, Written};
 use crate::tracer_state::TraceState;
 
 /// How long trace_state's `wait` holds the page's question before it answers all the same (a page that closed
@@ -744,8 +744,8 @@ pub fn trace_add(studio: &Studio, a: TraceAddArgs) -> Result<TraceAnswer, CmdErr
             }
         };
         let written = match line {
-            Some(_) => points_of(s.t.target_line()),
-            None => points_of(s.t.curves_to_save(target)),
+            Some(_) => written(&s.t, s.t.target_line()),
+            None => written(&s.t, s.t.curves_to_save(target)),
         };
         // (a measurement's source record has the entry's own name; a target's has the target's)
         let name = target.then(|| ntpath::splitext(&outs[0].file).0.to_owned());
@@ -774,10 +774,9 @@ pub fn trace_add(studio: &Studio, a: TraceAddArgs) -> Result<TraceAnswer, CmdErr
     Ok(answer(&session, &a.have, Says { bubble, added: true, ..Says::default() }))
 }
 
-/// The points of the curves that an add or Save .txt writes, kept to know a curve that is safe in a file
-/// (Inner's `written`).
-fn points_of<'a>(curves: impl IntoIterator<Item = &'a tracer::Curve>) -> Vec<Vec<f64>> {
-    curves.into_iter().map(|c| c.ys.clone()).collect()
+/// The curves that an add or Save .txt writes, kept to know a curve that is safe in a file (Inner's `written`).
+fn written<'a>(t: &tracer::Tracer, curves: impl IntoIterator<Item = &'a tracer::Curve>) -> Vec<Written> {
+    curves.into_iter().map(|c| Written { ys: c.ys.clone(), axes: t.calib() }).collect()
 }
 
 /// The files into the app as one set (one number for all when a name is taken, so they stay one device). A traced
@@ -822,7 +821,7 @@ pub fn trace_save_txt(studio: &Studio, a: TraceSaveTxtArgs) -> Result<TraceAnswe
     let outs = compensation(studio, &session).and_then(|comp| {
         let s = session.lock();
         let outs = s.t.save_outputs(false, comp.as_ref(), &s.source_note())?;
-        Ok((outs, points_of(s.t.curves_to_save(false))))
+        Ok((outs, written(&s.t, s.t.curves_to_save(false))))
     });
     let (outs, written) = match outs {
         Ok(got) => got,
