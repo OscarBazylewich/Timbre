@@ -1,11 +1,13 @@
 <!-- Your result (demo I): what the EQ shown is, how near the target it is, its name, and saving, copying or using it.
-     The EQs made in this session and Number of filters choose another one. With no EQ only a line says how to get one. -->
+     The EQs made in this session and Number of filters choose another one. With no EQ only a line says how to get one,
+     or that one is being calculated. -->
 <script lang="ts">
   import { onMount, tick, untrack } from "svelte";
   import { Button, Dialog, Field, Icon, LongSelect, Menu, tip } from "../../../lib/ui";
   import { editingOf } from "../filters/editing.svelte";
   import type { MakeEq } from "../layout/eq.svelte";
   import Close from "../method/Close.svelte";
+  import { methodOf } from "../method/way.svelte";
   import { numberText } from "../method/words";
   import { YourResult } from "./card.svelte";
   import * as w from "./words";
@@ -23,6 +25,9 @@
   const note = $derived(look ? w.noteOf(look, eq.onPage.shown?.filters ?? [], numbers?.ear ?? null, elsewhere) : { words: "", asked: false });
   const db = (v: number | null | undefined, places: number, sign = "") =>
     typeof v === "number" ? `${sign}${w.fixed(v, places)} dB` : "–";
+
+  // (methodOf's list isn't followed: this part is made after EQ method, which stands before it on the page)
+  const running = $derived(methodOf(eq)?.seen.job.running ?? false);
 
   const made = $derived(
     (example ? [] : [...runs.list]).reverse().map((run) => ({
@@ -86,6 +91,7 @@
       <p class="title" use:tip={[line, note.asked ? note.words : ""].filter(Boolean).join("\n")} data-guide="result-title">
         {w.titleOf(look, elsewhere)}
       </p>
+    {#if running}<p class="line running" data-guide="result-running">Calculating a new EQ…</p>{/if}
       {#if look.run.mode === "manual"}<Close onclose={() => void leaving(() => runs.close())} />{/if}
     </div>
     {#if elsewhere || example?.line}<p class="line" data-guide="result-line">{line}</p>{/if}
@@ -218,7 +224,9 @@
     <Menu items={card.menu} anchor={use} name="Use on device" onclose={() => (card.menu = null)} />
   {/if}
 {:else}
-  <p class="line" bind:this={none} data-guide="no-result">Calculate an EQ or create a manual EQ first</p>
+  <p class="line" bind:this={none} data-guide="no-result">
+    {running ? "Calculating…" : eq.shows("manual") ? "Calculate an EQ or create a manual EQ first" : "Calculate an EQ first"}
+  </p>
 {/if}
 
 <Dialog
@@ -270,6 +278,9 @@
     font-size: 30px;
     font-weight: 600;
     letter-spacing: -0.3px;
+  .running {
+    margin-bottom: 8px;
+  }
     line-height: 36px;
   }
   .without {

@@ -8,7 +8,7 @@ import type { RunPayload } from "../../src/lib/api/types/RunPayload.gen";
 import Filters from "../../src/screens/eq/filters/Filters.svelte";
 import { inSight } from "../eq-method/sight";
 import { fromRust } from "../main/fixture";
-import { argsOf, line, louder, openResult, OTHER_RUN, peak, ResultStudio, RUN, settle, told, undo, type ResultPage } from "./fixture";
+import { argsOf, FEATURES, line, louder, openResult, OTHER_RUN, peak, ResultStudio, RUN, settle, told, undo, type ResultPage } from "./fixture";
 
 beforeEach(() => inSight());
 
@@ -96,6 +96,33 @@ test("an EQ made by hand keeps its title when the target changes", async () => {
   w.eq.inputs = { ...w.eq.inputs, active_target: "Flat.txt" };
   await settle();
   expect([title!.startsWith("Manual"), w.words("result-title")]).toEqual([true, title]);
+});
+
+test("while Manual is hidden, the line with no EQ doesn't name it", async () => {
+  const w = await openResult({ runs: [], shown: FEATURES.filter((f) => f !== "manual") });
+  expect(w.words("no-result")).toBe("Calculate an EQ first");
+});
+
+test("while a calculation goes on, Your result says so in place of how to get an EQ, and over an EQ from before; canceled, the line is as it was", async () => {
+  const w = await openResult({ runs: [] });
+  const lines = () => [w.words("no-result"), w.words("result-running")];
+  const calculate = async () => {
+    w.eq.pane = "choose";
+    await w.click("calculate");
+    w.eq.pane = "result";
+    await settle();
+  };
+  await calculate();
+  expect(lines()).toEqual(["Calculating…", null]);
+  await w.studio.ends("cancelled");
+  expect(lines()).toEqual(["Calculate an EQ or create a manual EQ first", null]);
+  await calculate();
+  await w.studio.ends();
+  expect([lines(), w.words("result-title")]).toEqual([[null, null], "Best fit"]);
+  await calculate();
+  expect([lines(), w.words("result-title")]).toEqual([[null, "Calculating a new EQ…"], "Best fit"]);
+  await w.studio.ends();
+  expect(lines()).toEqual([null, null]);
 });
 
 test("with no EQ the card is not there, and a line says how to get one; with no measurement an EQ by hand has no error, and no line without EQ", async () => {

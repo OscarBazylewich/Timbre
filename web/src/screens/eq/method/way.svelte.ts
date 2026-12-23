@@ -192,7 +192,11 @@ export class Method {
     if (!shown) {
       const words = `EQ #${run.n} is ready. Your manual EQ stays here: select #${run.n} in “EQs that you made”.`;
       eq.say(words, { ms: 10000 });
-    } else if (!this.#moved) eq.pane = "result";
+      return;
+    }
+    if (!this.#moved) eq.pane = "result";
+    // (you are looking elsewhere: on another screen, or on Choose, to which you went back meanwhile)
+    if (eq.shell.screen !== "eq" || eq.pane !== "result") eq.say(`EQ #${run.n} is ready in Your result.`, { ms: 10000 });
   }
 
   // ---------------------------------------------------------------- Manual
