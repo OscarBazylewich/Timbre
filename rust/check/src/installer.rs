@@ -343,6 +343,16 @@ fn build(root: &Path, launcher: bool) -> Result<(PathBuf, PathBuf), String> {
     }
     args.push("--message-format=json-render-diagnostics");
     let mut cargo = rust::cargo(root, &args);
+    // (the libraries' source paths, which a fault says, without your folder's name. In a folder of its own under
+    // target: with other options cargo would build the libraries again for each kind of build)
+    if let Some(home) = home() {
+        cargo.env("CARGO_ENCODED_RUSTFLAGS", format!("--remap-path-prefix={home}=~"));
+        // (libopus's, in C: the compiler reads CL's options before its own)
+        cargo.env("CL", format!("/d1trimfile:\"{home}\""));
+    }
+    if std::env::var_os("CARGO_TARGET_DIR").is_none() {
+        cargo.arg("--target-dir").arg(root.join("rust").join("target").join("installer"));
+    }
     cargo.stdout(std::process::Stdio::piped());
     let run = procs::start(&mut cargo)
         .and_then(|s| s.child.wait_with_output())
@@ -363,10 +373,18 @@ pub fn built(messages: &str, target: &str) -> Option<PathBuf> {
     })
 }
 
+/// Your folder in Windows (C:\Users\<name>).
+fn home() -> Option<String> {
+    Env::from_process().get("USERPROFILE").map(str::to_owned).filter(|h| !h.trim().is_empty())
+}
+
 /// The built exe read, never started: what keeps it from being shipped, in words.
 fn exe_checked(exe: &Path, version: &str) -> Result<(), String> {
     let bytes = std::fs::read(exe).map_err(|e| format!("{}: {e}", exe.display()))?;
-    let problems = exe::problems(&bytes, places::NAME, EXE, version);
+    let mut problems = exe::problems(&bytes, places::NAME, EXE, version);
+    if home().is_some_and(|h| exe::names_folder(&bytes, &h)) {
+        problems.push("it holds the path of your folder in Windows, with your Windows name".to_owned());
+    }
     if problems.is_empty() {
         return Ok(());
     }

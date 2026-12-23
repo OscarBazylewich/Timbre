@@ -14,7 +14,7 @@ use std::time::Duration;
 
 use base::files;
 
-use super::{LIMIT, NOT_PASSED, OLD_TEST_BUILD, OLD_VERSION, Trial, last_lines, wait_for, windows_entry};
+use super::{App, LIMIT, NOT_PASSED, OLD_TEST_BUILD, OLD_VERSION, Trial, last_lines, wait_for, windows_entry};
 use crate::installer::{Names, OLD_EXE, RELEASED, TEST_BUILD, compile, script, stage};
 use crate::procs;
 
@@ -131,11 +131,11 @@ impl Trial<'_> {
         self.tool(&mut c, LIMIT)
     }
 
-    /// 1.7.17 as it is installed, started with its window and closed by its own --quit: what was wrong ("" nothing).
-    fn old_app_starts(&self) -> Result<String, String> {
+    /// 1.7.17 as it is installed, started with its window: the running app, whether it is up, and what it showed.
+    fn old_app(&self) -> Result<(App, bool, serde_json::Value), String> {
         let starts =
             || self.app_log().iter().filter(|l| l.contains("AutoEQ Studio 1.7.17 started (installed;")).count();
-        let (before, faults) = (starts(), self.app_log().len());
+        let before = starts();
         let old = [self.program.join("runtime").join(OLD_EXE), self.program.join("app").join("start.py")];
         let mut extra = vec!["--old".into()];
         extra.extend(old.map(PathBuf::into_os_string));
@@ -146,11 +146,18 @@ impl Trial<'_> {
             shown = app.ask("measure").unwrap_or_default();
             (starts() > before && shown["shown"].as_array().is_some_and(|s| !s.is_empty())) || shown["alive"] == false
         });
+        let up = up && shown["alive"] == true;
+        Ok((app, up, shown))
+    }
+
+    /// 1.7.17 as it is installed, started with its window and closed by its own --quit: what was wrong ("" nothing).
+    fn old_app_starts(&self) -> Result<String, String> {
+        let faults = self.app_log().len();
+        let (mut app, up, shown) = self.old_app()?;
         let quit = app.ask("run-old --quit").unwrap_or_default();
         let end = app.stop();
         let log = self.app_log().split_off(faults);
         let right = up
-            && shown["alive"] == true
             && quit["exit_code"] == 0
             && end["ended_by_itself"] == true
             && end["exit_code"] == 0
@@ -232,8 +239,18 @@ impl Trial<'_> {
             return Err(format!("1.7.17 didn't say what it shows: {code:?} {said}"));
         }
 
+        // (while 1.7.17 runs, as on a PC that updates: Setup closes it. Not run_alone: a first Setup that was refused
+        // would be hidden by its second try)
+        let (app, up, shown) = self.old_app()?;
         let before = self.data();
-        let ran = self.install(&new, None)?;
+        let options = self.options(None);
+        let ran = self.run(&new, &options);
+        let end = app.stop();
+        self.check(
+            "over and back: the new installer closes the running 1.7.17, which ends by itself",
+            up && ran.code == Some(0) && end["ended_by_itself"] == true && end["exit_code"] == 0,
+            &(up, shown, ran.code, &end, last_lines(&ran.log)),
+        );
         let wrong = self.as_staged(true);
         let (_, link, version) = self.installation(&TEST_BUILD);
         self.check(

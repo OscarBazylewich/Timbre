@@ -246,6 +246,11 @@ impl ShellPart {
         out
     }
 
+    /// Whether the settings had a problem at start that the page hasn't said yet.
+    pub fn has_problem(&self) -> bool {
+        lock(&self.problem).as_ref().is_some_and(|p| !p.is_empty())
+    }
+
     /// The settings' problem at start, once ("" afterwards).
     pub fn take_problem(&self) -> Option<String> {
         lock(&self.problem).take().filter(|p| !p.is_empty())
@@ -332,6 +337,9 @@ pub fn start(s: &Arc<Studio>, world: ShellWorld) -> Result<Arc<ShellPart>, Strin
     }
     s.lists.net().set_offline(sw.get("offline").is_some_and(truthy));
     let problem = sw.problem().to_owned();
+    if !problem.is_empty() {
+        base::log::say(&problem);
+    }
     sw.apply_at_start();
     if let Err(e) = winsys::autostart::refresh(&*world.registry, &world.exe) {
         base::log::say(&format!("Start with Windows couldn't be brought up to date: {e}"));

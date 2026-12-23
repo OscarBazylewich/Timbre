@@ -71,6 +71,10 @@ const REWORDED: [string, string][] = [
     "Select it as Your EQ app. For Equalizer APO, click Use on device. For other apps, Save filters writes the file to your Saved EQs folder (“Open the Saved EQs folder” in Your result).",
   ],
   [
+    "config.txt has no line for Timbre (Add Timbre to APO at the top of Devices).",
+    "Equalizer APO is not linked to Timbre (click Add Timbre to APO at the top of Devices).",
+  ],
+  [
     "In config.txt, the EQ of a different app is also active.",
     "In config.txt, the EQ of a different app is also on.",
   ],

@@ -44,4 +44,22 @@ describe("a failed start", () => {
     endChecks(c, end, false);
     c.done();
   });
+
+  it("on a PC without WebView2 the app in the tray says so when its window is asked for", async () => {
+    const c = new Checks("failed start: without WebView2 the app in the tray says so when its window is asked for");
+    const run = await Run.start({ noWebview2: true, args: ["--tray"] });
+    const up = await run.logLine((l) => l === "Started with no window (--tray)");
+    const second = await run.again();
+    const said = await run.logLine((l) =>
+      l === "The window didn't open: Microsoft Edge WebView2 Runtime isn't installed. Download it from Microsoft's website, then start Timbre again.");
+    const quit = await run.again("--quit");
+    const end = await run.stop();
+    c.check(
+      "start: in the tray without WebView2 a second start says what to install (its box: not in a test copy), and the app runs on",
+      up !== undefined && second.exit_code === 0 && said !== undefined && quit.exit_code === 0 && end.ended_by_itself,
+      { up, second, said, quit, end },
+    );
+    endChecks(c, end, false);
+    c.done();
+  });
 });

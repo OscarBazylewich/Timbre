@@ -147,7 +147,9 @@ pub fn at_work(app: &AppHandle, tray: Receiver<Event>) {
                         start_keys(&running(&app));
                     } else {
                         // (no icon to open the app from: its window shows)
-                        let _ = life::show_main(&app);
+                        if let Err(e) = life::show_main(&app) {
+                            start::window_failed(&e);
+                        }
                     }
                 }
                 _ => {}
@@ -157,7 +159,7 @@ pub fn at_work(app: &AppHandle, tray: Receiver<Event>) {
 }
 
 /// A thread of the app's by name (its name is in the log when it faults); one that can't start is only logged.
-fn named(name: &str, body: impl FnOnce() + Send + 'static) {
+pub fn named(name: &str, body: impl FnOnce() + Send + 'static) {
     if let Err(e) = std::thread::Builder::new().name(name.to_owned()).spawn(body) {
         log::say(&format!("The thread {name} couldn't start: {e}"));
     }
@@ -188,7 +190,7 @@ pub fn act(app: &AppHandle, action: Action) {
         match action {
             Action::Open => {
                 if let Err(e) = life::show_main(app) {
-                    log::say(&format!("The window didn't open: {e}"));
+                    start::window_failed(&e);
                 }
             }
             Action::Choose { device, profile } => shell::tray_choose(&r.studio, &device, profile.as_deref()),
@@ -215,7 +217,7 @@ pub fn hotkey(app: &AppHandle, which: Which) {
 /// there yet the same in its window's arguments (win_args), which its page reads once it listens.
 pub fn nav(app: &AppHandle, to: Nav) {
     if let Err(e) = life::show_main_at(app, Some(&to)) {
-        log::say(&format!("The window didn't open: {e}"));
+        start::window_failed(&e);
     }
     let _ = app.emit_to("main", events::NAV, to);
 }

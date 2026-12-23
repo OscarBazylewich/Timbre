@@ -12,10 +12,6 @@ The parts:
 
 All the functions of AutoEQ Local and EQ Switcher are in Timbre.
 
-The first time that you open Make an EQ, Timbre copies your AutoEQ Local files. These are the settings, History,
-EQs to compare, your targets and measurements, saved EQs and downloads. It copies them from an "AutoEQ Local" folder
-next to its folder, or in Downloads. AutoEQ Local keeps its files.
-
 Timbre operates through Equalizer APO (https://sourceforge.net/projects/equalizerapo/), which processes the
 sound. Timbre tells APO which EQ to use for each device. When the active device changes, APO changes the EQ
 automatically, also when Timbre does not operate.
@@ -448,6 +444,7 @@ In APO's config folder (usually C:\Program Files\EqualizerAPO\config):
                                change)
   Timbre\profiles\      your profiles
   config.txt                   Timbre adds one line: Include: Timbre\switcher.txt
+                               (AutoEQ Studio\switcher.txt, if you had the app with that name)
 
 
 THE LOOK OF THE WINDOW

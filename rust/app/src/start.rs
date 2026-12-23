@@ -104,6 +104,24 @@ fn no_webview<E>(version: Result<String, E>) -> Option<&'static str> {
     version.map_or(true, |v| v.trim().is_empty()).then_some(NO_WEBVIEW)
 }
 
+/// The main window couldn't be made while the app runs on in the tray: said in the log, and on a PC without WebView2 also
+/// in a box, one at a time, on a thread of its own (the tray's own thread goes on).
+pub fn window_failed(error: &dyn std::fmt::Display) {
+    static SHOWS: AtomicBool = AtomicBool::new(false);
+    let why = no_webview(tauri::webview_version());
+    log::say(&format!("The window didn't open: {}", why.map_or_else(|| error.to_string(), str::to_owned)));
+    let Some(why) = why else { return };
+    if !box_allowed(std::env::var_os("AUTOEQSTUDIO_NO_MESSAGE_BOX").as_deref()) || SHOWS.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    running::named("the box about WebView2", move || {
+        if let Err(e) = winsys::system::failed_start_box(names::NAME, why) {
+            log::say(&format!("The box about WebView2 didn't show: {e}"));
+        }
+        SHOWS.store(false, Ordering::SeqCst);
+    });
+}
+
 /// Whether the start is under way: a panic then is said in the failed-start box.
 static STARTING: AtomicBool = AtomicBool::new(true);
 
@@ -124,7 +142,9 @@ fn heard(what: Heard) {
     let Heard::Word(word) = what else { return };
     match (word, APP.get()) {
         (Word::Show, Some(app)) => {
-            let _ = life::show_main(app);
+            if let Err(e) = life::show_main(app) {
+                window_failed(&e);
+            }
         }
         (Word::Quit, Some(app)) => running::quit(app),
         (Word::Show, None) => SHOW_WHEN_UP.store(true, Ordering::SeqCst),
@@ -292,6 +312,7 @@ fn run_app(
             faults::to_the_log(&handle);
             let running = making.wait()?;
             let tray = running.parts.tray.there();
+            let problem = studio::shell::shell(&running.studio).is_ok_and(|p| p.has_problem());
             // (the tracer's commands and the watch of its window's close take the Studio itself)
             app.manage(running.studio.clone());
             app.manage(running);
@@ -299,8 +320,13 @@ fn run_app(
             let _ = APP.set(handle.clone());
             running::at_work(&handle, tray_events);
             // (with no tray icon the window shows whatever the start: nothing else would open it)
-            if window || !tray || SHOW_WHEN_UP.load(Ordering::SeqCst) {
+            if window || !tray {
                 life::show_main(&handle)?;
+            } else if problem || SHOW_WHEN_UP.load(Ordering::SeqCst) {
+                // (a problem with the settings is said on the main window's page, also at Windows' sign-in)
+                if let Err(e) = life::show_main(&handle) {
+                    window_failed(&e);
+                }
             } else {
                 log::say("Started with no window (--tray)");
             }

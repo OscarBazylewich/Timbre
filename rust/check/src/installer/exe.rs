@@ -150,6 +150,11 @@ fn numbers(b: &[u8]) -> Option<[u16; 4]> {
     Some([u16_at(b, value + 10)?, u16_at(b, value + 8)?, u16_at(b, value + 14)?, u16_at(b, value + 12)?])
 }
 
+/// Whether the exe names this folder (yours: a library's source paths would show your Windows name to everyone).
+pub fn names_folder(b: &[u8], folder: &str) -> bool {
+    !folder.is_empty() && b.windows(folder.len()).any(|w| w.eq_ignore_ascii_case(folder.as_bytes()))
+}
+
 /// What keeps this exe from being shipped as `name` (the app's), `file_name` and `version` (none: it is as it should
 /// be), each in words.
 pub fn problems(b: &[u8], name: &str, file_name: &str, version: &str) -> Vec<String> {

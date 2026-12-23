@@ -494,6 +494,19 @@ impl Trial<'_> {
     /// On a PC that never had Timbre, then uninstalled with its settings.
     fn new_installation(&mut self, setup: &Path) -> Result<(), String> {
         self.alone()?;
+        // (a folder that was there before, with something of yours under a name of the program's)
+        let yours = self.program.join("samples").join("Mine.txt");
+        self.write(&yours, "yours")?;
+        let ran = self.install(setup, Some(&self.program.clone()))?;
+        let there = || files::read(&yours).is_ok_and(|t| t == "yours");
+        let (code, stayed) = (ran.code, there());
+        let ran = self.uninstall(&[])?;
+        self.check(
+            "install: into a folder that has files of yours, neither Setup nor the uninstaller deletes them",
+            (code, ran.code) == (Some(0), Some(0)) && stayed && there(),
+            &(code, stayed, ran.code, there(), last_lines(&ran.log)),
+        );
+        files::remove_tree(&self.program).map_err(|e| e.to_string())?;
         let ran = self.install(setup, Some(&self.program.clone()))?;
         let (wrong, entry, link) = (self.as_staged(false), windows_entry(), self.shortcut(&TEST_BUILD).is_file());
         let value =
@@ -603,7 +616,10 @@ impl Trial<'_> {
             ran.code.is_some_and(|c| c != 0)
                 && self.installed().is_empty()
                 && windows_entry().is_none()
-                && ran.log.contains("is open. Stop it from its icon in the tray. Then start Setup again."),
+                && ran.log.contains(&format!(
+                    "{} is open. Stop it from its icon in the tray. Then start Setup again.",
+                    OLD_TEST_BUILD.app
+                )),
             &(ran.code, self.installed(), last_lines(&ran.log)),
         );
         Ok(())

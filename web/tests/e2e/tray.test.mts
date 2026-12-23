@@ -44,4 +44,24 @@ until it is ended",
     endChecks(c, end, false);
     c.done();
   });
+
+  it("a problem with the settings opens the window, which says it", async () => {
+    const c = new Checks("tray: a problem with the settings opens the window, which says it");
+    run = await Run.start({ args: ["--tray"], files: { "studio\\data\\settings.json": "{ damaged" } });
+    const said = await run.logLine((l) => l.startsWith("Couldn't read settings.json. Backed it up as "));
+    let shown = await run.measure();
+    for (const until = performance.now() + 10_000 * TIME_FACTOR; shown.processes < 2 && performance.now() < until;) {
+      await new Promise((r) => setTimeout(r, 100));
+      shown = await run.measure();
+    }
+    const log = run.appLog();
+    const end = await run.stop();
+    c.check(
+      "SH-ST-18: damaged settings at Windows' sign-in open the main window, whose page says it, and go to the log",
+      said !== undefined && shown.processes > 1 && !log.includes("Started with no window (--tray)"),
+      { said, shown, log },
+    );
+    endChecks(c, end, false);
+    c.done();
+  });
 });

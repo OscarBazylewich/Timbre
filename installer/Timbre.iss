@@ -96,6 +96,8 @@ OutputDir={#OutDir}
 OutputBaseFilename={#AppName} Setup {#AppVersion}
 Compression=lzma2/max
 SolidCompression=yes
+; (Cancel only before the files are copied: the old program is deleted first, and Setup can't bring it back)
+AllowCancelDuringInstall=no
 ; (a running copy is asked to quit by the [Code] below, not by Windows' Restart Manager)
 CloseApplications=no
 RestartApplications=no
@@ -107,11 +109,12 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [InstallDelete]
-; (an update: the old program goes first, so no file of the old version is left behind, 1.7.17's Python among them)
-Type: filesandordirs; Name: "{app}\app"
-Type: filesandordirs; Name: "{app}\runtime"
-Type: filesandordirs; Name: "{app}\samples"
-Type: filesandordirs; Name: "{app}\first-start"
+; (an update: the old program goes first, so no file of the old version is left behind, 1.7.17's Python among them; in
+; a folder without the app nothing is deleted: a samples folder there is yours)
+Type: filesandordirs; Name: "{app}\app"; Check: AppIsHere
+Type: filesandordirs; Name: "{app}\runtime"; Check: AppIsHere
+Type: filesandordirs; Name: "{app}\samples"; Check: AppIsHere
+Type: filesandordirs; Name: "{app}\first-start"; Check: AppIsHere
 ; (1.7.17's shortcuts: the ones below take their place)
 Type: files; Name: "{#Programs}\{#OldName}.lnk"
 Type: files; Name: "{#Desktop}\{#OldName}.lnk"; Tasks: desktopicon
@@ -151,6 +154,7 @@ const
   Mutex = '{#Mutex}';  { (the program holds it while it runs) }
 
 var
+  Installed: Boolean; { (the app is in the chosen folder already: PrepareToInstall looks) }
   OldNamed: Boolean;  { (the program installed here has 1.7.17's file name: PrepareToInstall looks, before it is deleted) }
 
 { The file names of the program and its icon: 1.7.17's over 1.7.17, and over each version that was installed over it. }
@@ -160,6 +164,11 @@ begin
     Result := '{#OldExeName}'
   else
     Result := '{#ExeName}';
+end;
+
+function AppIsHere(): Boolean;
+begin
+  Result := Installed;
 end;
 
 function ProgramIcon(Param: String): String;
@@ -195,10 +204,12 @@ begin
   end;
 end;
 
-{ What the app that is installed here calls itself: 1.7.17 has its screens' code in app\ui, this one has none. }
+{ What the app that runs calls itself: the one installed here is 1.7.17 when it has its screens' code in app\ui (this one
+  has none); with none installed here it is a 1.7.17 run from its own folder (this one comes only by Setup). }
 function RunningName(Dir: String): String;
 begin
-  if DirExists(Dir + '\app\ui') then
+  if DirExists(Dir + '\app\ui') or not (FileExists(Dir + '\runtime\{#OldExeName}') or
+                                         FileExists(Dir + '\runtime\{#ExeName}')) then
     Result := '{#OldName}'
   else
     Result := '{#AppName}';
@@ -239,6 +250,8 @@ begin
   { (its icon too: a Setup that was cut off may have deleted runtime already) }
   OldNamed := FileExists(ExpandConstant('{app}\runtime\{#OldExeName}')) or
               FileExists(ExpandConstant('{app}\{#OldIconName}'));
+  Installed := OldNamed or FileExists(ExpandConstant('{app}\runtime\{#ExeName}')) or
+               FileExists(ExpandConstant('{app}\{#IconName}'));
   if not CloseRunning(ExpandConstant('{app}'), WizardSilent) then
     Result := RunningName(ExpandConstant('{app}')) + ' is open. Stop it from its icon in the tray. Then start Setup again.';
 end;

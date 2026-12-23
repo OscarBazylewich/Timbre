@@ -424,10 +424,14 @@ fn the_script_closes_a_running_app_and_asks_before_it_deletes_your_data() {
         &(lost, &close),
     );
     let name = body(&script, "RunningName");
-    let lost =
-        missing(&name, &["if DirExists(Dir + '\\app\\ui') then Result := 'AutoEQ Studio' else Result := 'Timbre';"]);
+    let lost = missing(
+        &name,
+        &["if DirExists(Dir + '\\app\\ui') or not (FileExists(Dir + '\\runtime\\AutoEQ Studio.exe') or \
+               FileExists(Dir + '\\runtime\\Timbre.exe')) then Result := 'AutoEQ Studio' else Result := 'Timbre';"],
+    );
     c.check(
-        "installer: over a 1.7.17 that runs, Setup names it as its tray menu does (its app\\ui folder tells the two apart)",
+        "installer: Setup names a running 1.7.17 as its tray menu does (its app\\ui folder tells the two apart), also one \
+         that runs from its own folder while none is installed",
         lost.is_none(),
         &(lost, &name),
     );
@@ -561,6 +565,16 @@ fn over_1_7_17_the_script_keeps_what_finds_the_app_and_its_data() {
         ],
     );
     let deleted = section(&script, "InstallDelete");
+    let folders: Vec<_> = deleted.iter().filter(|l| l.contains("filesandordirs")).collect();
+    c.check(
+        "installer: a folder of the program is deleted before the copy only where the app is installed already (a folder \
+         that you chose may have a samples folder of yours), and Cancel is off from then on",
+        folders.len() == 4
+            && folders.iter().all(|l| l.ends_with("; Check: AppIsHere"))
+            && body(&script, "AppIsHere").contains("Result := Installed;")
+            && section(&script, "Setup").contains(&"AllowCancelDuringInstall=no"),
+        &deleted,
+    );
     c.check(
         "installer: your settings' folders are found under the old name where they are there, as the app finds them, and \
          1.7.17's shortcuts are replaced (the desktop's only with the box ticked)",
@@ -672,6 +686,15 @@ fn an_exe_that_isn_t_the_app_s_can_t_be_shipped() {
             && said.contains(&"its FileDescription is \"\", not \"Timbre\"".to_owned())
             && said.contains(&"its version number is \"\", not \"2.0.0\"".to_owned()),
         &said,
+    );
+    let named = |text: &str| exe::names_folder(text.as_bytes(), r"C:\Users\Ann B");
+    c.check(
+        "installer: a program that holds the path of your folder in Windows is refused, in any case; a path of another \
+         folder is not",
+        named(r"xx c:\users\ann b\.cargo\registry\src")
+            && !named(r"~\.cargo\registry\src C:\Users\Ann")
+            && !exe::names_folder(b"abc", ""),
+        &(),
     );
     // (a file cut off anywhere is told apart, never a fault)
     let cut: Vec<usize> = [0, 2, 0x40, 200, 400, 1000, runner.len() / 2]
