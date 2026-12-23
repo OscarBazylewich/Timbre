@@ -13,6 +13,7 @@ import { expect, test } from "vitest";
 import tokensCss from "../../src/theme/tokens.css?raw";
 import baseCss from "../../src/theme/base.css?raw";
 import controlsCss from "../../src/theme/controls.css?raw";
+import { COLOURS } from "../../src/screens/eq/listen/pins";
 import ofl from "../../src/theme/fonts/OFL.txt?raw";
 import { checkPalette, contrast, hex, looks, over, parse, type Rgba, type Tokens } from "./colour";
 
@@ -95,26 +96,30 @@ test(
 
 test(
     "graph: its colours told apart as the dataviz checks say: measurement, with the EQ and the EQ by any two " +
-      "(colour-blind eyes too, and 3:1 on the card), the extra curves next to each other, the dashed target 3:1; " +
-      "light and dark",
+      "(colour-blind eyes too, and 3:1 on the card), the extra curves next to each other, the first three EQs to " +
+      "compare by any two, the dashed target 3:1; light and dark",
     () => {
       const found: Record<string, unknown> = {};
       for (const [look, t] of Object.entries(LOOKS)) {
         const g = (name: string) => hex(parse(`var(--g-${name})`, t));
+        const drawn = (colour: string) => hex(parse(colour, t));
         const card = hex(over(parse("var(--card)", t), parse("var(--bg)", t)));
         const [mainOk, main] = checkPalette([g("meas"), g("with"), g("eq")], look as "light" | "dark", card, "all");
         const [extraOk, extra] = checkPalette([g("c3"), g("c5"), g("c4"), g("eq")], look as "light" | "dark", card, "adjacent");
+        const [keptOk, kept] = checkPalette(COLOURS.map(drawn), look as "light" | "dark", card, "adjacent");
+        const [firstOk, first] = checkPalette(COLOURS.slice(0, 3).map(drawn), look as "light" | "dark", card, "all");
         const target = contrast(parse(g("tgt")), parse(card));
         found[look] = {
           main: mainOk && main.every(([, state]) => state === "PASS"),
           extra: extraOk,
+          kept: keptOk && firstOk,
           target: target >= 3,
-          report: [...main, ...extra].filter(([, state]) => state !== "PASS"),
+          report: [...main, ...extra, ...kept, ...first].filter(([, state]) => state !== "PASS"),
         };
       }
       expect(found).toEqual({
-        light: { main: true, extra: true, target: true, report: [] },
-        dark: { main: true, extra: true, target: true, report: [] },
+        light: { main: true, extra: true, kept: true, target: true, report: [] },
+        dark: { main: true, extra: true, kept: true, target: true, report: [] },
       });
     },
 );
@@ -122,7 +127,7 @@ test(
 test("graph: its colours are its own (Lavender's graph set and the app's extra curves), never the accent's; light and dark", () => {
     for (const t of Object.values(LOOKS)) {
       const graph = Object.keys(t).filter((k) => k.startsWith("--g-"));
-      expect(graph).toEqual(expect.arrayContaining(["--g-meas", "--g-tgt", "--g-with", "--g-eq", "--g-c3", "--g-c5", "--g-c4"]));
+      expect(graph).toEqual(expect.arrayContaining(["--g-meas", "--g-tgt", "--g-with", "--g-eq", "--g-c3", "--g-c5", "--g-c4", "--g-c6"]));
       const accent = hex(parse("var(--accent)", t));
       for (const k of graph) {
         expect(t[k]).not.toMatch(/--accent|--tint/);
