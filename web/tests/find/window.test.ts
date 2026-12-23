@@ -11,7 +11,7 @@ import { called, conventionProblems, also, cmdError } from "../kit";
 import { DATA, entryOfElement } from "../../src/lib/help";
 import Window from "../../src/screens/find/Window.svelte";
 import { rustSource } from "./rust";
-import { BROWSE, FLOW, FindStand, GATE, NEEDS_INTERNET, REFUSED, SUPER, TRACE_TIP, madeUp, settled, type Kind } from "./stand";
+import { BROWSE, FLOW, FindStand, GATE, NEEDS_INTERNET, NOTHING_NEW, REFUSED, SUPER, TRACE_TIP, madeUp, settled, type Kind } from "./stand";
 
 // (jsdom lays nothing out, and a bubble shows only at a control in sight)
 const bubbles = vi.hoisted(() => ({ tell: vi.fn() }));
@@ -108,6 +108,45 @@ test("find: a list that can't be read says why, in its place", async () => {
   });
   render(Window);
   await waitFor(() => expect(q("[data-empty]")?.textContent).toBe("Couldn't read the files in use"));
+});
+
+test("find: a list whose first answer takes more than 0.3 s says “Loading…” until it comes, and not before", async () => {
+  const stand = new FindStand();
+  let go = () => {};
+  stand.held.set("find_rows", new Promise((r) => (go = r)));
+  also(stand.handlers());
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    render(Window);
+    await settled();
+    const words = () => q("[data-empty]")?.textContent;
+    vi.advanceTimersByTime(299);
+    await tick();
+    const early = [asks("find_rows").length, words()];
+    vi.advanceTimersByTime(1);
+    await tick();
+    const late = words();
+    go();
+    await settled();
+    expect([early, late, words(), rows().length]).toEqual([[1, undefined], "Loading…", undefined, 13]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("find: This PC with nothing new in it says so, and to add a folder in Sources where Sources shows, but not while it is still searched", async () => {
+  // (the page adds the step to Rust's words by how they begin)
+  const answerRs = rustSource("find/src/answer.rs");
+  expect(["No new {what} on this PC", "Searching this PC…"].filter((words) => !answerRs.includes(`"${words}"`))).toEqual([]);
+  const seen = [];
+  for (const change of [{}, { shown: [] }, { scanning: true }]) {
+    const { unmount } = await open("measurement", { pc: [], ...change });
+    await fireEvent.click(all(".tab")[2]);
+    await settled();
+    seen.push(q("[data-empty]").textContent);
+    unmount();
+  }
+  expect(seen).toEqual([`${NOTHING_NEW}. Click Sources to add a folder.`, NOTHING_NEW, "Searching this PC…"]);
 });
 
 test("ui: Find…'s source tabs each say how many results the tab shows for the words in the search box (nothing found: 0 on every tab)", async () => {
@@ -318,11 +357,11 @@ test("ui: Find…'s Show draws the curve on the graph without using it", async (
   expect([stand.told[1], !!button(row(GATE), "Preview")]).toEqual([{ type: "PreviewRemove", key: `app:${GATE}` }, true]);
 });
 
-test("ui: after Preview, Find…'s message line says that the curve is on the graph behind the window", async () => {
+test("ui: after Preview, Find…'s message line says that the curve is on the graph, and to move the window to see it", async () => {
   await open();
   await fireEvent.click(button(row(GATE), "Preview"));
   await settled();
-  expect(line()).toBe("Shown on the graph behind this window");
+  expect(line()).toBe("Shown on the graph. Move this window to see it.");
 });
 
 test("find: a second Preview of a row while it loads is ignored, and five previews leave the newest four on the graph", async () => {
@@ -537,6 +576,54 @@ test("find: two ticks one right after the other are both kept", async () => {
   expect(stand.excluded).toEqual(["HD 600 L.txt", "HD 600 R.txt"]);
 });
 
+/** HD 600's files shown, and its first one ticked, with GATe in use. */
+async function tickOther() {
+  const { stand } = await open();
+  await openMenu("HD 600");
+  await choose("Show files");
+  await settled();
+  const ticks = () => all(".f-file input") as HTMLInputElement[];
+  await fireEvent.click(ticks()[0]);
+  await settled();
+  return { stand, ticks };
+}
+const GATE_FILES = [`${GATE} L.txt`, `${GATE} R.txt`];
+
+test("find: a file ticked of a measurement that isn't in use puts that one in use, said with Undo: two headphones are never averaged by a tick", async () => {
+  const { stand } = await tickOther();
+  const switched = [stand.excluded, line(), !undo().classList.contains("gone"), names().filter((n) => n?.startsWith("✓"))];
+  await fireEvent.click(undo());
+  await settled();
+  expect([switched, stand.excluded, line(), stand.told.map((m) => m.type)]).toEqual([
+    [["HD 600 R.txt", ...GATE_FILES], "Measurement set to “HD 600”", true, ["✓ HD 600"]],
+    ["HD 600 L.txt", "HD 600 R.txt"],
+    "",
+    ["FilesTicked", "FilesTicked"],
+  ]);
+});
+
+test("find: Undo of such a tick changes nothing once another file was ticked after it", async () => {
+  const { stand, ticks } = await tickOther();
+  await fireEvent.click(ticks()[1]);
+  await settled();
+  const both = stand.excluded;
+  await fireEvent.click(undo());
+  await settled();
+  expect([both, stand.excluded, ticks().map((t) => t.checked)]).toEqual([GATE_FILES, GATE_FILES, [true, true]]);
+});
+
+test("find: a file ticked with no measurement in use, or one more of the one in use, says nothing", async () => {
+  const { stand } = await open("measurement", { excluded: [...GATE_FILES, "HD 600 L.txt", "HD 600 R.txt"] });
+  await openMenu("HD 600");
+  await choose("Show files");
+  await settled();
+  for (const i of [0, 1]) {
+    await fireEvent.click(all(".f-file input")[i]);
+    await settled();
+  }
+  expect([stand.excluded, line()]).toEqual([GATE_FILES, ""]);
+});
+
 test("find: a file moved to Measurement is said in Find…'s own line with Undo (nothing behind it, in the main window's), and Undo moves it back", async () => {
   const { stand } = await open("target");
   const [name] = [stand.target];
@@ -570,18 +657,42 @@ test("find: Delete asks first, with Cancel as its default; Delete takes the file
   await tick();
   await fireEvent.click(guide("find-delete-yes"));
   await settled();
-  expect([asked, kept, asks("files_remove"), row("HD 600"), stand.told.map((m) => m.type)]).toEqual([
+  expect([asked, kept, asks("files_remove"), row("HD 600"), stand.told.map((m) => m.type), line()]).toEqual([
     ["Delete “HD 600” (2 files) from AutoEQ Studio? Original files in other folders won't be affected.", true],
     [0, true],
     [{ kind: "measurement", names: ["HD 600 L.txt", "HD 600 R.txt"] }],
     undefined,
     ["InputsChanged"],
+    "Deleted “HD 600”",
   ]);
   await openMenu(GATE);
   await choose("Show files");
   await settled();
   await openMenu(`${GATE} L.txt`);
   expect(menu()).toEqual(["Move to Target", "|", "Delete"]);
+});
+
+test("find: the target in use deleted: its message names the target that is in use now; of another target, or the last one, it says only what was deleted", async () => {
+  const { stand } = await open("target");
+  const [first, second] = stand.targets;
+  const bare = (name: string) => name.replace(/\.txt$/, "");
+  const remove = async (name: string) => {
+    await openMenu(bare(name));
+    await choose("Delete");
+    await tick();
+    await fireEvent.click(guide("find-delete-yes"));
+    await settled();
+    return line();
+  };
+  const inUse = [stand.target, await remove(second), await remove(first)];
+  stand.targets = [first, second];
+  stand.target = second;
+  await stand.listsMoved();
+  await settled();
+  expect([inUse, await remove(first)]).toEqual([
+    [second, `Deleted “${bare(second)}”. The target is now “${bare(first)}”.`, `Deleted “${bare(first)}”`],
+    `Deleted “${bare(first)}”`,
+  ]);
 });
 
 test("find: a move or a deletion that Rust refuses is said in a box with its name", async () => {

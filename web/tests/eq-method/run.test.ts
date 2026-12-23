@@ -205,7 +205,7 @@ test("make the EQ: on Manual the line under Start does not keep the time of the 
   expect(w.guide("progress-line")).toBeNull();
 });
 
-test("make an EQ: Calculate with no curves says to add a target and a measurement only when the app has none; with files whose curves failed, it names the line below the EQ graph; and that line names the log with its full path when the EQ part gave no cause", async () => {
+test("make an EQ: Calculate with no curves says to add a target and a measurement only when the app has none; with files but none ticked, to select a measurement; with files whose curves failed, it names the line below the EQ graph; and that line names the log with its full path when the EQ part gave no cause", async () => {
   const FILES = "Add a target and at least one measurement first";
   const none = new MethodStudio();
   none.files.measurements = [];
@@ -213,6 +213,14 @@ test("make an EQ: Calculate with no curves says to add a target and a measuremen
   await w.click("calculate");
   expect([told(), count("run_start")]).toEqual([FILES, 0]);
   w.unmount();
+
+  // (files there, none ticked: after Delete in Find, or every tick taken away)
+  const unticked = new MethodStudio();
+  unticked.settings = { ...unticked.settings, files: { active_target: unticked.files.active_target, excluded: unticked.files.measurements.map((m) => m.name) } };
+  const u = await openMethod({ studio: unticked });
+  await u.click("calculate");
+  expect([told(), count("run_start")]).toEqual(["Select a measurement first", 0]);
+  u.unmount();
 
   const fails = () => {
     throw error("internal", "");

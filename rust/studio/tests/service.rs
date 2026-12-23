@@ -292,6 +292,20 @@ fn the_requests_in_order() {
             .unwrap_or_default(),
     );
     let theirs = &fx["dropped"];
+    // (python-final left the measurement in use ticked beside the file moved in, and averaged the two; the owner,
+    // 2026-12-22: the file moved is the one in use)
+    let mut want_moved = only(&theirs[1], &["name", "inputs"]);
+    let mut left_out = Vec::new();
+    for m in want_moved["inputs"]["measurements"].as_array_mut().into_iter().flatten() {
+        let in_use = m["name"] == "Selftest target.txt";
+        m["included"] = json!(in_use);
+        if !in_use {
+            left_out.push(m["name"].clone());
+        }
+    }
+    want_moved["inputs"]["device"] = json!("Selftest target");
+    let mut want_files = theirs[1]["settings"]["files"].clone();
+    want_files["excluded"] = J::Array(left_out);
     let found: Vec<String> = [
         differ(
             "added",
@@ -300,15 +314,16 @@ fn the_requests_in_order() {
             0.0,
         ),
         differ("added settings", &added["settings"]["files"], &theirs[0]["settings"]["files"], 0.0),
-        differ("moved", &only(&moved, &["name", "inputs"]), &only(&theirs[1], &["name", "inputs"]), 0.0),
-        differ("moved settings", &moved["settings"]["files"], &theirs[1]["settings"]["files"], 0.0),
+        differ("moved", &only(&moved, &["name", "inputs"]), &want_moved, 0.0),
+        differ("moved settings", &moved["settings"]["files"], &want_files, 0.0),
         differ("removed", &removed, &theirs[2], 0.0),
     ]
     .into_iter()
     .filter(|d| !d.is_empty())
     .collect();
     c.check(
-        "files: an add, a move and a delete answer as python-final's (names, the file choice, the lists)",
+        "files: an add, a move and a delete answer as python-final's (names, the file choice, the lists), but a file \
+         moved to Measurements is the only one in use",
         found.is_empty(),
         &found,
     );

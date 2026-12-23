@@ -571,6 +571,22 @@ fn files_added_by_their_path() {
                 .any(|r| r["name"] == "Picked IEM L.txt" && r["included"] == true),
         &(&set["names"], &set["said"]),
     );
+    let ticked = |a: &J| -> Vec<J> {
+        let rows = a["inputs"]["measurements"].as_array().cloned().unwrap_or_default();
+        rows.into_iter().filter(|m| m["included"] == true).map(|m| m["name"].clone()).collect()
+    };
+    let right = t.folder.join("Picked IEM R.txt");
+    base::files::write_atomic(&right, curve().as_bytes()).unwrap();
+    let both = t.must(
+        "files_add",
+        json!({ "kind": "measurement", "paths": [right.to_string_lossy()], "settings": set["settings"] }),
+    );
+    c.check(
+        "add: a measurement added is the one in use, not averaged with the headphone in use before it; its other \
+         channel added after it joins it",
+        ticked(&set) == ["Picked IEM L.txt"] && ticked(&both) == ["Picked IEM L.txt", "Picked IEM R.txt"],
+        &(ticked(&set), ticked(&both)),
+    );
     let few = t.folder.join("Few target.txt");
     base::files::write_atomic(&few, b"20 80\n1000 80\n").unwrap();
     let other = t.folder.join("Other target.txt");

@@ -49,6 +49,28 @@ test("look: with a measurement again, the line under Measurement shows its files
   ]);
 });
 
+test("with no file ticked, Measurement shows “Select a measurement” in gray, no name of one that isn't in use, and no line under it", async () => {
+  const studio = new Studio({ ...FILES, measurements: FILES.measurements.map((m) => ({ ...m, included: false })) });
+  also(studio.handlers());
+  const w = await openEq();
+  const box = w.guide("measurement-list")!;
+  expect([list(w, "target"), list(w, "measurement"), box.classList.contains("placeholder"), w.words("measurement-files")]).toEqual([
+    "Harman 2018",
+    "Select a measurement",
+    true,
+    null,
+  ]);
+  await choose(w, "measurement", "HD 600 (2 files)");
+  await waitFor(() => expect(w.title()).toBe("HD 600 → Harman 2018"));
+  expect(list(w, "measurement")).toBe("HD 600 (2 files)");
+});
+
+test("files of several measurements ticked (added together): the line under Measurement counts them all, and says of how many measurements, with every rig", async () => {
+  also(new Studio({ ...FILES, measurements: FILES.measurements.map((m) => ({ ...m, included: true })) }).handlers());
+  const w = await openEq();
+  expect(w.words("measurement-files")).toBe("3 files selected from 2 measurements · measured on 5128, 711");
+});
+
 test("Make an EQ: the names of devices given one at a time read as a list does", () => {
   // (Rust's own answers for one name: store::inputs::device_name)
   const single = (cases.inputs.device_name as [string[], string][]).filter(([names]) => names.length === 1);
@@ -158,7 +180,7 @@ test("Find on the Target row and on the Measurement row opens Find for that kind
   also(new Studio().handlers());
   const w = await openEq();
   const tips = ["target", "measurement"].map((kind) => w.guide(`${kind}-find`)!.getAttribute("aria-description"));
-  expect(tips).toEqual(Array(2).fill("Search local files and online databases"));
+  expect(tips).toEqual(Array(2).fill("Find in local files and online databases"));
   for (const kind of ["target", "measurement"]) await fireEvent.click(w.guide(`${kind}-find`)!);
   await waitFor(() =>
     expect(argsOf("win_open").map((a) => [a.label, (a.args as { kind: string }).kind])).toEqual([

@@ -116,13 +116,19 @@ fn words_matches_and_the_model_s_name() {
         .iter()
         .filter_map(|m| {
             let [name, want] = list(m) else { panic!("a clean case") };
+            // (the owner, 2026-12-22: a source with brackets of its own is cut too; the Python app left these whole)
+            let want = match text(name) {
+                "Name ((x))" => "Name",
+                "Foo (a(b)c)" => "Foo",
+                _ => text(want),
+            };
             let got = compare::clean_query(text(name));
-            (got != text(want)).then(|| format!("{:?}: {got:?}, not {:?}", text(name), text(want)))
+            (got != want).then(|| format!("{:?}: {got:?}, not {want:?}", text(name)))
         })
         .collect();
     c.check(
         "compare: the model's name of a device (no channel or seating words, no \"(source)\" at its end) is the Python \
-         app's",
+         app's, but a source with brackets of its own goes too",
         wrong.is_empty(),
         &wrong,
     );

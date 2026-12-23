@@ -314,29 +314,46 @@ fn files_of(cfg: &Value) -> String {
 fn what_an_add_a_use_and_a_move_choose() {
     let mut c = checks();
     // (service.files_add, use and files_move: the settings they save)
-    let mut cfg = settings("Old.txt", &["A L.txt", "B L.txt", "C L.txt"]);
-    inputs::use_added(&mut cfg, Kind::Measurement, &["B L.txt".to_owned(), "D L.txt".to_owned()]);
-    let ticked = files_of(&cfg);
-    inputs::use_added(&mut cfg, Kind::Target, &["New.txt".to_owned()]);
-    let in_use = files_of(&cfg);
+    let (inp, _) = folders("what an add chooses");
+    let curve = curve();
+    let there = ["A L.txt", "A R.txt", "B L.txt", "B R.txt", "C L.txt", "C R.txt"].map(|n| (n, curve.as_str()));
+    add(&inp, Kind::Measurement, &there).unwrap();
+    let mut cfg = settings("Old.txt", &["B L.txt", "B R.txt", "C L.txt", "C R.txt"]);
+    let mut after = |names: &[&str]| {
+        let names: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
+        inp.use_added(&mut cfg, Kind::Measurement, &names).unwrap();
+        files_of(&cfg)
+    };
+    let seen = [after(&["C L.txt"]), after(&["C R.txt"]), after(&["B L.txt", "C L.txt"]), after(&[])];
     c.check(
-        "inputs: a measurement added is ticked, a target added becomes the target in use",
-        ticked == r#"{"active_target": "Old.txt", "excluded": ["A L.txt", "C L.txt"]}"#
-            && in_use == r#"{"active_target": "New.txt", "excluded": ["A L.txt", "C L.txt"]}"#,
-        &(ticked, in_use),
+        "inputs: a measurement added is the one in use, the ticked files of its own device with it and no other's; files \
+         added together are all ticked; none added changes nothing",
+        seen == [
+            r#"{"active_target": "Old.txt", "excluded": ["A L.txt", "A R.txt", "B L.txt", "B R.txt", "C R.txt"]}"#,
+            r#"{"active_target": "Old.txt", "excluded": ["A L.txt", "A R.txt", "B L.txt", "B R.txt"]}"#,
+            r#"{"active_target": "Old.txt", "excluded": ["A L.txt", "A R.txt", "B R.txt"]}"#,
+            r#"{"active_target": "Old.txt", "excluded": ["A L.txt", "A R.txt", "B R.txt"]}"#,
+        ],
+        &seen,
     );
-    inputs::use_moved(&mut cfg, Kind::Measurement, "A L.txt");
+    let mut cfg = settings("Old.txt", &["A L.txt"]);
+    inp.use_added(&mut cfg, Kind::Target, &["New.txt".to_owned()]).unwrap();
+    let in_use = files_of(&cfg);
+    inp.use_moved(&mut cfg, Kind::Measurement, "A L.txt").unwrap();
     let now_target = files_of(&cfg);
-    inputs::use_moved(&mut cfg, Kind::Target, "C L.txt");
-    let now_measurement = files_of(&cfg);
     c.check(
-        "inputs: a file moved to Targets becomes the target in use, one moved to Measurements is ticked",
-        now_target == r#"{"active_target": "A L.txt", "excluded": ["A L.txt", "C L.txt"]}"#
-            && now_measurement == r#"{"active_target": "A L.txt", "excluded": ["A L.txt"]}"#,
-        &(now_target, now_measurement),
+        "inputs: a target added, or a file moved to Targets, becomes the target in use",
+        in_use == r#"{"active_target": "New.txt", "excluded": ["A L.txt"]}"#
+            && now_target == r#"{"active_target": "A L.txt", "excluded": ["A L.txt"]}"#,
+        &(in_use, now_target),
+    );
+    inp.use_moved(&mut cfg, Kind::Target, "C L.txt").unwrap();
+    c.check(
+        "inputs: a file moved to Measurements is in use as one added is",
+        files_of(&cfg) == r#"{"active_target": "A L.txt", "excluded": ["A L.txt", "A R.txt", "B L.txt", "B R.txt"]}"#,
+        &files_of(&cfg),
     );
     let (inp, _) = folders("use only");
-    let curve = curve();
     add(&inp, Kind::Measurement, &[("A L.txt", &curve), ("A R.txt", &curve), ("B L.txt", &curve)]).unwrap();
     let mut cfg = settings("T.txt", &["A R.txt"]);
     inp.use_only(&mut cfg, &["B L.txt".to_owned()]).unwrap();

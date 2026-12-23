@@ -114,7 +114,7 @@ describe("Find and Sources", () => {
     const shown = { curves: await curves(), inUse: await inUse(), line: await find.locator(".message-line .words").innerText() };
     c.check(
       "ui: Find…'s Show draws the curve on the graph without using it",
-      shown.curves.length === before.length + 1 && shown.inUse === "Test IEM 7 (2 files)" && shown.line === "Shown on the graph behind this window",
+      shown.curves.length === before.length + 1 && shown.inUse === "Test IEM 7 (2 files)" && shown.line === "Shown on the graph. Move this window to see it.",
       { before, shown },
     );
 

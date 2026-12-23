@@ -9,7 +9,7 @@ import type { Pin } from "../../src/lib/graph/drawing";
 import { EDIT_MS, NO_CURVES } from "../../src/screens/eq/layout/eq.svelte";
 import { boxes } from "../../src/screens/main/boxes.svelte";
 import { also, cmdError, redraws } from "../kit";
-import { argsOf, F, FILTERS, held, NOTHING_YET, openEq, POINTS, Studio, told } from "./fixture";
+import { argsOf, F, FILES, FILTERS, held, NOTHING_YET, openEq, POINTS, Studio, told } from "./fixture";
 import { giveParts } from "./parts";
 import Part from "./Part.svelte";
 
@@ -44,7 +44,17 @@ test("make an EQ: with no target or no measurement the graph shows its usual axe
   studio.files = { ...studio.files, targets: ["Flat.txt"] };
   await told({ type: "InputsChanged" });
   await waitFor(() => expect(cause()).toBe("No measurement selected"));
-  expect(line()).toBe(NO_CURVES);
+  // (only what is missing: 1.7.17 named both)
+  expect(line()).toBe("No curves yet. Select a measurement.");
+  studio.files = { ...structuredClone(FILES), targets: [], active_target: "" };
+  await told({ type: "InputsChanged" });
+  await waitFor(() => expect(cause()).toBe("No target selected"));
+  expect(line()).toBe("No curves yet. Select a target.");
+  studio.files = structuredClone(FILES);
+  studio.settings = { ...studio.settings, files: { active_target: "Flat.txt", excluded: FILES.measurements.map((m) => m.name) } };
+  await told({ type: "InputsChanged" });
+  await waitFor(() => expect(cause()).toBe("No measurement selected"));
+  expect(line()).toBe("No curves yet. Select a measurement.");
 
   also({
     eq_curves: () => {

@@ -23,7 +23,9 @@ use sha1::{Digest, Sha1};
 use ts_rs::TS;
 
 use crate::World;
-use crate::found::{Candidate, IN_THE_APP, LIMIT, Link, Src, candidates, channel_of, clean_query, link_of};
+use crate::found::{
+    Candidate, IN_THE_APP, LIMIT, Link, Src, candidates, channel_of, clean_query, link_of, without_brackets,
+};
 use crate::numpy::{mean, median_rows};
 use crate::score::{Facts, Reason, name_of, score};
 
@@ -356,7 +358,8 @@ impl Compare {
 
     /// A search of Other measurements (service.compare_run): the model typed, else the measurement in use's; refused
     /// while the online lists load; with `auto`, done again with the fuller name of the database entry that the
-    /// measurement in use is a copy of ("GATe Wide" is listener800's "Truthear GATe (Wide Bore Tips)").
+    /// measurement in use is a copy of ("GATe Wide" is listener800's "Truthear GATe (Wide Bore Tips)"), and without
+    /// the name's brackets when it found nothing but the measurement in use ("Buds Pro 2 (Codec_ AAC, ANC_ On)").
     pub fn search(&self, w: &World<'_>, cfg: &Value, ask: &Ask<'_>, stop: &AtomicBool) -> Result<Answer, CompareError> {
         let typed = words::strip(ask.query);
         let query = if typed.is_empty() { clean_query(ask.device) } else { typed.to_owned() };
@@ -366,17 +369,29 @@ impl Compare {
         if w.downloads.lists().status().loading {
             return Err(CompareError::Words(LISTS_NOT_READY.to_owned()));
         }
-        let first = self.compare(w, cfg, &query, ask.target, ask.rig, stop)?;
-        if ask.auto {
-            let own = first.items.iter().find(|c| c.also.iter().any(|a| a == IN_THE_APP) && c.src == Src::Db);
-            if let Some(better) = own.map(|c| clean_query(&c.name))
-                && !better.is_empty()
-                && words::lower(&better) != words::lower(&query)
-            {
-                return self.compare(w, cfg, &better, ask.target, ask.rig, stop);
+        let mut found = self.compare(w, cfg, &query, ask.target, ask.rig, stop)?;
+        if !ask.auto {
+            return Ok(found);
+        }
+        let own = found.items.iter().find(|c| c.also.iter().any(|a| a == IN_THE_APP) && c.src == Src::Db);
+        if let Some(better) = own.map(|c| clean_query(&c.name))
+            && !better.is_empty()
+            && words::lower(&better) != words::lower(&query)
+        {
+            found = self.compare(w, cfg, &better, ask.target, ask.rig, stop)?;
+        }
+        let yours = |c: &Item| c.source == IN_THE_APP || c.also.iter().any(|a| a == IN_THE_APP);
+        if found.items.len() <= 1 && found.items.iter().all(yours) && found.errors.is_empty() {
+            let bare = without_brackets(&found.query);
+            if !bare.is_empty() && bare != found.query {
+                let wider = self.compare(w, cfg, &bare, ask.target, ask.rig, stop)?;
+                let count = |a: &Answer| a.items.len() + a.links.len() + a.errors.len();
+                if count(&wider) > count(&found) {
+                    found = wider;
+                }
             }
         }
-        Ok(first)
+        Ok(found)
     }
 
     /// Every measurement of the model (candidates), downloaded and read 6 at a time, levelled together and ranked

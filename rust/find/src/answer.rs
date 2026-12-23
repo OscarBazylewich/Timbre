@@ -399,6 +399,21 @@ fn short_rig(find: &Find, v: &str) -> String {
     name.split(" (").next().unwrap_or(name).to_owned()
 }
 
+/// This PC's tab with no words typed and nothing in it: its files that are in the app already aren't listed, though
+/// Sources counts them. The page adds the next step to "No new …" where Sources shows (List.svelte).
+fn nothing_on_pc(ask: &FindAsk, view: &View<'_>) -> String {
+    if view.scanning {
+        return "Searching this PC…".to_owned();
+    }
+    // (files of the other kind are listed only with the tick "Targets and measurements")
+    let what = match ask.kind {
+        _ if view.pc.iter().all(|g| g.in_app) => "files",
+        Kind::Target => "targets",
+        Kind::Measurement => "measurements",
+    };
+    format!("No new {what} on this PC")
+}
+
 impl Find {
     /// A rig tag's words and tooltip: the rig ("711?" a guess, "" unknown, "mixed"), whether it is the rig a target is
     /// made for (else the one a measurement was measured on), how the app knows it (on a line of its own), and each
@@ -515,9 +530,14 @@ impl Find {
             }
         }
         if shown == 0 {
-            let what = if !ws.is_empty() || hidden > 0 { "No results" } else { "No items" };
             let loading = if view.loading { " · Still loading online lists…" } else { "" };
-            lines.push(Line::Note { words: format!("{what}{loading}") });
+            lines.push(Line::Note {
+                words: match ask.tab {
+                    _ if !ws.is_empty() || hidden > 0 => format!("No results{loading}"),
+                    Tab::Pc => nothing_on_pc(ask, view),
+                    _ => format!("No items{loading}"),
+                },
+            });
         }
         if hidden > 0 {
             lines.push(Line::Note {

@@ -232,7 +232,7 @@ fn could_not_add(batch: &[(String, String)], reason: &str) -> String {
 }
 
 /// A dropped, pasted, browsed or traced file into the app (/api/files/add): a target becomes the target in use, a
-/// measurement is ticked; a set gets one number for all when a name is taken. A source names the database a trace
+/// measurement the one in use; a set gets one number for all when a name is taken. A source names the database a trace
 /// came from (examined before anything is written: one of a wrong type, or of a database the app doesn't know, is
 /// ignored and the add goes on); without one, a new file loses an old record of its name (BE-FILE-08, 09).
 pub fn files_add(s: &Studio, a: AddArgs) -> Result<FilesAdded, CmdError> {
@@ -249,7 +249,7 @@ pub fn files_add(s: &Studio, a: AddArgs) -> Result<FilesAdded, CmdError> {
     let files = files_of(&a)?;
     let kind = add_kind(&a, &files[0].0)?;
     let added = s.store.inputs.add_recorded(kind, &files, source.as_ref(), &s.store.sources)?;
-    store::inputs::use_added(&mut cfg, kind, &added.names);
+    s.store.inputs.use_added(&mut cfg, kind, &added.names).map_err(|e| words(e.to_string()))?;
     s.save_settings(&cfg)?;
     s.library.refresh_app();
     Ok(FilesAdded {
@@ -294,7 +294,7 @@ fn add_paths(
     for batch in batches {
         match s.store.inputs.add_recorded(kind, batch, source, &s.store.sources) {
             Ok(added) => {
-                store::inputs::use_added(&mut cfg, kind, &added.names);
+                s.store.inputs.use_added(&mut cfg, kind, &added.names).map_err(|e| words(e.to_string()))?;
                 names.extend(added.names);
             }
             Err(e) => said.push(could_not_add(batch, &e.to_string())),
@@ -331,12 +331,12 @@ pub fn files_remove(s: &Studio, a: NamesArgs) -> Result<FilesRemoved, CmdError> 
 }
 
 /// A file put in the wrong box moved to the other folder ("kind": the folder it is in now): a file now a target is
-/// the target in use, one now a measurement is ticked.
+/// the target in use, one now a measurement the one in use.
 pub fn files_move(s: &Studio, a: NamesArgs) -> Result<FileMoved, CmdError> {
     let mut cfg = s.cfg_from(a.settings.as_ref())?;
     let kind = args::kind(a.kind.as_ref())?;
     let name = s.store.inputs.move_file(kind, &args::text(a.name.as_ref(), "name")?)?;
-    store::inputs::use_moved(&mut cfg, kind, &name);
+    s.store.inputs.use_moved(&mut cfg, kind, &name).map_err(|e| words(e.to_string()))?;
     s.save_settings(&cfg)?;
     s.library.refresh_app();
     Ok(FileMoved { name, inputs: s.inputs(&cfg)?, settings: cfg })
@@ -370,9 +370,10 @@ pub fn files_use(s: &Studio, a: SourceArgs) -> Result<UseAnswer, CmdError> {
     };
     let added = s.store.inputs.add_recorded(kind, &texts, source.as_ref(), &s.store.sources)?;
     match kind {
-        Kind::Target => store::inputs::use_added(&mut cfg, kind, &added.names),
-        Kind::Measurement => s.store.inputs.use_only(&mut cfg, &added.names).map_err(|e| words(e.to_string()))?,
+        Kind::Target => s.store.inputs.use_added(&mut cfg, kind, &added.names),
+        Kind::Measurement => s.store.inputs.use_only(&mut cfg, &added.names),
     }
+    .map_err(|e| words(e.to_string()))?;
     s.save_settings(&cfg)?;
     s.library.refresh_app();
     Ok(UseAnswer::Used(Box::new(FilesUsed {

@@ -25,7 +25,7 @@ import type { Tab } from "../../lib/api/types/Tab.gen";
 import { openWindow } from "../../lib/api/windows";
 import { PREVIEWS } from "../../lib/graph/drawing";
 import { tell } from "../../lib/ui";
-import { excludedFor } from "../eq/layout/files";
+import { deviceOf, excludedFor, stem } from "../eq/layout/files";
 import { boxes } from "../main/boxes.svelte";
 import { newestLast } from "../main/newest";
 import { traceFromWebsite, type Asker } from "../wait/ask";
@@ -38,6 +38,7 @@ export const NO_FILTERS: Filters = { rig: "", form: "", site: "", sure: false, d
 const REFUSED_MS = 20_000;
 
 export const words = (e: unknown): string => studioError(e, "").words;
+const excludedOf = (files: FileChoice): string[] => (files.excluded as string[] | undefined) ?? [];
 const other = (kind: Kind): Kind => (kind === "target" ? "measurement" : "target");
 
 /** What Delete asks about: these files, by the name the question says. */
@@ -280,7 +281,7 @@ export class Finder {
       await this.#tellMain({ type: "PreviewAdd", key, name, kind, vals, body: body as JsonValue });
       // (Make an EQ keeps the newest ones: the oldest goes)
       this.#previews = [...this.#previews, key].slice(-PREVIEWS);
-      this.#say("Shown on the graph behind this window");
+      this.#say("Shown on the graph. Move this window to see it.");
       void this.ask();
     } catch (e) {
       boxes.say(words(e), "Preview");
@@ -335,19 +336,43 @@ export class Finder {
     await traceFromWebsite(this.#asker, id, this.kind, at);
   }
 
-  /** A file of a measurement in or out of the average. */
+  /** A file of a measurement in or out of its average. One of another measurement ticked puts that one in use, as Use
+   * does: two headphones are never averaged by a tick (the owner, 2026-12-22). */
   async tick(file: FileRow, on: boolean): Promise<void> {
     this.#ticked(file.name, on);
+    const device = deviceOf(file.name);
+    let [before, made, switched]: [string[], string[], boolean] = [[], [], false];
     try {
-      await this.#files((files) => {
-        const excluded = new Set((files.excluded as string[] | undefined) ?? []);
-        if (on) excluded.delete(file.name);
-        else excluded.add(file.name);
-        return { ...files, excluded: [...excluded].sort() };
+      await this.#files((files, inputs) => {
+        before = excludedOf(files);
+        const excluded = new Set(before);
+        if (on) {
+          switched = inputs.measurements.some((m) => m.included && deviceOf(m.name) !== device);
+          for (const name of excludedFor(inputs, device)) excluded.add(name);
+          excluded.delete(file.name);
+        } else excluded.add(file.name);
+        made = [...excluded].sort();
+        return { ...files, excluded: made };
       });
       await this.#tellMain({ type: "FilesTicked", answer: null });
+      if (switched) this.#say(`Measurement set to “${device}”`, undefined, () => void this.#untick(made, before));
     } catch (e) {
       this.#ticked(file.name, !on);
+      this.#say(`Couldn't apply selection: ${words(e)}`);
+    }
+    void this.ask();
+  }
+
+  /** Undo of a tick that put another measurement in use: only while its choice is still the one in use. */
+  async #untick(made: string[], before: string[]): Promise<void> {
+    try {
+      let undone = false;
+      await this.#files((files) => {
+        undone = JSON.stringify(excludedOf(files)) === JSON.stringify(made);
+        return undone ? { ...files, excluded: before } : files;
+      });
+      if (undone) await this.#tellMain({ type: "FilesTicked", answer: null });
+    } catch (e) {
       this.#say(`Couldn't apply selection: ${words(e)}`);
     }
     void this.ask();
@@ -388,11 +413,17 @@ export class Finder {
     void this.ask();
   }
 
-  async remove({ kind, names }: Doomed): Promise<void> {
+  async remove({ kind, names, label }: Doomed): Promise<void> {
     this.doomed = null;
     try {
-      this.#inputs = (await call("files_remove", { kind, names })).inputs;
+      await this.#inputsRead;
+      const was = this.#inputs?.active_target;
+      const { inputs } = await call("files_remove", { kind, names });
+      this.#inputs = inputs;
       await this.#tellMain({ type: "InputsChanged" });
+      // (the target in use deleted: Rust uses the first one left; the list shows targets without their extension)
+      const now = inputs.active_target;
+      this.#say(`Deleted “${kind === "target" ? stem(label) : label}”${was && now && now !== was ? `. The target is now “${stem(now)}”.` : ""}`);
     } catch (e) {
       boxes.say(words(e), "Delete");
     }

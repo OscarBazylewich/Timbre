@@ -14,6 +14,7 @@ import { inView, tell } from "../../../lib/ui";
 import { boxes } from "../../main/boxes.svelte";
 import { editingOf } from "../filters/editing.svelte";
 import { words, type MakeEq } from "../layout/eq.svelte";
+import { deviceInUse } from "../layout/files";
 import { listenOf } from "../listen/listen.svelte";
 import { madeForOther } from "../result/words";
 import { Auto } from "./auto.svelte";
@@ -24,6 +25,7 @@ import * as sources from "./sources";
 export type Way = "auto" | "hand";
 
 export const NO_FILES = "Add a target and at least one measurement first";
+export const NOT_TICKED = "Select a measurement first";
 export const NO_CURVES = "Couldn't calculate curves for these files. See the line below the EQ graph.";
 
 /** Add filter's: a peak that changes nothing until you move it. */
@@ -135,7 +137,9 @@ export class Method {
   get missing(): string {
     const { curves, devices, inputs, note } = this.eq;
     if (curves) return "";
-    return devices.length && inputs.targets.length && note ? NO_CURVES : NO_FILES;
+    if (!devices.length || !inputs.targets.length) return NO_FILES;
+    if (!deviceInUse(devices)) return NOT_TICKED;
+    return note ? NO_CURVES : NO_FILES;
   }
 
   /** Begins a calculation with exactly the settings now. */
