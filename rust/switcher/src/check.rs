@@ -47,6 +47,10 @@ pub const NO_BENCHMARK: &str = "Benchmark tool not found. Install Equalizer APO 
 
 const NOT_LOADING: &str = "Equalizer APO isn't linked to AutoEQ Studio. Click Add AutoEQ Studio to APO at the top of \
                            Devices.";
+/// (config.txt has the line: it stands after a "Device:" or "If:" that leaves this device out. At the top nothing does,
+/// and switcher.txt ends with "Device: all", so the lines after it apply as before)
+const SKIPPED: &str =
+    "Equalizer APO skips AutoEQ Studio's line in config.txt for this device. Move it to the top of the file.";
 const NO_SECTION: &str =
     "No APO section for this device: APO reads AutoEQ Studio's config, but doesn't apply EQ to this device";
 const OFF: &str = "EQ is off for this device (APO sees its section with no active profile)";
@@ -125,7 +129,8 @@ pub fn explain(
     let loads = |p: &Path| found.loaded.iter().any(|f| same(f, p));
     let (mut lines, mut ok) = (Vec::new(), false);
     if !loads(&ours) {
-        lines.push(NOT_LOADING.to_owned());
+        let linked = apo.includes_studio().unwrap_or(false);
+        lines.push(if linked { SKIPPED } else { NOT_LOADING }.to_owned());
     } else if found.matched.is_empty() {
         lines.push(NO_SECTION.to_owned());
     } else if let Some(name) = name {

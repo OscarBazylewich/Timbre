@@ -110,6 +110,36 @@ fn said_plainly() {
 }
 
 #[test]
+fn a_line_that_apo_skips_is_not_called_unlinked() {
+    let mut c = checks();
+    let b = bench("skipped line");
+    let without = loaded(&[&b.apo.config_txt()], &[]);
+    base::files::write_atomic(
+        &b.apo.config_txt(),
+        b"Device: Speakers\r\nPreamp: -2 dB\r\nInclude: AutoEQ Studio\\switcher.txt\r\n",
+    )
+    .unwrap();
+    let skipped = b.explain(&without, Some("My IEM"), true, false);
+    let line = check_line(Some(skipped.0), &skipped.1);
+    base::files::write_atomic(&b.apo.config_txt(), b"Preamp: -2 dB\r\n").unwrap();
+    let not_linked = b.explain(&without, Some("My IEM"), true, false);
+    c.check(
+        "check: config.txt has AutoEQ Studio's line but APO doesn't load it (a Device: line above it): said with what to \
+         do, not that APO isn't linked; without the line, that it isn't",
+        skipped
+            == (
+                false,
+                "Equalizer APO skips AutoEQ Studio's line in config.txt for this device. Move it to the top of the \
+                 file."
+                    .to_owned(),
+            )
+            && line == "Equalizer APO skips AutoEQ Studio's line in config.txt for this device"
+            && not_linked.1.starts_with("Equalizer APO isn't linked to AutoEQ Studio."),
+        &(skipped, line, not_linked),
+    );
+}
+
+#[test]
 fn sentences_without_a_full_stop_joined() {
     // (the owner's words end some sentences without a full stop: between two sentences one is put, so that the next
     // does not run on; the last keeps the owner's end)
