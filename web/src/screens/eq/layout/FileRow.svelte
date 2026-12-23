@@ -16,17 +16,18 @@
   }
   let { eq, kind, items, value, onchoose, children }: Props = $props();
 
+  const none = $derived(!items.length);
   const name = $derived(kind === "target" ? "Target" : "Measurement");
   const fromPc = () => void addFiles(eq, kind);
 </script>
 
-<div class="row" role="group" aria-label={name}>
+<div class={["row", none && "none"]} role="group" aria-label={name}>
   <LongSelect
     {name}
     {value}
     {onchoose}
     choices={items.map((it) => ({ key: it.value, words: it.text }))}
-    placeholder={`No ${kind}s: click Find or Add`}
+    placeholder={none ? `No ${kind}s: click Find or Add` : `Select a ${kind}`}
     data-guide={`${kind}-list`}
     data-help={`slot:${kind}`}
   />
@@ -65,8 +66,15 @@
     margin-right: 4px;
   }
   /* (with no files the panel has no room for the words in one line: they go on in a second, never cut) */
-  .row > :global(.combo.placeholder) {
+  .row.none > :global(.combo.placeholder) {
     height: 40px;
+    line-height: 16px;
+  }
+  /* ("Select a measurement" fits on one line but at the window's smallest) */
+  .row:not(.none) > :global(.combo.placeholder) {
+    height: auto;
+    min-height: 32px;
+    padding-block: 3px;
     line-height: 16px;
   }
   .row > :global(.combo.placeholder .shown) {

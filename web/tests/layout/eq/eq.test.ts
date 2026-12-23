@@ -259,6 +259,26 @@ test("look: empty, Target and Measurement show their gray placeholders whole at 
   expect(lists().map((l) => rect(l).width)).toEqual(widths);
 });
 
+test("look: with no file ticked, “Select a measurement” shows whole, in a box of the usual height where it fits on one line; the line for files of two measurements goes on to more lines in the panel, nothing cut", async () => {
+  const w = await at(680, 420, { files: { ...FILES, measurements: FILES.measurements.map((m) => ({ ...m, included: false })) } });
+  const [target, box] = ["target-list", "measurement-list"].map((name) => w.guide(name)!);
+  const shown = box.querySelector<HTMLElement>(".shown")!;
+  const whole = () => [shown.scrollWidth <= shown.clientWidth, shown.scrollHeight <= box.clientHeight, problems(w)];
+  expect([shown.textContent!.trim(), whole()]).toEqual(["Select a measurement", [true, true, []]]);
+  await page.viewport(1200, 760);
+  await nextFrame();
+  await nextFrame();
+  expect([whole(), rect(box).height]).toEqual([[true, true, []], rect(target).height]);
+  await page.viewport(680, 420);
+  await nextFrame();
+  w.studio.settings = { ...w.studio.settings, files: { active_target: "Flat.txt", excluded: [] } };
+  await told({ type: "InputsChanged" });
+  await waitFor(() => expect(w.words("measurement-files")).toContain("from 2 measurements"));
+  await nextFrame();
+  const line = w.guide("measurement-files")!;
+  expect([problems(w), line.scrollWidth <= line.clientWidth]).toEqual([[], true]);
+});
+
 test("look: a name too long for its drop-down (Measurement's here) ends in “…”, never cut off part-way; a note shows when it has words and takes no room when it has none", async () => {
   const w = await at(680, 420, { files: LONG_FILES });
   const shown = w.guide("measurement-list")!.querySelector<HTMLElement>(".shown")!;

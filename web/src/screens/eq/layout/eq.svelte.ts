@@ -102,8 +102,9 @@ interface Since {
 
 /** While a handle is held, eq_edit goes at most this often (ms). */
 export const EDIT_MS = 30;
-/** The graph's gray words when nothing is selected, and the causes for them (store::inputs). */
-export const NO_CURVES = "No curves yet. Select a target and a measurement.";
+/** The graph's gray words when nothing is selected, by what is missing, and the causes for them (store::inputs). */
+const noCurves = (missing: string) => `No curves yet. Select ${missing}.`;
+export const NO_CURVES = noCurves("a target and a measurement");
 const NOT_SELECTED = ["No target selected", "No measurement selected"];
 
 export const words = (e: unknown): string => studioError(e, "").words;
@@ -784,14 +785,22 @@ export class MakeEq {
   }
 
   /** The words in the middle of the graph with nothing selected. */
-  readonly empty = $derived(!this.curves && NOT_SELECTED.includes(this.note) ? NO_CURVES : "");
+  readonly empty = $derived.by(() => {
+    if (this.curves || !NOT_SELECTED.includes(this.note)) return "";
+    // (from the lists: the cause names the target alone when both are missing)
+    const [target, device] = [this.target, this.device];
+    if (!target && !device) return NO_CURVES;
+    if (target && device) return ""; // (just selected: their curves are on their way)
+    return noCurves(target ? "a measurement" : "a target");
+  });
   /** The target shown in its list: the one in use, or the first when it is gone. */
   readonly target = $derived(
     this.inputs.targets.includes(this.inputs.active_target)
       ? this.inputs.active_target
       : (targetItems(this.inputs)[0]?.value ?? null),
   );
-  readonly device = $derived((deviceInUse(this.devices) ?? this.devices[0])?.name ?? null);
+  /** The measurement shown in its list: none while no file is ticked. */
+  readonly device = $derived(deviceInUse(this.devices)?.name ?? null);
   /** The page's title for the graph: the measurement and the target it has. */
   readonly title = $derived(this.curves ? ([this.curves.name, this.curves.target_name] as const) : null);
 }
