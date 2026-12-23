@@ -5,7 +5,7 @@
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 import { focusRing } from "../../../src/lib/api/focus-ring";
-import { drawnAgain, dragBy, laidOut, middle, putBack, rect, SIZES, type Laid } from "../../eq-filters/laid";
+import { drawnAgain, dragBy, laidOut, middle, onTop, putBack, rect, SIZES, WINDOWS, type Laid } from "../../eq-filters/laid";
 import { many, peak, TEN } from "../../eq-filters/fixture";
 import { contrast } from "../../theme/colour";
 import { apart, computed, drawn } from "../drawn";
@@ -108,10 +108,28 @@ test("a click on Filters brings the sliders whole into sight, with the graph sti
   expect(seen()).toEqual([true, true, null]);
 });
 
-test("at each window size, Enter on Filters shows the sliders too, or as much of them as there is room for with the title still in sight", async () => {
+test("with Undo changes showing, a click on Filters leaves the sliders free of the graph that then floats over the page, and Undo changes too (it lay over nearly all of them)", async () => {
   const seen = [];
-  for (const [width, height] of SIZES) {
-    const w = await laidOut(width, height, { open: false });
+  for (const [width, height, bar] of [[1200, 632, false], [1200, 632, true], [1200, 760, true]] as const) {
+    const w = await laidOut(width, height, { open: false, bar });
+    w.editing.undoChanges = () => {};
+    await userEvent.click(w.guide("filters-fold")!.querySelector("summary")!);
+    await drawnAgain();
+    const parts = [...[1, 2, 3, 4].map((n) => w.at("slider", n)), w.guide("undo-changes")!];
+    seen.push([width, height, bar, w.card() !== null, parts.filter((el) => !el.contains(onTop(el))).map((el) => el.dataset.guide)]);
+    await putBack();
+  }
+  expect(seen).toEqual([
+    [1200, 632, false, true, []],
+    [1200, 632, true, true, []],
+    [1200, 760, true, false, []],
+  ]);
+});
+
+test("at each window size, the warning bar over the page or not, Enter on Filters shows the sliders too, or as much of them as there is room for with the title still in sight", async () => {
+  const seen = [];
+  for (const { size: [width, height], bar } of WINDOWS) {
+    const w = await laidOut(width, height, { open: false, bar });
     const title = w.guide("filters-fold")!.querySelector("summary")!;
     title.focus();
     await userEvent.keyboard("{Enter}");
@@ -124,6 +142,9 @@ test("at each window size, Enter on Filters shows the sliders too, or as much of
   }
   expect(seen).toEqual([
     [680, 420, true, true],
+    [1077, 529, true, "whole"],
+    [1200, 632, true, "whole"],
+    [1200, 760, true, "whole"],
     [1077, 529, true, "whole"],
     [1200, 632, true, "whole"],
     [1200, 760, true, "whole"],
