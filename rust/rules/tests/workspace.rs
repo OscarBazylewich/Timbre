@@ -60,7 +60,7 @@ const INCLUDES_ALLOWED: &[(&str, &str, &str)] = &[(
 
 /// Where the app's name up to 1.7.17 still stands, how often and why: a new place is counted here, or gets the new name.
 const OLD_NAMES: &[(&str, usize, &str)] = &[
-    ("README.md", 2, "the project's address on GitHub, and what the app was called"),
+    ("README.md", 1, "what the app was called"),
     ("README.txt", 2, "what the app was called, and that its folders keep the name"),
     ("installer/Timbre.iss", 2, "comments on what it installs over"),
     ("rust/app/src/names.rs", 2, "comments on the names that stay"),

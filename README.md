@@ -64,7 +64,7 @@ It is a Windows desktop app (Rust, with its screens in Svelte), not a website. I
 
 ## Install the app
 
-1. Download `Timbre Setup <version>.exe` from [the newest version on GitHub](https://github.com/OscarBazylewich/AutoEQ-Studio/releases/latest).
+1. Download `Timbre Setup <version>.exe` from [the newest version on GitHub](https://github.com/OscarBazylewich/Timbre/releases/latest).
 2. Start the file.
 
 The installer installs the app for your Windows account only (an administrator password is not necessary). The
