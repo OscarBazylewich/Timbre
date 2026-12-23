@@ -293,9 +293,24 @@ test("guide: Adjust's demo takes a typed value away when the graph goes back (on
   expect(w.eq.guided?.target ?? null).toBeNull();
 });
 
+test("guide: Adjust's demo opens the rows on the page and types in their own boxes, in sight, the card off the rows", async () => {
+  for (const size of [SIZES[0], SIZES[3]]) {
+    const { seen } = await watch("curves", "Adjust the target (optional)", (guide) => {
+      const typed = guide.typed[0];
+      if (!typed) return null;
+      const box = one(typed.el)! as HTMLElement;
+      const rows = named("target-adjustments");
+      return { box: box.dataset.guide, rows: rows !== null, inside: inside(rect(box)), covered: rows && shared(rect(card()), rect(rows)) };
+    }, { size });
+    const typing = seen.filter((s) => s !== null);
+    expect([...new Set(typing.map((s) => s.box))], String(size)).toEqual(["tilt", "bass_gain", "treble_gain"].map((k) => `box:target_adjust.${k}`));
+    expect(typing.filter((s) => !s.rows || !s.inside || s.covered !== 0), String(size)).toEqual([]);
+    await allBack();
+  }
+});
+
 const WINDOWS = [
   "Select a target",
-  "Adjust the target (optional)",
   "Select your IEM or headphone",
   "Many results?",
   "More than one measurement of the same model?",

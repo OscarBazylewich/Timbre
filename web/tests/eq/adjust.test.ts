@@ -1,15 +1,16 @@
-// Adjust the target beside Make an EQ, both in one page (test_adjust.py, test_settings_folds.py and test_help_tags.py's
-// checks of it, names kept).
+// Adjust under the Target row of Make an EQ (test_adjust.py, test_settings_folds.py and test_help_tags.py's checks of
+// it, names kept).
 
-import { fireEvent, render, waitFor } from "@testing-library/svelte";
+import { fireEvent, waitFor } from "@testing-library/svelte";
 import { beforeEach, expect, test } from "vitest";
 import { cmdError } from "../../src/lib/api/mock";
 import { settled } from "../../src/lib/forms";
 import { entryFor } from "../../src/lib/help";
-import Adjust from "../../src/screens/adjust/Window.svelte";
-import { MethodStudio, noWait, openMethod, settle } from "../eq-method/fixture";
-import { argsOf, box, count, press } from "../eq/fixture";
+import { bubbles, bubbleWords, undoMessage } from "../../src/lib/ui/bubbles.svelte";
+import { MethodStudio, noWait, openMethod, settle, type Opened } from "../eq-method/fixture";
+import { argsOf, box, count, FEATURES, press } from "./fixture";
 import { also, conventionProblems } from "../kit";
+import { fromRust } from "../main/fixture";
 
 const PARTS = ["Tilt", "Bass", "Half-tilt", "Ear gain", "Treble", "Air"];
 const said = (el: Element | null | undefined) => el?.getAttribute("aria-description") ?? "";
@@ -23,12 +24,10 @@ async function done(): Promise<void> {
   await settle();
 }
 
-async function open(studio = new MethodStudio()) {
-  const page = await openMethod({ studio });
-  const { container } = render(Adjust);
-  await waitFor(() => {
-    if (!container.querySelector(".grid")) throw new Error("no values yet");
-  });
+async function open(studio = new MethodStudio(), more: Opened = {}) {
+  const page = await openMethod({ studio, ...more });
+  await page.click("target-adjust");
+  const container = page.guide("target-adjustments")!;
   const guide = <T extends HTMLElement = HTMLInputElement>(name: string) => container.querySelector<T>(`[data-guide='${name}']`)!;
   const input = (key: string) => guide(`box:target_adjust.${key}`);
   return {
@@ -56,15 +55,15 @@ async function open(studio = new MethodStudio()) {
       guide(name).click();
       await done();
     },
-    message: () => container.querySelector(".said")!.textContent!.trim().replace(/\s*Undo$/, ""),
+    message: () => (bubbles.say.open ? bubbleWords("say") : ""),
     undo: async () => {
-      [...container.querySelectorAll<HTMLElement>(".said button")].find((b) => b.textContent!.trim() === "Undo")!.click();
+      expect(undoMessage()).toBe(true);
       await done();
     },
   };
 }
 
-test("target: Adjust…, on the Target row, opens a window with the adjustments and no graph of its own; + and ↑ step the tilt and the target is drawn again; a gain's Hz and Q stay in place, greyed while it's 0; Clear the adjustments puts them back to 0 (Undo, in the window's own line, brings them back); the adjustments show under the Target row", async () => {
+test("target: Adjust, on the Target row, shows the adjustments under the row; + and ↑ step the tilt and the target is drawn again; a gain's Hz and Q stay in place, greyed while it's 0; Clear the adjustments puts them back to 0 (Undo brings them back)", async () => {
   const w = await open();
   const drawn = () => w.page.path("target");
   const flat = drawn();
@@ -77,7 +76,6 @@ test("target: Adjust…, on the Target row, opens a window with the adjustments 
   await fireEvent.keyDown(w.input("tilt"), { key: "ArrowUp" });
   await done();
   expect([w.value("tilt"), w.input("tilt").value]).toEqual([0.2, "0.2"]);
-  expect(w.page.c.textContent).toContain("tilt +0.2");
   await w.button("adjust-clear");
   expect([w.value("tilt"), w.input("tilt").value, w.guide("adjust-clear").disabled]).toEqual([0, "0", true]);
   expect(w.message()).toBe("Target adjustments reset to 0.");
@@ -87,7 +85,50 @@ test("target: Adjust…, on the Target row, opens a window with the adjustments 
   expect([w.input("bass_freq").disabled, w.guide("box:target_adjust.bass_q").getAttribute("aria-disabled")]).toEqual([false, null]);
   await w.type("bass_gain", "0");
   expect(w.input("bass_freq").disabled).toBe(true);
-  expect(w.c.querySelectorAll("svg [data-curve]")).toHaveLength(0);
+});
+
+test("Adjust is closed at the start; its button opens and closes it and says so to a screen reader; closed, a line under the row says what is adjusted, and open it doesn't (the boxes show it)", async () => {
+  const page = await openMethod({ studio: new MethodStudio().with({ "target_adjust.tilt": -1, "target_adjust.bass_gain": 4 }) });
+  const button = page.guide("target-adjust")!;
+  const seen = () => [button.ariaExpanded, page.guide("target-adjustments") !== null, page.words("target-adjusted")];
+  const line = "Adjusted: tilt −1 dB/oct, bass +4 dB";
+  expect([seen(), button.ariaPressed]).toEqual([["false", false, line], null]);
+  await page.click("target-adjust");
+  expect(seen()).toEqual(["true", true, null]);
+  expect(document.getElementById(button.getAttribute("aria-controls")!)).toBe(page.guide("target-adjustments"));
+  await page.click("target-adjust");
+  expect([seen(), count("win_open")]).toEqual([["false", false, line], 0]);
+});
+
+test("the page made again after its web view went shows Adjust open if you left it open", async () => {
+  for (const open of [true, false]) {
+    const page = await openMethod({ rust: { session_load: { "eq-adjust": open } as never } });
+    expect(page.guide("target-adjustments") !== null).toBe(open);
+    await fromRust("window-hiding");
+    expect(argsOf("session_save").at(-1)).toMatchObject({ "eq-adjust": open });
+    page.unmount();
+  }
+});
+
+test("closed with a value past its limit just typed, Adjust still uses the limit and says so", async () => {
+  const w = await open();
+  await w.type("tilt", "9");
+  w.input("tilt").blur();
+  w.page.guide("target-adjust")!.click();
+  await done();
+  expect(w.page.guide("target-adjustments")).toBeNull();
+  expect([w.value("tilt"), w.message()]).toEqual([3.7, "Adjusted to 3.7 (allowed: -3.7 to 3.7)"]);
+});
+
+test("with Adjust hidden in Features, its button and its open rows go", async () => {
+  const studio = new MethodStudio();
+  const w = await open(studio);
+  const shown = FEATURES.filter((f) => f !== "adjust");
+  const { app_state } = studio.handlersNow();
+  also({ app_state: (a) => ({ ...(app_state as (a: unknown) => object)(a), features: { mode: "custom", on: shown, defaults: true, shown } }) as never });
+  await fromRust("switcher", { what: "settings" });
+  await waitFor(() => expect(w.page.guide("target-adjust")).toBeNull());
+  expect(w.page.guide("target-adjustments")).toBeNull();
 });
 
 test("target: Save as a target… (shown once the target is adjusted) keeps it as a target of its own, in use, the adjustments back to 0, drawn the same (its rig kept); Undo puts it all back", async () => {
@@ -150,7 +191,7 @@ test("Clear adjustments wins over what you typed: a wrong text goes with its red
   expect([w.input("tilt").value, w.input("tilt").classList.contains("bad"), w.input("bass_gain").value]).toEqual(["0", false, "0"]);
 });
 
-test("a value changed in Make an EQ (an Undo there, a restore of the settings) shows in the window", async () => {
+test("a value changed in Make an EQ (an Undo there, a restore of the settings) shows in Adjust's boxes", async () => {
   const w = await open();
   w.page.eq.set({ "target_adjust.air_gain": -2 });
   await done();
@@ -170,16 +211,16 @@ test("a wrong value is red and not used, and nothing is said while you type; pas
   expect([w.input("tilt").value, w.value("tilt"), w.message()]).toEqual(["abc", 3.7, "Enter a number"]);
 });
 
-test("ui: Adjust…: the column title Value has no tooltip (the ⓘ after it has the words); Hz and Q have theirs", async () => {
+test("ui: Adjust: the column title dB has no tooltip (the ⓘ after it has the words); Hz and Q have theirs", async () => {
   const w = await open();
   const head = Object.fromEntries([...w.c.querySelectorAll(".head")].map((h) => [h.textContent!.trim(), said(h)]));
   expect(head).toEqual({
-    Value: "",
+    dB: "",
     Hz: "Shelf start frequency, or center frequency for half-tilt and ear gain",
     Q: "Shelf slope, or ear gain width",
   });
   expect(said(w.guide("adjust-about"))).toBe(
-    "Use ↑/↓ or the scroll wheel in the Value and Q fields. Hz and Q apply only when value isn't 0.",
+    "Use ↑/↓ in the dB and Q fields, or the scroll wheel in dB. Hz and Q apply only when dB isn't 0.",
   );
 });
 
@@ -200,24 +241,10 @@ test("help: Adjust the target: an Hz box shows only its limits, a Q list no tool
   expect([said(w.input("bass_q")), said(w.input("ear_q"))]).toEqual(["", ""]);
 });
 
-test("every control of the window has its name, and its Help entry", async () => {
+test("every control of Adjust has its name, and its Help entry", async () => {
   const w = await open();
   expect(conventionProblems(w.c)).toEqual([]);
   expect(entryFor("target_adjust.tilt")).not.toBeNull();
   const unnamed = [...w.c.querySelectorAll("input, button, [role='combobox']")].filter((e) => !(e.ariaLabel || e.textContent!.trim()));
   expect(unnamed).toEqual([]);
-});
-
-test("Esc closes the window, but not from the question of the name", async () => {
-  const w = await open(new MethodStudio().with({ "target_adjust.tilt": 0.5 }));
-  also({ win_close: null });
-  w.guide("adjust-save").click();
-  await waitFor(() => expect(box("Save as a target")).not.toBeNull());
-  await fireEvent.keyDown(document.activeElement!, { key: "Escape" });
-  await done();
-  expect(count("win_close")).toBe(0);
-  press(box("Save as a target")!, "Cancel");
-  await done();
-  await fireEvent.keyDown(w.input("tilt"), { key: "Escape" });
-  expect(count("win_close")).toBe(1);
 });

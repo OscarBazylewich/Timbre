@@ -16,6 +16,8 @@ export interface Guided {
   source?: string;
   /** Pasted filters' two boxes show, whatever Start from has */
   pasting?: boolean;
+  /** Adjust, under the Target row */
+  adjustOpen?: boolean;
   /** Your EQ app, by its key */
   app?: string;
   settingsOpen?: boolean;

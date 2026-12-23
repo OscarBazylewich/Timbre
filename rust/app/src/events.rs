@@ -16,9 +16,6 @@ pub const POINTER_PRESSED: &str = "pointer-pressed";
 pub const HELP_ENTRY: &str = "help-entry";
 /// The pointer over the main window's Maximize, or pressing it: studio::windows::MaxButton.
 pub const MAX_BUTTON: &str = "max-button";
-/// Where Adjust the target's window lies over the main window's page, each time one of them shows, moves or gets another
-/// size (none: it has gone): studio::windows::OverPage.
-pub const ADJUST_PLACE: &str = "adjust-place";
 /// The main window goes to a screen: studio::windows::Nav.
 pub const NAV: &str = "nav";
 /// From a page: a fault of its own, for the log (faults.rs): studio::windows::PageFault.
@@ -31,18 +28,8 @@ mod tests {
     #[test]
     fn the_app_s_events_are_the_contract_s() {
         let mut c = testkit::checks();
-        let ours = [
-            TOLD,
-            WINDOW_HIDING,
-            QUITTING,
-            SAVES_DONE,
-            POINTER_PRESSED,
-            HELP_ENTRY,
-            MAX_BUTTON,
-            ADJUST_PLACE,
-            NAV,
-            PAGE_FAULT,
-        ];
+        let ours =
+            [TOLD, WINDOW_HIDING, QUITTING, SAVES_DONE, POINTER_PRESSED, HELP_ENTRY, MAX_BUTTON, NAV, PAGE_FAULT];
         let missing: Vec<&str> =
             ours.into_iter().filter(|e| !studio::contract::events().any(|(_, x)| x.name == *e)).collect();
         c.check(

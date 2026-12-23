@@ -108,11 +108,16 @@ test("eq page: Cancel clicked, the page stays where it was when the run stops, a
   expect([w.eq.shown, runsOf(w.eq).list, w.eq.pane]).toEqual([null, [], "choose"]);
 });
 
-test("the focus goes with Your result as it comes to the front", async () => {
-  const w = await openMethod();
-  await w.click("calculate");
-  await w.studio.ends();
-  expect([w.eq.pane, document.activeElement?.role, document.activeElement?.textContent?.trim()]).toEqual(["result", "tab", "Your result"]);
+test("the focus goes with Your result as it comes to the front, from anywhere in Choose", async () => {
+  for (const from of ["calculate", "target-list", "box:target_adjust.tilt"]) {
+    const w = await openMethod();
+    await w.click("target-adjust");
+    await w.click("calculate");
+    w.guide(from)!.focus();
+    await w.studio.ends();
+    expect([from, w.eq.pane, document.activeElement?.role, document.activeElement?.textContent?.trim()]).toEqual([from, "result", "tab", "Your result"]);
+    w.unmount();
+  }
 });
 
 test("Your result stays where you put it while the calculation went on", async () => {

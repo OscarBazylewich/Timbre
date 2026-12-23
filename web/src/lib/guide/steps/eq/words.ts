@@ -14,7 +14,7 @@ const TEXTS: Readonly<Record<string, string>> = {
     "The target is the sound that you want (e.g., Harman). Use one made for your type: IEM or headphone. Find searches " +
     "the app, this PC and the online databases. Add adds a file. If a download is blocked, Trace uses its graph.",
   "Adjust the target (optional)":
-    "Adjust on the Target row opens a window with a tilt, bass, half-tilt, ear gain, treble and air. Most have a " +
+    "Adjust on the Target row shows a tilt, bass, half-tilt, ear gain, treble and air under it. Most have a " +
     "frequency (Hz) and a width (Q). The graph shows each change. Save as a target keeps the adjusted target.",
   "Select your IEM or headphone":
     "Click Find and search by brand or model: Use downloads a measurement and averages its files. Add adds your own " +

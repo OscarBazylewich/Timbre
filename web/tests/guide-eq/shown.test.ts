@@ -7,7 +7,6 @@ import { flushSync, tick, type Component } from "svelte";
 import { beforeEach, expect, test } from "vitest";
 import { called, standIn } from "../../src/lib/api/mock";
 import type { Guided } from "../../src/screens/eq/layout/guided";
-import Adjust from "../../src/screens/adjust/Window.svelte";
 import { editingOf } from "../../src/screens/eq/filters/editing.svelte";
 import { listenOf } from "../../src/screens/eq/listen/listen.svelte";
 import { methodOf } from "../../src/screens/eq/method/way.svelte";
@@ -98,6 +97,20 @@ test("the Settings fold opened by a step tells Settings open, and it is closed a
   }
 });
 
+test("Adjust opened by a step is closed again after it; yours stays open, also through a step that shows it closed", async () => {
+  const w = await open("curves");
+  const rows = () => w.guide("target-adjustments") !== null;
+  for (const mine of [false, true]) {
+    if (mine) await fireEvent.click(w.guide("target-adjust")!);
+    for (const adjustOpen of [true, false]) {
+      await w.show({ adjustOpen });
+      expect(rows()).toBe(adjustOpen);
+    }
+    await w.show(null);
+    expect(rows()).toBe(mine);
+  }
+});
+
 test("the filters that a step shows are on the page (the sliders, the handles, the pre-amp), and yours is the EQ that is edited, sent and kept", async () => {
   const w = await open("result");
   const [yours, numbers] = [w.eq.shown!, w.eq.numbers];
@@ -127,12 +140,10 @@ test("Listen: a step's Stop, version and blind test are only drawn; nothing play
   expect([play(), w.guide("listen-blind-best"), called().length]).toEqual(["Play", null, asked]);
 });
 
-const app = new GuideStudio("curves").state();
 const WINDOWS: [string, () => [Component<never>, object]][] = [
   ["Find", () => [FindWindow as never, { shown: new Finder(() => {}) }]],
   ["Other measurements", () => [OthersWindow as never, { shown: new Others(() => {}) }]],
   ["History", () => [HistoryWindow as never, { shown: new History(() => {}) }]],
-  ["Adjust the target", () => [Adjust as never, { shown: { app, values: { tilt: 0, bass_gain: 0 } } }]],
 ];
 
 for (const [name, made] of WINDOWS) {

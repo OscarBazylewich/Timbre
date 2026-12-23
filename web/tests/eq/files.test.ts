@@ -221,8 +221,6 @@ test("adjust: under the Target, what is adjusted in words (only what isn't 0), n
     expect(w.words("target-adjusted")).toBe("Adjusted: tilt −1 dB/oct, bass +4 dB, ear gain +0.5 dB, treble −2.25 dB"),
   );
   expect(none).toBeNull();
-  await fireEvent.click(w.guide("target-adjust")!);
-  await waitFor(() => expect(argsOf("win_open")).toEqual([{ label: "adjust", args: {} }]));
 });
 
 test("rig change: its tick box is the setting, saved in that moment, and the curves come again", async () => {
@@ -293,13 +291,14 @@ test("make an EQ: the line below Measurement says “Previously EQ'd once” for
 });
 
 test("help: History…, Hide previews, Show in History… and Clear the adjustments show no tooltip; their words name them (2026-11-27)", async () => {
-  // (History is a symbol in demo I's look, so its name is its tooltip; Clear the adjustments is Adjust's window's, W6)
+  // (History is a symbol in demo I's look, so its name is its tooltip)
   const studio = new Studio();
   studio.history = [{ device: "HD 600", when: 1 }];
   also(studio.handlers());
   const w = await openEq();
   await told({ type: "PreviewAdd", key: "k", name: "Other", kind: "measurement", vals: [], body: {} });
-  const seen = ["history", "hide-previews", "show-in-history"].map((name) => {
+  await fireEvent.click(w.guide("target-adjust")!);
+  const seen = ["history", "hide-previews", "show-in-history", "adjust-clear"].map((name) => {
     const el = w.guide(name)!;
     return [el.ariaLabel ?? text(el), el.ariaDescription];
   });
@@ -307,6 +306,7 @@ test("help: History…, Hide previews, Show in History… and Clear the adjustme
     ["History", null],
     ["Hide previews", null],
     ["Show in History", null],
+    ["Clear adjustments", null],
   ]);
 });
 

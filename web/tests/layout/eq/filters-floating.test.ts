@@ -8,7 +8,6 @@ import { commands, userEvent } from "vitest/browser";
 import type { AppState } from "../../../src/lib/api/types/AppState.gen";
 import { drawnAgain, dragBy, laidOut, meets, onTop, putBack, rect, WINDOWS, type Laid } from "../../eq-filters/laid";
 import { many } from "../../eq-filters/fixture";
-import { ENOUGH_SEEN } from "../../../src/screens/eq/layout/eq.svelte";
 import { argsOf } from "../../eq/fixture";
 import { computed } from "../drawn";
 
@@ -198,45 +197,6 @@ test("live graph: in a window 1200 px wide, where its place is clear of Cancel, 
   w.editing.cancel = cancel;
   await drawnAgain();
   expect([place(w), onTop(cancel) === cancel]).toEqual([before, true]);
-});
-
-test("adjust: with the page's graph in sight and the filters not, no copy of the graph shows; Adjust…'s window over the graph brings the copy; the window away from the graph takes it away", async () => {
-  const w = await laidOut(1200, 760, { open: false });
-  expect(w.card()).toBeNull();
-  const graph = rect(w.guide("graph")!);
-  const window = { x: graph.left, y: graph.top, w: graph.width, h: graph.height };
-  w.editing.adjust = window;
-  await drawnAgain();
-  expect(w.card()).not.toBeNull();
-  w.editing.adjust = { ...window, x: 1000, w: 190 };
-  await drawnAgain();
-  expect(w.card()).toBeNull();
-});
-
-test("adjust: with the graph and the filters out of sight, the copy shows while Adjust…'s window is open, and goes when it closes", async () => {
-  const w = await laidOut(1077, 529, { open: false });
-  // (room under the last fold, as the parts of the other units take it)
-  const under = document.createElement("div");
-  under.style.cssText = "flex: none; height: 700px";
-  (w.guide("filters-fold")!.parentElement as HTMLElement).append(under);
-  await w.scrolled(100000);
-  const seen = [w.eq.graphSeen < ENOUGH_SEEN, w.card() !== null];
-  w.editing.adjust = { x: 700, y: 20, w: 360, h: 300 };
-  await drawnAgain();
-  seen.push(w.card() !== null);
-  w.editing.adjust = null;
-  await drawnAgain();
-  expect([...seen, w.card() !== null]).toEqual([true, false, true, false]);
-});
-
-test("adjust: before an EQ is made, the copy of the graph that shows with Adjust…'s window has the target and the measurement only, and no numbers", async () => {
-  const w = await laidOut(1200, 760, { filters: null });
-  const graph = rect(w.guide("graph")!);
-  w.editing.adjust = { x: graph.left, y: graph.top, w: graph.width, h: graph.height };
-  await drawnAgain();
-  const card = w.card()!;
-  expect([...card.querySelectorAll<HTMLElement>("[data-curve]")].map((p) => p.dataset.curve)).toEqual(["target", "meas"]);
-  expect(card.querySelector(".numbers")!.textContent).toBe("");
 });
 
 test("eq page: the graph that floats over the page while the filters are edited is above the focus frame of a control of the page (the frame is put directly above the page, not above all that is in the view)", async () => {

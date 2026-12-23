@@ -8,13 +8,14 @@ import type { Guided } from "../../../../screens/eq/layout/guided";
 import { SCREENS } from "../../../../screens/main/shell.svelte";
 import { DATA } from "../../../help";
 import { named, type Action, type Staging, type Step } from "../../index";
+import { adjustActions } from "./adjust";
 import {
   appDemo, countDemo, dragActions, earDemo, editDemo, graphDemo, listenDemo, manualDemo, one, pointAt, rigDemo, runDemo,
   saveDemo, tab, valueDemo, viewDemo, wayDemo,
 } from "./demos";
 import { findMeasurement, findTarget, manyResults } from "./find";
 import { Show } from "./show";
-import { adjustActions, historyWindow, otherMeasurements } from "./windows";
+import { historyWindow, otherMeasurements } from "./windows";
 import { compareText, EXAMPLE, linesOf, manyText, plain, resultText, rigText, stepOf, wordsOf } from "./words";
 
 /** The features (Settings › Features) that a step is about: hidden, the step goes. "Graph views" isn't in 1.7.17's list:
@@ -106,7 +107,12 @@ export function eqSteps(eq: MakeEq, show = new Show(eq)): Step[] {
       target: field("target-list"),
       demo: [{ click: one("target-find"), say: target.says[0], then: findTarget(show) }],
     },
-    { ...adjust, before: choose, target: one("target-adjust"), demo: () => adjustActions(show) },
+    {
+      ...adjust,
+      before: stage({ pane: "choose", adjustOpen: false }),
+      target: one("target-adjust"),
+      demo: () => adjustActions(show),
+    },
     {
       ...measurement,
       before: choose,

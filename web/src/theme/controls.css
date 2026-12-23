@@ -25,6 +25,7 @@
 /* a symbol alone (its name is its tooltip): demo I's "Mixed" style for the small tools beside a field */
 .btn.icon-only { width: 32px; padding: 0; gap: 0; background: none; color: var(--ink2); }
 .btn.icon-only:hover { background: var(--field-hover); color: var(--ink); }
+.btn.icon-only.pressed { background: var(--tint); color: var(--accent-text); }
 .btn.icon-only:disabled { background: none; color: var(--disabled); }
 .btn.icon-only.has-menu { width: 44px; }
 .btn.icon-only > svg.chev { margin-left: 3px; }
@@ -224,7 +225,7 @@ input.slider::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px
 /* ---------------------------------------------------------------- Windows' contrast themes */
 @media (forced-colors: active) {
   /* (what is on, drawn in Windows' highlight colours: the engine would fill it as the window) */
-  .btn.accent, .btn.pressed, .tab.selected, .list-row.selected, .table tbody tr.selected td, .mi.active,
+  .btn.accent, .btn.pressed, .btn.icon-only.pressed, .tab.selected, .list-row.selected, .table tbody tr.selected td, .mi.active,
   .check input:checked, .radio input:checked, .switch.on, .progress > span {
     forced-color-adjust: none; background-color: Highlight; color: HighlightText; border-color: Highlight; }
   .radio input:checked { background-color: HighlightText; }

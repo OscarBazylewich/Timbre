@@ -7,7 +7,7 @@ import { tick } from "svelte";
 import { beforeEach, expect, test } from "vitest";
 import type { AppState } from "../../src/lib/api/types/AppState.gen";
 import { closeBubble } from "../../src/lib/ui/bubbles.svelte";
-import { CURSORS, dragged, edgesAt, LEAST, LIVE, meet, placeOf, type Around, type Box } from "../../src/screens/eq/filters/place";
+import { CURSORS, dragged, edgesAt, LEAST, LIVE, placeOf, type Around, type Box } from "../../src/screens/eq/filters/place";
 import { savesDone } from "../../src/screens/main/settings/saves";
 import { argsOf } from "../eq/fixture";
 import { also, cmdError } from "../kit";
@@ -21,12 +21,10 @@ const around = (o: Partial<Around> = {}): Around => ({
   page: box(0, 0, 1200, 650),
   stage: box(0, 0, 872, 650),
   graphAway: true,
-  graph: box(24, -400, 824, 300),
   filters: box(24, 150, 824, 500),
   control: null,
   cancel: null,
   undo: null,
-  adjust: null,
   mine: null,
   ...o,
 });
@@ -82,8 +80,6 @@ test("with no corner clear of the control in use at its own size, it takes its s
   expect(placeOf(around({ ...low, control: box(40, 150, 60, 28) }))).toEqual(box(205, 12, LIVE.w, LIVE.h));
   // (no corner clear of it at any size: its own size)
   expect(placeOf(around({ ...low, control: box(20, 60, 740, 280) }))).toMatchObject(LIVE);
-  // (clear of Adjust the target's window too)
-  expect(placeOf(around({ ...low, control, adjust: box(420, 60, 350, 300) }))).toEqual(box(12, 12, w, h));
 });
 
 test("too little room: it doesn't show, rather than hide the filters", () => {
@@ -97,16 +93,6 @@ test("never over the Cancel of a job that runs; there again when the job is over
   expect(placeOf(around({ cancel }))).toBeNull();
   expect(placeOf(around({ cancel: box(1000, 40, 90, 32) }))).not.toBeNull();
   expect(placeOf(around())).not.toBeNull();
-});
-
-test("Adjust the target's window over the graph brings it, clear of the window, the filters in sight or not", () => {
-  const adjust = box(250, 60, 520, 300);
-  const seen = around({ graphAway: false, graph: box(24, 100, 824, 250), filters: null });
-  expect(placeOf(seen)).toBeNull();
-  const place = placeOf({ ...seen, adjust })!;
-  expect([meet(place, adjust), place.y]).toEqual([false, 388]);
-  // (the window away from the graph takes it away)
-  expect(placeOf({ ...seen, adjust: box(880, 60, 300, 300) })).toBeNull();
 });
 
 test("your place is used as you left it, and inside a smaller page", () => {

@@ -21,7 +21,7 @@ test(
       main: [main.component === NotBuilt, main.props],
       odd: [odd.component === NotBuilt, odd.props],
     }).toEqual({
-      windows: ["main", "find", "sources", "others", "results", "history", "adjust", "wait", "help", "tracer"],
+      windows: ["main", "find", "sources", "others", "results", "history", "wait", "help", "tracer"],
       find: true,
       main: [true, { label: "main" }],
       odd: [true, { label: "../find" }],

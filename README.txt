@@ -121,7 +121,7 @@ EQ method) and Your result. Listen is at the bottom of the window.
     - Preview shows a curve on the graph (dotted line). "Hide previews" removes the previews. The ✕ after a
       preview's name (above the graph) removes only that preview. An EQ that you keep to compare has a ✕ there
       too: it removes the EQ from "EQs to compare", with Undo.
-    - Use selects the curve. Undo, at the bottom of the window, gives you the previous curve again.
+    - Use selects the curve. Undo, in the message, gives you the previous curve again.
     - ⋯ (in the rows of the app) has the other commands: Show files, Move to Measurement and Delete.
     - The tabs above the results show the number of items in each source.
     - Sources selects where Find looks, with a tab for each part. The parts are the folders of this PC (Add a
@@ -131,13 +131,13 @@ EQ method) and Your result. Listen is at the bottom of the window.
       box at the top: type a part of a name to find it.
   "Other measurements of this model" sorts all the measurements of your IEM for the target (Which measurement to
   use).
-  Adjust (on the Target row) opens a window: tilt, bass, half-tilt, ear gain, treble and air, one row for each.
-  Value: the two arrows beside the box (or ↑ ↓ and the mouse wheel in the box), and the graph shows each change. If
-  you cannot see the graph, a copy of it shows on the page. Then Hz and Q (gray while the value is 0). Below the
-  Target row, the app shows the adjustments that you made.
+  Adjust (on the Target row) opens the target adjustments under the row, and closes them again: tilt, bass,
+  half-tilt, ear gain, treble and air, one row for each. dB: the two arrows beside the box (or ↑ ↓ and the mouse
+  wheel in the box), and the graph shows each change. Then Hz and Q (gray while the dB value is 0). While the
+  adjustments are closed, a line under the Target row shows the ones that you made.
   "Clear adjustments" changes them to 0. "Save as a target" saves the adjusted target as your target and uses
-  it. The adjustments go to 0, because they are in the new target. Undo, at the bottom of the window, gives you all
-  of this again.
+  it. The adjustments go to 0, because they are in the new target. Undo, in the message, gives you all of this
+  again.
 - The graph: your measurement (orange), the target (dashed line) and, after you calculate, the measurement with the
   EQ (purple). Below it, the EQ graph shows the EQ (pink: above 0 it adds gain, below 0 it removes gain). "Error
   without EQ": the difference between the measurement and the target with no EQ. Above the graph:

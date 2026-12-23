@@ -6,7 +6,6 @@
   import { Segmented, tip } from "../../../lib/ui";
   import { redraws } from "../../main/devices/redraws";
   import type { PartProps } from "../layout/slots";
-  import { Adjusted } from "./adjusted";
   import Buttons from "./Buttons.svelte";
   import EqApp from "./EqApp.svelte";
   import Manual from "./Manual.svelte";
@@ -15,7 +14,6 @@
 
   let { eq }: PartProps = $props();
   const method = untrack(() => new Method(eq));
-  const adjusted = untrack(() => new Adjusted(eq, eq.settings));
   const { way } = $derived(method.seen);
   let root = $state<HTMLElement>();
   let manual = $state<Manual>();
@@ -37,7 +35,6 @@
       eq.foot = null;
       profile();
       drawn.stop();
-      adjusted.end();
       method.end();
     };
   });
@@ -56,10 +53,7 @@
   });
   $effect(() => {
     void eq.settings;
-    untrack(() => {
-      method.auto.settingsChanged();
-      adjusted.settingsChanged();
-    });
+    untrack(() => method.auto.settingsChanged());
   });
 
   // (Your result comes to the front with a new EQ: the focus goes with it, to the panel's tab, not to the page's top)
@@ -68,7 +62,7 @@
     if (eq.pane === pane) return;
     pane = eq.pane;
     untrack(() => method.paneChanged());
-    if (!root?.contains(document.activeElement) && !buttons?.focused()) return;
+    if (!root?.closest(".above")?.contains(document.activeElement) && !buttons?.focused()) return;
     const tabs = root?.closest(".panel")?.querySelector("[data-guide='pane']");
     void tick().then(() => tabs?.querySelector<HTMLElement>("[aria-selected='true']")?.focus());
   });

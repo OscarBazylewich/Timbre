@@ -1,8 +1,8 @@
 //! The window rules as plain code, checked without a window (spikes\S6-modal\src\app\rules.rs, the rules of its
 //! DECISION.md): each window's kind, title and size (window_parts.fit_to_screen, SH-WP-01), where it opens, and the
 //! windows that block the others: a stack whose top window alone takes input, every other window of the app waiting,
-//! as 1.7.17's application-modal windows do (Find blocks the tracer and Adjust the target too: "the tracer cannot get
-//! input under a modal window", eq_page_files.py _wait_done). Help goes over the top window and blocks too (GH-H15,
+//! as 1.7.17's application-modal windows do (Find blocks the tracer too: "the tracer cannot get input under a
+//! modal window", eq_page_files.py _wait_done). Help goes over the top window and blocks too (GH-H15,
 //! GH-H16, GH-F06).
 
 use serde_json::Value;
@@ -19,15 +19,12 @@ pub enum Kind {
     Help,
     /// Owned by the window it opens from (no taskbar button); every other window of the app waits until it closes.
     Modal,
-    /// Owned by the window it opens from (no taskbar button); blocks nothing: Adjust the target.
-    Owned,
 }
 
 impl Kind {
-    /// Whether its title bar has Windows' minimize and maximize buttons. 1.7.17's windows that block the others and
-    /// Adjust the target are QDialogs, which have only the ✕: a minimized Find would have no taskbar button while
-    /// every other window waits for it. The main window keeps Windows' styles for Snap and the taskbar (its page draws
-    /// the buttons).
+    /// Whether its title bar has Windows' minimize and maximize buttons. 1.7.17's windows that block the others
+    /// are QDialogs, which have only the ✕: a minimized Find would have no taskbar button while every other window
+    /// waits for it. The main window keeps Windows' styles for Snap and the taskbar (its page draws the buttons).
     pub fn title_buttons(self) -> bool {
         matches!(self, Kind::Main | Kind::Own | Kind::Help)
     }
@@ -42,9 +39,9 @@ pub struct Spec {
     pub smallest: (Option<f64>, Option<f64>),
 }
 
-/// The ten windows (plan 1.4), with 1.7.17's sizes (each window's fit_to_screen call; inventory lines EW-F03,
-/// EW-S01, EW-O02, EW-R02, EW-H01, GH-H03, SH-WN-01, TR-101, EQ-ADJ-01).
-pub const SPECS: [Spec; 10] = [
+/// The nine windows (plan 1.4), with 1.7.17's sizes (each window's fit_to_screen call; inventory lines EW-F03,
+/// EW-S01, EW-O02, EW-R02, EW-H01, GH-H03, SH-WN-01, TR-101).
+pub const SPECS: [Spec; 9] = [
     // (its smallest: half a 1366 px screen, with only symbols in its top bar, and 360 px of a screen or more under the
     // top bar; the banner and the compare bar add their own height while they show: room_for_bars)
     Spec { label: "main", kind: Kind::Main, size: (1200.0, 760.0), smallest: (Some(680.0), Some(420.0)) },
@@ -53,7 +50,6 @@ pub const SPECS: [Spec; 10] = [
     Spec { label: "others", kind: Kind::Modal, size: (940.0, 860.0), smallest: (Some(700.0), Some(690.0)) },
     Spec { label: "results", kind: Kind::Modal, size: (940.0, 720.0), smallest: (Some(720.0), Some(560.0)) },
     Spec { label: "history", kind: Kind::Modal, size: (760.0, 640.0), smallest: (Some(520.0), Some(380.0)) },
-    Spec { label: "adjust", kind: Kind::Owned, size: (410.0, 365.0), smallest: (Some(410.0), None) },
     // (1.7.17 sizes the wait by its words: 520 px of them, 24 px round them; W12 sizes it by its page)
     Spec { label: "wait", kind: Kind::Modal, size: (568.0, 360.0), smallest: (None, None) },
     Spec { label: "help", kind: Kind::Help, size: (1000.0, 760.0), smallest: (Some(680.0), Some(420.0)) },
@@ -82,7 +78,6 @@ pub fn title(label: &str, args: &Value) -> String {
         "wait" => "Image from the website".into(),
         "help" => format!("Help - {}", crate::names::NAME),
         "tracer" => format!("Trace a graph image - {}", crate::names::NAME),
-        "adjust" => "Adjust the target".into(),
         other => other.into(),
     }
 }
@@ -157,22 +152,6 @@ pub fn place(over: Rect, frame: (i32, i32), area: Rect) -> (i32, i32) {
     let x = over.x + (over.w - frame.0) / 2;
     let y = over.y + (over.h - frame.1) / 2;
     (x.min(area.x + area.w - frame.0).max(area.x), y.min(area.y + area.h - frame.1).max(area.y))
-}
-
-/// How far under the main window's top the Target row and its Adjust end (logical pixels, with no bar over the screens;
-/// tests\layout\eq\eq.test.ts holds the page to it), and 6 px of room.
-pub const UNDER_TARGET: f64 = 175.0;
-
-/// Where a window opens (its top-left, physical pixels): Adjust the target at the main window's right edge, over the
-/// panel, so the graph that it changes stays in sight, and no higher than under the Target row, which `bars` (their
-/// height, logical pixels) make lower; every other window centred (`place`).
-pub fn opens_at(label: &str, over: Rect, frame: (i32, i32), area: Rect, bars: f64, scale: f64) -> (i32, i32) {
-    if label != "adjust" {
-        return place(over, frame, area);
-    }
-    let under = ((UNDER_TARGET + bars) * scale).round() as i32;
-    let y = over.y + ((over.h - frame.1) / 2).max(under);
-    place(Rect { x: over.x + over.w - frame.0, y, w: frame.0, h: frame.1 }, frame, area)
 }
 
 /// What Help does when it is asked for, or when a window under it closes.
@@ -380,53 +359,11 @@ mod tests {
     }
 
     #[test]
-    fn adjust_the_target_opens_at_the_right_beside_the_graph() {
-        let mut c = testkit::checks();
-        let area = Rect { x: 0, y: 0, w: 1920, h: 1140 };
-        let main = Rect { x: 360, y: 190, w: 1200, h: 760 };
-        let frame = (410, 396);
-        let got = [
-            opens_at("adjust", main, frame, area, 0.0, 1.0),
-            // (the main window half out of the screen, and one narrower than Adjust at the screen's left edge)
-            opens_at("adjust", Rect { x: 1300, ..main }, frame, area, 0.0, 1.0),
-            opens_at("adjust", Rect { x: 0, w: 300, ..main }, frame, area, 0.0, 1.0),
-        ];
-        let others: Vec<&str> = SPECS
-            .iter()
-            .map(|s| s.label)
-            .filter(|l| *l != "adjust" && opens_at(l, main, frame, area, 71.0, 1.0) != place(main, frame, area))
-            .collect();
-        c.check(
-            "windows: Adjust the target opens at the main window's right edge, beside the graph, inside the work area; \
-             every other window opens centred",
-            got == [(1150, 372), (1510, 372), (0, 372)] && others.is_empty(),
-            &(got, others),
-        );
-        // (the Target row ends 169 px under the main window's top, and lower by the bars over the screens)
-        let laptop = Rect { x: 0, y: 0, w: 1920, h: 1008 };
-        let low = Rect { x: 60, y: 30, w: 1800, h: 948 };
-        let got = [
-            opens_at("adjust", main, frame, area, 71.0, 1.0),
-            // (a laptop at 150 %, without the bars and with one; and with no room for it lower)
-            opens_at("adjust", low, (615, 594), laptop, 0.0, 1.5),
-            opens_at("adjust", low, (615, 594), laptop, 71.0, 1.5),
-            opens_at("adjust", low, (615, 594), laptop, 400.0, 1.5),
-        ];
-        c.check(
-            "windows: Adjust the target opens under the Target row, also with bars over the page that make the row \
-             lower, as far as the screen has room",
-            got == [(1150, 436), (1245, 293), (1245, 399), (1245, 414)],
-            &got,
-        );
-    }
-
-    #[test]
     fn titles_are_today_s_words() {
         let mut c = testkit::checks();
         let none = json!({});
         let titles: Vec<String> = SPECS.iter().map(|s| title(s.label, &none)).collect();
-        // (1.7.17's words: EW-S01 less its "…" (plan 6.2), EW-O01, EW-H01, TR-1101, GH-H02, TR-101, EQ-ADJ-01,
-        // SH-WN-01)
+        // (1.7.17's words: EW-S01 less its "…" (plan 6.2), EW-O01, EW-H01, TR-1101, GH-H02, TR-101, SH-WN-01)
         c.check(
             "windows: each window's title is today's words, with no \"…\"",
             titles
@@ -437,7 +374,6 @@ mod tests {
                     "Other measurements of this model",
                     "All 0 results of #0",
                     "History",
-                    "Adjust the target",
                     "Image from the website",
                     "Help - AutoEQ Studio",
                     "Trace a graph image - AutoEQ Studio",
@@ -458,7 +394,7 @@ mod tests {
         let mut c = testkit::checks();
         let with: Vec<&str> = SPECS.iter().filter(|s| s.kind.title_buttons()).map(|s| s.label).collect();
         c.check(
-            "windows: the windows that block the others and Adjust the target have only the ✕",
+            "windows: the windows that block the others have only the ✕",
             with == ["main", "help", "tracer"],
             &with,
         );
@@ -479,7 +415,7 @@ mod tests {
             .map(|l| l.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect())
             .unwrap_or_default();
         c.check(
-            "windows: the ten windows are the contract's labels, and Tauri's capabilities name each (without it a page's \
+            "windows: the nine windows are the contract's labels, and Tauri's capabilities name each (without it a page's \
              events and file pickers are refused)",
             labels == contract && listed == labels,
             &(labels.clone(), contract.clone(), listed),
@@ -500,8 +436,8 @@ mod tests {
         // (a stale request from a window that waits still goes over the top one)
         let stale = s.open("history", "tracer");
         c.check(
-            "windows: while a window blocks the others, only the top one takes input (the tracer, Adjust the target \
-             and a Help of its own wait too); a request from a waiting window goes over the top one",
+            "windows: while a window blocks the others, only the top one takes input (the tracer and a Help of \
+             its own wait too); a request from a waiting window goes over the top one",
             all_take && owners == ["main", "find"] && taking == ["sources"] && stale == "sources",
             &(owners, taking, stale),
         );

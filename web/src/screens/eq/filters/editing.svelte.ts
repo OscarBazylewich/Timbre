@@ -6,8 +6,6 @@
 // - editingOf(eq).undoChanges = fn while the live edit of a profile can be undone, else null (W7): the button Undo
 //   changes at the right end of the filters' tools.
 // - editingOf(eq).cancel = Cancel's element while a job runs, else null (W6): the floating graph never lies over it.
-// - editingOf(eq).adjust = where Adjust the target's window lies over the window's page (px from its top-left, as Rust
-//   tells it: adjust-place) while it is open, else null: the floating graph shows then too, clear of it.
 // - editingOf(eq).edited: are the filters others than the EQ began with, in any order?
 
 import { untrack } from "svelte";
@@ -52,7 +50,6 @@ export class Editing {
   beginManual: ((how: string) => void) | null = null;
   undoChanges = $state.raw<(() => void) | null>(null);
   cancel = $state.raw<HTMLElement | null>(null);
-  adjust = $state.raw<Box | null>(null);
 
   readonly filters = $derived.by((): readonly EqFilter[] => this.eq.shown?.filters ?? []);
   readonly edited = $derived(filtersKey(this.filters) !== filtersKey(this.began));

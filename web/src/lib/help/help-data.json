@@ -1905,7 +1905,6 @@
       "This tick box is adjacent to the tools of the filters (on at the start). If you can see the filters but not the graph, the page shows a copy of the graph. No change of the filters is necessary.",
       "The copy shows the target, your measurement and, in purple, your measurement with the EQ. It also shows the error and the pre-amp. It is not on the control that you change. It is in a corner of the page. It follows each change. It closes when you scroll to the graph or to a part with no filters. Its ✕ (with Undo in the message) or this tick box disables it.",
       "Drag the copy to move it. Drag its edge or its corner to change its size. The app keeps this position and size. Double-click the title of the copy for the automatic position and size.",
-      "The copy also shows while the Adjust the target window is open, if you cannot see the graph. Before you calculate an EQ, it shows the target and your measurement.",
       "While the app calculates, the copy does not show if it is on Cancel."
      ]
     },
@@ -2247,8 +2246,8 @@
      "key": "#target-adjust",
      "title": "Adjust (on the Target row)",
      "body": [
-      "Opens a window with the target adjustments. The graph of the page shows each change. If you cannot see the graph, a copy of it shows on the page. The adjustments are tilt, bass, half-tilt, ear gain, treble and air, each on one row. They are the Custom DF of listener800. Value: how much (+ increases, − decreases). For the tilt, − gives more bass and + gives more treble. The two arrows beside the box change it one step at a time, and so do ↑ ↓ and the mouse wheel in the box. The graph changes with it. Hz: where a shelf starts, or the center of the half-tilt and the ear gain. Q: the slope of a shelf, or the width of the ear gain.",
-      "Hz and Q are gray while the value is 0, because they have no effect then. Below the Target row, the app shows the adjustments that you made. Clear adjustments sets them to 0. Undo, adjacent to the message at the bottom of the window, sets them to their previous values."
+      "Opens the target adjustments under the Target row, and closes them again. The graph shows each change. The adjustments are tilt, bass, half-tilt, ear gain, treble and air, each on one row. They are the Custom DF of listener800. dB: how much (+ increases, − decreases). For the tilt, − gives more bass and + gives more treble. The two arrows beside the box change it one step at a time, and so do ↑ ↓ and the mouse wheel in the box. The graph changes with it. Hz: where a shelf starts, or the center of the half-tilt and the ear gain. Q: the slope of a shelf, or the width of the ear gain.",
+      "Hz and Q are gray while the dB value is 0, because they have no effect then. While the adjustments are closed, a line under the Target row shows the ones that you made. Clear adjustments sets them to 0. Undo, in the message, sets them to their previous values."
      ],
      "see": [
       "target-adjustments"
@@ -2258,7 +2257,7 @@
      "key": "#target-save",
      "title": "Save as a target",
      "body": [
-      "This button is available when you adjust the target (tilt, bass, ear gain, treble …). It saves the adjusted target as your target, in the targets of the app. It gets the name that you give. Then the app uses it and sets the adjustments to 0, because the new target contains them. The new target has the rig of the original target. The app changes it for a measurement, as for all targets. Undo, adjacent to the message at the bottom of the window, undoes these changes."
+      "This button is available when you adjust the target (tilt, bass, ear gain, treble …). It saves the adjusted target as your target, in the targets of the app. It gets the name that you give. Then the app uses it and sets the adjustments to 0, because the new target contains them. The new target has the rig of the original target. The app changes it for a measurement, as for all targets. Undo, in the message, undoes these changes."
      ]
     }
    ]
@@ -2750,7 +2749,7 @@
    {
     "chapter": "1 · Select",
     "title": "Adjust the target (optional)",
-    "text": "Adjust on the Target row opens a window with a tilt, bass, half-tilt, ear gain, treble and air. Each row has a value, and most have a frequency (Hz) and a width (Q). The graph shows each change. If the graph is out of sight, a copy of it shows. Save as a target keeps the adjusted target.",
+    "text": "Adjust on the Target row shows a tilt, bass, half-tilt, ear gain, treble and air under it. Each row has a value, and most have a frequency (Hz) and a width (Q). The graph shows each change. Save as a target keeps the adjusted target.",
     "says": [],
     "demo_words": {}
    },

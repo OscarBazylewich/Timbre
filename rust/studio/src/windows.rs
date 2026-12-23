@@ -18,21 +18,19 @@ pub enum WindowLabel {
     Others,
     Results,
     History,
-    Adjust,
     Wait,
     Help,
     Tracer,
 }
 
 impl WindowLabel {
-    pub const ALL: [WindowLabel; 10] = [
+    pub const ALL: [WindowLabel; 9] = [
         WindowLabel::Main,
         WindowLabel::Find,
         WindowLabel::Sources,
         WindowLabel::Others,
         WindowLabel::Results,
         WindowLabel::History,
-        WindowLabel::Adjust,
         WindowLabel::Wait,
         WindowLabel::Help,
         WindowLabel::Tracer,
@@ -46,7 +44,6 @@ impl WindowLabel {
             WindowLabel::Others => "others",
             WindowLabel::Results => "results",
             WindowLabel::History => "history",
-            WindowLabel::Adjust => "adjust",
             WindowLabel::Wait => "wait",
             WindowLabel::Help => "help",
             WindowLabel::Tracer => "tracer",
@@ -106,15 +103,6 @@ pub struct WinCaption {
 /// window over it that Windows asks for Snap layouts (SH-TB-08). A size of 0 takes it away.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
 pub struct MaxRect {
-    pub x: f64,
-    pub y: f64,
-    pub w: f64,
-    pub h: f64,
-}
-
-/// Where a window lies over the main window's page, in its CSS pixels from the page's top-left.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, TS)]
-pub struct OverPage {
     pub x: f64,
     pub y: f64,
     pub w: f64,
@@ -211,7 +199,7 @@ pub enum Message {
     },
     /// EQs went out of History, or are back in it: its line under Measurement.
     HistoryChanged,
-    /// Sources, History's keeps, Adjust the target: the settings changed.
+    /// Sources, History's keeps: the settings changed.
     SettingsChanged,
     /// The tracer added a file.
     InputsChanged,
@@ -286,6 +274,5 @@ pub const EVENTS: &[Event] = &[
     Event::new::<()>("saves-done"),
     Event::new::<Option<PointerPressed>>("pointer-pressed"),
     Event::new::<MaxButton>("max-button"),
-    Event::new::<Option<OverPage>>("adjust-place"),
     Event::new::<PageFault>("page-fault"),
 ];

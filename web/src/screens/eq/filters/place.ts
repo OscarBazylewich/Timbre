@@ -34,39 +34,29 @@ export interface Around {
   stage: Box;
   /** less than ENOUGH_SEEN of the graph is in sight */
   graphAway: boolean;
-  /** the graph itself */
-  graph: Box | null;
   /** the filters, their control in use, and the Cancel of a job that runs (null: not there, or out of sight) */
   filters: Box | null;
   control: Box | null;
   cancel: Box | null;
   /** Undo changes, which a message tells you to click */
   undo: Box | null;
-  /** Adjust the target's window */
-  adjust: Box | null;
   /** the place you gave it */
   mine: Box | null;
 }
 
-/** The corners of the graph column for a box of that size, the best first: those clear of Adjust's window, else the one
- * that covers it the least. */
-function corners(stage: Box, { w, h }: { w: number; h: number }, adjust: Box | null): Box[] {
+/** The corners of the graph column for a box of that size, the best first. */
+function corners(stage: Box, { w, h }: { w: number; h: number }): Box[] {
   const [left, right] = [stage.x + EDGE, stage.x + stage.w - EDGE - w];
   const [top, bottom] = [stage.y + EDGE, stage.y + stage.h - EDGE - h];
-  const all = [[right, top], [right, bottom], [left, top], [left, bottom]].map(([x, y]): Box => ({ x, y, w, h }));
-  if (!adjust) return all;
-  const clear = all.filter((p) => !meet(p, adjust));
-  return clear.length ? clear : [all.reduce((a, b) => (size(common(b, adjust)) < size(common(a, adjust)) ? b : a))];
+  return [[right, top], [right, bottom], [left, top], [left, bottom]].map(([x, y]) => ({ x, y, w, h }));
 }
 
-/** Its place now, or null where it doesn't show: the graph in sight, neither the filters nor Adjust's window there, no
- * room, or over the Cancel of a job. */
+/** Its place now, or null where it doesn't show: the graph in sight, the filters not, no room, or over the Cancel of a
+ * job. */
 export function placeOf(at: Around): Box | null {
-  const { page, stage, mine, adjust, control, undo } = at;
-  const seen = (box: Box | null) => (box && meet(box, stage) ? common(box, stage) : null);
-  const [filters, graph] = [seen(at.filters), seen(at.graph)];
-  const graphUnder = adjust !== null && graph !== null && size(common(graph, adjust)) * 2 >= size(graph);
-  if (!(at.graphAway || graphUnder) || !(filters || adjust)) return null;
+  const { page, stage, mine, control, undo } = at;
+  if (!at.graphAway || !at.filters || !meet(at.filters, stage)) return null;
+  const filters = common(at.filters, stage);
   let place: Box;
   if (mine) {
     if (page.w < LEAST.w || page.h < LEAST.h) return null;
@@ -77,20 +67,19 @@ export function placeOf(at: Around): Box | null {
     const [w, h] = [Math.min(LIVE.w, stage.w - 2 * EDGE), LIVE.h];
     const roomy = stage.w >= w + 2 * EDGE + BESIDE || stage.h >= h + 2 * EDGE + BESIDE;
     if (w < LEAST.w || stage.h < h + 3 * EDGE || !roomy) return null;
-    const places = corners(stage, { w, h }, adjust);
+    const places = corners(stage, { w, h });
     // (clear of the filters if it can be; else of the control in use and Undo changes; else of the control only; else
     // the same two at its smallest size. Of several, where it covers the fewest rows of the filters)
-    const covers = (p: Box) => (filters ? common(p, filters) : { w: 0, h: 0 });
-    const rows = (p: Box) => (covers(p).w ? covers(p).h : 0);
+    const rows = (p: Box) => (common(p, filters).w ? common(p, filters).h : 0);
     const fewest = (of: Box[]) => (of.length ? of.reduce((a, b) => (rows(b) < rows(a) ? b : a)) : undefined);
     const clear = (of: Box[]) => {
       const free = control ? of.filter((p) => !meet(p, control)) : of;
       return fewest(undo ? free.filter((p) => !meet(p, undo)) : free) ?? fewest(free);
     };
     place =
-      places.find((p) => !filters || !meet(p, filters)) ??
+      places.find((p) => !meet(p, filters)) ??
       clear(places) ??
-      clear(corners(stage, LEAST, adjust)) ??
+      clear(corners(stage, LEAST)) ??
       fewest(places)!;
   }
   return at.cancel && meet(place, at.cancel) ? null : place;

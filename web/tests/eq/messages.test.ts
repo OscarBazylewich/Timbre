@@ -240,7 +240,7 @@ test("a setting goes to Rust in the moment it changes (a quit doesn't wait), one
   });
   for (const app of ["a", "b", "c"]) w.eq.set({ eq_app: app });
   expect(sent).toEqual(["a"]);
-  void w.eq.open("adjust");
+  void w.eq.open("others");
   let done = false;
   void savesDone().then(() => (done = true));
   await tick();

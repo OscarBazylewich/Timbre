@@ -1,9 +1,11 @@
 <!-- The panel's tab Choose: Target and Measurement with the lines under them, Rig change, and EQ method (W6), whose
      buttons stay in sight at the panel's bottom while the rest scrolls behind them. -->
 <script lang="ts">
+  import { onMount, untrack } from "svelte";
   import { fault } from "../../../lib/api/faults";
   import { Button, Check, tip } from "../../../lib/ui";
   import { notOpened } from "../../main/shell.svelte";
+  import Adjust from "../adjust/Adjust.svelte";
   import { words, type MakeEq } from "./eq.svelte";
   import FileRow from "./FileRow.svelte";
   import { deviceItems, measuredWords, targetItems } from "./files";
@@ -12,6 +14,12 @@
   import type { Parts } from "./slots";
 
   let { eq, parts }: { eq: MakeEq; parts: Parts | null } = $props();
+
+  const ADJUST_ID = "target-adjustments";
+  /** Adjust is open: closed at the start, and as you left it when the page's web view comes back. */
+  let mine = $state(untrack(() => eq.shell.kept("eq-adjust")) === true);
+  const adjusting = $derived(eq.ready && eq.shows("adjust") && (eq.guided?.adjustOpen ?? mine));
+  onMount(() => eq.shell.keep("eq-adjust", () => mine));
 
   const adjusted = $derived(adjustedWords(eq.settings));
   const measured = $derived(measuredWords(eq.inputs, eq.devices));
@@ -44,11 +52,19 @@
           tooltip="Adjust target tilt, bass, half-tilt, ear gain, treble, and air"
           data-guide="target-adjust"
           data-help="#target-adjust"
-          onclick={() => void eq.open("adjust")}
+          pressed={adjusting}
+          aria-pressed={undefined}
+          aria-expanded={adjusting}
+          aria-controls={adjusting ? ADJUST_ID : undefined}
+          onclick={() => (mine = !mine)}
         />
       {/if}
     </FileRow>
-    {#if adjusted}<p class="line" data-guide="target-adjusted">{adjusted}</p>{/if}
+    {#if adjusting}
+      <Adjust {eq} id={ADJUST_ID} />
+    {:else if adjusted}
+      <p class="line" data-guide="target-adjusted">{adjusted}</p>
+    {/if}
   </div>
 
   <div class="field">

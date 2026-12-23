@@ -14,7 +14,7 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::windows::{self, Phase};
 use crate::{events, process, running, win};
 
-/// How often the destroy is tried again while the main window owns a window that is still open (Adjust the target):
+/// How often the destroy is tried again while the main window owns a window that is still open:
 /// Windows would destroy that window with it.
 const AGAIN: Duration = Duration::from_secs(5);
 

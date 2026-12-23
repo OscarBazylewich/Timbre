@@ -12,7 +12,6 @@ export const WINDOWS = [
   "others",
   "results",
   "history",
-  "adjust",
   "wait",
   "help",
   "tracer",

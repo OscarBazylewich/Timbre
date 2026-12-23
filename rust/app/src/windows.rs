@@ -27,7 +27,7 @@ use base::places::Places;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Emitter, LogicalSize, Manager, WebviewUrl, WebviewWindowBuilder, Window};
 
-use studio::windows::{Opened, OverPage};
+use studio::windows::Opened;
 
 use crate::names::Identity;
 use crate::rules::{self, HelpMove, Kind, Rect, Stack};
@@ -340,7 +340,7 @@ pub fn bars(app: &AppHandle, high: f64) {
     let Some(h) = hwnd_of(app, "main") else { return };
     let (area, scale) = area_of(app, "main");
     let more = rules::room_for_bars(high, (area.w as f64 / scale, area.h as f64 / scale));
-    on_main(app, move || titlebar::room_for_bars(hwnd(h), high, more));
+    on_main(app, move || titlebar::room_for_bars(hwnd(h), more));
 }
 
 /// The script every window's page runs first: it says when the page is ready (ready.js).
@@ -408,7 +408,7 @@ fn make(app: &AppHandle, label: &str, owner: Option<&str>, near: &str) -> Result
     });
     let over = owner.and_then(|o| hwnd_of(app, o));
     let handle = app.clone();
-    let (is_main, named) = (spec.kind == Kind::Main, spec.label);
+    let is_main = spec.kind == Kind::Main;
     on_main(app, move || {
         win::watch(hwnd(h));
         if is_main {
@@ -416,7 +416,7 @@ fn make(app: &AppHandle, label: &str, owner: Option<&str>, near: &str) -> Result
         }
         let (frame, whole) = (win::frame(hwnd(h)), win::window_rect(hwnd(h)));
         let over = over.map_or(frame, |o| win::frame(hwnd(o)));
-        let (x, y) = rules::opens_at(named, over, (frame.w, frame.h), area, titlebar::bars_high(), scale);
+        let (x, y) = rules::place(over, (frame.w, frame.h), area);
         win::move_to(hwnd(h), x - (frame.x - whole.x), y - (frame.y - whole.y));
         sync_owners(&handle);
         apply_inputs(&handle);
@@ -494,7 +494,6 @@ pub fn show_now(app: &AppHandle, label: &str) -> Result<(), String> {
         // in this step only, as under 1.7.17's Qt)
         let shown = w.show().map_err(|e| e.to_string());
         shell(&handle).note(json!({"event": "shown", "window": label_of(&handle, Some(h))}));
-        placed(&handle, &label_of(&handle, Some(h)));
         // (tao wrote the window's styles anew: the inputs again)
         apply_inputs(&handle);
         if let Some(t) = top.filter(|&t| win::shown(hwnd(t))) {
@@ -596,7 +595,6 @@ pub fn open(app: &AppHandle, label: &str, from: &str, args: Value) -> Result<Ope
                     // (a blocking window goes over the top one: Stack::open gives its owner)
                     let owner = match spec.kind {
                         Kind::Modal => Some(s.stack.open(label, from)),
-                        Kind::Owned => Some(from.to_owned()),
                         Kind::Main | Kind::Own | Kind::Help => None,
                     };
                     s.open.insert(label.to_owned(), Open::asked(from, args.take().unwrap_or_default()));
@@ -887,27 +885,6 @@ pub fn gone(window: &Window) {
     sync_owners(app);
     apply_inputs(app);
     shell.gone.notify_all();
-    if label == "adjust" {
-        let _ = app.emit_to("main", events::ADJUST_PLACE, None::<OverPage>);
-    }
-}
-
-/// The window `label` shows, or has another place or size: Make an EQ's page is told where Adjust the target's window
-/// now lies over it, so that the graph while you edit shows when that window covers the graph (EQ-FLOAT-06, 07). On the
-/// window thread.
-pub fn placed(app: &AppHandle, label: &str) {
-    if label != "adjust" && label != "main" {
-        return;
-    }
-    let (Some(main), Some(over)) = (app.get_webview_window("main"), hwnd_of(app, "adjust")) else { return };
-    let (Ok(scale), Ok(page)) = (main.scale_factor(), main.hwnd()) else { return };
-    if !win::shown(hwnd(over)) || win::minimized(page) {
-        return;
-    }
-    let (at, frame) = (win::on_screen(page, (0, 0)), win::frame(hwnd(over)));
-    let px = |v: i32| f64::from(v) / scale;
-    let place = OverPage { x: px(frame.x - at.0), y: px(frame.y - at.1), w: px(frame.w), h: px(frame.h) };
-    let _ = app.emit_to("main", events::ADJUST_PLACE, Some(place));
 }
 
 /// A message for another window (win_tell): Rust sends it the `told` event; dropped when that window isn't open.

@@ -239,7 +239,7 @@ still fits",
     // main.test.mts asks for the restart it makes)
     const needs: Record<string, unknown> = {
       win_open: { label: "tracer" },
-      win_close: { label: "adjust" },
+      win_close: { label: "history" },
       win_caption: { action: "maximize" },
       win_max_rect: await main.evaluate(() => {
         const r = (document.querySelector(".captions button:nth-child(2)") as HTMLElement).getBoundingClientRect();

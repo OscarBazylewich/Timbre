@@ -10,7 +10,6 @@ import type { OfflineNow } from "./types/OfflineNow.gen";
 import type { OnOff } from "./types/OnOff.gen";
 import type { OpenUrl } from "./types/OpenUrl.gen";
 import type { Opened } from "./types/Opened.gen";
-import type { OverPage } from "./types/OverPage.gen";
 import type { PageFault } from "./types/PageFault.gen";
 import type { PointerPressed } from "./types/PointerPressed.gen";
 import type { SetAside } from "./types/SetAside.gen";
@@ -52,7 +51,6 @@ declare module "./maps" {
     "saves-done": null;
     "pointer-pressed": PointerPressed | null;
     "max-button": MaxButton;
-    "adjust-place": OverPage | null;
     "page-fault": PageFault;
   }
 }

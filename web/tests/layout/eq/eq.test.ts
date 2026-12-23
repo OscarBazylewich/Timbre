@@ -4,13 +4,12 @@
 // (names kept).
 
 import { cleanup, fireEvent, waitFor } from "@testing-library/svelte";
-import rules from "../../../../rust/app/src/rules.rs?raw";
 import { afterEach, expect, test } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { standIn, standInOff } from "../../../src/lib/api/mock";
 import type { AppState } from "../../../src/lib/api/types/AppState.gen";
 import type { InputsRigs } from "../../../src/lib/api/types/InputsRigs.gen";
-import { argsOf, F, FEATURES, FILES, FILTERS, measured, NOTHING_YET, openEq, Studio, told } from "../../eq/fixture";
+import { F, FILES, FILTERS, measured, NOTHING_YET, openEq, Studio, told } from "../../eq/fixture";
 import { giveParts } from "../../eq/parts";
 import { DEVICE_BANNER } from "../../main/fixture";
 import { contrast } from "../../theme/colour";
@@ -191,22 +190,6 @@ test("at 1200 x 632 with the warning bar and an EQ, the words of the closed Filt
   w.eq.showEq({ id: "1#1", filters: FILTERS });
   await waitFor(() => expect(w.curves()).toContain("with"));
   expect(rect(w.guide("filters-fold")!.querySelector(".strong")!).bottom).toBeLessThanOrEqual(rect(w.c.querySelector(".stage")!).bottom);
-});
-
-test("at each window size, the warning bar over the page or not, the Target row ends over the place where Rust opens Adjust the target (rules.rs), which is lower by the bars' height that the page tells", async () => {
-  const under = Number(/UNDER_TARGET: f64 = ([\d.]+)/.exec(rules)![1]);
-  const seen: unknown[] = [];
-  for (const [width, height] of SIZES) {
-    for (const eq_banner of [null, DEVICE_BANNER]) {
-      const w = await at(width, height, { app: { eq_banner, features: { mode: "advanced", on: FEATURES, defaults: true, shown: FEATURES } } });
-      const bars = (argsOf("win_bars").at(-1)?.h as number | undefined) ?? 0;
-      const room = under + bars - rect(w.guide("target-adjust")!).bottom;
-      seen.push([width, bars > 0, room >= 0 && room < 24]);
-      cleanup();
-      document.body.querySelectorAll(":scope > div").forEach((d) => d.remove());
-    }
-  }
-  expect(seen).toEqual(SIZES.flatMap(([width]) => [[width, false, true], [width, true, true]]));
 });
 
 test("eq page: both graphs' value axes are one width (the graphs' edges line up), made ahead too, and stay so when the curves are drawn again", async () => {

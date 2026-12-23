@@ -3,7 +3,6 @@
      its place back to the app. place.ts says where it goes. -->
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { on } from "../../../lib/api";
   import { moveFocusOff } from "../../../lib/api/focus-ring";
   import CurveNames from "../../../lib/graph/CurveNames.svelte";
   import Graph from "../../../lib/graph/Graph.svelte";
@@ -27,7 +26,7 @@
   let drag = $state.raw<{ edges: string; x: number; y: number; from: Box; page: Box } | null>(null);
   let cursor = $state("");
 
-  const wanted = $derived(editing.live && eq.curves !== null && (eq.onPage.shown !== null || editing.adjust !== null));
+  const wanted = $derived(editing.live && eq.curves !== null && eq.onPage.shown !== null);
   /** The target, the measurement and With the EQ, on the page graph's scale: no previews, EQs to compare or channels. */
   const MAIN: readonly string[] = ["target", "meas", "with"];
   const drawing = $derived({
@@ -61,7 +60,6 @@
       y: whole.top,
       page: { x: 0, y: 0, w: whole.width, h: listen ? listen.y : whole.height },
       stage: box(stage) ?? { x: 0, y: 0, w: 0, h: 0 },
-      graph: box(stage.querySelector(".main")),
       filters: box(editing.editor),
       control: editing.editor?.contains(activeElement) ? box(activeElement) : null,
       cancel: box(editing.cancel),
@@ -77,9 +75,7 @@
     if (drag || (at && held())) return;
     const now = wanted ? measure() : null;
     if (now) origin = { x: now.x, y: now.y };
-    const over = editing.adjust;
-    const adjust = now && over && { ...over, x: over.x - now.x, y: over.y - now.y };
-    at = now && placeOf({ ...now, graphAway: eq.graphSeen < ENOUGH_SEEN, adjust, mine: editing.place });
+    at = now && placeOf({ ...now, graphAway: eq.graphSeen < ENOUGH_SEEN, mine: editing.place });
   }
 
   // (once a frame, however much of the page changes in it)
@@ -90,8 +86,6 @@
       put();
     });
   }
-
-  onMount(() => on("adjust-place", (place) => (editing.adjust = place)));
 
   let sizes: ResizeObserver | null = null;
   onMount(() => {
@@ -130,7 +124,7 @@
   });
   $effect(() => {
     void [wanted, eq.onPage, eq.curves, eq.graphSeen, eq.held];
-    void [editing.place, editing.editor, editing.cancel, editing.adjust, editing.undoChanges];
+    void [editing.place, editing.editor, editing.cancel, editing.undoChanges];
     untrack(soon);
   });
 

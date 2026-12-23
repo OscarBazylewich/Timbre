@@ -397,7 +397,7 @@ test("the page made again shows the tab and the previews it had, and doesn't off
   expect([w.eq.pane, count("files_old_places")]).toEqual(["result", 0]);
   await fromRust("window-hiding");
   expect(argsOf("session_save")).toEqual([
-    { eq: { pane: "result", previews: [{ key: "k", name: "Kept", vals: expect.any(Array), body }] } },
+    { eq: { pane: "result", previews: [{ key: "k", name: "Kept", vals: expect.any(Array), body }] }, "eq-adjust": false },
   ]);
 });
 

@@ -101,11 +101,25 @@ const REWORDED: [string, string][] = [
     "↑ ↓ or the mouse wheel change the value by one step.",
     "↑ ↓ or the mouse wheel change the value by one step. After you type, the wheel scrolls the page until you click the box again.",
   ],
+  // (Adjust is on the page, not in a window: 2026-12-22)
+  [
+    "Opens a window with the target adjustments. The graph of the page shows each change. If you cannot see the graph, a copy of it shows on the page.",
+    "Opens the target adjustments under the Target row, and closes them again. The graph shows each change.",
+  ],
+  ["Value: how much (+ increases, − decreases).", "dB: how much (+ increases, − decreases)."],
+  [
+    "Hz and Q are gray while the value is 0, because they have no effect then. Below the Target row, the app shows the adjustments that you made.",
+    "Hz and Q are gray while the dB value is 0, because they have no effect then. While the adjustments are closed, a line under the Target row shows the ones that you made.",
+  ],
+  ["Undo, adjacent to the message at the bottom of the window, sets", "Undo, in the message, sets"],
+  ["Undo, adjacent to the message at the bottom of the window, undoes", "Undo, in the message, undoes"],
 ];
-const GONE =
-  "If the calculated EQ shown has edits, it starts nothing, so the edits aren't lost. Use Add filter in Your result, or Undo all first. Add filter in Your result adds a filter to the EQ shown.";
+const GONE = [
+  "If the calculated EQ shown has edits, it starts nothing, so the edits aren't lost. Use Add filter in Your result, or Undo all first. Add filter in Your result adds a filter to the EQ shown.",
+  "The copy also shows while the Adjust the target window is open, if you cannot see the graph. Before you calculate an EQ, it shows the target and your measurement.",
+];
 const said = (page: readonly string[] | undefined) =>
-  page?.filter((line) => line !== GONE).map((line) => REWORDED.reduce((s, [was, now]) => s.replace(was, now), line));
+  page?.filter((line) => !GONE.includes(line)).map((line) => REWORDED.reduce((s, [was, now]) => s.replace(was, now), line));
 
 test("help: every page of Help says what 1.7.17's said, line for line, but for what 2.0 does otherwise (the start, All settings, each group, each entry, and a search with no result)", () => {
   const differ: string[] = [];

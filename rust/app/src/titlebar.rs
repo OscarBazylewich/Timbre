@@ -46,8 +46,6 @@ static OVERLAY: AtomicIsize = AtomicIsize::new(0);
 static HOVER: AtomicBool = AtomicBool::new(false);
 /// What the bars over the screens add to the main window's smallest height, in logical pixels.
 static BARS: AtomicI32 = AtomicI32::new(0);
-/// How high those bars are, in logical pixels.
-static HIGH: AtomicI32 = AtomicI32::new(0);
 
 /// The app, for the window procedures here (Windows calls them with no way to hand them anything).
 pub fn set_app(app: &AppHandle) {
@@ -153,17 +151,11 @@ pub fn place_overlay(main: HWND, r: [i32; 4]) {
     let _ = unsafe { SetWindowPos(ov, Some(HWND_TOP), r[0], r[1], r[2], r[3], SWP_NOACTIVATE | shows) };
 }
 
-/// The bars over the screens are this `high`, and the main window's smallest height is `more` higher from now on (both
-/// logical pixels); lower than it, the window grows. Call on the window thread.
-pub fn room_for_bars(main: HWND, high: f64, more: f64) {
-    HIGH.store(high.ceil().max(0.0) as i32, Ordering::Relaxed);
+/// The main window's smallest height is `more` higher from now on (logical pixels); lower than it, the window grows.
+/// Call on the window thread.
+pub fn room_for_bars(main: HWND, more: f64) {
     BARS.store(more.ceil() as i32, Ordering::Relaxed);
     grow(main);
-}
-
-/// How high the bars over the screens are, in logical pixels (0: none shows).
-pub fn bars_high() -> f64 {
-    HIGH.load(Ordering::Relaxed).into()
 }
 
 /// The main window grows to its smallest height with the bars. Not while it is maximized or minimized, or in the hand:
@@ -220,7 +212,6 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM, _id: 
 
 /// The main window's messages, as above, for a window just made: no bar shows yet. Call on the window thread.
 pub fn watch_main(main: HWND) -> bool {
-    HIGH.store(0, Ordering::Relaxed);
     BARS.store(0, Ordering::Relaxed);
     unsafe { SetWindowSubclass(main, Some(main_proc), 0x4154, 0) }.as_bool()
 }

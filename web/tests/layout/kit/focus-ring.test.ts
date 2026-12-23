@@ -48,7 +48,6 @@ import { timeLimit } from "../../kit/time";
 import NestedDialogs from "../../kit/NestedDialogs.svelte";
 import type { Rgba } from "../../theme/colour";
 import { screenCode } from "../../../src/screens/main/screens";
-import Adjust from "../../../src/screens/adjust/Window.svelte";
 import Find from "../../../src/screens/find/Window.svelte";
 import History from "../../../src/screens/history/Window.svelte";
 import Others from "../../../src/screens/others/Window.svelte";
@@ -57,7 +56,6 @@ import Sources from "../../../src/screens/sources/Window.svelte";
 import Wait from "../../../src/screens/wait/Window.svelte";
 import { Stand } from "../../devices/stand";
 import { FEATURES } from "../../eq/fixture";
-import { MethodStudio } from "../../eq-method/studio";
 import { FindStand } from "../../find/stand";
 import { allBack, eqWindow } from "../../guide-eq/laid";
 import { HistoryStand } from "../../history/stand";
@@ -1131,7 +1129,7 @@ const WINDOWS: [string, (...size: Size) => Promise<unknown>, ...Size[]][] = [
   ["Find", (...size) => openWindow(Find, new FindStand({}).handlers({ kind: "measurement" }), ...size), [900, 720], [680, 420]],
   ["Sources", sourcesWindow, [760, 820], [600, 480]],
   ["Other measurements", (...size) => openWindow(Others, new OthersStand({ found: () => OTHERS }).handlers(), ...size), [940, 860], [760, 500]],
-  ["Adjust", (...size) => openWindow(Adjust, { ...new MethodStudio().handlersNow(), win_close: null }, ...size), [410, 365]],
+  ["Adjust", thenClick((...size) => eqWindow("curves", { size }), "target-adjust"), [1200, 760], [680, 420]],
   ["the wait for a picture", (...size) => openWindow(Wait, { win_args: WORDS as never, win_close: null, wait_cancel: null }, ...size), [568, 360]],
   ["the tracer", (...size) => openTracer(tenth(STATES.opened), size), [1300, 820], [860, 520]],
   ["a question", thenClick(historyWindow, "history-clear"), [760, 640]],

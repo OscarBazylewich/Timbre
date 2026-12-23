@@ -2,99 +2,19 @@
 // Rust for anything: Other measurements doesn't search, so nothing is downloaded, and History shows what the page has.
 
 import { flushSync } from "svelte";
-import { call } from "../../../api";
 import type { Range, Values } from "../../../graph/scales";
 import { EMPTY_DB } from "../../../graph/scales";
-import Adjust from "../../../../screens/adjust/Window.svelte";
 import { stem } from "../../../../screens/eq/layout/files";
-import { valueAt } from "../../../../screens/eq/layout/settings";
-import { numberText } from "../../../../screens/eq/method/words";
 import { History } from "../../../../screens/history/history.svelte";
 import HistoryWindow from "../../../../screens/history/Window.svelte";
 import { Others } from "../../../../screens/others/others.svelte";
 import OthersWindow from "../../../../screens/others/Window.svelte";
-import { DATA } from "../../../help";
-import { named, type Action, type Demo, type GraphPlace, type ShownWindow } from "../../index";
+import { named, type Demo, type GraphPlace } from "../../index";
 import { modelOf } from "./find";
 import type { Show } from "./show";
 import { demoOf, linesOf, plain } from "./words";
 
 const height = (most: number, part: number) => Math.min(most, Math.round(window.innerHeight * part));
-
-// ---------------------------------------------------------------- Adjust
-
-/** What is typed: the setting, and its shelf ("": the tilt). */
-const TYPED = [
-  ["tilt", "-0.5", ""],
-  ["bass_gain", "4", "LSQ"],
-  ["treble_gain", "-1.5", "HSQ"],
-] as const;
-const hertz = (v: unknown): string => (Number(v) >= 1000 ? `${numberText(Number(v) / 1000)} kHz` : `${numberText(v)} Hz`);
-
-/** What an adjustment adds to the target (dB). Rust works out a shelf, as for an EQ's filter. */
-async function shapeOf(show: Show, key: string, by: number, type: string): Promise<readonly number[] | null> {
-  const { eq } = show;
-  const f = eq.curves!.f;
-  if (!type) return f.map((hz) => by * Math.log2(hz / 1000));
-  const at = (what: string) => Number(eq.setting(`target_adjust.${key.replace("gain", what)}`));
-  const shelf = { type, freq: at("freq"), gain: by, q: at("q"), enabled: true };
-  const { f: grid, eq: gain } = await call("eq_numbers", { filters: [shelf], settings: eq.settings });
-  return grid.length === f.length ? gain : null;
-}
-
-/** "Adjust the target": a value typed into some of its boxes, each on the target of the graph, which then goes back. */
-export function adjustActions(show: Show): Action[] {
-  const { eq } = show;
-  const words = DATA.guide.demo_words.adjust_demo;
-  const values = {
-    "_hz(a['bass_freq'])": hertz(eq.setting("target_adjust.bass_freq")),
-    "_hz(a['treble_freq'])": hertz(eq.setting("target_adjust.treble_freq")),
-  };
-  const say = (i: number) => plain(words.says![1], { ...values, 'say(page.S["target_adjust"])': i });
-  let win: ShownWindow | null = null;
-  const box = (key: string) => () => win?.named(`box:target_adjust.${key}`) ?? named("target-adjust");
-
-  async function bend(demo: Demo, key: string, by: number, type: string): Promise<void> {
-    const target = eq.curves?.target;
-    const drawn = target && !eq.view.hidden.includes("target") && !eq.drawing.rel;
-    const shape = drawn ? await shapeOf(show, key, by, type) : null;
-    if (!target || !shape) {
-      await demo.wait(600);
-      return demo.untype(box(key));
-    }
-    show.stage(demo, { target });
-    const bent = (part: number) => show.now({ target: target.map((v, i) => v + shape[i] * part) });
-    await demo.tween(900, bent);
-    await demo.wait(1300);
-    await demo.tween(450, (part) => bent(1 - part));
-    demo.untype(box(key));
-  }
-
-  return [
-    {
-      click: () => named("target-adjust"),
-      say: plain(words.says![0]),
-      then: async (demo) => {
-        const values = valueAt(eq.settings, "target_adjust") as Record<string, number>;
-        win = demo.window(Adjust, { shown: { app: eq.state, values } }, {
-          title: "Adjust the target",
-          width: 410,
-          height: height(365, 0.85),
-          near: () => named("target-adjust"),
-        });
-        demo.undo(() => {
-          win = null;
-        });
-        await demo.wait(300);
-      },
-    },
-    ...TYPED.flatMap(([key, text, type], i): Action[] => [
-      { type: box(key), text, keep: true, hold: 250, say: say(i) },
-      { run: (demo) => bend(demo, key, Number(text), type) },
-    ]),
-    { at: () => win?.named("adjust-clear") ?? named("target-adjust"), say: plain(words.says![2]) },
-  ];
-}
 
 // ---------------------------------------------------------------- Other measurements
 

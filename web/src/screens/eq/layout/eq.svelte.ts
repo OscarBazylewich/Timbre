@@ -20,7 +20,7 @@
 //   newest one (eq_edit) at most every 30 ms, and eq.numbers follow. hold() as a handle is taken and letGo() as it is
 //   let go: the scales stay meanwhile. eq.onLive: what the live edit of a profile has to say. The floating graph draws
 //   eq.drawing with lib\graph\Graph.svelte; eq.graphSeen is how much of the graph is in sight (0 to 1).
-// W6 (screens\eq\method, screens\adjust): set() and setting(); replace(settings) for a whole new set (Revert to
+// W6 (screens\eq\method, screens\eq\adjust): set() and setting(); replace(settings) for a whole new set (Revert to
 //   defaults, Undo). A run's result goes to W7's eq.showEq. W6 brings Choose to the front with eq.pane.
 // W7 (screens\eq\result): showEq({ id, filters, preamp }) for the EQ on the card (null: none), its id "<result>#<n>" or
 //   "profile:<id>:<n>", a new one for each EQ shown (an edit's last step still goes to Rust, with the id it was made
