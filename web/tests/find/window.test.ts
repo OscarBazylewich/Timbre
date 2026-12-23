@@ -602,15 +602,60 @@ test("find: a file ticked of a measurement that isn't in use puts that one in us
   ]);
 });
 
-test("find: Undo of such a tick changes nothing once another file was ticked after it", async () => {
+const undoShows = () => !undo().classList.contains("gone");
+
+test("find: Undo of such a tick changes nothing once another file was ticked after it: it goes from the line with that tick", async () => {
   const { stand, ticks } = await tickOther();
   await fireEvent.click(ticks()[1]);
+  const gone = [line(), undoShows()];
   await settled();
   const both = stand.excluded;
   await fireEvent.click(undo());
   await settled();
-  expect([both, stand.excluded, ticks().map((t) => t.checked)]).toEqual([GATE_FILES, GATE_FILES, [true, true]]);
+  expect([gone, both, stand.excluded, ticks().map((t) => t.checked), line()]).toEqual([
+    ["", false],
+    GATE_FILES,
+    GATE_FILES,
+    [true, true],
+    "",
+  ]);
 });
+
+test("find: two files of another measurement ticked one right after the other: what was put in use is said with no Undo, which would do nothing", async () => {
+  const { stand } = await open();
+  await openMenu("HD 600");
+  await choose("Show files");
+  await settled();
+  const ticks = all(".f-file input");
+  await Promise.all([fireEvent.click(ticks[0]), fireEvent.click(ticks[1])]);
+  await settled();
+  expect([stand.excluded, line(), undoShows()]).toEqual([GATE_FILES, "Measurement set to “HD 600”", false]);
+});
+
+test("find: the Undo of a move goes once a file is ticked after it (it would take that tick back too); a message with no Undo stays", async () => {
+  const { stand } = await open();
+  for (const name of [GATE, "HD 600"]) {
+    await openMenu(name);
+    await choose("Show files");
+    await settled();
+  }
+  await openMenu("HD 600 L.txt");
+  await choose("Move to Target");
+  await settled();
+  const moved = [line(), undoShows()];
+  const tick = async () => {
+    await fireEvent.click(all(".f-file input")[0]);
+    await settled();
+  };
+  await tick();
+  const ticked = [line(), undoShows(), stand.excluded.includes(GATE_FILES[0])];
+  await fireEvent.click(button(row(GATE), "Preview"));
+  await settled();
+  const said = line();
+  await tick();
+  expect([moved, ticked, said, line()]).toEqual([["Moved “HD 600 L.txt” to Target", true], ["", false, true], SHOWN, SHOWN]);
+});
+const SHOWN = "Shown on the graph. Move this window to see it.";
 
 test("find: a file ticked with no measurement in use, or one more of the one in use, says nothing", async () => {
   const { stand } = await open("measurement", { excluded: [...GATE_FILES, "HD 600 L.txt", "HD 600 R.txt"] });
@@ -622,6 +667,22 @@ test("find: a file ticked with no measurement in use, or one more of the one in 
     await settled();
   }
   expect([stand.excluded, line()]).toEqual([GATE_FILES, ""]);
+});
+
+/** A target as the list shows it. */
+const bare = (name: string) => name.replace(/\.txt$/, "");
+
+test("find: a target that isn't in use, or the last one, moved to Measurement: only the move is said", async () => {
+  const { stand } = await open("target");
+  const said = [];
+  for (const name of stand.targets.toSorted((a, b) => Number(a === stand.target) - Number(b === stand.target))) {
+    await openMenu(bare(name));
+    await choose("Move to Measurement");
+    await settled();
+    said.push([line(), `Moved “${bare(name)}” to Measurement`]);
+  }
+  expect(said.map(([now]) => now)).toEqual(said.map(([, want]) => want));
+  expect([said.length, stand.targets]).toEqual([2, []]);
 });
 
 test("find: a file moved to Measurement is said in Find…'s own line with Undo (nothing behind it, in the main window's), and Undo moves it back", async () => {
@@ -636,7 +697,7 @@ test("find: a file moved to Measurement is said in Find…'s own line with Undo 
   await settled();
   expect([items, moved, stand.targets.includes(name), stand.target, stand.told.map((m) => m.type)]).toEqual([
     ["Move to Measurement", "|", "Delete"],
-    [`Moved “${name}” to Measurement`, true, false, [""]],
+    [`Moved “${bare(name)}” to Measurement. The target is now “${bare(stand.targets.find((n) => n !== name)!)}”.`, true, false, [""]],
     true,
     name,
     ["FileMoved", "FileMoved"],
@@ -675,11 +736,12 @@ test("find: Delete asks first, with Cancel as its default; Delete takes the file
 test("find: the target in use deleted: its message names the target that is in use now; of another target, or the last one, it says only what was deleted", async () => {
   const { stand } = await open("target");
   const [first, second] = stand.targets;
-  const bare = (name: string) => name.replace(/\.txt$/, "");
+  const asked: (string | undefined)[] = [];
   const remove = async (name: string) => {
     await openMenu(bare(name));
     await choose("Delete");
     await tick();
+    asked.push(q("#find-delete-words").textContent?.trim().split("” (")[0]);
     await fireEvent.click(guide("find-delete-yes"));
     await settled();
     return line();
@@ -693,6 +755,8 @@ test("find: the target in use deleted: its message names the target that is in u
     [second, `Deleted “${bare(second)}”. The target is now “${bare(first)}”.`, `Deleted “${bare(first)}”`],
     `Deleted “${bare(first)}”`,
   ]);
+  // (a target as the list shows it, in the question too)
+  expect(asked).toEqual([second, first, first].map((name) => `Delete “${bare(name)}`));
 });
 
 test("find: a move or a deletion that Rust refuses is said in a box with its name", async () => {

@@ -66,7 +66,7 @@
         library = now;
       }),
       on("offline", () => void finder.ask()),
-      hearsTimeLimit({ from: "find", say }),
+      hearsTimeLimit({ from: "find", say: finder.say }),
     ];
     return () => {
       finder.end();
