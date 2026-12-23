@@ -3,19 +3,17 @@
 // test_page.py's checks of it, names kept).
 
 import { fireEvent } from "@testing-library/svelte";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { AutoResult } from "../../src/lib/api/types/AutoResult.gen";
 import { DATA, entryFor } from "../../src/lib/help";
 import { FILES, argsOf, count, key, names } from "../eq/fixture";
 import { bubbles, closeBubble } from "../../src/lib/ui/bubbles.svelte";
 import { also, conventionProblems } from "../kit";
 import { again, AUTO, CHOICES, line, MethodStudio, noWait, openMethod, settle, told, undo, type Page } from "./fixture";
+import { AGAIN_MS } from "../../src/screens/eq/method/auto.svelte";
 import { inSight } from "./sight";
 
-beforeEach((t) => {
-  if (!t.task.name.startsWith(ONCE)) noWait();
-});
-const ONCE = "changes in a row";
+beforeEach(noWait);
 
 /** Settings open, and the page has what the automatic settings gave for the files. */
 async function opened(studio = new MethodStudio(), more: Parameters<typeof openMethod>[0] = {}): Promise<Page> {
@@ -469,12 +467,21 @@ test("nothing more is asked once the automatic values are in the settings", asyn
 test("changes in a row ask for the automatic values once, a moment after the last", async () => {
   const w = await opened();
   const asked = count("eq_auto");
+  // (a clock of the test's own: on a busy PC the changes themselves took longer than the wait)
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  onTestFinished(() => void vi.useRealTimers());
+  const seen: number[] = [];
+  const after = async (ms: number) => {
+    await vi.advanceTimersByTimeAsync(ms);
+    seen.push(count("eq_auto") - asked);
+  };
   for (const cores of [1, 2, 3]) {
     w.eq.set({ "performance.cores": cores });
-    await settle();
+    await after(AGAIN_MS - 1);
   }
-  expect(count("eq_auto")).toBe(asked);
-  await vi.waitFor(() => expect(count("eq_auto")).toBe(asked + 1));
+  await after(1);
+  await after(10 * AGAIN_MS);
+  expect(seen).toEqual([0, 0, 0, 1, 1]);
 });
 
 test("settings: after the focus left the box of a value made automatic with the keyboard, a click in the box again keeps what the box shows when a new value comes (the new value replaced it under the cursor)", async () => {
