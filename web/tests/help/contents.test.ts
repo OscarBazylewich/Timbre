@@ -9,7 +9,7 @@ import HelpPage from "../../src/lib/help/HelpPage.svelte";
 import { Contents } from "../../src/lib/help/contents";
 import { BY_ID, anchors } from "../../src/lib/help/data";
 import eqAppsText from "../../../rust/eqset/data/eq_apps.json?raw";
-import { PY, type Shown } from "./fixture";
+import { OURS, PY, type Shown } from "./fixture";
 
 afterEach(() => cleanup());
 
@@ -20,12 +20,31 @@ function pageLines(root: ParentNode): string[] {
     .filter(Boolean);
 }
 
+/** What shows, without this app's own entries. */
 function shown(c: Contents): Shown {
-  return { rows: c.rows().map((r) => r.id), open: c.openGroups(), current: c.current, page: c.page };
+  return { rows: c.rows().map((r) => r.id).filter((id) => !OURS.has(id)), open: c.openGroups(), current: c.current, page: c.page };
 }
+/** The entries a search found, without this app's own. */
+const foundOf = (c: Contents) => c.found && c.found - c.rows().filter((r) => OURS.has(r.id)).length;
 
-/** What 2.0 says otherwise: an EQ's edits stay with it (2026-12-22), so nothing waits for them any more. */
+/** What 2.0 says otherwise (2026-12-22): an EQ's edits stay with it, so nothing waits for them any more; Equalizer APO's
+ * way is Use on device; a control that Simple hides says so; what Select features shows on Simple. */
+const SIMPLE_HIDES = "“Other measurements of this model” below Measurement (Simple hides it: Settings › Features › Advanced)";
 const REWORDED: [string, string][] = [
+  [
+    "Listen to the EQ. Click Save filters.",
+    "Listen to the EQ. For Equalizer APO, click Use on device. The first time, also click Add AutoEQ Studio to APO on the Devices screen. For a different EQ app, click Save filters.",
+  ],
+  [
+    "Equalizer APO: Click “Save filters”. Then add",
+    "Equalizer APO: Click “Use on device” and select the device. The first time, also click “Add AutoEQ Studio to APO” on the Devices screen. Or click “Save filters”. Then add",
+  ],
+  ["“Other measurements of this model” below Measurement finds", `${SIMPLE_HIDES} finds`],
+  ["Use “Other measurements of this model” below Measurement.", `Use ${SIMPLE_HIDES}.`],
+  [
+    "With Simple or Advanced, the window shows the features of that selection, and you cannot change them.",
+    "With Simple, the window shows the features that Simple hides. With Advanced, it shows all of them. You cannot change them there.",
+  ],
   [" Start begins it again. If the calculated EQ shown has edits, a profile starts only with Start.", " Start begins it again."],
   [" A calculated EQ shown stays in EQs that you made.", " A calculated EQ shown stays in EQs that you made, with its edits. Add filter in Your result adds a filter to the EQ shown."],
 ];
@@ -36,10 +55,11 @@ const said = (page: readonly string[] | undefined) =>
 
 test("help: every page of Help says what 1.7.17's said, line for line, but for what 2.0 does otherwise (the start, All settings, each group, each entry, and a search with no result)", () => {
   const differ: string[] = [];
-  const all = anchors();
+  const all = anchors().filter((a) => !OURS.has(a));
+  const titles = [...OURS].map((id) => BY_ID.get(id)?.title);
   for (const a of all) {
     const { container } = render(HelpPage, { page: a, onEntry: () => {} });
-    if (JSON.stringify(pageLines(container)) !== JSON.stringify(said(PY.pages[a]))) differ.push(a);
+    if (JSON.stringify(pageLines(container).filter((line) => !titles.includes(line))) !== JSON.stringify(said(PY.pages[a]))) differ.push(a);
     cleanup();
   }
   const { container } = render(HelpPage, { page: "start", noResults: true, onEntry: () => {} });
@@ -59,7 +79,7 @@ test("help: the contents and the page follow 1.7.17's for each search and each e
     c.showEntry(s.cleared ? "start" : (s.start ?? ""));
     c.setSearch(s.q);
     if (s.cleared) c.setSearch("");
-    seen.push({ ...shown(c), q: s.q, ...(s.cleared ? {} : { found: c.found, noResults: c.noResults }) });
+    seen.push({ ...shown(c), q: s.q, ...(s.cleared ? {} : { found: foundOf(c), noResults: c.noResults }) });
     want.push({ ...{ rows: s.rows, open: s.open, current: s.current, page: s.page }, q: s.q, ...(s.cleared ? {} : { found: s.found, noResults: s.no_results }) });
   }
   c.setSearch("zzzz qqqq");
@@ -74,6 +94,9 @@ test("help: the contents and the page follow 1.7.17's for each search and each e
   expect(seen.length).toBe(1 + PY.searches.length + PY.goes.length);
   expect(seen).toEqual(want);
 });
+
+/** Where a key goes to one of this app's own entries, which come first there: [the steps' name, the step, the entry]. */
+const TO_OURS: readonly (readonly [string, number, string])[] = [["a result's group closed in a search, Right", 4, "q-target"]];
 
 test("help: the contents' keys follow 1.7.17's while the current row is out of sight (its group closed, or a search hid it: it stays the current one), and with no current row (Tab into the contents makes the first row the current one, a click below the rows none)", () => {
   const seen: unknown[] = [];
@@ -92,7 +115,8 @@ test("help: the contents' keys follow 1.7.17's while the current row is out of s
       else if (kind === "key") c.key(arg);
       // (click_empty: the focus a press of the pointer gives marks no row)
       seen.push([s.name, i, { ...shown(c), search: c.search }]);
-      want.push([s.name, i, s.after[i]]);
+      const ours = TO_OURS.find(([name, at]) => name === s.name && at === i)?.[2];
+      want.push([s.name, i, ours ? { ...s.after[i], current: ours, page: ours } : s.after[i]]);
     }
   }
   expect(seen.length).toBeGreaterThan(40);
@@ -114,6 +138,34 @@ test("help: the search keeps the entries with every word; going to an entry clea
     "set-best-fit-filter-counts",
     "set-best-fit-filter-counts",
   ]);
+});
+
+test("help: “which target” opens the question which target is best, which says to use one made for the type, and for the rig", () => {
+  const pages = ["which target", "which target is best"].map((q) => {
+    const c = new Contents();
+    c.setSearch(q);
+    return c.page;
+  });
+  const words = JSON.stringify(BY_ID.get("q-target")?.body);
+  expect([pages, words.includes("made for your type: IEM or headphone"), words.includes("the rig of your measurement")]).toEqual([
+    ["q-target", "q-target"],
+    true,
+    true,
+  ]);
+});
+
+test("help: what people type when their EQ does nothing finds the question about it, whose page doesn't show the words added for the search", () => {
+  const typed = [
+    "EQ does nothing", "EQ doesn't work", "can't hear EQ", "no sound", "not working", "not playing", "won't apply",
+    "restart Windows", "link", "profile missing",
+  ];
+  const missed = typed.filter((q) => {
+    const c = new Contents();
+    c.setSearch(q);
+    return !c.rows().some((r) => r.id === "q-applies");
+  });
+  const { container } = render(HelpPage, { page: "q-applies", onEntry: () => {} });
+  expect([missed, container.textContent?.includes("does nothing")]).toEqual([[], false]);
 });
 
 test("help: a search with results after one without shows a result on the page (not “No results”), chosen in the contents", () => {

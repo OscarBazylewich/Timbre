@@ -15,7 +15,7 @@ import {
 import { findMeasurement, findTarget, manyResults } from "./find";
 import { Show } from "./show";
 import { adjustActions, historyWindow, otherMeasurements } from "./windows";
-import { EXAMPLE, linesOf, plain, resultText, rigText, stepOf, wordsOf } from "./words";
+import { compareText, EXAMPLE, linesOf, manyText, plain, resultText, rigText, stepOf, wordsOf } from "./words";
 
 /** The features (Settings › Features) that a step is about: hidden, the step goes. "Graph views" isn't in 1.7.17's list:
  * there the views were never hidden. */
@@ -115,6 +115,7 @@ export function eqSteps(eq: MakeEq, show = new Show(eq)): Step[] {
     },
     {
       ...many,
+      text: manyText(eq.shows("sources")),
       before: choose,
       target: field("measurement-list"),
       demo: [{ click: one("measurement-find"), say: many.says[0], then: manyResults(show) }],
@@ -286,6 +287,7 @@ export function eqSteps(eq: MakeEq, show = new Show(eq)): Step[] {
     },
     {
       ...compare,
+      text: compareText(eq.shows("compare"), eq.shows("history")),
       before: stage({ pane: "result" }),
       target: () => named("compare-add-selected")?.closest("section"),
       ready: listens,

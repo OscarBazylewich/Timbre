@@ -689,7 +689,7 @@
   "Select a Measurement: your IEM or headphone, from the app, this PC or the online databases.",
   "Select Your EQ app: the app or device that will play the EQ. The EQ stays in its limits, and the app saves its file.",
   "Click Calculate. The app adjusts the automatic settings for your files. The line Settings to try shows the number of EQs that it tries (its tooltip shows the settings).",
-  "Check the result on the graph. If necessary, edit the filters. Listen to the EQ. Click Save filters."
+  "Check the result on the graph. If necessary, edit the filters. Listen to the EQ. For Equalizer APO, click Use on device. The first time, also click Add AutoEQ Studio to APO on the Devices screen. For a different EQ app, click Save filters."
  ],
  "terms": [
   {
@@ -1189,7 +1189,7 @@
       "Not in the list: “Other parametric EQ, or not sure” saves an Equalizer APO file. Import it, or enter the filters from Your result. “Other graphic EQ”: set its sliders to the gains in Your result.",
       "Windows:",
       [
-       "Equalizer APO: Click “Save filters”. Then add the file in its “Configuration Editor” (or copy the file into its config folder and add it to config.txt with “Include”).",
+       "Equalizer APO: Click “Use on device” and select the device. The first time, also click “Add AutoEQ Studio to APO” on the Devices screen. Or click “Save filters”. Then add the file in its “Configuration Editor” (or copy the file into its config folder and add it to config.txt with “Include”).",
        "Peace (for Equalizer APO): Click “Save filters”. Then import the file in Peace.",
        "FxSound: Set the number of bands of FxSound to the band count of the EQ, and Filter Q to 1.0. With 5 or 10 bands, set each band to the frequency in Your result. Then set its sliders to the gains in Your result.",
        "SteelSeries Sonar: Manually enter the filters from Your result in its parametric EQ.",
@@ -1263,7 +1263,7 @@
      "id": "compare-measurements",
      "title": "Which measurement to use",
      "body": [
-      "“Other measurements of this model” below Measurement finds all measurements of your model. It sets them to the same level and sorts them for your target, with these values:",
+      "“Other measurements of this model” below Measurement (Simple hides it: Settings › Features › Advanced) finds all measurements of your model. It sets them to the same level and sorts them for your target, with these values:",
       [
        "The rig (and how good the rig change is).",
        "How much a measurement agrees with the others.",
@@ -1382,10 +1382,21 @@
    ]
   },
   {
+   "id": "q-target",
+   "q": "There are many targets. Which one is best?",
+   "body": [
+    "Use one made for your type: IEM or headphone. If you can, use one for the rig of your measurement (the tag in Find, such as 5128). Harman is a common first choice. In Find, the list “Made for all types” can show only one type."
+   ],
+   "see": [
+    "target",
+    "rig-tags"
+   ]
+  },
+  {
    "id": "q-many",
    "q": "There are many measurements of your IEM or headphone. Which one is best?",
    "body": [
-    "Use “Other measurements of this model” below Measurement. It sorts them for your target and gives the causes (rig, consensus, bass, averaging, data). It can also calculate the average of more than one measurement from one rig."
+    "Use “Other measurements of this model” below Measurement (Simple hides it: Settings › Features › Advanced). It sorts them for your target and gives the causes (rig, consensus, bass, averaging, data). It can also calculate the average of more than one measurement from one rig."
    ],
    "see": [
     "compare-measurements",
@@ -1506,6 +1517,7 @@
      "In config.txt, the EQ of a different app is also active."
     ]
    ],
+   "words": "can't hear, no sound change, does nothing, doesn't work, not working, not playing, won't apply, no effect, restart windows, link, linked, profile missing",
    "see": []
   },
   {
@@ -2327,7 +2339,7 @@
      "key": "#features-select",
      "title": "Select features",
      "body": [
-      "Opens a window with a tick box for each feature, in the parts of the app. With Custom, a tick shows or hides the feature immediately. With Simple or Advanced, the window shows the features of that selection, and you cannot change them. The window has the Features list too: select Custom there to tick your own, or another selection to see what it shows."
+      "Opens a window with a tick box for each feature, in the parts of the app. With Custom, a tick shows or hides the feature immediately. With Simple, the window shows the features that Simple hides. With Advanced, it shows all of them. You cannot change them there. The window has the Features list too: select Custom there to tick your own, or another selection to see what it shows."
      ]
     },
     {

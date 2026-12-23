@@ -513,7 +513,7 @@ describe("Features", () => {
     expect(
       [all().every((b) => b.disabled), line(), defaults.disabled, defaults.checked],
       `select features: on Simple no feature's box can be used, a tick changes nothing, and the first line says to select Custom; "Hidden features use their default values" can be used, ticked at the start`,
-    ).toEqual([true, "Simple shows these features. To select your own, select Custom.", false, true]);
+    ).toEqual([true, "Simple hides these features. To select your own, select Custom.", false, true]);
 
     const list = w.ctl("features-box-mode");
     await pick(list, "Custom");

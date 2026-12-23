@@ -10,7 +10,7 @@ import Window from "../../src/screens/help/Window.svelte";
 import { BY_ID } from "../../src/lib/help/data";
 import { TIP_DELAY_MS, shownTip } from "../../src/lib/ui/tooltip";
 import { also, called, conventionProblems, useKit } from "../kit";
-import { PY } from "./fixture";
+import { OURS, PY } from "./fixture";
 
 useKit({ win_args: {}, help_hover: null, help_open: "in front" });
 
@@ -199,7 +199,7 @@ test("Help: the search box's ✕ clears the search: the box empty with the keys 
   expect({
     box: w.box.value,
     focus: document.activeElement === w.box,
-    rows: w.rows(),
+    rows: w.rows().filter((id) => !OURS.has(id ?? "")),
     open: w.open(),
     clear: w.c.querySelector(".textbox.search button.clear"),
     page: [w.heading(), w.page.scrollTop],

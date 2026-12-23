@@ -79,5 +79,8 @@ const MOVED: readonly (readonly [string, string])[] = [
 export const named = (words: string) =>
   MOVED.reduce((text, [was, now]) => text.replaceAll(was, now), words.replace(NAMED, "$1"));
 
+/** This app's own entries, which 1.7.17's Help doesn't have: left out where Help is compared with it. */
+export const OURS: ReadonlySet<string> = new Set(["q-target"]);
+
 // (`ui`: the texts in the window's own boxes, which keep it: "Search Help…")
 export const PY: PythonHelp = { ...JSON.parse(named(text)), ui: JSON.parse(text).ui };

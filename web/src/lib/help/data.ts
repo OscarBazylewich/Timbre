@@ -13,6 +13,8 @@ export interface Entry {
   id: string;
   title: string;
   body: Body;
+  /** what people type for it that its page doesn't say: for the search only, never shown */
+  words?: string;
   /** the ids of its Related links, as the data gives them (Related shows those that are entries) */
   see: readonly string[];
 }
@@ -75,7 +77,7 @@ export interface HelpData {
   intro: string;
   steps: string[];
   terms: { title: string; terms: Entry[] }[];
-  questions: { id: string; q: string; body: Body; see: string[] }[];
+  questions: { id: string; q: string; body: Body; words?: string; see: string[] }[];
   settings: { title: string; items: { key: string; title: string; body: Body; see?: string[] }[] }[];
   settings_intro: string;
   /** the apps of "Load the EQ in your EQ app" by platform: [key, name] as the Your EQ app list has them */
@@ -179,18 +181,18 @@ export function searchWords(typed: string): string[] {
     .filter((w) => w !== "");
 }
 
-/** An entry's words, lowered, for the search: its title and every paragraph and bullet. */
+/** An entry's words, lowered, for the search: its title, every paragraph and bullet, and its words for the search only. */
 const searchText = new Map<string, string>();
 function wordsOf(e: Entry): string {
   let t = searchText.get(e.id);
   if (t === undefined) {
-    t = pyLower([e.title, ...e.body.flatMap((b) => (typeof b === "string" ? [b] : b))].join(" "));
+    t = pyLower([e.title, ...e.body.flatMap((b) => (typeof b === "string" ? [b] : b)), e.words ?? ""].join(" "));
     searchText.set(e.id, t);
   }
   return t;
 }
 
-/** Whether an entry has every word typed (in its title or its words, any case). */
+/** Whether an entry has every word typed (in its title, its page or its words for the search, any case). */
 export function matches(e: Entry, words: readonly string[]): boolean {
   const t = wordsOf(e);
   return words.every((w) => t.includes(w));

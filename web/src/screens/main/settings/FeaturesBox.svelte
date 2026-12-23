@@ -11,7 +11,6 @@
   let { shell, onclose }: { shell: Shell; onclose: () => void } = $props();
   const f = $derived(featuresOf(shell));
   const custom = $derived(f.mode === "custom");
-  const name = $derived(MODES.find((m) => m.value === f.mode)?.text ?? "");
 </script>
 
 <Frame title="Features" guide="features-box" width={720} {onclose}>
@@ -29,7 +28,7 @@
       data-help="#features"
     />
     <span class="ink2 grow words"
-      >{custom ? "Tick the features to show" : `${name} shows these features. To select your own, select Custom.`}</span
+      >{custom ? "Tick the features to show" : `${f.mode === "simple" ? "Simple hides" : "Advanced shows"} these features. To select your own, select Custom.`}</span
     >
   </div>
   <div class="columns">
