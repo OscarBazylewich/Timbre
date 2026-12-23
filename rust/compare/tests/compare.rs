@@ -121,6 +121,74 @@ fn whole_word_matches_first() {
 }
 
 #[test]
+fn a_source_with_brackets_of_its_own() {
+    let mut c = checks();
+    let names = [
+        "Logitech G522 (Filk (Headphones))",
+        "Google Pixel Buds Pro 2 (Codec_ AAC, EQ_ Default, ANC_ On) (DHRME (IEMs))",
+        "Apple EarPods (USB C) (EA IEM) (2)",
+        "Sennheiser HD560S (center) (EA HP)",
+        "Some IEM (Bar) (711)",
+    ];
+    let cut: Vec<String> = names.iter().map(|n| compare::clean_query(n)).collect();
+    c.check(
+        "compare: the model to search for has no source at its end, also one with brackets of its own or with a copy's \
+         number after it",
+        cut == [
+            "Logitech G522",
+            "Google Pixel Buds Pro 2 (Codec_ AAC, EQ_ Default, ANC_ On)",
+            "Apple EarPods (USB C)",
+            "Sennheiser HD560S (center)",
+            "Some IEM (Bar)",
+        ],
+        &cut,
+    );
+}
+
+#[test]
+fn searched_again_without_brackets() {
+    let mut c = checks();
+    // (the measurement in use has its settings in its name; the databases' other ones of the model don't)
+    let site = Site::new("S", "S", "https://s.squig.link/");
+    let made = ["A", "B"].map(|f| entry("Google Pixel Buds Pro 2", f, f)).to_vec();
+    let mut t = made_lists("without brackets", &site, made, conf(&site.url, &["L"]));
+    for (file, level) in [("A", 81), ("B", 84)] {
+        t.web.answer(
+            &format!("{}data/{file}%20L.txt", site.url),
+            Reply::Text(curve(level).replace("20.00\t", "20.0\t")),
+        );
+    }
+    let device = "Google Pixel Buds Pro 2 (Codec_ AAC, EQ_ Default, ANC_ On) (DHRME (IEMs))";
+    let top = t.folder.join("Measurements");
+    let own = top.join(format!("{device} L.txt"));
+    files::make_folder(&top).unwrap();
+    files::write_atomic(&own, curve(80).as_bytes()).unwrap();
+    t.pc = vec![group("mine", device, &top, &[own], true)];
+    let ask = |query, auto| {
+        let ask = Ask { query, device, auto, ..Ask::default() };
+        let a = Compare::new().search(&t.world(), &Value::Null, &ask, &no_stop()).unwrap();
+        (a.query, a.items.len(), a.errors)
+    };
+    let model = "Google Pixel Buds Pro 2 (Codec_ AAC, EQ_ Default, ANC_ On)";
+    let (first, typed) = (ask("", true), ask(model, false));
+    c.check(
+        "compare: the window's own first search that finds nothing but the measurement in use is done again without the \
+         name's brackets; a model that you typed is searched as it is",
+        (first.0.as_str(), first.1) == ("Google Pixel Buds Pro 2", 3) && (typed.0.as_str(), typed.1) == (model, 1),
+        &(first, typed),
+    );
+    // (nothing more without them: the first answer stays, with its words)
+    t.pc[0].name = "Zorbex Qa7 (wide tips) (Bar)".to_owned();
+    let ask = Ask { device: "Zorbex Qa7 (wide tips) (Bar)", auto: true, ..Ask::default() };
+    let alone = Compare::new().search(&t.world(), &Value::Null, &ask, &no_stop()).unwrap();
+    c.check(
+        "compare: when the search without the brackets finds no more, the first one's answer stays",
+        alone.query == "Zorbex Qa7 (wide tips)" && alone.items.len() == 1,
+        &(alone.query, alone.items.len()),
+    );
+}
+
+#[test]
 fn nothing_could_be_loaded() {
     let mut c = checks();
     // (a fault this caught: with the target's rig known and none of the model's measurements loaded, e.g. offline with

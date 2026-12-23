@@ -125,18 +125,35 @@ pub fn matches(query: &str, name: &str) -> bool {
     QueryWords::new(query).matches(name)
 }
 
-/// `\s*\((?:[^()]*)\)\s*$`: a "(source)" at a name's end.
+/// A "(source)" at a name's end, with brackets of its own or without ("(DHRME (IEMs))"; 1.7.17 left such a one in the
+/// name, and the search found nothing but the measurement in use).
 static SOURCE_END: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"[{S}]*\([^()]*\)[{S}]*\z")).expect("a source at the end"));
+    LazyLock::new(|| Regex::new(&format!(r"[{S}]*\((?:[^()]|\([^()]*\))*\)[{S}]*\z")).expect("a source at the end"));
+/// The number of a copy after a source ("Foo (Bar) (2)": store's `numbered`). At most two digits: "(711)" is a rig.
+static COPY_END: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(&format!(r"\)[{S}]*\([0-9]{{1,2}}\)[{S}]*\z")).expect("a copy's number"));
+/// A pair of brackets with none inside it.
+static BRACKETS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\([^()]*\)").expect("brackets"));
 
 /// The channel ("L" or "R") a file's name without its extension ends in, if any.
 pub(crate) fn channel_of(stem: &str) -> Option<char> {
     channel(stem)?.side.chars().next().map(|first| first.to_ascii_uppercase())
 }
 
-/// A device's name without its channel and seating words or a "(source)" at its end: the model to search for.
+/// A name without anything in brackets ("Buds Pro 2 (EQ_ Default)" is "Buds Pro 2").
+pub(crate) fn without_brackets(name: &str) -> String {
+    let mut name = name.to_owned();
+    while BRACKETS.is_match(&name) {
+        name = BRACKETS.replace_all(&name, " ").into_owned();
+    }
+    words::split_spaces(&name).collect::<Vec<_>>().join(" ")
+}
+
+/// A device's name without its channel and seating words, a copy's number or a "(source)" at its end: the model to
+/// search for.
 pub fn clean_query(name: &str) -> String {
-    let cut = SOURCE_END.replace(name, "");
+    let name = COPY_END.replace(name, ")");
+    let cut = SOURCE_END.replace(&name, "");
     let name = words::strip(&cut);
     match channel(name).map(|c| words::strip(c.device)) {
         Some(device) if !device.is_empty() => device.to_owned(),
