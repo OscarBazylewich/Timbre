@@ -55,13 +55,16 @@ export function targetItems(inputs: InputsRigs): SelectItem[] {
 export const deviceItems = (devices: readonly Device[]): SelectItem[] =>
   devices.map((d) => ({ value: d.name, text: `${d.name}  (${d.files.length} file${d.files.length > 1 ? "s" : ""})` }));
 
-/** Under Measurement: "2 files selected · measured on 5128, 711"; nothing with no measurements. */
+/** Under Measurement: "2 files selected · measured on 5128, 711", or "3 files selected from 2 measurements · …" (files
+ * of several names added together are averaged, and the list above names only the first); nothing with none ticked. */
 export function measuredWords(inputs: InputsRigs, devices: readonly Device[]): string {
-  if (!devices.length) return "";
-  const on = (deviceInUse(devices)?.files ?? []).filter((f) => f.included);
+  const inUse = devices.filter((d) => d.files.some((f) => f.included));
+  const on = inUse.flatMap((d) => d.files.filter((f) => f.included));
+  if (!on.length) return "";
+  const from = inUse.length > 1 ? ` from ${inUse.length} measurements` : "";
   const rigs = [...new Set(on.map((f) => inputs.rigs[f.name]).filter(Boolean))].sort();
   const measured = rigs.length ? ` · measured on ${rigs.join(", ")}` : "";
-  return `${on.length} file${on.length === 1 ? "" : "s"} selected${measured}`;
+  return `${on.length} file${on.length === 1 ? "" : "s"} selected${from}${measured}`;
 }
 
 /** The files out of use when only `device`'s are in it ("files.excluded"). */

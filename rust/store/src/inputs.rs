@@ -304,35 +304,15 @@ fn files_part(cfg: &mut Value) -> Option<&mut Dict> {
     }
 }
 
-/// The measurements left out, without these names (the others as they are).
-fn tick(cfg: &mut Value, names: &[String]) {
-    if let Some(Value::List(l)) = files_part(cfg).and_then(|f| f.get_mut("excluded")) {
-        l.retain(|n| !matches!(n, Value::Str(s) if names.contains(s)));
+fn set_excluded(cfg: &mut Value, left_out: impl Iterator<Item = String>) {
+    if let Some(f) = files_part(cfg) {
+        f.insert("excluded".to_owned(), Value::List(left_out.map(Value::from).collect()));
     }
 }
 
 fn set_active(cfg: &mut Value, name: &str) {
     if let Some(f) = files_part(cfg) {
         f.insert("active_target".to_owned(), Value::from(name));
-    }
-}
-
-/// The settings after an add (service.files_add): a target added becomes the target in use; measurements added are
-/// ticked.
-pub fn use_added(cfg: &mut Value, kind: Kind, names: &[String]) {
-    match (kind, names.first()) {
-        (Kind::Target, Some(first)) => set_active(cfg, first),
-        (Kind::Target, None) => {}
-        (Kind::Measurement, _) => tick(cfg, names),
-    }
-}
-
-/// The settings after a move (service.files_move): a file now a target is the target in use; a file now a
-/// measurement is ticked.
-pub fn use_moved(cfg: &mut Value, from: Kind, name: &str) {
-    match from {
-        Kind::Measurement => set_active(cfg, name),
-        Kind::Target => tick(cfg, &[name.to_owned()]),
     }
 }
 
@@ -479,13 +459,34 @@ impl Inputs {
         Ok(Added { names, created })
     }
 
+    /// The settings after an add (service.files_add): a target added becomes the target in use; measurements added
+    /// are the ones in use, with the files of the same device that were ticked already ("GATe R" after "GATe L").
+    /// 1.7.17 left the other devices' files ticked too, and averaged two headphones without saying so (the owner,
+    /// 2026-12-22).
+    pub fn use_added(&self, cfg: &mut Value, kind: Kind, names: &[String]) -> io::Result<()> {
+        let Some(first) = names.first() else { return Ok(()) };
+        if kind == Kind::Target {
+            set_active(cfg, first);
+            return Ok(());
+        }
+        let device = |n: &String| device_name(std::slice::from_ref(n));
+        let devices: HashSet<String> = names.iter().map(device).collect();
+        let there = self.names(Kind::Measurement)?;
+        let (_, excluded) = chosen(cfg);
+        let stays = |n: &String| !excluded.contains(n.as_str()) && devices.contains(&device(n));
+        let left_out: Vec<String> = there.into_iter().filter(|n| !names.contains(n) && !stays(n)).collect();
+        set_excluded(cfg, left_out.into_iter());
+        Ok(())
+    }
+
+    /// The settings after a move (service.files_move): the file is in use as one added is.
+    pub fn use_moved(&self, cfg: &mut Value, from: Kind, name: &str) -> io::Result<()> {
+        self.use_added(cfg, from.other(), &[name.to_owned()])
+    }
+
     /// The settings after a Use of measurements (service._use_measurements): only these files ticked.
     pub fn use_only(&self, cfg: &mut Value, names: &[String]) -> io::Result<()> {
-        let left_out: Vec<Value> =
-            self.names(Kind::Measurement)?.into_iter().filter(|n| !names.contains(n)).map(Value::from).collect();
-        if let Some(f) = files_part(cfg) {
-            f.insert("excluded".to_owned(), Value::List(left_out));
-        }
+        set_excluded(cfg, self.names(Kind::Measurement)?.into_iter().filter(|n| !names.contains(n)));
         Ok(())
     }
 

@@ -137,7 +137,7 @@ export class FindStand {
     return {
       rigs: {},
       targets: this.targets,
-      active_target: this.target,
+      active_target: this.targets.includes(this.target) ? this.target : (this.targets[0] ?? ""),
       measurements: files.map((name) => ({ name, included: !this.excluded.includes(name) })),
       device: "",
     };

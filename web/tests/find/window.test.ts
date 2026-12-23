@@ -570,12 +570,60 @@ test("find: Delete asks first, with Cancel as its default; Delete takes the file
   await tick();
   await fireEvent.click(guide("find-delete-yes"));
   await settled();
-  expect([asked, kept, asks("files_remove"), row("HD 600"), stand.told.map((m) => m.type)]).toEqual([
+  expect([asked, kept, asks("files_remove"), row("HD 600"), stand.told.map((m) => m.type), line()]).toEqual([
     ["Delete “HD 600” (2 files) from AutoEQ Studio? Original files in other folders won't be affected.", true],
     [0, true],
     [{ kind: "measurement", names: ["HD 600 L.txt", "HD 600 R.txt"] }],
     undefined,
     ["InputsChanged"],
+/** HD 600's files shown, and its first one ticked, with GATe in use. */
+async function tickOther() {
+  const { stand } = await open();
+  await openMenu("HD 600");
+  await choose("Show files");
+  await settled();
+  const ticks = () => all(".f-file input") as HTMLInputElement[];
+  await fireEvent.click(ticks()[0]);
+  await settled();
+  return { stand, ticks };
+}
+const GATE_FILES = [`${GATE} L.txt`, `${GATE} R.txt`];
+
+test("find: a file ticked of a measurement that isn't in use puts that one in use, said with Undo: two headphones are never averaged by a tick", async () => {
+  const { stand } = await tickOther();
+  const switched = [stand.excluded, line(), !undo().classList.contains("gone"), names().filter((n) => n?.startsWith("✓"))];
+  await fireEvent.click(undo());
+  await settled();
+  expect([switched, stand.excluded, line(), stand.told.map((m) => m.type)]).toEqual([
+    [["HD 600 R.txt", ...GATE_FILES], "Measurement set to “HD 600”", true, ["✓ HD 600"]],
+    ["HD 600 L.txt", "HD 600 R.txt"],
+    "",
+    ["FilesTicked", "FilesTicked"],
+  ]);
+});
+
+test("find: Undo of such a tick changes nothing once another file was ticked after it", async () => {
+  const { stand, ticks } = await tickOther();
+  await fireEvent.click(ticks()[1]);
+  await settled();
+  const both = stand.excluded;
+  await fireEvent.click(undo());
+  await settled();
+  expect([both, stand.excluded, ticks().map((t) => t.checked)]).toEqual([GATE_FILES, GATE_FILES, [true, true]]);
+});
+
+test("find: a file ticked with no measurement in use, or one more of the one in use, says nothing", async () => {
+  const { stand } = await open("measurement", { excluded: [...GATE_FILES, "HD 600 L.txt", "HD 600 R.txt"] });
+  await openMenu("HD 600");
+  await choose("Show files");
+  await settled();
+  for (const i of [0, 1]) {
+    await fireEvent.click(all(".f-file input")[i]);
+    await settled();
+  }
+  expect([stand.excluded, line()]).toEqual([GATE_FILES, ""]);
+});
+
   ]);
   await openMenu(GATE);
   await choose("Show files");
@@ -615,6 +663,7 @@ test("find: the search box has the focus as it opens; ↑ ↓ move over the rows
   await open();
   await search("gate");
   const at = document.activeElement === guide("find-search");
+    "Deleted “HD 600”",
   const chosen = () => rows().findIndex((r) => r.classList.contains("selected"));
   const seen = [];
   for (const k of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp"]) {
@@ -623,6 +672,29 @@ test("find: the search box has the focus as it opens; ↑ ↓ move over the rows
   }
   await key("Enter");
   await settled();
+test("find: the target in use deleted: its message names the target that is in use now; of another target, or the last one, it says only what was deleted", async () => {
+  const { stand } = await open("target");
+  const [first, second] = stand.targets;
+  const bare = (name: string) => name.replace(/\.txt$/, "");
+  const remove = async (name: string) => {
+    await openMenu(bare(name));
+    await choose("Delete");
+    await tick();
+    await fireEvent.click(guide("find-delete-yes"));
+    await settled();
+    return line();
+  };
+  const inUse = [stand.target, await remove(second), await remove(first)];
+  stand.targets = [first, second];
+  stand.target = second;
+  await stand.listsMoved();
+  await settled();
+  expect([inUse, await remove(first)]).toEqual([
+    [second, `Deleted “${bare(second)}”. The target is now “${bare(first)}”.`, `Deleted “${bare(first)}”`],
+    `Deleted “${bare(first)}”`,
+  ]);
+});
+
   const used = [asks("files_use")[0]?.id, asks("win_close").length];
   await key("Escape");
   expect([at, seen, used, asks("win_close").length]).toEqual([true, [0, 1, 2, 1], ["p1", 1], 2]);
