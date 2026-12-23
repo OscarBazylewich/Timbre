@@ -24,7 +24,7 @@ const named = (name: string, within: ParentNode = document) => within.querySelec
 /** The window, the menu, the list or the note that a demo shows. */
 const thing = (kind: string) => document.querySelector<HTMLElement>(`.guide [data-shown='${kind}']`);
 /** The page while a step shows. (Where it is scrolled, and the floating graph that comes with it, follow the demo.) */
-const page = (w: EqWindow) => ({ ...w.now("[data-guide='live-graph']"), scrolled: [] });
+const page = async (w: EqWindow) => ({ ...(await w.now("[data-guide='live-graph']")), scrolled: [] });
 
 /** One demo played whole, looked at each time that a wait or a move of it begins. */
 async function watch<T>(kind: Kind, title: string, look: (guide: Guide, w: EqWindow) => T, shape: Shape = {}, bring?: (w: EqWindow) => void) {
@@ -41,12 +41,12 @@ async function watch<T>(kind: Kind, title: string, look: (guide: Guide, w: EqWin
     },
   });
   await goTo(guide, at(guide, title));
-  const before = page(w);
+  const before = await page(w);
   on = true;
   await playsWhole(guide);
   on = false;
   await drawnAgain(1);
-  expect([guide.errors, changes(before, page(w))], title).toEqual([[], []]);
+  expect([guide.errors, changes(before, await page(w))], title).toEqual([[], []]);
   return { w, guide, seen };
 }
 
@@ -77,27 +77,44 @@ test("guide: every step's demo plays to its end, a view it shows is put back whe
   for (const [kind, shown] of [...KINDS.map((k) => [k, undefined] as const), ["result", []] as const, ["nothing", []] as const]) {
     const here = `${kind}${shown ? ", Simple" : ""}`;
     const w = await eqWindow(kind, { shown });
-    const [before, asked] = [w.now(), deeds().length];
+    const [before, asked] = [await w.now(), deeds().length];
     const guide = await w.begin();
     let played = 0;
     for (const [i, s] of guide.steps.entries()) {
       if (s.ready?.() === false) continue;
       await goTo(guide, i);
       expect(own("play"), `${here}: ${s.title}`).not.toBeNull();
-      const step = page(w);
+      const step = await page(w);
       await playsWhole(guide);
       await drawnAgain(1);
-      expect(changes(step, page(w)), `${here}: ${s.title}`).toEqual([]);
+      expect(changes(step, await page(w)), `${here}: ${s.title}`).toEqual([]);
       played++;
     }
     expect([guide.errors, played > (kind === "nothing" ? 9 : shown ? 15 : 27)], here).toEqual([[], true]);
     await guide.end();
     await drawnAgain();
     // (nothing had the focus)
-    expect(changes(before, { ...w.now(), focus: before.focus }), here).toEqual([]);
+    expect(changes(before, { ...(await w.now()), focus: before.focus }), here).toEqual([]);
     expect([deeds().slice(asked), keeps()], here).toEqual([[], w.kept]);
     await allBack();
   }
+});
+
+test("the page's state is taken once Choose has measured its buttons, also where the measure comes late (on a busy PC a check that compares the state before and after came a frame early)", async () => {
+  const Now = window.ResizeObserver;
+  onTestFinished(() => void (window.ResizeObserver = Now));
+  window.ResizeObserver = class extends Now {
+    constructor(tell: ResizeObserverCallback) {
+      super((seen, watch) => void setTimeout(() => tell(seen, watch), 100));
+    }
+  };
+  const w = await eqWindow("curves");
+  const foot = w.host.querySelector<HTMLElement>(".above + .foot")!;
+  const before = await w.now();
+  foot.style.height = "200px";
+  await until(() => (foot.previousElementSibling as HTMLElement).style.getPropertyValue("--foot") === "200px");
+  foot.style.height = "";
+  expect(changes(before, await w.now())).toEqual([]);
 });
 
 /** The Guide ended by `how` at the kth moment of step i's demo; false: the demo has no such moment. */
@@ -140,7 +157,7 @@ for (const kind of ["curves", "result"] as const) {
       calculate().scrollIntoView({ block: "center" });
       calculate().focus({ preventScroll: true });
       await drawnAgain();
-      const [before, asked, kept] = [w.now(), deeds().length, w.kept];
+      const [before, asked, kept] = [await w.now(), deeds().length, w.kept];
       const probe = await w.begin();
       // (the steps before Calculate show the same with an EQ of yours and with none)
       const steps = probe.steps.map((s, i) => ({ ...s, i })).filter((s) => kind === "curves" || !/^(The|1|2) /.test(s.chapter));
@@ -152,7 +169,7 @@ for (const kind of ["curves", "result"] as const) {
         for (let k = 0; ; k++) {
           const how = ways[(k + i) % ways.length];
           const there = await endedAt(w, i, k, how);
-          const now = w.now();
+          const now = await w.now();
           // (the window that goes gives no focus)
           if (how.startsWith("the ")) {
             now.focus = before.focus;
@@ -200,12 +217,12 @@ test("guide: during a blind test of your own, the demo of Compare by ear starts 
     },
   });
   await goTo(guide, at(guide, "Compare by ear"));
-  const step = page(w);
+  const step = await page(w);
   on = true;
   await playsWhole(guide);
   on = false;
   await drawnAgain(1);
-  expect([guide.errors, changes(step, page(w)), before[1]]).toEqual([[], [], true]);
+  expect([guide.errors, changes(step, await page(w)), before[1]]).toEqual([[], [], true]);
   expect(shown.length).toBeGreaterThan(0);
   for (const s of shown) expect([null, before]).toContainEqual(s);
   await guide.end();
@@ -226,7 +243,7 @@ test("live edit: the Guide's demos edit an EQ that a device has on and its file 
   await until(() => named("undo-changes"), "Undo changes");
   await until(() => !w.eq.unanswered(w.eq.shown!.id), "the edit's answer");
   await drawnAgain();
-  const [before, asked] = [w.now(), deeds().length];
+  const [before, asked] = [await w.now(), deeds().length];
   expect(written()).toBe(1);
   for (const title of ["Edit the filters", "Edit on the EQ graph", "Save it, or use it on a device"]) {
     const guide = await w.begin();
@@ -235,7 +252,7 @@ test("live edit: the Guide's demos edit an EQ that a device has on and its file 
     expect(guide.errors, title).toEqual([]);
     await guide.end();
     await drawnAgain();
-    expect(changes({ ...before, focus: null }, { ...w.now(), focus: null }), title).toEqual([]);
+    expect(changes({ ...before, focus: null }, { ...(await w.now()), focus: null }), title).toEqual([]);
   }
   expect([deeds().slice(asked), named("undo-changes") !== null]).toEqual([[], true]);
   w.eq.edit([{ ...first, gain: 2 }, ...rest]);
