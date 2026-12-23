@@ -158,6 +158,7 @@ pub fn handler() -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static 
         devices::sw_add_to_device,
         devices::sw_remove_from_device,
         devices::sw_check,
+        devices::sw_compare_off,
         profiles::sw_profiles,
         profiles::sw_import_profiles,
         profiles::sw_rename_profile,

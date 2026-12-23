@@ -23,6 +23,7 @@ declare module "./maps" {
     sw_add_to_device: { args: AddToDevice; answer: string | null };
     sw_remove_from_device: { args: DeviceProfile; answer: TakenOff | null };
     sw_check: { args: CheckArgs; answer: CheckLine };
+    sw_compare_off: { args: DeviceKey; answer: null };
   }
   interface Events {
     "switcher": SwitcherChange;

@@ -90,6 +90,7 @@ const PLAN: &[&str] = &[
     "sw_remove_from_device",
     "sw_check",
     "sw_compare_toggle",
+    "sw_compare_off",
     "sw_profiles",
     "sw_import_profiles",
     "sw_rename_profile",

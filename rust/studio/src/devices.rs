@@ -195,6 +195,7 @@ pub const COMMANDS: &[Command] = &[
     Command::new::<AddToDevice, Option<String>>("sw_add_to_device"),
     Command::new::<DeviceProfile, Option<TakenOff>>("sw_remove_from_device"),
     Command::new::<CheckArgs, CheckLine>("sw_check"),
+    Command::new::<DeviceKey, ()>("sw_compare_off"),
 ];
 
 /// sw_compare_toggle (the compare bar's "Enable it again"): its row is in windows.rs's table.
@@ -493,5 +494,18 @@ pub fn sw_compare_toggle(s: &Studio) -> Result<(), CmdError> {
     shell(s)?.with_sw(s, |sw| {
         let Some(key) = sw.compare().map(|c| c.key.clone()) else { return Ok(()) };
         sw.compare_toggle(Some(&key)).map(|_| ()).map_err(|e| words(format!("Couldn't change EQ: {e}")))
+    })
+}
+
+/// Listen's Disable it: the device's EQ off for now, until the compare bar's "Enable it again" (or what else ends it:
+/// rust\switcher\src\compare.rs). Off already, for now or not: nothing changes, where compare_toggle would switch an EQ
+/// on (a second click, or Off chosen in the tray just before).
+pub fn sw_compare_off(s: &Studio, a: DeviceKey) -> Result<(), CmdError> {
+    shell(s)?.with_sw(s, |sw| {
+        let for_now = sw.compare().is_some_and(|c| c.key == a.key);
+        if for_now || sw.eq_file(&a.key).is_none() {
+            return Ok(());
+        }
+        sw.compare_toggle(Some(&a.key)).map(|_| ()).map_err(|e| words(format!("Couldn't change EQ: {e}")))
     })
 }

@@ -59,10 +59,10 @@
       fault("Couldn't look for the playing device's EQ", e);
     }
   }
-  async function disable({ key, off_words }: DeviceEq): Promise<void> {
+  /** Off for now: the window's bar says it, with the way back (Enable it again). */
+  async function disable({ key }: DeviceEq): Promise<void> {
     try {
-      await call("sw_set_active", { key });
-      eq.say(off_words, { ms: 8000 });
+      await call("sw_compare_off", { key });
     } catch (e) {
       eq.say(words(e));
     }

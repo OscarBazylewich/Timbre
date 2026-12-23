@@ -130,9 +130,9 @@ export class Player {
         return { name, words, read, seconds: read ? 12 : 0 } as never;
       },
       audio_device_eq: () => this.device,
-      sw_set_active: () => {
+      sw_compare_off: () => {
         this.device = null;
-        return null as never;
+        return null;
       },
       eq_read_filters: ({ text, path }) => {
         const found = this.texts[(path ?? text)!] ?? {};

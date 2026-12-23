@@ -446,7 +446,7 @@ struct Fixed;
 
 impl PlayingEq for Fixed {
     fn device_eq(&self) -> Option<DeviceEq> {
-        Some(DeviceEq { key: "k".into(), device: "d".into(), words: "w".into(), off_words: "o".into() })
+        Some(DeviceEq { key: "k".into(), device: "d".into(), words: "w".into() })
     }
 }
 
@@ -498,7 +498,6 @@ fn the_playing_device_s_own_eq() {
                             "{device} has “Bass boost” active, which also affects the sound you hear in Listen. \
                              Disable it while comparing."
                         )
-                    && d.off_words == format!("Turned off EQ for {device}. Re-enable it in Devices or the system tray.")
             })
             && off_for_now.is_none()
             && not_on_device == (Some("Bass boost".to_owned()), None),

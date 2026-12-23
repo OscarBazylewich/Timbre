@@ -9,7 +9,7 @@ import { tick } from "svelte";
 import { beforeEach, describe, expect, test } from "vitest";
 import type { DeviceEq } from "../../src/lib/api/types/DeviceEq.gen";
 import { helpKeyOf } from "../../src/lib/api/conventions";
-import { closeBubble } from "../../src/lib/ui/bubbles.svelte";
+import { bubbleWords, closeBubble } from "../../src/lib/ui/bubbles.svelte";
 import Filters from "../../src/screens/eq/filters/Filters.svelte";
 import { boxes } from "../../src/screens/main/boxes.svelte";
 import { savesDone } from "../../src/screens/main/settings/saves";
@@ -581,7 +581,6 @@ describe("the playing device's own EQ", () => {
     device: "Headphones (USB DAC)",
     words:
       "Headphones (USB DAC) has “UI check” active, which also affects the sound you hear in Listen. Disable it while comparing.",
-    off_words: "Turned off EQ for Headphones (USB DAC). Re-enable it in Devices or the system tray.",
   };
   const withEq = () => {
     const player = new Player();
@@ -606,19 +605,26 @@ describe("the playing device's own EQ", () => {
     expect(button.textContent!.trim()).toBe("Disable it");
   });
 
-  test("listen: Switch it off turns the device's EQ off, and the window's line says so", async () => {
+  test("listen: Disable it switches the device's EQ off for now, as the hotkey does (the window's bar then has Enable it again: tests\\main), and says nothing more", async () => {
     const w = await withEq();
     await w.click("listen-device-eq-off");
-    expect(argsOf("sw_set_active")).toEqual([{ key: "dev-1" }]);
-    await said(DEVICE.off_words);
     await waitFor(() => expect(card(w)).toBeNull());
+    expect([argsOf("sw_compare_off"), count("sw_set_active"), bubbleWords("say")]).toEqual([[{ key: "dev-1" }], 0, ""]);
+  });
+
+  test("a device's EQ that can't be switched off says why, and its warning stays", async () => {
+    const w = await withEq();
+    also({ sw_compare_off: () => Promise.reject(cmdError("words", "Couldn't change EQ: the disk is full")) });
+    await w.click("listen-device-eq-off");
+    await said("Couldn't change EQ: the disk is full");
+    expect(card(w)).toBeTruthy();
   });
 });
 
 describe("names and Help", () => {
   test("every control of the bar has a name for the Guide, a name for a screen reader and its Help", async () => {
     const player = new Player(pins(2));
-    player.device = { key: "k", device: "d", words: "w", off_words: "o" };
+    player.device = { key: "k", device: "d", words: "w" };
     const w = await openListen(also, { player });
     for (const source of ["tone", "file"] as const) {
       await w.sound(source);
