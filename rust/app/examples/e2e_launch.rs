@@ -267,17 +267,22 @@ impl Folders {
         ]
     }
 
+    /// The installed test build's folder in AppData's `part`: over 1.7.17 it is the one with 1.7.17's name (base::places).
+    fn installed(&self, part: &str) -> PathBuf {
+        let top = self.home.join("AppData").join(part);
+        let old = top.join(base::places::OLD_TEST_NAME);
+        if old.is_dir() { old } else { top.join(base::places::TEST_NAME) }
+    }
+
     /// Where the app keeps its settings: its data folder, or the installed app's.
     fn settings(&self, installed: bool) -> PathBuf {
-        let roaming = self.home.join("AppData").join("Roaming").join(base::places::TEST_NAME);
-        if installed { roaming } else { self.data.clone() }
+        if installed { self.installed("Roaming") } else { self.data.clone() }
     }
 
     /// Where the test build's browser writes its port: its web view folder (the app's names::webview_folder: in its
     /// local folder when installed, else in its data folder).
     fn port_file(&self, installed: bool) -> PathBuf {
-        let local = self.home.join("AppData").join("Local").join(base::places::TEST_NAME);
-        let data = if installed { &local } else { &self.data };
+        let data = if installed { self.installed("Local") } else { self.data.clone() };
         data.join("WebView2").join("EBWebView").join("DevToolsActivePort")
     }
 }
@@ -951,7 +956,6 @@ fn main() {
 
     // The port of this start (a file from an earlier start in the same folder is older than `since`), or the test
     // build's end (a start with no window, or one that failed).
-    let file = f.port_file(args.installed);
     let mut port = None;
     // (no port comes with --tray, which makes no window, nor from a test copy, which takes WebView2's variables out of
     // its environment as the released app does: it is told started at once; --quit and --uninstall make no window
@@ -962,6 +966,8 @@ fn main() {
         if no_port {
             return true;
         }
+        // (asked each time: the app's first start makes its folder)
+        let file = f.port_file(args.installed);
         if waits_for_port && std::fs::metadata(&file).and_then(|m| m.modified()).is_ok_and(|m| m >= since) {
             port = std::fs::read_to_string(&file).ok().as_deref().and_then(parse_port_file);
         }
@@ -984,7 +990,7 @@ fn main() {
             stop.store(true, Ordering::Relaxed);
             let _ = watcher.join();
             let _ = unsafe { CloseHandle(job) };
-            fail(format!("no debugging port within {:.0} s ({})", 60.0 * tf, file.display()));
+            fail(format!("no debugging port within {:.0} s ({})", 60.0 * tf, f.port_file(args.installed).display()));
         }
     };
     say(&first);
@@ -1331,6 +1337,28 @@ mod tests {
             "e2e launcher: the browser's port is taken only from a whole DevToolsActivePort file",
             whole.iter().all(|w| *w == Some((53211, ws.to_owned()))) && half.iter().all(Option::is_none),
             &(whole, half),
+        );
+    }
+
+    #[test]
+    fn over_1_7_17_the_installed_app_s_folders_have_its_name() {
+        let mut c = testkit::checks();
+        let session = testkit::session().folder("e2e names");
+        let f = Folders::of(&session);
+        let named = |name: &str| {
+            let has = |p: PathBuf| p.components().any(|part| part.as_os_str() == name);
+            (has(f.settings(true)), has(f.port_file(true)))
+        };
+        let new = named(base::places::TEST_NAME);
+        for part in ["Roaming", "Local"] {
+            std::fs::create_dir_all(f.home.join("AppData").join(part).join(base::places::OLD_TEST_NAME)).unwrap();
+        }
+        let old = named(base::places::OLD_TEST_NAME);
+        c.check(
+            "e2e launcher: the installed app's settings and its browser's port are looked for in the folders with \
+             1.7.17's name where they are, else in Timbre's",
+            new == (true, true) && old == (true, true),
+            &(new, old),
         );
     }
 

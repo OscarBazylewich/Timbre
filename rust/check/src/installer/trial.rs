@@ -715,8 +715,8 @@ impl Trial<'_> {
         let before = self.app_log().iter().filter(|l| l.contains("Uninstall:")).count();
         let ran = self.uninstall(&[])?;
         self.gone("uninstall over 1.7.17");
-        // (Windows' list of what to undo has 1.7.17's step, the first install's and the update's: Inno Setup says each
-        // one it runs and each one it passes over)
+        // (Windows' list of what to undo has the step of each of the four Setups above, 1.7.17's first: Inno Setup says
+        // each one it runs and each one it passes over)
         let count = |words: &str, of: &str| ran.log.lines().filter(|l| l.contains(words) && l.contains(of)).count();
         let asked = count("Running Exec parameters:", "--uninstall");
         let passed_over = count("Skipping RunOnceId \"TakeOutOfApo\"", OLD_EXE);
@@ -724,7 +724,7 @@ impl Trial<'_> {
         self.check(
             "uninstall over 1.7.17: Timbre is taken out of Equalizer APO once, not once for each version that \
              was installed",
-            ran.code == Some(0) && (asked, passed_over, said) == (1, 2, 1),
+            ran.code == Some(0) && (asked, passed_over, said) == (1, 3, 1),
             &(ran.code, asked, passed_over, said, last_lines(&ran.log)),
         );
         self.check(
