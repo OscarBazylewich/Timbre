@@ -39,6 +39,8 @@
     }),
   );
   const counts = $derived(look ? w.counts(look.run, look.result.id, elsewhere) : []);
+  // (Equalizer APO plays the EQ from Use on device: a file does nothing for it)
+  const apo = $derived(eq.setting("eq_app") === "apo");
   const formats = $derived(w.willSave((eq.setting("export") ?? {}) as Record<string, unknown>));
 
   let root = $state<HTMLElement>();
@@ -89,11 +91,11 @@
 
 {#if look}
   <section class="result" aria-label="Your result" bind:this={root}>
+    {#if running}<p class="line running" data-guide="result-running">Calculating a new EQ…</p>{/if}
     <div class="head">
       <p class="title" use:tip={[line, note.asked ? note.words : ""].filter(Boolean).join("\n")} data-guide="result-title">
         {w.titleOf(look, elsewhere)}
       </p>
-    {#if running}<p class="line running" data-guide="result-running">Calculating a new EQ…</p>{/if}
       {#if look.run.mode === "manual"}<Close onclose={() => void leaving(() => runs.close())} />{/if}
     </div>
     {#if elsewhere || example?.line}<p class="line" data-guide="result-line">{line}</p>{/if}
@@ -180,7 +182,8 @@
     <div class="actions">
       <Button
         bind:el={save}
-        kind="accent"
+        class="save"
+        kind={apo ? undefined : "accent"}
         icon="save"
         tooltip={formats}
         data-guide="save-filters"
@@ -205,6 +208,7 @@
     <div class="actions">
       <Button
         bind:el={use}
+        kind={apo ? "accent" : undefined}
         class={card.menu ? "has-menu open" : "has-menu"}
         aria-haspopup="menu"
         aria-expanded={card.menu !== null}
@@ -274,15 +278,15 @@
   .head + .line {
     margin-top: 4px;
   }
+  .running {
+    margin-bottom: 8px;
+  }
   .error {
     width: fit-content;
     margin-top: 14px;
     font-size: 30px;
     font-weight: 600;
     letter-spacing: -0.3px;
-  .running {
-    margin-bottom: 8px;
-  }
     line-height: 36px;
   }
   .without {
@@ -342,7 +346,7 @@
     gap: 4px 2px;
     margin-top: 14px;
   }
-  .actions > :global(.accent) {
+  .actions > :global(.save) {
     margin-right: 4px;
   }
   .actions + .actions {

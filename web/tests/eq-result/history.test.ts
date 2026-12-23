@@ -47,7 +47,7 @@ test("ui: History's Show brings the EQ back as a result of its own (its filters,
   expect([w.runs.list.length, w.eq.pane, w.eq.shown!.filters]).toEqual([2, "result", FILTERS]);
   expect(w.tip("result-title")).toMatch(/^History \(3 December 2025 09:30\) · 5 filters, Q ≤ 5, gain ≤ \+10 dB · HD 600 → Harman 2018$/);
   expect(w.words("made-eqs")).toBe("From History (3 December 2025 09:30)  ·  Best fit  ·  0.24 dB  ·  HD 600 → Harman 2018");
-  expect(line()).toBe("From History: HD 600 → Harman 2018, 3 December 2025 09:30");
+  expect(line()).toBe("Loaded from History");
   // (copied again it is the same entry)
   await w.click("copy-filters");
   expect((argsOf("eq_copy")[0].entry as { base: string }).base).toBe("s-1-2");
@@ -65,7 +65,7 @@ test("review: History's Show loads the measurement as a choice does (Listen's EQ
   expect([w.eq.setting("target_adjust.tilt"), w.eq.setting("target_adjust.bass_gain")]).toEqual([-0.5, 4]);
   expect(w.eq.setting("rig_convert.enabled")).toBe(false);
   // (the EQ of the measurement before isn't said to be hidden: the EQ shown is the one asked for)
-  expect([w.eq.shown!.filters, line()]).toEqual([FILTERS, "From History: IE 900 → Flat, 3 December 2025 09:30"]);
+  expect([w.eq.shown!.filters, line()]).toEqual([FILTERS, "Loaded from History"]);
   expect(w.guide("result-line")).toBeNull();
   expect(argsOf("eq_save_settings").length).toBeGreaterThan(0);
 });
@@ -92,7 +92,7 @@ test("an EQ of History has a number of its own, which no later calculation gets"
 
 test("Show with its files gone says which, and shows the filters on your own measurement and target", async () => {
   const w = await openResult({ studio: studio() });
-  const from = "From History: HD 600 → Harman 2018, 3 December 2025 09:30.";
+  const from = "Loaded from History.";
   const end = "not found. Showing EQ filters on your current measurement and target.";
   await show(w, entry({ target_file: "Gone.txt" }));
   expect(line()).toBe(`${from} Original target ${end}`);
@@ -119,7 +119,7 @@ test("history: Show says a changed frequency range with no decimals (“20–190
   const w = await openResult({ studio: studio() });
   await show(w, entry({ band: [20.0, 19000.0] }));
   expect(line()).toBe(
-    "From History: HD 600 → Harman 2018, 3 December 2025 09:30. Fit range changed from 20–19000 Hz to 20–10000 Hz, so the displayed error differs from History",
+    "Loaded from History. Fit range changed from 20–19000 Hz to 20–10000 Hz, so the displayed error differs from History",
   );
 });
 

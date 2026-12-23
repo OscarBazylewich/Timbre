@@ -2,7 +2,6 @@
 
 import type { EqFilter } from "../../../lib/api/types/EqFilter.gen";
 import type { LayoutRow } from "../../../lib/api/types/LayoutRow.gen";
-import type { HistoryEntry } from "../layout/history";
 import { dayOf } from "../layout/history";
 import { stem } from "../layout/files";
 import { modeName, type Result, type Run } from "../method/runs.svelte";
@@ -189,9 +188,18 @@ export function willSave(formats: Readonly<Record<string, unknown>>): string {
   return on.length ? `Will save: ${on.map((f) => FORMAT_NAMES[f]).join(", ")}` : NO_FORMAT;
 }
 
-const baseName = (path: string): string => path.split(/[\\/]/).at(-1) ?? path;
-export const savedLine = (paths: readonly string[], notes: readonly string[]): string =>
-  sentences([`Saved ${paths.map(baseName).join(", ")} to Saved EQs.`, ...notes]);
+/** (short, so that it soon leaves Use on device, which it covers: the name is in File name above) */
+export const savedLine = (notes: readonly string[]): string => sentences(["Saved to Saved EQs", ...notes]);
+
+/** A name as a profile's, which has 80 letters at most. A longer one is cut before its last " - ": the end
+ * ("- 14 filters, edited") tells automatic names apart. */
+export function profileName(name: string): string {
+  const [letters, at] = [[...name], name.lastIndexOf(" - ")];
+  if (letters.length <= 80) return name;
+  const end = at < 0 ? [] : [...name.slice(at)];
+  if (!end.length || end.length > 40) return letters.slice(0, 80).join("");
+  return `${letters.slice(0, 79 - end.length).join("").trimEnd()}…${end.join("")}`;
+}
 
 // ---------------------------------------------------------------- History
 
@@ -211,8 +219,7 @@ export function missing(files: boolean, target: boolean): string {
 export const fitRangeChanged = (then: readonly number[], now: readonly number[]): string =>
   `Fit range changed from ${then.map(numberText).join("–")} Hz to ${now.map(numberText).join("–")} Hz, so the displayed error differs from History`;
 
-export const fromHistory = (e: HistoryEntry, when: string): string =>
-  `From History: ${String(e.device)} → ${String(e.target)}, ${when}`;
+export const FROM_HISTORY = "Loaded from History";
 
 /** Is the EQ shown for another "measurement" or "target" than the ones in use? ("": no. Its line then shows under the
  * title. Nor with nothing in use.) */
