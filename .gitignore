@@ -1,7 +1,7 @@
 # Git (and GitHub) keeps the program only: never your own files, anything the app makes, or Claude's notes.
 # (Each line is a pattern: a name ending in "/" is a folder.)
 
-# the Python environment setup.bat makes, and Python's and Ruff's caches
+# the Python that the checks against 1.7.17 run (going back to it), and Python's and Ruff's caches
 .venv/
 __pycache__/
 *.pyc
@@ -16,7 +16,7 @@ __pycache__/
 /downloads/
 # installers made by "Make installer.bat"
 /releases/
-# the tests' logs, when kept in the main folder (selftest.py --out test-output, as GitHub's test run does)
+# the tests' logs, when kept in the main folder (--out ..\test-output, as GitHub's test run does)
 /test-output/
 
 # the AI tools' files (their notes, settings, skills and instructions) and the git guide: on this PC only
@@ -30,9 +30,7 @@ reports/
 
 # Rust's build output, made by cargo, and the page's packages and build, made by npm
 rust/target/
-/spikes/**/target/
 # the schemas tauri-build writes at each build
-/spikes/**/gen/
 /rust/app/gen/
 node_modules/
 # (pictures the page tests' scripts write when no folder is given)

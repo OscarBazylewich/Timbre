@@ -1,8 +1,11 @@
 # Timbre's Rust code
 
 The app is in Rust, with its screens in Svelte and TypeScript (`..\web\`). Each part here is a library with its own
-tests. "1.7.17" and "the Python app" are the version before it (the tag `python-final`), whose results the tests
-compare with. The Rust version is pinned in `rust-toolchain.toml`.
+tests. "1.7.17" and "the Python app" are the version before it, whose results the tests compare with. Its code is in
+git's tags only. A file that the comments name as `app\...` is in the tag `python-final`. The tag `python-tools` has
+`rust\tools\` (the recorders, Python scripts that made the tests' fixtures with 1.7.17's own functions; its
+`rust\README.md` says what each one makes) and `spikes\` (the trials before each part was written, with what they
+decided). The Rust version is pinned in `rust-toolchain.toml`.
 
 - `curves\`: measurement and target files read onto the app's frequency grid, levelled, smoothed and averaged, the
   target adjustments, the filter formulas and the GraphicEQ text. `curves\BEHAVIOUR.md` says what each step does.
@@ -19,7 +22,8 @@ compare with. The Rust version is pinned in `rust-toolchain.toml`.
   installer: `cargo run -p check --release -- installer`; `--test-build` makes "Timbre (test)", which never
   touches an installed Timbre, and `--try` installs, starts, updates and uninstalls that one in a temporary
   folder. `--try-back` does the same from 1.7.17's test build to the new one and back (about 5 minutes; it needs the
-  .venv, the git tag `python-final` and Inno Setup 6).
+  .venv, both git tags and Inno Setup 6). `cargo run -p check --release -- download-all` downloads every curve of the
+  online databases for the installed Timbre.
 - `eqset\`: Make an EQ's settings (defaults, limits, choices, loading and saving as 1.7.17 does), the EQ apps
   (`eqset\data\eq_apps.json`, the table from now on) and the layouts, and the rules of the settings boxes.
 - `eqtext\`: Equalizer APO's filter lines, EQ text from APO, REW and Peace, a profile file's summary, and the
@@ -74,30 +78,6 @@ compare with. The Rust version is pinned in `rust-toolchain.toml`.
 - `app\`: the program itself (Tauri): its start, its windows and the commands the page calls. Its example
   `e2e_launch` starts a test build on a Windows desktop of its own for the end-to-end tests (`npm run e2e` in
   `..\web\`).
-- `tools\`: the recorders, which run the Python app's own functions on a temporary copy of it and save what they
-  give as the fixtures the Rust parts are checked against. `fixtures_common.py` is their shared kit: it always
-  takes the Python app as tagged `python-final` from git (`--self-test` checks the kit in about 5 s). The recorders:
-  `record_curve_fixtures.py`, `record_base_fixtures.py`, `record_eqset_fixtures.py`, `record_eqtext_fixtures.py`,
-  `record_fit_fixtures.py` (about 8 minutes on 8 processes; `--again <run>` runs chosen runs again and compares
-  them; `--starts` records only its fit starts), `record_store_fixtures.py`, `record_switcher_fixtures.py`,
-  `record_databases_fixtures.py`, `record_exports_fixtures.py`, `record_rigs_fixtures.py`,
-  `record_audio_fixtures.py`, `record_run_fixtures.py`, `record_downloads_fixtures.py` (TEMP's path must stay under
-  about 50 characters), `record_tracer_pictures.py`, `record_tracer_fixtures.py` (it needs Windows' text
-  reader), `record_trace_fixtures.py`, `record_backup_fixtures.py`, `record_fit_best_fixtures.py` (from the fit
-  study's results), `record_library_fixtures.py`, `record_winsys_fixtures.py`, `record_icons.py` (the app's
-  icons, recorded once), `record_audio_files_fixtures.py` (`--only <file>` records just that file into the record),
-  `record_auto_fixtures.py` (it needs Windows' text reader and tracer's example `drawn_numbers`, built first with
-  `cargo build -p tracer --release --example drawn_numbers`), `record_autoset_fixtures.py`,
-  `record_compare_fixtures.py`, `record_band_fixtures.py` (2 to 4 minutes; it needs `record_auto_fixtures.py`'s
-  pictures, the local ones included), `record_read_fixtures.py` (about 6 minutes; it needs the pictures of
-  `record_auto_fixtures.py` and `record_band_fixtures.py`, the local ones included), `record_read_bench.py` (about
-  5 minutes on 8 processes; it draws the 1,500 look-alikes of the tracer's bench, 370 MB, kept on this PC only),
-  `record_service_windows_fixtures.py`, `record_shell_fixtures.py`.
-  `export_help.py` writes Help's and the Guide's words into
-  `..\web\src\lib\help\help-data.json`, once, and records 1.7.17's Help window for the page's tests.
-  `make_char_tables.py` and `make_loudness_tables.py` write two generated tables of `curves\src`;
-  `make_printable_table.py` writes `base\src\printable.rs` (which characters Python prints as they are) from the
-  project's Python.
 
 Commands (from this folder; Rust from https://rustup.rs; building also needs cmake and Visual Studio's C compiler,
 which build libopus):
@@ -111,8 +91,4 @@ which build libopus):
     cargo fmt --check                           the code's layout (rustfmt.toml: 120 columns)
     cargo clippy --workspace --all-targets -- -D warnings
     cargo run --release --example speed         times the curves library on the sample files
-    cargo run --release --example whole_run     one whole run of the fixtures' jobs (rust\tools\time_whole_run.py: the app's time)
-
-After a change to how the Python app reads curves, record the fixtures again (from the project folder):
-
-    .venv\Scripts\python.exe rust\tools\record_curve_fixtures.py
+    cargo run --release --example whole_run     one whole run of the fixtures' jobs

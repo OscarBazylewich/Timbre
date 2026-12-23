@@ -36,7 +36,7 @@ pub fn local() -> Option<&'static Value> {
 
 /// Why the local look-alikes' checks skip here.
 pub const NO_LOCAL: &str = "the look-alikes kept on this PC only (tests\\fixtures\\local, git-ignored: the owner's \
-                            decision O2) aren't here; rust\\tools\\record_read_fixtures.py records them";
+                            decision O2) aren't here; record_read_fixtures.py (the git tag python-tools) records them";
 
 /// The first place of the true curves: the points' frequencies are 1000 × 2^(n / 48) Hz from n = N0.
 pub const N0: i64 = -270;

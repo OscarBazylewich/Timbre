@@ -73,15 +73,18 @@ impl Trial<'_> {
         let mut git = Command::new("git");
         git.args(["archive", "--format=tar", "-o"]).arg(&tar).args(["python-final", "app", "samples"]);
         let mut unpack = Command::new(&python);
-        unpack.args([
-            "-I",
-            "-c",
-            "import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter='data')",
-        ]);
-        for c in [git.current_dir(self.given.root), unpack.arg(&tar).arg(&source)] {
-            let (code, said) = self.tool(c, LIMIT)?;
+        let unpacking = "import sys, tarfile; tarfile.open(sys.argv[1]).extractall(sys.argv[2], filter='data')";
+        unpack.args(["-I", "-c", unpacking]).arg(&tar).arg(&source);
+        // (check_back_compat.py and its kit, which are only in this tag)
+        let scripts_tar = self.at("scripts.tar");
+        let mut git_scripts = Command::new("git");
+        git_scripts.args(["archive", "--format=tar", "-o"]).arg(&scripts_tar).args(["python-tools", "rust/tools"]);
+        let mut unpack_scripts = Command::new(&python);
+        unpack_scripts.args(["-I", "-c", unpacking]).arg(&scripts_tar).arg(self.at("scripts"));
+        for c in [&mut git, &mut unpack, &mut git_scripts, &mut unpack_scripts] {
+            let (code, said) = self.tool(c.current_dir(self.given.root), LIMIT)?;
             if code != Some(0) {
-                return Err(format!("1.7.17's code (the git tag python-final): {code:?} {said}"));
+                return Err(format!("1.7.17's code (the git tags python-final and python-tools): {code:?} {said}"));
             }
         }
         let script = source.join("app").join("tools").join("installer.iss");
@@ -126,7 +129,9 @@ impl Trial<'_> {
     /// check_back_compat.py by the installed 1.7.17's own Python, in its folder.
     fn python_check(&self, options: &[&str]) -> Result<(Option<i32>, String), String> {
         let mut c = Command::new(self.program.join("runtime").join("python.exe"));
-        c.args(["-X", "utf8", "-B"]).arg(self.given.root.join("rust").join("tools").join("check_back_compat.py"));
+        c.args(["-X", "utf8", "-B"]).arg(self.at("scripts").join("rust").join("tools").join("check_back_compat.py"));
+        // (it asks git for 1.7.17's files: this project's, as the script isn't in it)
+        c.env("GIT_DIR", self.given.root.join(".git"));
         c.arg(&self.folder).arg("--installed").arg(&self.program).args(options);
         self.tool(&mut c, LIMIT)
     }

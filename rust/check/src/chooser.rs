@@ -10,9 +10,8 @@
 //!   imports), its layout and speed tests the same way, and the e2e tests;
 //! - the rules crate (when there is one) for any file of rust\, web\, installer\ or the main folder itself: its scans
 //!   read them all;
-//! - the Python app and its tests, GitHub's files, docs\ and spikes\: nothing (NO_PART);
-//! - a file in a folder of rust\ that isn't a crate's (but rust\tools\, the recorders), and anything else: everything
-//!   ("no rule covers it").
+//! - GitHub's files and docs\: nothing (NO_PART);
+//! - a file in a folder of rust\ that isn't a crate's, and anything else: everything ("no rule covers it").
 //!
 //! A chosen crate's tests come with the build part (which compiles nothing when no Rust changed).
 
@@ -58,13 +57,8 @@ pub const EVERYTHING: &[(&str, &str)] = &[
 ];
 
 /// Changes that need no part, with why.
-pub const NO_PART: &[(&str, &str)] = &[
-    ("app/**", "the Python app (its own tests check it until the switch)"),
-    ("tests/**", "the Python app's tests"),
-    (".github/**", "a file for GitHub"),
-    ("docs/**", "the GitHub page's words and pictures"),
-    ("spikes/**", "a spike's code, kept for reference outside the workspace"),
-];
+pub const NO_PART: &[(&str, &str)] =
+    &[(".github/**", "a file for GitHub"), ("docs/**", "the GitHub page's words and pictures")];
 
 /// Every part, in the order they are listed: fmt, build, each crate, clippy, then the page's.
 pub fn all_parts(ws: &Workspace) -> Vec<String> {
@@ -156,7 +150,6 @@ pub fn choose(changes: &Changes, ws: &Workspace) -> Choice {
             }
         } else if let Some(inside) = low.strip_prefix("rust/")
             && inside.contains('/')
-            && !inside.starts_with("tools/")
         {
             // (a folder of rust\ that isn't a crate: cargo stops every command of the workspace on it)
             choice.everything.push(format!("{path}: a folder of rust\\ that isn't a crate"));

@@ -1,6 +1,5 @@
-//! The project's own files that the runner stands behind: GitHub's workflow for the new app (the same one command as
-//! on the PC, on GitHub's Windows machine), the Python app's workflow kept beside it, and the AI notes' length
-//! (tests\tools\test_notes.py, kept as a check).
+//! The project's own files that the runner stands behind: GitHub's workflow (the same one command as on the PC, on
+//! GitHub's Windows machine), "Make installer.bat", and the AI notes' length.
 
 use testkit::checks;
 
@@ -15,7 +14,7 @@ fn read(path: &[&str]) -> String {
 #[test]
 fn github_runs_the_same_one_command() {
     let mut c = checks();
-    let workflow = read(&[".github", "workflows", "new-app.yml"]);
+    let workflow = read(&[".github", "workflows", "tests.yml"]);
     let lines: Vec<&str> = workflow.lines().map(str::trim).collect();
     let has = |line: &str| lines.contains(&line);
     let toolchain = read(&["rust", "rust-toolchain.toml"]);
@@ -41,17 +40,17 @@ fn github_runs_the_same_one_command() {
     .filter(|l| !has(l))
     .collect();
     c.check(
-        "github: the new app's workflow runs the same one command on GitHub's Windows machine (windows-latest, the \
+        "github: the workflow runs the same one command on GitHub's Windows machine (windows-latest, the \
          pinned Rust with rustfmt and clippy, Node 26, the Rust and npm caches, TIME_FACTOR 4, MAX_WORKERS 2), and \
          keeps the logs 7 days when something failed",
         missing.is_empty() && pinned && workflow.contains("Select-String -Path rust-toolchain.toml"),
         &missing,
     );
-    let python = read(&[".github", "workflows", "tests.yml"]);
+    let bat = read(&["Make installer.bat"]);
     c.check(
-        "github: the Python app's workflow (tests.yml) still runs its self-test, beside the new app's",
-        python.contains("app\\tools\\selftest.py --out test-output") && python.contains("name: Tests"),
-        &python.lines().count(),
+        "installer: \"Make installer.bat\" (a double-click) runs the one command that makes it, from its own folder",
+        bat.contains("cd /d \"%~dp0rust\"") && bat.contains("cargo run -p check --release -- installer %*"),
+        &bat,
     );
 }
 

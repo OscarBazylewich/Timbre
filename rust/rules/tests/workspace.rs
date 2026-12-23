@@ -454,6 +454,24 @@ fn project_text_files() -> Vec<PathBuf> {
     out
 }
 
+/// Folders that git leaves out: what is made on this PC (.gitignore), and the AI tools' files.
+const NOT_THE_PROJECT_S: [&str; 14] = [
+    ".git",
+    ".venv",
+    ".claude",
+    ".backups",
+    ".ruff_cache",
+    "target",
+    "node_modules",
+    "dist",
+    "data",
+    "downloads",
+    "releases",
+    "reports",
+    "test-output",
+    "gen",
+];
+
 #[test]
 fn the_project_s_files_hold_no_control_characters() {
     let mut c = checks();
@@ -485,8 +503,21 @@ fn the_project_s_files_hold_no_control_characters() {
         invisible.is_empty(),
         &invisible,
     );
+    let python: Vec<String> = files_under(&project(), &["py", "bat"], &NOT_THE_PROJECT_S)
+        .iter()
+        .map(|f| rel(f))
+        .chain(
+            ["app", "tests", "spikes", "rust/tools"].iter().filter(|d| project().join(d).is_dir()).map(|d| (*d).into()),
+        )
+        .filter(|f| f != "Make installer.bat")
+        .collect();
+    c.check(
+        "files: nothing of the Python app is left (no .py file, no .bat but \"Make installer.bat\", none of its folders)",
+        python.is_empty(),
+        &python,
+    );
     // (the deepest file of the build's output and of node_modules must fit under Windows' 260-character limit below
-    // a main folder up to 80 characters long, as setup.bat's rule for the Python environment)
+    // a main folder up to 80 characters long)
     let top = project();
     let places: Vec<PathBuf> = [top.join("rust").join("target"), top.join("web").join("node_modules")]
         .into_iter()

@@ -103,6 +103,12 @@ fn installed_copy_places() {
         wrong.is_empty() && p.installed && p.autoeq_local().is_none(),
         &wrong,
     );
+    let tool = Places::of_installed(&env, &StandIns::default());
+    c.check(
+        "installed: a tool beside the app finds the same folders without knowing where the program is",
+        tool.data == p.data && tool.cache == p.cache && tool.downloads == p.downloads && tool.root == p.root,
+        &(&tool, &p),
+    );
 }
 
 #[test]

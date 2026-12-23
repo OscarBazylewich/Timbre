@@ -224,28 +224,28 @@ impl Places {
     pub fn locate(env: &Env, marks: &Path, program: &Path, system: &dyn System) -> Places {
         let installed = marks.join(INSTALLED_MARK).is_file();
         let test_build = marks.join(TEST_BUILD_MARK).is_file();
-        let program = program.to_string_lossy();
+        Places::of_copy(env, &program.to_string_lossy(), installed, test_build, system)
+    }
+
+    /// The installed app's places, for a tool that isn't the app (check's download-all). No program folder: a tool
+    /// doesn't know where Setup put it.
+    pub fn of_installed(env: &Env, system: &dyn System) -> Places {
+        Places::of_copy(env, "", true, false, system)
+    }
+
+    fn of_copy(env: &Env, program: &str, installed: bool, test_build: bool, system: &dyn System) -> Places {
         let documents = if env.get("AUTOEQSTUDIO_DOCUMENTS").is_none() { system.documents() } else { None };
         let old_name = on_old_name(env, installed, test_build, documents.as_deref(), system);
         // (the folder chosen in Settings counts only when no stand-in names your files' folder)
         let chosen = if env.get("AUTOEQSTUDIO_ROOT").is_none() && env.get("AUTOEQSTUDIO_DATA").is_none() {
-            let data = data_folder(env, &program, installed, folder_name(test_build, old_name));
+            let data = data_folder(env, program, installed, folder_name(test_build, old_name));
             read_chosen(Path::new(&ntpath::join(&data, "settings.json")))
         } else {
             None
         };
-        let parent = ntpath::dirname(&program);
+        let parent = ntpath::dirname(program);
         let beside = |name: &str| Path::new(&ntpath::join(&parent, name)).is_dir();
-        Places::work_out(&Facts {
-            env,
-            program: &program,
-            installed,
-            test_build,
-            chosen,
-            documents,
-            beside: &beside,
-            old_name,
-        })
+        Places::work_out(&Facts { env, program, installed, test_build, chosen, documents, beside: &beside, old_name })
     }
 
     /// Every place from the facts (app\paths.py's locate, eq\paths.py and start.py's names, step for step).

@@ -31,7 +31,7 @@ fn bench_dir() -> PathBuf {
 }
 
 const NO_BENCH: &str = "bench.py's look-alikes (tests\\fixtures\\local\\bench, kept on this PC only) aren't here; \
-                        rust\\tools\\record_read_bench.py records them";
+                        record_read_bench.py (the git tag python-tools) records them";
 
 /// S9's counts with no dB label read, fontdue's numbers in python-final's read (DECISION.md, rule 8).
 const S9_GOOD: usize = 1119;

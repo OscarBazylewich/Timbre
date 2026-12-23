@@ -32,6 +32,10 @@ Timbre's checks in one command. From the rust folder:
 
 makes Timbre's installer (installer --help lists its options)
 
+    cargo run -p check --release -- download-all [options]
+
+downloads every curve of the online databases for the installed Timbre (download-all --help lists its options)
+
 Exit code: 0 when everything that ran passed, 1 when something failed, 2 for a wrong command line.";
 
 /// The first word of the command that makes the installer.
@@ -55,6 +59,24 @@ It runs the quick checks, builds the app and makes releases\\Timbre Setup <versi
                 other in a temporary folder, and say what was right (some minutes; needs the project's .venv)
 
 Exit code: 0 when the installer was made (or tried and right), 1 when not, 2 for a wrong command line.";
+
+/// The first word of the command that downloads every curve.
+pub const DOWNLOAD_ALL: &str = "download-all";
+
+/// What download-all --help prints.
+pub const DOWNLOAD_ALL_USAGE: &str = "\
+Every curve of every online database, downloaded for the installed Timbre, so that Find… has them offline. From the
+rust folder:
+
+    cargo run -p check --release -- download-all [options]
+
+It uses the lists that Timbre has (refresh them first in Find… > Sources). It takes hours the first time; Ctrl+C stops
+it, and the next run gets only what is missing.
+
+--only WORDS    only the databases with these words in their name or address
+--dry-run       say how many entries it would get, and from where; download nothing
+
+Exit code: 0 when it went through (what failed is listed), 1 when it couldn't start, 2 for a wrong command line.";
 
 /// Minutes a test program or a page script may run before it is ended (--timeout), but in a run of the bench tests.
 pub const DEFAULT_TIMEOUT: f64 = 30.0;
@@ -180,6 +202,30 @@ pub struct InstallerOptions {
 }
 
 /// The installer command's options (after its name), or what is wrong with them, in words.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DownloadOptions {
+    pub only: String,
+    pub dry_run: bool,
+    pub help: bool,
+}
+
+pub fn parse_download_all(args: &[String]) -> Result<DownloadOptions, String> {
+    let mut o = DownloadOptions::default();
+    let mut rest = args.iter();
+    while let Some(arg) = rest.next() {
+        match arg.as_str() {
+            "--dry-run" => o.dry_run = true,
+            "--help" | "-h" => o.help = true,
+            "--only" => match rest.next() {
+                Some(words) if !words.is_empty() && !words.starts_with("--") => o.only = words.clone(),
+                _ => return Err("--only needs words of a database's name or address".to_owned()),
+            },
+            other => return Err(format!("no such option: {other}")),
+        }
+    }
+    Ok(o)
+}
+
 pub fn parse_installer(args: &[String]) -> Result<InstallerOptions, String> {
     let mut o = InstallerOptions::default();
     let mut rest = args.iter();

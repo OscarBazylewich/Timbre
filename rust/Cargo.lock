@@ -479,8 +479,12 @@ name = "check"
 version = "0.1.0"
 dependencies = [
  "base",
+ "databases",
+ "library",
+ "net",
  "serde_json",
  "testkit",
+ "winsys",
 ]
 
 [[package]]

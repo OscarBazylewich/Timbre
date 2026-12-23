@@ -7,6 +7,11 @@ publish = false
 
 [dependencies]
 base = { workspace = true }
+# (download-all: the app's own lists and downloads)
+databases = { workspace = true }
+library = { workspace = true }
+net = { workspace = true }
+winsys = { workspace = true }
 serde_json = { workspace = true }
 # (its sweep of the test folders that ended runs left in TEMP, at the end of each run; and the checks of the tests)
 testkit = { workspace = true }
@@ -18,8 +23,8 @@ workspace = true
 # this list from every crate, as globs from the project's folder).
 [package.metadata.check]
 covers = [
-    ".github/workflows/new-app.yml",
     ".github/workflows/tests.yml",
+    "Make installer.bat",
     "installer/**",
     "samples/**",
     "rust/app/src/names.rs",

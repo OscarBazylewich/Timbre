@@ -10,9 +10,3 @@ base = { workspace = true }
 
 [lints]
 workspace = true
-
-# Files outside this crate that its tests read: a change to one of them chooses this crate's tests (rust\check's
-# chooser reads this list from every crate, as globs from the project's folder). tests\isolation.rs compares the
-# Python tests' small database lists with lists\ byte for byte.
-[package.metadata.check]
-covers = ["tests/fixtures/db/databases.json", "tests/fixtures/db/squigsites.json"]

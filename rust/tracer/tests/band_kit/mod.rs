@@ -34,7 +34,7 @@ pub fn local() -> Option<&'static Value> {
 
 /// Why the local look-alikes' checks skip here.
 pub const NO_LOCAL: &str = "the look-alikes kept on this PC only (tests\\fixtures\\local, git-ignored: the owner's \
-                            decision O2) aren't here; rust\\tools\\record_band_fixtures.py records them";
+                            decision O2) aren't here; record_band_fixtures.py (the git tag python-tools) records them";
 
 /// A recorded array of numbers: one text, the numbers parted by commas, an empty place for NaN.
 pub fn floats(v: &Value) -> Vec<f64> {

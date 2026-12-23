@@ -31,7 +31,7 @@ fn made_up() -> Workspace {
         crates: vec![
             krate("app", &["good"], &[]),
             krate("bad", &["kit"], &[]),
-            krate("check", &[], &[".github/workflows/new-app.yml"]),
+            krate("check", &[], &[".github/workflows/tests.yml"]),
             krate("good", &["kit"], &[]),
             krate("kit", &[], &[]),
             krate("rules", &[], &[]),
@@ -71,17 +71,17 @@ fn how_a_change_chooses() {
         parts(&data) == set(&["app", "build", "good", "rules"]),
         &data.parts,
     );
-    let workflow = chosen(&[".github/workflows/new-app.yml"]);
-    let nothing = chosen(&[".github/workflows/tests.yml", "docs/index.md", "app/eq/engines.py", "tests/eq/test_x.py"]);
+    let workflow = chosen(&[".github/workflows/tests.yml"]);
+    let nothing = chosen(&[".github/dependabot.yml", "docs/index.md"]);
     c.check(
-        "chooser: a file a crate's tests read (its covers) chooses that crate; GitHub's other files, docs, the Python \
-         app and its tests choose nothing",
+        "chooser: a file a crate's tests read (its covers) chooses that crate; GitHub's other files and docs \
+         choose nothing",
         parts(&workflow) == set(&["build", "check"])
-            && workflow.parts["check"] == ".github/workflows/new-app.yml, which its tests read"
+            && workflow.parts["check"] == ".github/workflows/tests.yml, which its tests read"
             && nothing.parts.is_empty()
             && nothing.everything.is_empty()
-            && nothing.none.len() == 4
-            && nothing.none[2] == "app/eq/engines.py: the Python app (its own tests check it until the switch)",
+            && nothing.none
+                == [".github/dependabot.yml: a file for GitHub", "docs/index.md: the GitHub page's words and pictures"],
         &(&workflow.parts, &nothing.none),
     );
     let everything = [
@@ -133,12 +133,12 @@ fn how_a_change_chooses() {
                 .all(|p| !app.parts.contains_key(*p) && !studio.parts.contains_key(*p)),
         &(&app.parts, &studio.parts, &good.parts),
     );
-    let read = chosen(&["README.md", "rust/tools/record_x.py", "installer/Timbre.iss"]);
+    let read = chosen(&["README.md", "installer/Timbre.iss"]);
     let unknown = chosen(&["elsewhere/notes.xyz"]);
     let not_a_crate = chosen(&["rust/newthing/src/lib.rs"]);
     c.check(
-        "chooser: a file of the main folder, of rust\\tools or of installer\\ chooses the rules (they read every file); \
-         a file no rule covers, or a folder of rust\\ that isn't a crate, chooses everything",
+        "chooser: a file of the main folder or of installer\\ chooses the rules (they read every file); a file \
+         no rule covers, or a folder of rust\\ that isn't a crate, chooses everything",
         parts(&read) == set(&["build", "rules"])
             && read.parts["rules"] == "reads README.md"
             && unknown.everything == ["elsewhere/notes.xyz: no rule covers it"]
@@ -179,20 +179,13 @@ fn the_project_s_own_covers_lists() {
     let read = Workspace::read(&project);
     let ws = read.clone().unwrap_or_default();
     let one = |file: &str| choose(&Changes::of(&project, &[file]), &ws);
-    let (lists, sites) = (one("tests/fixtures/db/databases.json"), one("tests/fixtures/db/squigsites.json"));
-    let (readme, workflow) = (one("tests/fixtures/db/README.txt"), one(".github/workflows/new-app.yml"));
+    let workflow = one(".github/workflows/tests.yml");
     c.check(
-        "chooser: this project's covers lists, read through cargo metadata: the Python tests' small database lists \
-         choose testkit (its isolation check compares them with its own), the new app's workflow chooses check, and \
-         another file of the Python tests chooses nothing",
-        parts(&lists) == set(&["build", "testkit"])
-            && lists.parts["testkit"] == "tests/fixtures/db/databases.json, which its tests read"
-            && parts(&sites) == set(&["build", "testkit"])
-            && readme.parts.is_empty()
-            && readme.everything.is_empty()
-            && readme.none == ["tests/fixtures/db/README.txt: the Python app's tests"]
-            && parts(&workflow) == set(&["build", "check"]),
-        &(read.err(), &lists.parts, &sites.parts, &readme.none, &workflow.parts),
+        "chooser: this project's covers lists, read through cargo metadata: GitHub's workflow chooses check",
+        read.is_ok()
+            && parts(&workflow) == set(&["build", "check"])
+            && workflow.parts["check"] == ".github/workflows/tests.yml, which its tests read",
+        &(read.err(), &workflow.parts),
     );
 }
 
@@ -210,7 +203,7 @@ fn path_patterns() {
         ("a/**/b.txt", "a/x/y/b.txt", true),
         ("a/?.txt", "a/x.txt", true),
         ("a/?.txt", "a/xy.txt", false),
-        (".github/workflows/new-app.yml", ".github\\workflows\\new-app.yml", true),
+        (".github/workflows/tests.yml", ".github\\workflows\\tests.yml", true),
     ];
     let wrong: Vec<&(&str, &str, bool)> = cases.iter().filter(|(p, s, want)| matches(p, s) != *want).collect();
     c.check(

@@ -43,6 +43,7 @@
 pub mod changes;
 pub mod chooser;
 pub mod cli;
+pub mod download_all;
 pub mod installer;
 pub mod page;
 pub mod procs;

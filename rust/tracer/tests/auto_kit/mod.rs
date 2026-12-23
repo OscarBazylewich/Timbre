@@ -26,7 +26,7 @@ pub fn local_dir() -> PathBuf {
 
 /// Why the local look-alikes' checks skip here.
 pub const NO_LOCAL: &str = "the look-alikes kept on this PC only (tests\\fixtures\\local, git-ignored: the owner's \
-                            decision O2) aren't here; rust\\tools\\record_auto_fixtures.py records them";
+                            decision O2) aren't here; record_auto_fixtures.py (the git tag python-tools) records them";
 
 pub fn fx() -> &'static Value {
     testkit::fixture(&auto_dir().join("auto.json"))

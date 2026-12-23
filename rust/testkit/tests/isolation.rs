@@ -295,20 +295,6 @@ fn stand_in_apo_files_and_the_studio() {
                 .is_some_and(|f| f.len() == 1 && f[0].as_str().is_some_and(|p| Path::new(p) == studio.join("samples"))),
         &(lists.is_some(), folders),
     );
-    // (until the Python app goes, its tests' small lists and the test kit's copy must stay the same)
-    let python = testkit::project().join("tests").join("fixtures").join("db");
-    if python.is_dir() {
-        let mine = Path::new(env!("CARGO_MANIFEST_DIR")).join("lists");
-        let same = ["databases.json", "squigsites.json"]
-            .iter()
-            .all(|n| std::fs::read(python.join(n)).ok() == std::fs::read(mine.join(n)).ok());
-        c.check("isolation: the test kit's small database lists are tests\\fixtures\\db's, byte for byte", same, &mine);
-    } else {
-        c.skipped(
-            "the Python app's tests are gone",
-            &["isolation: the test kit's small database lists are tests\\fixtures\\db's, byte for byte"],
-        );
-    }
 }
 
 #[test]
