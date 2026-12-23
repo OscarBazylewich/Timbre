@@ -3,7 +3,7 @@
 // back. Ported from tests\eq_screen\test_guide.py, test_guide_manual_step.py and test_features_page.py (names kept).
 
 import { afterEach, expect, test } from "vitest";
-import { commands } from "vitest/browser";
+import { commands, page } from "vitest/browser";
 import { problems, type Guide } from "../../../src/lib/guide";
 import { allSeen, named, scrollAllIntoSight, scrollIntoSight } from "../../../src/lib/guide/measure";
 import { called } from "../../../src/lib/api/mock";
@@ -60,6 +60,21 @@ for (const size of SIZES) {
     }
   });
 }
+
+test("with the bar over Make an EQ (its EQ can't play), at the window's smallest size, which is higher by the bar then: each step's card is inside the window, off what it lights where there is room, and its control in sight", { timeout: 90_000 }, async () => {
+  for (const kind of ["nothing", "result"] as const) {
+    const w = await eqWindow(kind, { size: SIZES[0], bar: true });
+    const high = w.host.querySelector<HTMLElement>(".bars")!.offsetHeight;
+    await page.viewport(SIZES[0][0], SIZES[0][1] + high);
+    await drawnAgain();
+    const guide = await w.begin();
+    expect(high, kind).toBeGreaterThan(40);
+    expect(await problems(ready(guide)), kind).toEqual([]);
+    await placed(guide, `${kind}, with the bar`);
+    expect(guide.errors).toEqual([]);
+    await allBack();
+  }
+});
 
 test("what lies behind Calculate's bar is out of sight for the Guide, which scrolls it clear; the bar's own buttons scroll nothing", async () => {
   const w = await eqWindow("curves");

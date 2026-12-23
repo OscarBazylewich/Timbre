@@ -601,7 +601,7 @@ shows, and is no longer put aside",
     await closeSaid();
     await by("use-on-device").click();
     await main.getByRole("menuitem", { name: "Meine “Buds”" }).click();
-    await said("is now active on").waitFor();
+    await said("is now the EQ for").waitFor();
     await closeSaid();
 
     // History: an older version's EQ removed

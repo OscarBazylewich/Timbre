@@ -714,6 +714,17 @@ fn the_apo_check_as_1_7_17_says_it() {
         parsed.is_empty(),
         &parsed,
     );
+    // (what 2.0 says otherwise, 2026-12-22: "isn't linked", as everywhere for that state; and under a card that says
+    // that EQ won't apply, not that APO is using the EQ)
+    let said_now = |words: &str, name: Option<&str>, on_card: bool| {
+        let words = words
+            .replace("isn't loading AutoEQ Studio: config.txt doesn't include it.", "isn't linked to AutoEQ Studio.");
+        let name = name.filter(|_| on_card).unwrap_or_default();
+        words.replace(
+            &format!("APO is using “{name}”: device section found and EQ file loaded"),
+            &format!("“{name}” will apply when APO is enabled on this device"),
+        )
+    };
     let mut explained = Vec::new();
     for e in list(field(ch, "explain")) {
         let e = list(e);
@@ -727,7 +738,8 @@ fn the_apo_check_as_1_7_17_says_it() {
             yes(&e[4]),
         );
         let want = list(&e[5]);
-        if (Value::Bool(got.0), s(&got.1)) != (want[0].clone(), want[1].clone()) {
+        let words = said_now(text(&want[1]), e[1].as_str(), yes(&e[4]) && !yes(&e[3]));
+        if (Value::Bool(got.0), &got.1) != (want[0].clone(), &words) {
             note(&mut explained, "explain", &shown_value(&Value::List(e[..5].to_vec())), got, &e[5]);
         }
     }

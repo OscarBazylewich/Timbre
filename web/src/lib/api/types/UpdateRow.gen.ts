@@ -9,7 +9,7 @@ export type UpdateRow = { id: string, name: string,
  */
 text: string, 
 /**
- * Where it is on, in the keys' column ("off", "active on A and 2 more devices"), and those devices' names.
+ * Where it is on, in the keys' column ("off", "on A and 2 more devices"), and those devices' names.
  */
 place: string, on_names: Array<string>, enabled: boolean, 
 /**

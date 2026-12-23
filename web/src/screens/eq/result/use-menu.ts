@@ -10,7 +10,7 @@ import type { MenuItem } from "../../../lib/ui";
 /** The room of each of a row's two texts, in average small letters (1.7.17's 38 average letters, capitals counted). */
 const ROOM = 41;
 const LETTERS = "abcdefghijklmnopqrstuvwxyz";
-const ON = "active on ";
+const ON = "on ";
 
 /** A text's width (px) in a menu's row. */
 export type Width = (text: string) => number;

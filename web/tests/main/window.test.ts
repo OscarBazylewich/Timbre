@@ -20,7 +20,7 @@ import { newestLast } from "../../src/screens/main/newest";
 import { screenCode, slotPath } from "../../src/screens/main/screens";
 import { saving } from "../../src/screens/main/settings/saves";
 import { also, called, cmdError, conventionProblems, redraws, useKit } from "../kit";
-import { BANNERS, COMPARE, LOG, RUST, appState, fromRust, open } from "./fixture";
+import { BANNERS, COMPARE, DEVICE_BANNER, LOG, RUST, appState, fromRust, open } from "./fixture";
 import Broken from "./Broken.svelte";
 import StandIn from "./StandIn.svelte";
 
@@ -387,7 +387,7 @@ describe("the bars", () => {
     });
   });
 
-  test("window: the banner never shows on Make an EQ, and on Settings only what its own card doesn't say; its button opens Equalizer APO's folder, or the way to add AutoEQ Studio to it", async () => {
+  test("window: the banner shows on Settings only when its own card doesn't say it, and on Make an EQ only its own (an EQ is on that can't play); its button opens Equalizer APO's folder, or the way to add AutoEQ Studio to it", async () => {
     const seen: Record<string, unknown> = {};
     also({ apo_open: null });
     for (const [name, banner] of Object.entries(BANNERS)) {
@@ -412,6 +412,30 @@ describe("the bars", () => {
       setUp: true,
       opened: [{ what: "config" }],
     });
+  });
+
+  test("window: on Make an EQ the banner says that the EQ on can't play while Rust says so, and goes with it; its button opens APO's Configurator, or the way to add AutoEQ Studio", async () => {
+    let state: Partial<AppState> = { page: "eq", eq_banner: DEVICE_BANNER };
+    also({ apo_open: null, app_state: () => appState(state) });
+    const w = await open();
+    let setUp = 0;
+    w.shell.onSetUp(() => setUp++);
+    const now = () => w.q("[data-bar='banner'] p")?.textContent ?? null;
+    const seen = [now()];
+    await fireEvent.click(w.q("[data-guide='banner-action']"));
+    // (the other screens: Devices says it on the device's card)
+    await fireEvent.click(w.tab("Devices"));
+    seen.push(now());
+    await fireEvent.click(w.tab("Make an EQ"));
+    state = { page: "eq", banner: BANNERS.setup, eq_banner: BANNERS.setup };
+    await fromRust("switcher");
+    await waitFor(() => expect(now()).toBe(BANNERS.setup.words));
+    await fireEvent.click(w.q("[data-guide='banner-action']"));
+    // (its EQ off to compare, say)
+    state = { page: "eq", banner: BANNERS.setup, eq_banner: null };
+    await fromRust("switcher");
+    await waitFor(() => expect(now()).toBeNull());
+    expect([seen, calls("apo_open"), setUp]).toEqual([[DEVICE_BANNER.words, null], [{ what: "configurator" }], 1]);
   });
 
   test("onoff: a bar at the window's top says a device's EQ is off for now on every screen; Enable it again turns it back on, and a refusal is said", async () => {
@@ -621,8 +645,8 @@ describe("what is kept and said", () => {
     for (const way of ["button", "key"]) {
       b.focus();
       await fireEvent.pointerDown(b);
-      w.shell.say("Removed “EQ” from this device", { undo: undone });
-      await waitFor(() => expect(bubble()).toBe("Removed “EQ” from this device"));
+      w.shell.say("Removed “EQ” from Headset (EarPods)", { undo: undone });
+      await waitFor(() => expect(bubble()).toBe("Removed “EQ” from Headset (EarPods)"));
       if (way === "button") await fireEvent.click(document.querySelector(".bubble .undo") as HTMLElement);
       else await fireEvent.keyDown(document.activeElement ?? document.body, { key: "z", ctrlKey: true });
       await waitFor(() => expect(document.querySelector(".bubble .undo")).toBeNull());

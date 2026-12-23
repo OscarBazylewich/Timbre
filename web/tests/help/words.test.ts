@@ -9,7 +9,7 @@ import readmeMd from "../../../README.md?raw";
 import readmeTxt from "../../../README.txt?raw";
 import eqAppsText from "../../../rust/eqset/data/eq_apps.json?raw";
 import { BY_ID, DATA, HELP, SECTIONS, entryFor, entryOfElement, helpKey, helpOf, type Body, type DemoWords, type GuideTable } from "../../src/lib/help/data";
-import { named, PY } from "./fixture";
+import { named, OURS, PY } from "./fixture";
 
 const flat = (body: Body) => body.flatMap((b) => (typeof b === "string" ? [b] : b));
 
@@ -26,7 +26,7 @@ function strings(v: unknown, out: string[] = []): string[] {
 
 const count = (text: string, part: string) => text.split(part).length - 1;
 
-test("help: Help's words are all there, as inventory 4 counts them (GH-W01 to W07): 120 keys, 30 with a line, 83 with Related ids (118); 43 terms in 5 groups (95 links); 16 questions (29 links); 121 settings in 13 groups; 32 apps on 5 platforms; 180 entries, 19 groups, start and All settings, all different, and all 242 links open an entry", () => {
+test("help: Help's words are all there, as inventory 4 counts them (GH-W01 to W07): 120 keys, 30 with a line, 83 with Related ids (118); 43 terms in 5 groups (95 links); 17 questions (31 links); 121 settings in 13 groups; 32 apps on 5 platforms; 181 entries, 19 groups, start and All settings, all different, and all 244 links open an entry", () => {
   const keys = Object.values(HELP);
   const terms = DATA.terms.flatMap((g) => g.terms);
   const settings = DATA.settings.flatMap((g) => g.items);
@@ -43,17 +43,19 @@ test("help: Help's words are all there, as inventory 4 counts them (GH-W01 to W0
   }).toEqual({
     keys: [120, 30, 83, 118],
     terms: [43, [7, 8, 10, 9, 9], 95],
-    questions: [16, 29],
+    questions: [17, 31],
     settings: [121, 13, [7, 15, 5, 10, 2, 16, 8, 11, 11, 2, 2, 17, 15]],
     apps: [["Windows", 8], ["macOS", 5], ["Linux", 3], ["Android", 9], ["Devices", 7]],
-    ids: [180, 19, true],
-    links: [242, true],
+    ids: [181, 19, true],
+    links: [244, true],
   });
 });
 
-test("help: the contents' groups, their entries and each entry's title and Related links are 1.7.17's", () => {
-  expect(SECTIONS.map((s) => [s.title, s.id, s.entries.map((e) => e.id)])).toEqual(PY.sections);
-  expect(Object.fromEntries([...BY_ID].map(([id, e]) => [id, { title: e.title, see: [...e.see] }]))).toEqual(PY.by_id);
+test("help: the contents' groups, their entries and each entry's title and Related links are 1.7.17's, but for this app's own entries", () => {
+  const theirs = [...BY_ID].filter(([id]) => !OURS.has(id));
+  expect(theirs.length).toBe(BY_ID.size - OURS.size);
+  expect(SECTIONS.map((s) => [s.title, s.id, s.entries.map((e) => e.id).filter((id) => !OURS.has(id))])).toEqual(PY.sections);
+  expect(Object.fromEntries(theirs.map(([id, e]) => [id, { title: e.title, see: [...e.see] }]))).toEqual(PY.by_id);
 });
 
 test("help: Help and the Guides name a control without “…” after it; Help says where this app has it", () => {

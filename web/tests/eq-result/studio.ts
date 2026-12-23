@@ -72,13 +72,13 @@ export const device = (key: string, name: string, place = "connected"): DeviceCh
 export const profile = (id: string, name: string, on: string[] = [], more: Partial<UpdateRow> = {}): UpdateRow => {
   const others = on.length - 1;
   const and = others > 0 ? ` and ${others} more device${others > 1 ? "s" : ""}` : "";
-  const who = on.length ? `${on.join(" and ")} ${others ? "use" : "uses"} the new EQ immediately.` : "Not active on any device.";
+  const who = on.length ? `${on.join(" and ")} ${others ? "use" : "uses"} the new EQ immediately.` : "Not on any device.";
   const current = "Current: 2 filters, pre-amp -3 dB.";
   return {
     id,
     name,
     text: name,
-    place: on.length ? `active on ${on[0]}${and}` : "off",
+    place: on.length ? `on ${on[0]}${and}` : "off",
     on_names: on,
     enabled: true,
     tip: `Updates this profile with this EQ. ${who} ${current}`,
@@ -178,7 +178,7 @@ export class ResultStudio extends MethodStudio {
         this.applied = { id: a.shown!, pid: "new" };
         this.#inProfile = JSON.stringify(a.filters);
         this.live = null;
-        return { words: `“${a.name}” is now active on Headset (EarPods).`, id: "new" };
+        return { words: `“${a.name}” is now the EQ for Headset (EarPods).`, id: "new" };
       },
       eq_update_profile: (a) => {
         if (!(this.live === a.shown && this.applied?.pid === a.id)) this.live = null;

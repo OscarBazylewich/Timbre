@@ -95,6 +95,35 @@ test("guide: on Simple the steps of hidden features are left out, the others sta
   expect([steps().length, steps([]).length]).toEqual([28, 16]);
 });
 
+/** A step's words as its card shows them. */
+const textOf = (title: string, shown?: readonly string[]) => {
+  const { text } = steps(shown).find((s) => s.title === title)!;
+  return typeof text === "function" ? text() : text;
+};
+
+test("on Simple no step names Sources, Keep to compare or History, which Simple hides; on Custom each goes with its own feature", () => {
+  const named = steps([]).filter((s) => /\bSources\b|Keep to compare|\bHistory\b/.test(textOf(s.title, [])));
+  expect(named.map((s) => s.title)).toEqual([]);
+  expect(textOf("Many results?", ["sources"])).toMatch(/ Sources sets where Find looks: [^.]*\.$/);
+  const compare = [[], ["compare"], ["history"], ["compare", "history"]].map((shown) => textOf("Your EQs to compare", shown).split(". ")[0]);
+  expect(compare).toEqual([
+    "Add EQs to compare from Your result, an EQ file or pasted filters",
+    "Add EQs to compare from Your result (Keep to compare), an EQ file or pasted filters",
+    "Add EQs to compare from Your result, an EQ file or pasted filters",
+    "Add EQs to compare from Your result (Keep to compare), History, an EQ file or pasted filters",
+  ]);
+});
+
+test("the Guide's step “Your devices” and Help's steps both say to add AutoEQ Studio to APO the first time", () => {
+  const first = /The first time, (also )?click Add AutoEQ Studio to APO/;
+  expect([textOf("Your devices"), DATA.steps.at(-1)].map((words) => first.test(words ?? ""))).toEqual([true, true]);
+});
+
+test("the step “Select a target” says to use one made for your type, and names Trace only for a blocked download", () => {
+  const words = textOf("Select a target");
+  expect([words.includes("made for your type: IEM or headphone"), words.includes("If a download is blocked, Trace")]).toEqual([true, true]);
+});
+
 test("on Custom each step goes with its own features alone", () => {
   for (const [title, features] of Object.entries({ ...OF, "Graph views": ["graph_views"] })) {
     const without = steps(FEATURES.filter((f) => !features.includes(f))).map((s) => s.title);

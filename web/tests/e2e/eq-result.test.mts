@@ -131,7 +131,7 @@ window opened)",
     const row = main.getByRole("menuitem", { name: "Headset (EarPods)" });
     const place = await row.innerText();
     await row.click();
-    const said_ = await said("is now active on");
+    const said_ = await said("is now the EQ for");
     await close();
     const name = (await poll(() => (existsSync(profiles()) ? readdirSync(profiles()) : []), (f) => f.length > 0))[0];
     const before = profile(name);
@@ -148,7 +148,7 @@ window opened)",
       "EQ-USE-02, 03 and EQ-LIVE-01, 02: a device of the menu gets the EQ as a new profile, and an edit is written into \
 that profile's file while you edit",
       place.includes("active") &&
-        said_.startsWith("“My test EQ” is now active on Headset (EarPods).") &&
+        said_.startsWith("“My test EQ” is now the EQ for Headset (EarPods).") &&
         name === "My test EQ.txt" &&
         !/ Gain 1\.5 dB/.test(before) &&
         / Gain 1\.5 dB/.test(during) &&

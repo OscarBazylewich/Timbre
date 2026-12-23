@@ -240,7 +240,7 @@ test("update a profile: a profile name of 80 characters and a long Windows devic
   expect([NAME.length, long.name.includes("…"), widest() < 700, inWindow()]).toEqual([80, true, true, true]);
   expect(long.tip).toContain(`Updates “${NAME}” with this EQ.`);
   expect(long.tip).toContain(`${SPEAKERS} uses the new EQ immediately.`);
-  expect([row("Daily").name, row("Daily").end]).toEqual(["Daily", "active on Headset (EarPods)"]);
+  expect([row("Daily").name, row("Daily").end]).toEqual(["Daily", "on Headset (EarPods)"]);
 });
 
 test("update a profile: a long profile name is cut in the middle: the row keeps its start and its end (the end, “… 10f”, tells automatic names apart)", async () => {
@@ -252,15 +252,15 @@ test("update a profile: a long profile name is cut in the middle: the row keeps 
 test("update a profile: on words too long for their room cut the first device's name, not the count: the row of Update a profile ends with “and 1 more device”, has “…”, fits in its room, and the menus stay narrower than 700 px; the tooltip names the two devices", async () => {
   await opened({ update_on: [profile("night", "Night", [SPEAKERS, "TV (NVIDIA)"])] });
   const { end, tip, el } = row("Night");
-  expect(end).toMatch(/^active on Speakers \(R.*… and 1 more device$/);
+  expect(end).toMatch(/^on Speakers \(R.*… and 1 more device$/);
   expect([el.scrollWidth <= el.clientWidth, widest() < 700]).toEqual([true, true]);
   expect(tip).toContain(`${SPEAKERS} and TV (NVIDIA) use the new EQ immediately.`);
 });
 
-test("update a profile: the on words of one device with a name of 60 or more characters are cut too: “active on …” with “…”, in their room", async () => {
+test("update a profile: the on words of one device with a name of 60 or more characters are cut too: “on …” with “…”, in their room", async () => {
   await opened({ update_on: [profile("solo", "Solo", [DOCK])] });
   const { end, el } = row("Solo");
-  expect(end).toMatch(/^active on Speakers \(Realtek.*…$/);
+  expect(end).toMatch(/^on Speakers \(Realtek.*…$/);
   expect(el.scrollWidth).toBeLessThanOrEqual(el.clientWidth);
 });
 

@@ -122,6 +122,8 @@ export class Profiles {
     const row = this.deleting;
     this.deleting = null;
     if (!row) return;
+    // (an older message's Undo would look like this delete's, which has none)
+    this.#shell.say("");
     await call("sw_delete_profile", { id: row.id }).catch((e: unknown) => this.#shell.say(wordsOf(e)));
     await this.refresh();
     this.tableEl?.focus();

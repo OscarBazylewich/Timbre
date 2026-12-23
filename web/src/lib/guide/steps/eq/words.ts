@@ -11,9 +11,8 @@ const TEXTS: Readonly<Record<string, string>> = {
     "beside them. The demos don't change your work. The list of steps (top of this box) can play all steps and has " +
     "the demos' speed.",
   "Select a target":
-    "The target is the sound that you want (e.g., Harman). Find searches the app, this PC and the online databases. " +
-    "Add adds a file. If a database blocks downloads, Trace opens its website, and the tracer makes the target from its " +
-    "graph.",
+    "The target is the sound that you want (e.g., Harman). Use one made for your type: IEM or headphone. Find searches " +
+    "the app, this PC and the online databases. Add adds a file. If a download is blocked, Trace uses its graph.",
   "Adjust the target (optional)":
     "Adjust on the Target row opens a window with a tilt, bass, half-tilt, ear gain, treble and air. Most have a " +
     "frequency (Hz) and a width (Q). The graph shows each change. Save as a target keeps the adjusted target.",
@@ -50,9 +49,9 @@ const TEXTS: Readonly<Record<string, string>> = {
     "Save filters saves the file for your EQ app. Copy puts its text on the clipboard, and Open the Saved EQs folder " +
     "opens the folder. Use on device makes it a profile that plays each change.",
   "Your devices":
-    "Devices gives each playback device its EQ through Equalizer APO, and Profiles shows the EQs. Use on device " +
-    "puts a result there with one click. Two hotkeys work in all apps: “Next EQ of the active device” and “EQ off " +
-    "and on, to compare”.",
+    "Devices gives each playback device its EQ through Equalizer APO. The first time, click Add AutoEQ Studio to APO " +
+    "there. Profiles shows the EQs. Two hotkeys work in all apps: “Next EQ of the active device” and “EQ off and on, " +
+    "to compare”.",
   Settings:
     "Below Fit, Settings has Limits, Saved files and Computer. Revert to defaults sets every setting here back to " +
     "its default. The Settings screen (top bar) has your files' location, backups, Offline and Start with Windows.",
@@ -105,6 +104,25 @@ export function demoOf(title: string, demo: string): Required<Pick<DemoWords, "s
 /** The lines of a demo that are the same each time. */
 export const linesOf = (title: string, demo: string): string[] =>
   demoOf(title, demo).says.map((s) => (typeof s === "string" ? plain(s) : ""));
+
+/** A step's words without the part that names a hidden control. */
+function without(text: string, part: string, instead = ""): string {
+  if (!text.includes(part)) throw new Error(`A step of Make an EQ's Guide doesn't say "${part}"`);
+  return text.replace(part, instead);
+}
+
+/** The words of "Many results?". `sources`: Find has its button Sources (a feature: Simple hides it). */
+export function manyText(sources: boolean): string {
+  const { text } = wordsOf("Many results?");
+  return sources ? text : without(text, " Sources sets where Find looks: folders on this PC and the online databases.");
+}
+
+/** The words of "Your EQs to compare". `keep`: Keep to compare shows, `history`: History (features: Simple hides both). */
+export function compareText(keep: boolean, history: boolean): string {
+  const { text } = wordsOf("Your EQs to compare");
+  if (!keep) return without(text, " (Keep to compare), History,", ",");
+  return history ? text : without(text, " History,");
+}
 
 /** The words of "Your result". `ear`: how near sounds the same (dB). */
 export const resultText = (ear: number): string =>

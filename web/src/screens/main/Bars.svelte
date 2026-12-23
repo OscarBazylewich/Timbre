@@ -1,7 +1,7 @@
-<!-- What shows over the screens: the banner (Equalizer APO missing, its folder that can't be written, or not loading
-     AutoEQ Studio), as Windows 11's warning bar with its plain button; and, on every screen, the compare bar while a
-     device's EQ is off for now, with its way back. The window's smallest height grows with them (win_bars), so a
-     screen keeps its room under them (SH-WN-01). -->
+<!-- What shows over the screens: the banner (Equalizer APO missing, its folder that can't be written, not linked to
+     AutoEQ Studio, or not on the device that plays), as Windows 11's warning bar with its plain button; and, on every
+     screen, the compare bar while a device's EQ is off for now, with its way back. The window's smallest height grows
+     with them (win_bars), so a screen keeps its room under them (SH-WN-01). -->
 <script lang="ts" module>
   /** The window's smallest width (rust\app\src\rules.rs): there the bars' words take the most lines. */
   export const SMALLEST_WIDTH = 680;

@@ -96,7 +96,7 @@ fn use_on_device() {
         k.active(KEY).as_deref() == Some(pid)
             && name.as_deref() == Some("UI check")
             && k.switcher_txt().contains("Include: profiles\\UI check.txt")
-            && words_of(&used) == "“UI check” is now active on Headset (EarPods).",
+            && words_of(&used) == "“UI check” is now the EQ for Headset (EarPods).",
         &used,
     );
     let text = k.eq("eq_copy", json!({ "filters": peak(1000.0, 4.5), "preamp": -4.5 })).unwrap()["apo"].clone();
@@ -177,7 +177,7 @@ fn the_menu_with_and_without_profiles() {
     c.check(
         "update a profile: the submenu lists the profile that is on first, then a separator, then the others A to \
          Z, each with the devices where it is on, or “off”; a name with & shows as it is",
-        sub(&m) == ["Daily\tactive on Headset (EarPods)", "alpha & co\toff", "Beta\toff"]
+        sub(&m) == ["Daily\ton Headset (EarPods)", "alpha & co\toff", "Beta\toff"]
             && m["update_on"].as_array().unwrap().len() == 1
             && m["update_on"]
                 .as_array()
@@ -196,7 +196,7 @@ fn the_menu_with_and_without_profiles() {
             == json!(format!(
                 "Updates this profile with this EQ. Headset (EarPods) uses the new EQ immediately. Current: {line}."
             ))
-            && beta["tip"].as_str().unwrap().contains("Not active on any device"),
+            && beta["tip"].as_str().unwrap().contains("Not on any device"),
         &(&daily["tip"], &beta["tip"]),
     );
     let calc_first = k.must("eq_use_menu", json!({}));
@@ -233,10 +233,10 @@ fn one_row_for_a_profile_on_for_two_devices() {
     let message = words_of(&update(&k, &ids[0]).unwrap());
     let both = "Headset (EarPods) and Speakers (Realtek) use the new EQ immediately";
     c.check(
-        "update a profile: a profile that is on for two devices has one row in Update a profile, “active on … and 1 \
+        "update a profile: a profile that is on for two devices has one row in Update a profile, “on … and 1 \
          more device”, and none in the menu itself; its tooltip and the message name the two devices",
         flats.is_empty()
-            && sub(&m) == ["Daily\tactive on Headset (EarPods) and 1 more device"]
+            && sub(&m) == ["Daily\ton Headset (EarPods) and 1 more device"]
             && tip.contains(both)
             && message.contains(both)
             && k.active(KEY).as_deref() == Some(ids[0].as_str()),
@@ -311,7 +311,7 @@ fn update_from_the_submenu_of_a_profile_that_is_not_on() {
     c.check(
         "update a profile: Update a profile › a profile that is on for no device updates it; the message says no \
          device has it on; no device changes",
-        k.raw(&ids[1]) != old && words_of(&up).contains("Not active on any device.") && k.active(KEY) == active,
+        k.raw(&ids[1]) != old && words_of(&up).contains("Not on any device.") && k.active(KEY) == active,
         &up,
     );
     c.done();
@@ -491,10 +491,10 @@ fn apo_without_the_app_and_devices_not_used_now() {
     let none = without_the_app("update unlinked none", &[], vec![headset()], None);
     c.check(
         "update a profile: Equalizer APO without the app and a profile that no device has on: no APO sentence, only \
-         “Not active on any device.”, in the message and in the tooltip",
+         “Not on any device.”, in the message and in the tooltip",
         none == (
-            "Updated “Daily”. Not active on any device.".to_owned(),
-            format!("Updates this profile with this EQ. Not active on any device. {line}"),
+            "Updated “Daily”. Not on any device.".to_owned(),
+            format!("Updates this profile with this EQ. Not on any device. {line}"),
         ),
         &none,
     );
@@ -540,7 +540,7 @@ fn a_device_name_with_and_sign_shows_as_it_is() {
         "update a profile: a device name with & shows as it is in the device rows and the rows of Update a profile \
          (Qt reads one & as a key's mark)",
         rows(&m).contains(&"TV (R&D Audio)\tconnected".to_owned())
-            && sub(&m).contains(&"Daily\tactive on TV (R&D Audio)".to_owned()),
+            && sub(&m).contains(&"Daily\ton TV (R&D Audio)".to_owned()),
         &(rows(&m), sub(&m)),
     );
     c.done();
@@ -624,9 +624,9 @@ fn an_eq_by_hand_updates_its_own_profile() {
         "update a profile: an EQ by hand begun from a profile that is on has its Update “…” row first (a name with & \
          as it is), with no second Update row in the menu, and is the one row of Update a profile; the update keeps \
          the profile's From",
-        rs[0] == "Update “A & B”\tactive on Headset (EarPods)"
+        rs[0] == "Update “A & B”\ton Headset (EarPods)"
             && !rs[1..].iter().any(|r| r.starts_with("Update “"))
-            && sub(&m) == ["A & B\tactive on Headset (EarPods)"]
+            && sub(&m) == ["A & B\ton Headset (EarPods)"]
             && profile_record(&k, &ids[0])["source"] == source
             && words_of(&up).contains("Updated “A & B”"),
         &(rs, sub(&m), up),
@@ -677,10 +677,10 @@ fn a_profile_on_only_for_a_device_that_windows_does_not_list() {
     let words = "Speakers (Realtek) uses the new EQ when you connect it";
     c.check(
         "update a profile: a profile that is on only for a device that Windows does not list has its row in Update a \
-         profile (“active on” that device; the device in Other devices); its tooltip and the message say the device \
+         profile (“on” that device; the device in Other devices); its tooltip and the message say the device \
          uses the new EQ when you connect it",
         gone && others(&m) == ["Speakers (Realtek)\tnot connected"]
-            && sub(&m) == ["Daily\tactive on Speakers (Realtek)"]
+            && sub(&m) == ["Daily\ton Speakers (Realtek)"]
             && tip.contains(&format!("Updates this profile with this EQ. {words}. Current:"))
             && message == format!("Updated “Daily”. {words}"),
         &(others(&m), sub(&m), tip, message),
@@ -751,8 +751,10 @@ fn a_device_not_connected_is_in_other_devices() {
     let name = k.active(KEY2).and_then(|p| k.sw(|sw| sw.profile_name(&p)));
     c.check(
         "use on device: a device's row in Other devices makes the EQ that device's profile, switched on, and not the \
-         profile of the connected device",
-        name.as_deref() == Some("Away") && k.active(KEY).is_none(),
+         profile of the connected device; the message doesn't call it active, as nothing plays there",
+        name.as_deref() == Some("Away")
+            && k.active(KEY).is_none()
+            && words_of(&used) == "“Away” is now the EQ for Speakers (Realtek).",
         &used,
     );
     c.done();
@@ -800,8 +802,7 @@ fn update_a_profile_lists_the_profiles_that_are_on_first() {
     c.check(
         "update a profile: Update a profile lists the profiles that are on first, in the device rows' sequence, then \
          a separator, then the other profiles A to Z",
-        on == ["Night\tactive on Headset (EarPods)", "Morning\tactive on Speakers (Realtek)"]
-            && rest == ["alpha\toff", "Beta\toff"],
+        on == ["Night\ton Headset (EarPods)", "Morning\ton Speakers (Realtek)"] && rest == ["alpha\toff", "Beta\toff"],
         &(on, rest),
     );
     c.done();
@@ -849,7 +850,7 @@ fn the_message_gives_three_names_and_the_count() {
             c.check(
                 "update a profile: a profile on for three devices: its row names the first and “2 more devices”; its \
                  tooltip and the message name the three, “A, B, and C”",
-                text == "Daily\tactive on Dev 20 (Maker) and 2 more devices"
+                text == "Daily\ton Dev 20 (Maker) and 2 more devices"
                     && tip.contains(&format!("{names} use the new EQ immediately."))
                     && now.contains(&format!("{names} use the new EQ immediately.")),
                 &(&text, &tip, &now),
@@ -911,8 +912,8 @@ fn the_menu_and_the_message_have_their_own_limit() {
     c.check(
         "update a profile: the menu's on words give one name and the count; the message's limit is 3 names",
         (NAMES_SHOWN, MESSAGE_NAMES) == (1, 3)
-            && on_words(&names[..2]) == "active on Dev 1 and 1 more device"
-            && on_words(&names) == "active on Dev 1 and 11 more devices"
+            && on_words(&names[..2]) == "on Dev 1 and 1 more device"
+            && on_words(&names) == "on Dev 1 and 11 more devices"
             && on_words(&[]) == "off"
             && first_names(&names, MESSAGE_NAMES) == "Dev 1, Dev 2, Dev 3, and 9 more devices"
             && first_names(&names[..3], MESSAGE_NAMES) == "Dev 1, Dev 2, and Dev 3",

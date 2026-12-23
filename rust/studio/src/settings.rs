@@ -607,14 +607,14 @@ pub struct ApoState {
     pub folder_line: Option<String>,
 }
 
-/// The banner over Devices, Profiles and Settings (never on Make an EQ), and its button.
+/// The banner over the screens, and its button.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 pub struct Banner {
     pub words: String,
     pub button: String,
-    /// "download", "folder" or "setup".
+    /// "download", "folder", "setup" or "configurator".
     pub action: String,
-    /// Settings shows it too (its card doesn't say it): "isn't loading" shows on Devices and Profiles only.
+    /// Settings shows it too (its card doesn't say it): "isn't linked" shows on Devices and Profiles only.
     pub on_settings: bool,
 }
 
@@ -648,7 +648,11 @@ pub struct AppState {
     pub files_custom: bool,
     pub features: Features,
     pub apo: ApoState,
+    /// Devices', Profiles' and Settings' banner.
     pub banner: Option<Banner>,
+    /// Make an EQ's: only while the device that plays has an EQ on that can't play, so that who only makes files never
+    /// sees it.
+    pub eq_banner: Option<Banner>,
     pub compare: Option<CompareBar>,
     pub ui: UiSettings,
     /// The file pickers' start folders and names: Documents (backups), Save a backup's name, Import EQ files' folder.
@@ -675,9 +679,9 @@ fn apo_state(part: &ShellPart, sw: &Switcher, probe: bool) -> ApoState {
     let state = if !found {
         switcher::compare::NO_APO_FOLDER
     } else if linked {
-        "✓ Connected to Equalizer APO (linked in config.txt)"
+        "✓ Linked to Equalizer APO"
     } else {
-        "Not connected to Equalizer APO"
+        "Not linked to Equalizer APO"
     };
     let config = apo.config.as_ref().map(|c| c.to_string_lossy().into_owned());
     ApoState {
@@ -715,7 +719,7 @@ fn banner_of(apo: &ApoState) -> Option<Banner> {
         )
     } else if !apo.linked {
         (
-            "Equalizer APO isn't loading AutoEQ Studio. Check config.txt.".to_owned(),
+            "Equalizer APO isn't linked to AutoEQ Studio, so EQ won't apply.".to_owned(),
             "Add AutoEQ Studio to APO",
             "setup",
             false,
@@ -726,7 +730,30 @@ fn banner_of(apo: &ApoState) -> Option<Banner> {
     Some(Banner { words, button: button.to_owned(), action: action.to_owned(), on_settings })
 }
 
-/// The shell's state for the windows: the settings screen's values, APO's state and banner, the compare bar, the
+/// Make an EQ's banner: none unless the device that plays has an EQ on that can't play (one off to compare isn't on).
+fn eq_banner_of(sw: &Switcher, apo: &ApoState) -> Option<Banner> {
+    let key = sw.playing_key()?;
+    if !sw.eq_blocked(key) || sw.compare().is_some_and(|c| c.key == key) {
+        return None;
+    }
+    banner_of(apo).or_else(|| {
+        // (its card in Devices says this, so the other screens have no banner for it)
+        let device = switcher::shown(sw.record(key));
+        let (button, action) = if apo.configurator {
+            ("Open APO's Configurator", "configurator")
+        } else {
+            ("Get Equalizer APO", "download")
+        };
+        Some(Banner {
+            words: format!("Equalizer APO isn't installed on {device}, so EQ won't apply."),
+            button: button.to_owned(),
+            action: action.to_owned(),
+            on_settings: false,
+        })
+    })
+}
+
+/// The shell's state for the windows: the settings screen's values, APO's state and banners, the compare bar, the
 /// screens' own settings.
 pub fn app_state(s: &Studio, a: AppStateArgs) -> Result<AppState, CmdError> {
     let part = shell(s)?;
@@ -759,6 +786,7 @@ pub fn app_state(s: &Studio, a: AppStateArgs) -> Result<AppState, CmdError> {
             files_custom: !backup::userfiles::same_folder(&places.root, &places.default_files),
             features: features_of(sw.settings()),
             banner: banner_of(&apo),
+            eq_banner: eq_banner_of(sw, &apo),
             apo,
             compare: sw.compare_bar().map(|words| CompareBar {
                 title: switcher::compare::BAR_TITLE.to_owned(),

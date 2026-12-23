@@ -9,6 +9,7 @@ import type { Guide, GuideOptions, Step } from "../../src/lib/guide";
 import start from "../../src/lib/guide/steps/eq/start";
 import { closeBubble } from "../../src/lib/ui/bubbles.svelte";
 import { boxes } from "../../src/screens/main/boxes.svelte";
+import { DEVICE_BANNER } from "../main/fixture";
 import { FEATURES, openEq } from "../eq/fixture";
 import { settle } from "../eq-method/settle";
 import { atOnce, drawnAgain, putBack, until } from "../guide/laid";
@@ -30,19 +31,21 @@ export interface Shape {
   size?: readonly [number, number];
   shown?: readonly string[];
   studio?: GuideStudio;
+  /** the warning bar over the page: the device that plays has an EQ on that can't play */
+  bar?: boolean;
   /** settings of yours, by their path */
   settings?: Record<string, unknown>;
   /** others of Rust's answers */
   rust?: Handlers;
 }
 
-export async function eqWindow(kind: Kind, { size = [1200, 760], shown = FEATURES, studio = new GuideStudio(kind), settings = {}, rust = {} }: Shape = {}) {
+export async function eqWindow(kind: Kind, { size = [1200, 760], shown = FEATURES, studio = new GuideStudio(kind), settings = {}, rust = {}, bar = false }: Shape = {}) {
   studio.with(settings);
   allParts();
   boxes.clear();
   await commands.reducedMotion(false);
   await page.viewport(...(size as [number, number]));
-  standIn({ ...studio.handlersNow(features(shown)), ...rust });
+  standIn({ ...studio.handlersNow({ ...features(shown), eq_banner: bar ? DEVICE_BANNER : null }), ...rust });
   const host = document.createElement("div");
   host.style.cssText = "position: fixed; inset: 0";
   document.body.append(host);
