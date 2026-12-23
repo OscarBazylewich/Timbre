@@ -63,9 +63,9 @@ pub fn first_names(names: &[String], shown: usize) -> String {
     and_list(&some)
 }
 
-/// Where a profile is switched on, for a menu's keys' column: "off", "active on A", "active on A and 2 more devices".
+/// Where a profile is switched on, for a menu's keys' column: "off", "on A", "on A and 2 more devices".
 pub fn on_words(names: &[String]) -> String {
-    if names.is_empty() { "off".to_owned() } else { format!("active on {}", first_names(names, NAMES_SHOWN)) }
+    if names.is_empty() { "off".to_owned() } else { format!("on {}", first_names(names, NAMES_SHOWN)) }
 }
 
 /// Sentences joined with one space: a part without its own end gets a period when another comes after it (many of
@@ -545,7 +545,7 @@ pub struct UpdateRow {
     pub name: String,
     /// The row's words: "Update “<name>”" (the EQ by hand's own row) or the name (Update a profile's rows).
     pub text: String,
-    /// Where it is on, in the keys' column ("off", "active on A and 2 more devices"), and those devices' names.
+    /// Where it is on, in the keys' column ("off", "on A and 2 more devices"), and those devices' names.
     pub place: String,
     pub on_names: Vec<String>,
     pub enabled: bool,
@@ -588,7 +588,7 @@ fn update_row(sw: &Switcher, pid: &str, quoted: bool, own: Option<&UseMenuArgs>,
         }
         None => {
             let who = on_sentences(sw, &keys, unlinked, false);
-            let who = if who.is_empty() { "Not active on any device.".to_owned() } else { who };
+            let who = if who.is_empty() { "Not on any device.".to_owned() } else { who };
             let current = format!("Current: {}.", profile_line(&p, true));
             let cut = format!("Updates “{}” with this EQ.", p.name);
             (
@@ -800,13 +800,13 @@ pub fn eq_use_on_device(s: &Studio, a: UseArgs) -> Result<UsedOn, CmdError> {
     let words = part.with_sw(s, |sw| {
         sw.add_to_device(&a.device, &pid, true, None, false).map_err(|e| words(e.to_string()))?;
         let device = switcher::shown(sw.record(&a.device));
-        // (an EQ that can't play isn't called active)
+        // (an EQ that can't play says why. "Active" is only the device that plays, which this one needn't be)
         Ok::<String, CmdError>(if unlinked(sw) {
             format!("Added to {device}, but Equalizer APO isn't linked. Click Add AutoEQ Studio to APO in Devices.")
         } else if sw.device(&a.device).is_some_and(|d| !d.apo()) {
             format!("Added to {device}, but Equalizer APO isn't installed on it (see Devices).")
         } else {
-            format!("“{}” is now active on {device}.", sw.profile_name(&pid).unwrap_or_default())
+            format!("“{}” is now the EQ for {device}.", sw.profile_name(&pid).unwrap_or_default())
         })
     })?;
     if let Some(id) = a.shown.as_deref() {
@@ -846,7 +846,7 @@ pub fn eq_update_profile(s: &Studio, a: UpdateArgs) -> Result<Updated, CmdError>
     st.updates.retain(|n, _| *n + UNDOS_KEPT > undo);
     drop(st);
     let who = part.with_sw(s, |sw| on_sentences(sw, &sw.on_for(&pid), unlinked(sw), true));
-    let who = if who.is_empty() { "Not active on any device.".to_owned() } else { who };
+    let who = if who.is_empty() { "Not on any device.".to_owned() } else { who };
     Ok(Updated { words: format!("Updated “{name}”. {who}"), undo })
 }
 

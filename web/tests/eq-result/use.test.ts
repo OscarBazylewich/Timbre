@@ -39,7 +39,7 @@ test("Use on device's menu, as it opens: the devices, the others in their own su
   w.menuRow("Update a profile")!.click();
   await settle();
   expect(rows().at(-1)!.filter((r) => r !== "---")).toEqual([
-    "Daily active on Headset (EarPods)",
+    "Daily on Headset (EarPods)",
     "Beta off",
     "Night off",
   ]);
@@ -52,7 +52,7 @@ test("update a profile: a screen reader reads an update row's profile name and w
   const w = await openResult();
   await w.pick("Update a profile");
   const row = w.menuRow("Daily")!;
-  expect(row.ariaLabel ?? row.textContent).toMatch(/Daily.*active on Headset \(EarPods\)/);
+  expect(row.ariaLabel ?? row.textContent).toMatch(/Daily.*on Headset \(EarPods\)/);
   expect(row.getAttribute("aria-description")).toMatch(/^Updates this profile with this EQ\. .* Current: 2 filters, pre-amp -3 dB\.$/);
 });
 
@@ -74,7 +74,7 @@ test("a device row makes a profile of the EQ as it is, with the File name (80 le
   expect(argsOf("eq_use_on_device")).toMatchObject([
     { device: "speakers", shown: shown!.id, filters: shown!.filters, name: "x".repeat(80) },
   ]);
-  expect(line()).toBe(`“${"x".repeat(80)}” is now active on Headset (EarPods).`);
+  expect(line()).toBe(`“${"x".repeat(80)}” is now the EQ for Headset (EarPods).`);
   also({ eq_use_on_device: () => Promise.reject(cmdError("words", "The profile can't be written")) });
   await w.pick("Other devices", "TV");
   expect(box("Use on device")!.textContent).toContain("The profile can't be written");
