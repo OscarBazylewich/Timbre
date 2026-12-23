@@ -427,8 +427,10 @@ pub fn sw_remove_from_device(s: &Studio, a: DeviceProfile) -> Result<Option<Take
             last: Some(rec.last.as_deref() == Some(a.id.as_str())),
             name: Some(name.clone()),
         };
+        // (named: the message stays in sight on the other screens, which show no device)
+        let device = switcher::shown(sw.record(&a.key));
         sw.remove_from_device(&a.key, &a.id).map_err(worded)?;
-        Ok(Some(TakenOff { words: format!("Removed “{name}” from this device"), undo }))
+        Ok(Some(TakenOff { words: format!("Removed “{name}” from {device}"), undo }))
     })
 }
 

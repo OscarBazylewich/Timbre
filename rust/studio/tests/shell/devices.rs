@@ -210,7 +210,7 @@ fn a_profile_taken_off_a_device_and_back() {
     let after = k.sw(|sw| sw.device_record(KEY)).unwrap();
     c.check(
         "devices: a profile's ✕ takes it off the device (it stays in Profiles), with Undo",
-        off["words"] == json!("Removed “Two” from this device")
+        off["words"] == json!("Removed “Two” from Headset (EarPods)")
             && after.profiles == order.iter().filter(|p| **p != ids[1]).cloned().collect::<Vec<_>>()
             && after.active.is_none(),
         &(&off, &after),

@@ -269,6 +269,21 @@ describe("Delete", () => {
   });
 });
 
+describe("a message with Undo from before", () => {
+  test("profiles: deleting a profile closes it, so that its Undo isn't taken for the delete's, and Ctrl+Z does nothing", async () => {
+    const w = await open();
+    let undone = 0;
+    w.shell.say("Removed “Samson” from Headset (EarPods)", { undo: () => undone++ });
+    await until(() => message());
+    await click(w.by("prof-delete:p1"));
+    await press(await dialog("Delete"), "Delete");
+    await until(() => !w.names().includes("EarPods"));
+    await until(() => w.focus() === "prof-table");
+    await fireEvent.keyDown(document.activeElement!, { key: "z", code: "KeyZ", ctrlKey: true });
+    expect([message(), undone]).toEqual(["", 0]);
+  });
+});
+
 describe("Edit in Make an EQ", () => {
   test("profiles: Edit in Make an EQ is on each row while the feature shows it, with the survey's line in its tooltip and its Help entry; it shows Make an EQ, and the message while Make an EQ opens is the survey's", async () => {
     const w = await open();

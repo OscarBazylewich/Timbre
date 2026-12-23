@@ -482,7 +482,7 @@ describe("its profiles", () => {
     await click(undo()!);
     await until(() => message().startsWith("Can't"));
     expect([off, back, message()]).toEqual([
-      [["Off", "Samson"], "Removed “EarPods” from this device", true],
+      [["Off", "Samson"], "Removed “EarPods” from Headset (EarPods)", true],
       [["Off", "EarPods", "Samson"], "dev-off", ""],
       "Can't undo: “Samson” was deleted from Profiles",
     ]);

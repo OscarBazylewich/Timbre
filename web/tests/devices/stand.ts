@@ -197,7 +197,7 @@ export class Stand {
         d.profiles.splice(at, 1);
         if (d.on === id) d.on = undefined;
         await this.tell("active", key);
-        return { words: `Removed “${name}” from this device`, undo };
+        return { words: `Removed “${name}” from ${this.#name(d)}`, undo };
       },
       sw_check: () => this.check(),
       sw_profiles: () => this.table(),
