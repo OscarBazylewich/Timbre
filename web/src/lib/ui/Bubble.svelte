@@ -114,6 +114,8 @@
     max-width: 380px;
     padding: 5px 0;
     overflow-wrap: anywhere;
+    /* (a list in the words has a line for each of its items) */
+    white-space: pre-line;
   }
   .undo {
     align-self: center;
