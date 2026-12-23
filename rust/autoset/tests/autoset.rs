@@ -546,6 +546,29 @@ fn short_text_says_one_without_s() {
 }
 
 #[test]
+fn both_texts_count_the_shelves() {
+    // (1.7.17: "1 to 31 filters" for Poweramp with a low shelf, and then a result of 32)
+    let mut c = checks();
+    let on = Value::Bool(true);
+    let poweramp = short_cfg(&[
+        ("filter_counts", Value::List((1..=32).map(Value::Int).collect())),
+        ("layout", Value::from("app:poweramp")),
+        ("low_shelf", on.clone()),
+    ]);
+    let one = short_cfg(&[("filter_counts", v("[1]")), ("low_shelf", on.clone())]);
+    let two = short_cfg(&[("filter_counts", v("[4]")), ("low_shelf", on.clone()), ("high_shelf", on)]);
+    let found = [describe_short(&poweramp), describe(&poweramp), describe_short(&one), describe_short(&two)];
+    c.check(
+        "automatic settings: the number of filters a run tries counts its shelves, as its results do",
+        found[0] == "1 EQ, 2 to 32 filters"
+            && found[1].contains("adds up to 32 filters one by one")
+            && found[2] == "1 EQ, 2 filters"
+            && found[3] == "1 EQ, 3 to 6 filters",
+        &found,
+    );
+}
+
+#[test]
 fn short_text_with_no_filter_counts() {
     // (settings.with_auto puts the default counts back for an empty list, so eq_auto never sends one; settings not
     // checked that way made min() and max() stop with a ValueError)

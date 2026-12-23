@@ -20,6 +20,12 @@ fn most_filters(bf: &Value) -> Value {
     bf.get("filter_counts").and_then(Value::as_list).and_then(|l| py::max_of(l)).unwrap_or(Value::Int(0))
 }
 
+/// The shelves that every EQ of the run has beside the filters that filter_counts counts. 1.7.17 left them out: it
+/// said "1 to 31 filters" before a result with 32.
+fn shelves(bf: &Value) -> i64 {
+    ["low_shelf", "high_shelf"].iter().filter(|k| bf.get(k).is_some_and(py::truthy)).count() as i64
+}
+
 fn mode_of(cfg: &Value) -> &str {
     cfg.get("mode").and_then(Value::as_str).unwrap_or("")
 }
@@ -66,7 +72,7 @@ pub fn describe(cfg: &Value) -> String {
         None => String::new(),
     };
     let stops = cfg.get("scoring").and_then(|s| s.get("pick")).and_then(Value::as_str) == Some("audible");
-    let most = py::as_f64(&most_filters(&bf)).unwrap_or(0.0) as usize;
+    let most = (py::as_f64(&most_filters(&bf)).unwrap_or(0.0) as i64 + shelves(&bf)) as usize;
     format!(
         "{} ({limits_text}): adds up to {} one by one{}{limits_of}",
         many(fit::fit_count(&bf), "EQ"),
@@ -100,11 +106,12 @@ pub fn describe_short(cfg: &Value) -> String {
         return n;
     }
     // (the EQs are grown: every count from 1 is made on the way)
-    let hi = most_filters(&bf);
-    if py::eq(&hi, &Value::Int(1)) {
-        format!("{n}, {}", many(1, "filter"))
+    let with = shelves(&bf);
+    let most = most_filters(&bf);
+    if py::eq(&most, &Value::Int(1)) {
+        format!("{n}, {}", many(1 + with as usize, "filter"))
     } else {
-        format!("{n}, 1 to {} filters", py::str_of(&hi))
+        format!("{n}, {} to {} filters", 1 + with, py::as_f64(&most).unwrap_or(0.0) as i64 + with)
     }
 }
 

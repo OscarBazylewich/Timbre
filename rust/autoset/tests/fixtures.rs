@@ -299,6 +299,28 @@ fn analysis_keys() {
     c.check("the analysis's key of every case is 1.7.17's (sha1 of the same JSON text)", wrong.is_empty(), &wrong);
 }
 
+/// The shelves of a run of these settings.
+fn shelves_of(cfg: &Value) -> i64 {
+    let bf = eqset::layouts::device_settings(get(cfg, "best_fit"));
+    ["low_shelf", "high_shelf"].iter().filter(|k| bf.get(k) == Some(&Value::Bool(true))).count() as i64
+}
+
+/// A text of what a run tries as 1.7.17 wrote it: its numbers of filters without the shelves, which it left out.
+fn without_shelves(said: &str, shelves: i64) -> String {
+    let words: Vec<&str> = said.split(' ').collect();
+    let of_filters = |i: usize| words.get(i + 1).is_some_and(|w| w.starts_with("filter"));
+    let mut out: Vec<String> = Vec::new();
+    for (i, word) in words.iter().enumerate() {
+        let counts = of_filters(i) || (words.get(i + 1) == Some(&"to") && of_filters(i + 2));
+        out.push(match word.parse::<i64>() {
+            Ok(n) if counts => (n - shelves).to_string(),
+            _ if *word == "filters" && out.last().is_some_and(|n| n == "1") => "filter".to_owned(),
+            _ => (*word).to_owned(),
+        });
+    }
+    out.join(" ")
+}
+
 /// eq_auto's answer as recorded: without the values, notes and analysis (the plan and the analysis hold them), with
 /// the workers Python counted.
 fn auto_json(cfg: &Value, an: &Analysis, workers: usize, plan_values: &Value) -> Result<String, String> {
@@ -311,6 +333,16 @@ fn auto_json(cfg: &Value, an: &Analysis, workers: usize, plan_values: &Value) ->
         return Err(format!("values or analysis not the plan's: {}", dumps(&values)));
     }
     d.shift_remove("notes");
+    let mut run = cfg.clone();
+    if let Value::Dict(values) = &want_values {
+        for (k, v) in values {
+            set_path(&mut run, k, v.clone());
+        }
+    }
+    for key in ["search", "short"] {
+        let said = without_shelves(d.get(key).and_then(Value::as_str).unwrap_or(""), shelves_of(&run));
+        d.insert(key.to_owned(), Value::from(said));
+    }
     d.insert("workers".to_owned(), Value::Int(workers as i64));
     Ok(dumps(&v))
 }
@@ -411,7 +443,7 @@ fn texts_of_what_a_run_tries() {
             }
         }
         let est = no_timing().estimate_on(&cfg, get(rec, "workers").as_i64().expect("workers") as usize);
-        let (search, short) = (describe(&cfg), describe_short(&cfg));
+        let [search, short] = [describe(&cfg), describe_short(&cfg)].map(|s| without_shelves(&s, shelves_of(&cfg)));
         // (where Python stopped with an error, max() of no filter counts, Rust says words: what a run of no filter
         // counts would be)
         let ok = |want: &Value, got: &str| want.as_str().is_some_and(|w| w.starts_with("error: ") || w == got);
