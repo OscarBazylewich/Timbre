@@ -13,6 +13,7 @@ import Select from "../../src/lib/ui/Select.svelte";
 import { closeBubble, say, tell } from "../../src/lib/ui/bubbles.svelte";
 import { ARROW } from "../../src/lib/ui/bubble-place";
 import { apart, computed, drawn, hexOf, windowColour } from "./drawn";
+import { timeLimit } from "../kit/time";
 
 afterEach(() => {
   for (const kind of ["tell", "info", "say"] as const) closeBubble(kind);
@@ -66,7 +67,7 @@ test(
     await settle();
     const showing = bubble("info") !== null;
     area.scrollTop = area.scrollHeight;
-    await expect.poll(() => bubble("info"), { timeout: 2000 }).toBeNull();
+    await expect.poll(() => bubble("info"), { timeout: timeLimit(2000) }).toBeNull();
     // a message near the control: to the window's bottom
     area.scrollTop = 0;
     await settle();
@@ -74,7 +75,7 @@ test(
     await settle();
     const near = bubble("say")!.getBoundingClientRect().top < box.getBoundingClientRect().bottom + 40;
     area.scrollTop = area.scrollHeight;
-    await expect.poll(() => bubble("say")!.getBoundingClientRect().bottom > innerHeight - 40, { timeout: 2000 }).toBe(true);
+    await expect.poll(() => bubble("say")!.getBoundingClientRect().bottom > innerHeight - 40, { timeout: timeLimit(2000) }).toBe(true);
     expect({ outFirst, showing, near, point: bubble("say")!.querySelector(".point") }).toEqual({
       outFirst: true,
       showing: true,
@@ -109,8 +110,8 @@ test("bubble: its control hidden or deleted: a \"do this first\" bubble closes, 
   const both = [bubble("tell") !== null, bubble("say")!.querySelector(".point") !== null];
   other.remove();
   box.hidden = true;
-  await expect.poll(() => bubble("tell"), { timeout: 2000 }).toBeNull();
-  await expect.poll(() => bubble("say")?.querySelector(".point") ?? null, { timeout: 2000 }).toBeNull();
+  await expect.poll(() => bubble("tell"), { timeout: timeLimit(2000) }).toBeNull();
+  await expect.poll(() => bubble("say")?.querySelector(".point") ?? null, { timeout: timeLimit(2000) }).toBeNull();
   expect({ both, bottom: bubble("say")!.getBoundingClientRect().bottom > innerHeight - 40 }).toEqual({ both: [true, true], bottom: true });
 });
 
@@ -177,7 +178,7 @@ test("bubble: it follows its control as the part it is in scrolls, while the con
   const row = box.getBoundingClientRect().top;
   area.scrollTop = 8;
   const moved = box.getBoundingClientRect().top - row;
-  await expect.poll(() => Math.round(bubble("tell")!.getBoundingClientRect().top - before), { timeout: 1000 }).toBe(Math.round(moved));
+  await expect.poll(() => Math.round(bubble("tell")!.getBoundingClientRect().top - before), { timeout: timeLimit(1000) }).toBe(Math.round(moved));
 });
 
 test("bubble: an ⓘ is at least 28 × 24 px with a pointing hand, and Enter or Space show its words in a bubble", async () => {

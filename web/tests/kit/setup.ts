@@ -3,5 +3,7 @@
 // Windows' dialogs answered and recorded.
 
 import { useKit } from "./kit";
+import { waitsTakeTheFactor } from "./time";
 
+waitsTakeTheFactor();
 useKit();

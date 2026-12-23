@@ -12,8 +12,12 @@ export interface Redraws {
   quiet: boolean;
 }
 
+/** How often it looks whether the page is quiet (ms). */
+const LOOK_MS = 5;
+
 /** Counts the redraws under `root` while `act` runs, until nothing has changed for `quietMs` (real time: not with
- * Vitest's fake timers). */
+ * Vitest's fake timers) and for as many looks as fit in it: on a busy PC the time alone can pass with no turn for the
+ * page, and one that redraws without end looked quiet. */
 export async function redraws(
   root: Node,
   act: () => unknown,
@@ -22,11 +26,13 @@ export async function redraws(
   let count = 0;
   let changes = 0;
   let last = performance.now();
+  let calm = 0;
   const seen = (records: MutationRecord[]) => {
     if (!records.length) return;
     count++;
     changes += records.length;
     last = performance.now();
+    calm = 0;
   };
   const watch = new MutationObserver(seen);
   watch.observe(root, { subtree: true, childList: true, attributes: true, characterData: true });
@@ -35,10 +41,11 @@ export async function redraws(
   try {
     await act();
     for (;;) {
-      await new Promise((r) => setTimeout(r, 5));
+      await new Promise((r) => setTimeout(r, LOOK_MS));
+      calm++;
       const now = performance.now();
       if (count >= limit || now - start > longestMs) break;
-      if (now - last >= quietMs) {
+      if (now - last >= quietMs && calm > quietMs / LOOK_MS) {
         quiet = true;
         break;
       }

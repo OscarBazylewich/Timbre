@@ -21,6 +21,7 @@ import Table from "../../src/lib/ui/Table.svelte";
 import { TIP_DELAY_MS } from "../../src/lib/ui/tooltip";
 import { contrast } from "../theme/colour";
 import { apart, computed, drawn, hexOf, nextFrame, pixelsOf, windowColour } from "./drawn";
+import { timeLimit } from "../kit/time";
 
 const words = (text: string) => createRawSnippet(() => ({ render: () => `<span>${text}</span>` }));
 
@@ -206,7 +207,7 @@ test("theme: a tooltip in the menus' colour with a thin line and 6 px corners, i
   const h = host();
   const b = render(Button, { target: h, props: { icon: "history", tooltip: "History" } }).getByRole("button", { name: "History" });
   await userEvent.hover(b);
-  await expect.poll(() => document.querySelector<HTMLElement>("[data-tooltip]:not([hidden])")?.textContent, { timeout: TIP_DELAY_MS + 1500 }).toBe("History");
+  await expect.poll(() => document.querySelector<HTMLElement>("[data-tooltip]:not([hidden])")?.textContent, { timeout: timeLimit(TIP_DELAY_MS + 1500) }).toBe("History");
   const tip = getComputedStyle(document.querySelector("[data-tooltip]")!);
   expect([shown(tip.backgroundColor) === token("--menu"), tip.borderTopWidth, tip.borderTopLeftRadius, tip.fontSize]).toEqual([true, "1px", "6px", "12px"]);
 });

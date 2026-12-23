@@ -11,6 +11,7 @@ import { savesDone } from "../../src/screens/main/settings/saves";
 import { inSight } from "../eq-method/sight";
 import { also, cmdError } from "../kit";
 import { argsOf, box, count, held, line, louder, openResult, peak, press, ResultStudio, RUN, settle, told } from "./fixture";
+import { timeLimit } from "../kit/time";
 
 beforeEach(() => inSight());
 
@@ -151,7 +152,7 @@ test("ui: for an EQ app without a file of its own (Qudelix 5K), Save filters wri
   const w = await openResult({ studio });
   expect(w.tip("save-filters")).toBe("Will save: Equalizer APO / squig.link (.txt)");
   await w.click("save-filters");
-  await vi.waitFor(() => expect(w.studio.saved).toEqual([FILE]));
+  await vi.waitFor(() => expect(w.studio.saved).toEqual([FILE]), timeLimit(1_000));
 });
 
 test("ui: the line under File name says what Save filters writes as soon as the page opens", async () => {

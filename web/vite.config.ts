@@ -45,6 +45,8 @@ const variable: BrowserCommand<[string]> = async (_ctx, name) => {
  * limit of the tests. */
 const busy = Number(env.AUTOEQSTUDIO_TIME_FACTOR) || 1;
 const [testTimeout, inEdgeTimeout] = [5_000 * busy, 15_000 * busy];
+/** expect.poll's own limit, 1 s, likewise (testing-library's waitFor: tests\kit\time.ts's waitsTakeTheFactor). */
+const waits = { poll: { timeout: 1_000 * busy } };
 
 /** The tests in Edge that measure how long something takes. */
 const SPEED = "tests/layout/**/*-speed.test.ts";
@@ -70,6 +72,7 @@ const inEdge = (name: string, include: string[], exclude: string[]): TestProject
   test: {
     name,
     testTimeout: inEdgeTimeout,
+    expect: waits,
     // (the next free port when another run of these tests has theirs; server.strictPort above is for Tauri only)
     api: { strictPort: false },
     include,
@@ -111,6 +114,7 @@ export default defineConfig({
         test: {
           name: "page",
           testTimeout,
+          expect: waits,
           environment: "jsdom",
           include: ["tests/**/*.test.ts"],
           exclude: ["tests/layout/**", "tests/e2e/**"],

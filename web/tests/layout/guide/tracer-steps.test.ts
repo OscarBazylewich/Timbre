@@ -11,6 +11,7 @@ import { bubbleWords } from "../../../src/lib/ui/bubbles.svelte";
 import { atOnce, drawnAgain, inside, rect, shared, until } from "../../guide/laid";
 import { allBack, card, ENDS, goTo, key, KINDS, own, playsWhole, tracerWindow } from "../../guide-tracer/laid";
 import { SMALL, USUAL } from "../tracer/open";
+import { timeLimit } from "../../kit/time";
 
 afterEach(allBack);
 
@@ -22,7 +23,7 @@ const lit = (guide: Guide) => [guide.steps[guide.i].target()].flat().filter((el)
 const shown = (el: Element | null | undefined) => (el instanceof HTMLElement ? el.innerText.replaceAll(/\s+/g, " ").trim() : null);
 const demos = (guide: Guide) => guide.steps.flatMap((s, i) => (s.demo ? [i] : []));
 
-test("guide: the tracer's Guide opens the sample graph, every step's control is there, its demo traces the sample, and the tracer is empty again after", { timeout: 60_000 }, async () => {
+test("guide: the tracer's Guide opens the sample graph, every step's control is there, its demo traces the sample, and the tracer is empty again after", { timeout: timeLimit(60_000) }, async () => {
   const w = await tracerWindow("empty");
   w.guide("trace-guide").focus();
   const before = w.now();
@@ -74,7 +75,7 @@ test("guide: the card's Play demo shows on a step with a demo and not on one wit
 });
 
 for (const size of SIZES) {
-  test(`the tracer's Guide at ${size.join(" × ")}: each step's controls are there with no picture, with one just opened, traced, and from a website; its card is inside the window, off what is lit and off what the step names, with five lines of words or fewer`, { timeout: 60_000 }, async () => {
+  test(`the tracer's Guide at ${size.join(" × ")}: each step's controls are there with no picture, with one just opened, traced, and from a website; its card is inside the window, off what is lit and off what the step names, with five lines of words or fewer`, { timeout: timeLimit(60_000) }, async () => {
     for (const kind of KINDS) {
       const w = await tracerWindow(kind, { size });
       const guide = await w.begin();
@@ -95,7 +96,7 @@ for (const size of SIZES) {
     }
   });
 
-  test(`with Windows' animation effects off at ${size.join(" × ")}, the demos of the tracer's Guide are numbered markers, each on its control and off the card`, { timeout: 30_000 }, async () => {
+  test(`with Windows' animation effects off at ${size.join(" × ")}, the demos of the tracer's Guide are numbered markers, each on its control and off the card`, { timeout: timeLimit(30_000) }, async () => {
     const w = await tracerWindow("empty", { size });
     const guide = await w.begin({ animations: false });
     for (const i of demos(guide)) {
@@ -140,7 +141,7 @@ async function endedAt(w: Awaited<ReturnType<typeof tracerWindow>>, i: number, k
   return there;
 }
 
-test("the demos of the tracer's Guide on your picture, ended at each of their moments in every way: the window, the session and the focus are as before, and nothing was asked of Rust", { timeout: 240_000 }, async () => {
+test("the demos of the tracer's Guide on your picture, ended at each of their moments in every way: the window, the session and the focus are as before, and nothing was asked of Rust", { timeout: timeLimit(240_000) }, async () => {
   const w = await tracerWindow("website", { change: { tab: 1 } });
   w.guide("trace-name:0").focus();
   const [before, asked] = [w.now(), w.asked()];
@@ -164,7 +165,7 @@ test("the demos of the tracer's Guide on your picture, ended at each of their mo
   expect(w.asked()).toEqual(asked);
 });
 
-test("the demo of “The graph shows” ended at each of its moments in each of the ways, on the sample graph: the tracer is as before", { timeout: 240_000 }, async () => {
+test("the demo of “The graph shows” ended at each of its moments in each of the ways, on the sample graph: the tracer is as before", { timeout: timeLimit(240_000) }, async () => {
   const w = await tracerWindow("empty", { change: { tab: 2 } });
   w.guide("trace-guide").focus();
   const before = w.now();

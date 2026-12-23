@@ -13,6 +13,7 @@ import { eqSteps, everyAction, MENU, TARGETS } from "../../guide/steps";
 import { counted } from "../../guide/props.svelte";
 import Rows from "../../guide/Rows.svelte";
 import { computed, pixelsOf } from "../drawn";
+import { timeLimit } from "../../kit/time";
 
 afterEach(putBack);
 
@@ -83,7 +84,7 @@ async function endedAt(w: Pick<EqPage, "start">, step: number, k: number, how: E
 
 test(
   "a demo ended at each of its moments, in every way: the page, its state, the settings and what Rust was asked are as before",
-  { timeout: 240_000 },
+  { timeout: timeLimit(240_000) },
   async () => {
     const w = await eqPage();
     const before = w.now();
@@ -102,7 +103,7 @@ test(
   },
 );
 
-test("the first moment of each action, ended in every way, puts all back", { timeout: 240_000 }, async () => {
+test("the first moment of each action, ended in every way, puts all back", { timeout: timeLimit(240_000) }, async () => {
   const w = await eqPage();
   const before = w.now();
   // (the moments at which a line of the card begins)
@@ -123,7 +124,7 @@ test("the first moment of each action, ended in every way, puts all back", { tim
   }
 });
 
-test("the tracer's demos ended at each of their moments leave its window and what Rust was asked as before", { timeout: 60_000 }, async () => {
+test("the tracer's demos ended at each of their moments leave its window and what Rust was asked as before", { timeout: timeLimit(60_000) }, async () => {
   const w = await tracerPage();
   const before = w.now();
   const ways = Object.keys(ENDS) as End[];

@@ -7,6 +7,7 @@ import { bubbleWords } from "../../../src/lib/ui/bubbles.svelte";
 import { drawnAgain, putBack, rect } from "../../eq-filters/laid";
 import { focused, HD600, pin, pins } from "../../eq-listen/fixture";
 import { laidOut, type Laid } from "../../eq-listen/laid";
+import { timeLimit } from "../../kit/time";
 
 afterEach(putBack);
 
@@ -94,7 +95,7 @@ test("a new name, then ✕ of its own row removes that EQ, with its new name in 
   await typedNew(w);
   await click(w, "compare-remove:1");
   expect(kept(w)).toEqual(["oratory1990", "My warm one"]);
-  await vi.waitFor(() => expect(bubbleWords("say")).toContain(`Removed “${NEW}” from EQs to compare`));
+  await vi.waitFor(() => expect(bubbleWords("say")).toContain(`Removed “${NEW}” from EQs to compare`), timeLimit(1_000));
   await userEvent.click(document.querySelector(".bubble .undo")!);
   await w.drawn();
   expect(bubbleWords("say")).toContain(`Restored “${NEW}” to EQs to compare for HD 600`);

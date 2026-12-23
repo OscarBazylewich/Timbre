@@ -3,6 +3,8 @@
 // tests) the page can't read the process's variables: vite.config.ts writes the factor in as
 // __AUTOEQSTUDIO_TIME_FACTOR__ there.
 
+import { configure } from "@testing-library/svelte";
+
 declare const __AUTOEQSTUDIO_TIME_FACTOR__: string | undefined;
 
 /** AUTOEQSTUDIO_TIME_FACTOR, or 1; a value that isn't a number above 0 and up to 1000 is refused, as testkit's. */
@@ -21,4 +23,10 @@ export function timeFactor(): number {
 /** `ms` for a timed check, times the time factor. */
 export function timeLimit(ms: number): number {
   return ms * timeFactor();
+}
+
+/** testing-library's waitFor and findBy… wait for 1 s times the time factor (both setups call it; expect.poll's limit is
+ * in vite.config.ts). They end as soon as what they wait for is there. */
+export function waitsTakeTheFactor(): void {
+  configure({ asyncUtilTimeout: timeLimit(1_000) });
 }

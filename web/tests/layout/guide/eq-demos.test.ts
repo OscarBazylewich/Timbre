@@ -17,6 +17,7 @@ import { device, NO_MENU, profile } from "../../eq-result/studio";
 import { atOnce, drawnAgain, inside, rect, shared, SIZES, until } from "../../guide/laid";
 import { allBack, at, card, changes, ENDS, eqWindow, goTo, own, playsWhole, text, type EqWindow, type Shape } from "../../guide-eq/laid";
 import { deeds, EXAMPLE, GuideStudio, keeps, KINDS, type Kind } from "../../guide-eq/stand";
+import { timeLimit } from "../../kit/time";
 
 afterEach(allBack);
 
@@ -73,7 +74,7 @@ async function heldAt(kind: Kind, title: string, there: () => unknown, shape: Sh
   return { w, guide };
 }
 
-test("guide: every step's demo plays to its end, a view it shows is put back when the tour ends mid-demo, and nothing of yours changed (settings, the graph's view, the search chosen, the file name)", { timeout: 200_000 }, async () => {
+test("guide: every step's demo plays to its end, a view it shows is put back when the tour ends mid-demo, and nothing of yours changed (settings, the graph's view, the search chosen, the file name)", { timeout: timeLimit(200_000) }, async () => {
   for (const [kind, shown] of [...KINDS.map((k) => [k, undefined] as const), ["result", []] as const, ["nothing", []] as const]) {
     const here = `${kind}${shown ? ", Simple" : ""}`;
     const w = await eqWindow(kind, { shown });
@@ -150,7 +151,7 @@ async function endedAt(w: EqWindow, i: number, k: number, how: string): Promise<
 for (const kind of ["curves", "result"] as const) {
   // (three parts, so that a failure names its part)
   for (const part of [0, 1, 2]) {
-    test(`with ${kind === "curves" ? "the example, the demos of steps" : "your EQ, of the steps that show an EQ the demos"} ${part + 1}, ${part + 4}, ${part + 7}… ended at each of their moments in every way: the page is as before, and nothing was asked of Rust but what it works out`, { timeout: 240_000 }, async () => {
+    test(`with ${kind === "curves" ? "the example, the demos of steps" : "your EQ, of the steps that show an EQ the demos"} ${part + 1}, ${part + 4}, ${part + 7}… ended at each of their moments in every way: the page is as before, and nothing was asked of Rust but what it works out`, { timeout: timeLimit(240_000) }, async () => {
       const w = await eqWindow(kind);
       // (a step that shows Manual takes Calculate away for a while: another element after it)
       const calculate = () => named("calculate")!;
@@ -186,7 +187,7 @@ for (const kind of ["curves", "result"] as const) {
   }
 }
 
-test("the demo of a target changed for another rig, ended at each of its moments in every way: Rust still counts an EQ's error on the curves that the graph shows", { timeout: 60_000 }, async () => {
+test("the demo of a target changed for another rig, ended at each of its moments in every way: Rust still counts an EQ's error on the curves that the graph shows", { timeout: timeLimit(60_000) }, async () => {
   const w = await eqWindow("changed");
   const error = async () => (await call("eq_numbers", { filters: EXAMPLE, settings: w.eq.settings })).rms;
   const [before, ways] = [await error(), Object.keys(ENDS)];
@@ -320,7 +321,7 @@ function wrong(): string[] {
   return out;
 }
 
-test("guide: every window a demo shows (Find…, Which measurement, History) fits its frame (as wide as it; one taller than the tour has room for scrolls inside it), its buttons and boxes all in sight (or scrolled to), and the card beside it, not over it, at the app's own size (1040 x 760) and at the window's smallest (965 x 433)", { timeout: 60_000 }, async () => {
+test("guide: every window a demo shows (Find…, Which measurement, History) fits its frame (as wide as it; one taller than the tour has room for scrolls inside it), its buttons and boxes all in sight (or scrolled to), and the card beside it, not over it, at the app's own size (1040 x 760) and at the window's smallest (965 x 433)", { timeout: timeLimit(60_000) }, async () => {
   // (this app's sizes: 1200 × 760 as it opens, 680 × 420 the smallest)
   const faults: string[] = [];
   for (const size of [SIZES[3], SIZES[0]]) {
@@ -420,7 +421,7 @@ const OTHER = "Radio (Sony)";
 const rowsOf = (menu: Element) =>
   [...menu.querySelectorAll<HTMLElement>(".mi")].map((r) => `${text(r.querySelector(".grow"))} | ${text(r.querySelector(".end")) ?? ""}`);
 
-test("the Use on device demo's menu beside the real one", { timeout: 30_000 }, async (t) => {
+test("the Use on device demo's menu beside the real one", { timeout: timeLimit(30_000) }, async (t) => {
   const seen: { demo: string[]; real: string[]; under: number }[] = [];
   for (const tv of ["TV (NVIDIA)", "A TV"]) {
     const studio = new GuideStudio("result");
@@ -924,7 +925,7 @@ const SHOWN: { title: string; kind: Kind; page?: () => unknown; shown: string }[
   },
 ];
 
-test("the demo of each step lights, points at, clicks, types and shows what its lines say, in their order: the row, the name, the values and the curve are on the page while it plays", { timeout: 60_000 }, async () => {
+test("the demo of each step lights, points at, clicks, types and shows what its lines say, in their order: the row, the name, the values and the curve are on the page while it plays", { timeout: timeLimit(60_000) }, async () => {
   for (const { title, kind, page, shown } of SHOWN) {
     const lines = shown.trim().split("\n").map((l) => l.trim());
     expect(await told(kind, title, page), `${title}, ${kind}`).toEqual(lines);

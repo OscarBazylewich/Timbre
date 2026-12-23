@@ -12,6 +12,7 @@ import { runsOf } from "../../../src/screens/eq/method/runs.svelte";
 import { drawnAgain, inside, rect, shared, SIZES, until } from "../../guide/laid";
 import { allBack, at, card, eqWindow, goTo, hasRoom, key, lit, own, playsWhole, text, changes } from "../../guide-eq/laid";
 import { deeds, KINDS, type Kind } from "../../guide-eq/stand";
+import { timeLimit } from "../../kit/time";
 
 afterEach(allBack);
 
@@ -39,7 +40,7 @@ async function placed(guide: Guide, here: string): Promise<void> {
   }
 }
 
-test("guide: every step of Make an EQ's Guide points at a control that's there and in sight", { timeout: 60_000 }, async () => {
+test("guide: every step of Make an EQ's Guide points at a control that's there and in sight", { timeout: timeLimit(60_000) }, async () => {
   for (const kind of KINDS) {
     const w = await eqWindow(kind);
     const guide = await w.begin();
@@ -50,7 +51,7 @@ test("guide: every step of Make an EQ's Guide points at a control that's there a
 });
 
 for (const size of SIZES) {
-  test(`at ${size.join(" × ")}, in every state of the page: the card of each step is inside the window, off what it lights where there is room, with five lines of words or fewer`, { timeout: 90_000 }, async () => {
+  test(`at ${size.join(" × ")}, in every state of the page: the card of each step is inside the window, off what it lights where there is room, with five lines of words or fewer`, { timeout: timeLimit(90_000) }, async () => {
     for (const kind of KINDS) {
       const w = await eqWindow(kind, { size });
       const guide = await w.begin();
@@ -61,7 +62,7 @@ for (const size of SIZES) {
   });
 }
 
-test("with the bar over Make an EQ (its EQ can't play), at the window's smallest size, which is higher by the bar then: each step's card is inside the window, off what it lights where there is room, and its control in sight", { timeout: 90_000 }, async () => {
+test("with the bar over Make an EQ (its EQ can't play), at the window's smallest size, which is higher by the bar then: each step's card is inside the window, off what it lights where there is room, and its control in sight", { timeout: timeLimit(90_000) }, async () => {
   for (const kind of ["nothing", "result"] as const) {
     const w = await eqWindow(kind, { size: SIZES[0], bar: true });
     const high = w.host.querySelector<HTMLElement>(".bars")!.offsetHeight;
@@ -77,7 +78,7 @@ test("with the bar over Make an EQ (its EQ can't play), at the window's smallest
 });
 
 for (const size of SIZES.slice(1)) {
-  test(`with the bar over Make an EQ, at ${size.join(" × ")}: the card of each step is inside the window, off what it lights where there is room, with five lines of words or fewer`, { timeout: 90_000 }, async () => {
+  test(`with the bar over Make an EQ, at ${size.join(" × ")}: the card of each step is inside the window, off what it lights where there is room, with five lines of words or fewer`, { timeout: timeLimit(90_000) }, async () => {
     const w = await eqWindow("result", { size, bar: true });
     const guide = await w.begin();
     await placed(guide, "with the bar");
@@ -115,7 +116,7 @@ test("what lies behind Calculate's bar is out of sight for the Guide, which scro
   expect(seen).toEqual({ hidden: false, one: true, all: true, withCalculate: true, moved: 0 });
 });
 
-test("guide: at the window's smallest size too every step of Make an EQ's Guide points at a control that's there and in sight", { timeout: 60_000 }, async () => {
+test("guide: at the window's smallest size too every step of Make an EQ's Guide points at a control that's there and in sight", { timeout: timeLimit(60_000) }, async () => {
   for (const kind of ["nothing", "result"] as const) {
     const w = await eqWindow(kind, { size: SIZES[0] });
     const guide = await w.begin();
@@ -124,7 +125,7 @@ test("guide: at the window's smallest size too every step of Make an EQ's Guide 
   }
 });
 
-test("guide: at the window's smallest size the Guide shows each step's control in sight as it goes from step to step (the page scrolled once it's laid out again: a fold the step before opened is closed by then)", { timeout: 60_000 }, async () => {
+test("guide: at the window's smallest size the Guide shows each step's control in sight as it goes from step to step (the page scrolled once it's laid out again: a fold the step before opened is closed by then)", { timeout: timeLimit(60_000) }, async () => {
   const w = await eqWindow("result", { size: SIZES[0] });
   const guide = await w.begin();
   const lost: string[] = [];
@@ -143,7 +144,7 @@ test("guide: at the window's smallest size the Guide shows each step's control i
   expect([lost, guide.open]).toEqual([[], false]);
 });
 
-test("guide: → steps through every step to Done; the Settings fold is as it was", { timeout: 60_000 }, async () => {
+test("guide: → steps through every step to Done; the Settings fold is as it was", { timeout: timeLimit(60_000) }, async () => {
   for (const open of [false, true]) {
     const w = await eqWindow("result");
     const fold = () => w.guide<HTMLDetailsElement>("eq-settings")!.open;
@@ -165,7 +166,7 @@ test("guide: → steps through every step to Done; the Settings fold is as it wa
 });
 
 for (const size of [SIZES[3], SIZES[0]]) {
-  test(`${MARKED}, at ${size.join(" × ")}`, { timeout: 60_000 }, async () => {
+  test(`${MARKED}, at ${size.join(" × ")}`, { timeout: timeLimit(60_000) }, async () => {
     const bare: string[] = [];
     for (const kind of ["curves", "result"] as const) {
       const w = await eqWindow(kind, { size });
@@ -195,7 +196,7 @@ for (const size of [SIZES[3], SIZES[0]]) {
   });
 }
 
-test("a step shows its tab, its way and its fold, and yours come back when the step is left", { timeout: 60_000 }, async () => {
+test("a step shows its tab, its way and its fold, and yours come back when the step is left", { timeout: timeLimit(60_000) }, async () => {
   const PANE: Record<string, string> = Object.fromEntries([
     ...["How to make an EQ", "Select a target", "Adjust the target (optional)", "Select your IEM or headphone", "Many results?"].map((t) => [t, "Choose"]),
     ...["More than one measurement of the same model?", "Measured on a different rig?", "Automatic or manual", "Your EQ app"].map((t) => [t, "Choose"]),
@@ -268,7 +269,7 @@ test("with nothing selected the steps about a graph, a result and Listen are gra
   expect(guide.errors).toEqual([]);
 });
 
-test("before a result there is an example on the real card in the steps about a result, and it goes with them: no EQ is made, kept in History or heard", { timeout: 30_000 }, async () => {
+test("before a result there is an example on the real card in the steps about a result, and it goes with them: no EQ is made, kept in History or heard", { timeout: timeLimit(30_000) }, async () => {
   const w = await eqWindow("curves");
   const before = await w.now();
   const guide = await w.begin();
@@ -359,7 +360,7 @@ test("guide: the step “Or make it manually” lights Add filter with An empty 
   expect([names.empty.includes("hand-add"), names.paste.includes("hand-add"), names.paste.includes("hand-start")]).toEqual([true, false, true]);
 });
 
-test("guide: on Simple every step that stays points at a control in sight", { timeout: 60_000 }, async () => {
+test("guide: on Simple every step that stays points at a control in sight", { timeout: timeLimit(60_000) }, async () => {
   for (const kind of KINDS) {
     const w = await eqWindow(kind, { shown: [] });
     const guide = await w.begin();

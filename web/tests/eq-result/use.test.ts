@@ -10,6 +10,7 @@ import { inSight } from "../eq-method/sight";
 import { also, cmdError } from "../kit";
 import { fromRust } from "../main/fixture";
 import { argsOf, box, count, device, FEATURES, held, line, louder, MENU, NO_MENU, openResult, peak, profile, ResultStudio, RUN, settle, undo } from "./fixture";
+import { timeLimit } from "../kit/time";
 
 beforeEach(() => {
   inSight();
@@ -156,7 +157,7 @@ test("an edit still on its way when you click Undo changes doesn't stay in the p
   const late = w.eq.shown!.filters;
   const edits = count("eq_edit");
   await w.click("undo-changes");
-  await vi.waitFor(() => expect(argsOf("eq_edit").at(-1)!.filters).toEqual(late));
+  await vi.waitFor(() => expect(argsOf("eq_edit").at(-1)!.filters).toEqual(late), timeLimit(1_000));
   expect(count("eq_edit")).toBeGreaterThan(edits);
   await settle();
   expect([count("eq_live_undo"), w.studio.live, w.guide("undo-changes"), w.eq.shown!.filters]).toEqual([2, null, null, used]);
@@ -172,7 +173,7 @@ test("an edit's answer that comes after another EQ is shown stays with the EQ ed
   also({ eq_edit: (a) => answer.answer.then(() => now(a)) as never });
   w.eq.edit(louder(used));
   const edited = w.eq.shown!.filters;
-  await vi.waitFor(() => expect(count("eq_edit")).toBe(1));
+  await vi.waitFor(() => expect(count("eq_edit")).toBe(1), timeLimit(1_000));
   await w.click("made-remove");
   answer.give(null);
   await settle();
@@ -198,7 +199,7 @@ test("an EQ that comes back before its first live edit is answered, also by way 
     also({ eq_edit: (a) => answer.answer.then(() => now(a)) as never });
     const before = count("eq_edit");
     w.eq.edit(louder(used));
-    await vi.waitFor(() => expect(count("eq_edit")).toBe(before + 1));
+    await vi.waitFor(() => expect(count("eq_edit")).toBe(before + 1), timeLimit(1_000));
     for (const n of by) await choose(w, n);
     if (late) await choose(w, 3);
     answer.give(null);
@@ -271,7 +272,7 @@ test("an EQ by hand begun from a profile, removed before its live edit is answer
   const now = w.studio.handlersNow().eq_edit as (a: unknown) => unknown;
   also({ eq_edit: (a) => answer.answer.then(() => now(a)) as never });
   w.eq.edit(louder(w.eq.shown!.filters));
-  await vi.waitFor(() => expect(count("eq_edit")).toBe(1));
+  await vi.waitFor(() => expect(count("eq_edit")).toBe(1), timeLimit(1_000));
   await w.click("made-remove");
   answer.give(null);
   await settle();

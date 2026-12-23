@@ -8,6 +8,9 @@ import "../../src/theme/controls.css";
 import "../../src/theme/focus.css";
 import { beforeEach } from "vitest";
 import { commands } from "vitest/browser";
+import { waitsTakeTheFactor } from "../kit/time";
+
+waitsTakeTheFactor();
 
 beforeEach(async () => {
   await commands.colorScheme("light");

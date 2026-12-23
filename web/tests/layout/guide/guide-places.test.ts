@@ -10,6 +10,7 @@ import { drawnAgain, eqPage, inside, putBack, rect, shared, SIZES, tracerPage, u
 import { everyAction, traceSteps } from "../../guide/steps";
 import Rows from "../../guide/Rows.svelte";
 import { USUAL, SMALL } from "../tracer/open";
+import { timeLimit } from "../../kit/time";
 
 afterEach(putBack);
 
@@ -43,7 +44,7 @@ function covered(g: Guided): string[] {
 }
 
 for (const [width, height] of SIZES) {
-  test(`at ${width} × ${height} the card is never over what a demo points at or shows, and all is inside the window`, { timeout: 60_000 }, async () => {
+  test(`at ${width} × ${height} the card is never over what a demo points at or shows, and all is inside the window`, { timeout: timeLimit(60_000) }, async () => {
     const w = await eqPage(width, height);
     const g = await w.start({ at: 1, still: true });
     const wrong = new Set<string>();
@@ -191,7 +192,7 @@ const RESIZED = [
   [SMALLEST, OPENS],
 ];
 
-test("a window, a list and a message that a demo shows are fitted again when the window is resized: as wide, as high and where they are when the step is opened at that size, with the card off them", { timeout: 60_000 }, async () => {
+test("a window, a list and a message that a demo shows are fitted again when the window is resized: as wide, as high and where they are when the step is opened at that size, with the card off them", { timeout: timeLimit(60_000) }, async () => {
   const w = await eqPage();
   const box = () => named("target-list");
   const SHOWS: Record<string, (demo: Demo) => unknown> = {
@@ -237,7 +238,7 @@ test("a window, a list and a message that a demo shows are fitted again when the
   }
 });
 
-test("a message over a control, or in its corner, stays inside the window when the window is resized, also when the control is out of sight then", { timeout: 60_000 }, async () => {
+test("a message over a control, or in its corner, stays inside the window when the window is resized, also when the control is out of sight then", { timeout: timeLimit(60_000) }, async () => {
   const w = await eqPage();
   for (const [name, place] of [["filters-fold", "over"], ["filters-fold", "inside"], ["eq-graph", "over"], ["eq-graph", "inside"], ["eq-method", "inside"]] as const) {
     for (const [from, to] of RESIZED) {

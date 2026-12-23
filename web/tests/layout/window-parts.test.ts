@@ -31,6 +31,7 @@ import { enterPresses } from "../../src/lib/ui/enter";
 import { READ_MS, SAID_MS, UNDO_MS } from "../../src/lib/ui/message";
 import { shownTip, TIP_DELAY_MS } from "../../src/lib/ui/tooltip";
 import EnterWindow from "./EnterWindow.svelte";
+import { timeLimit } from "../kit/time";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -112,7 +113,7 @@ test(
       inside: box.right <= area.getBoundingClientRect().right,
     };
     await userEvent.hover(words);
-    await expect.poll(() => shownTip(), { timeout: TIP_DELAY_MS + 1500 }).toBe(long);
+    await expect.poll(() => shownTip(), { timeout: timeLimit(TIP_DELAY_MS + 1500) }).toBe(long);
     expect(cut).toEqual({ cut: true, ending: "ellipsis", oneLine: true, inside: true });
   },
 );

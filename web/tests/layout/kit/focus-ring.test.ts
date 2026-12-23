@@ -637,7 +637,7 @@ async function run(look: Look): Promise<Seen> {
 
 beforeAll(async () => {
   for (const look of LOOKS) seen[look] = await run(look);
-}, 120000);
+}, timeLimit(120_000));
 
 function both(part: string): Record<Look, unknown> {
   return { light: seen.light[part], dark: seen.dark[part] };
@@ -1138,7 +1138,7 @@ const WINDOWS: [string, (...size: Size) => Promise<unknown>, ...Size[]][] = [
   ["Add a database", thenClick(sourcesWindow, "sources-add-database"), [600, 480]],
 ];
 
-test("each window of the app shows no ring before a key is pressed in it; then, from Tab to Tab, each button, tick box, drop-down list and slider has the ring, whole on its four sides, and a control of another type has none", { timeout: 60_000 }, async () => {
+test("each window of the app shows no ring before a key is pressed in it; then, from Tab to Tab, each button, tick box, drop-down list and slider has the ring, whole on its four sides, and a control of another type has none", { timeout: timeLimit(60_000) }, async () => {
   const seen: Record<string, unknown> = {};
   // (Edge can take longer than a screen's opener waits to read a screen's code for the first time)
   await Promise.all((["eq", "devices", "profiles", "settings"] as const).map((screen) => screenCode(screen)));
