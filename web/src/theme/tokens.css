@@ -51,7 +51,7 @@
   --danger: #a72336;
 
   /* the graph: Lavender's own set, never the accent; c3, c5, c4 the app's extra curves (previews, EQs to compare),
-     which the demos have none of */
+     which the demos have none of; c6 the EQs to compare's third, in c4's place */
   --g-meas: #b36b00;
   --g-tgt: #56565e;
   --g-with: #6250d6;
@@ -59,6 +59,7 @@
   --g-c3: #57811b;
   --g-c5: #9373c0;
   --g-c4: #13a10e;
+  --g-c6: #0050a0;
   --g-grid: rgb(0 0 0 / 0.07);
   --g-minor: rgb(0 0 0 / 0.035);
   --g-axis: rgb(0 0 0 / 0.16);
@@ -137,6 +138,7 @@
     --g-c3: #6e9a38;
     --g-c5: #a080ce;
     --g-c4: #2caf26;
+    --g-c6: #1c60e0;
     --g-grid: rgb(255 255 255 / 0.06);
     --g-minor: rgb(255 255 255 / 0.03);
     --g-axis: rgb(255 255 255 / 0.14);

@@ -113,7 +113,7 @@ test("listen: drawing the versions again keeps one button group (one more was le
 
 test("listen: each version is marked in its curve's colour on the graph (EQ off the measurement's, the selected EQ the blue of “with the EQ”, not Windows' accent; each EQ to compare its own, as beside it in the list), drawn by the theme in light and dark", async () => {
   const w = await laidOut(1200, 760, { list: pins(4), result: true });
-  const curves = ["--g-meas", "--g-with", "--g-c3", "--g-c5", "--g-c4", "--g-eq"];
+  const curves = ["--g-meas", "--g-with", "--g-c3", "--g-c5", "--g-c6", "--g-eq"];
   const seen = new Set<string>();
   for (const scheme of ["light", "dark"] as const) {
     await commands.colorScheme(scheme);

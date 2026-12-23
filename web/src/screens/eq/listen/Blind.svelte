@@ -1,5 +1,5 @@
 <!-- The blind test's buttons, only those of its state: Blind test; or, while it runs, This one sounds best (the names
-     hidden) or Try again (the names shown), and Stop. -->
+     hidden) or Try again (the names shown), and End test. -->
 <script lang="ts">
   import { tick } from "svelte";
   import { Button, tell } from "../../../lib/ui";
@@ -24,7 +24,7 @@
   function start(): void {
     if (versions.beginBlind()) return;
     const more = "Calculate an EQ, create a manual EQ, or add an EQ to compare.";
-    tell(begin ?? null, `Blind test requires two versions. ${more}`);
+    tell(begin ?? null, `Blind test requires two different versions. ${more}`);
   }
 </script>
 
@@ -39,7 +39,7 @@
     {:else}
       <Button data-guide="listen-blind-best" onclick={() => versions.pick()}>This one sounds best</Button>
     {/if}
-    <Button name="Stop the blind test" data-guide="listen-blind-stop" onclick={() => versions.endBlind()}>Stop</Button>
+    <Button data-guide="listen-blind-stop" onclick={() => versions.endBlind()}>End test</Button>
   {/if}
 </div>
 

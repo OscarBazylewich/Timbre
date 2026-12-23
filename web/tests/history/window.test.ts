@@ -3,7 +3,7 @@
 // test_band_counts.py, test_settings_places.py, test_help_tags.py and tests\listen\test_listen_card.py (names kept).
 // How it is laid out: tests\layout\history. What Make an EQ then does: tests\eq-result\history.test.ts.
 
-import { fireEvent, render } from "@testing-library/svelte";
+import { cleanup, fireEvent, render } from "@testing-library/svelte";
 import { expect, test, vi } from "vitest";
 import { also, called, conventionProblems } from "../kit";
 import { entryOfElement } from "../../src/lib/help";
@@ -142,13 +142,24 @@ test("search: every word in the IEM, the target, the method or its label; This m
     found[words] = rows().length;
   }
   expect(found).toEqual({ "HARMAN look": 1, manual: 1, "best settings look": 1, edited: 1, "harman manual": 0 });
-  expect(empty()).toBe("No matching EQs. Try a different search or clear filters.");
+  expect(empty()).toBe("No matching EQs. Try a different search.");
   // (Enter in the box presses nothing)
   await type("");
   guide("history-search").focus();
   await fireEvent.keyDown(guide("history-search"), { key: "Enter" });
   await settled();
   expect(stand.told).toEqual([]);
+});
+
+test("with This measurement only ticked, a list with nothing to show says to untick it, by its name", async () => {
+  await open({ onlyDevice: true });
+  await type("no such words");
+  const typed = empty();
+  await type(" ");
+  expect([rows().length, typed]).toEqual([3, "No matching EQs. Try a different search or untick This measurement only."]);
+  cleanup();
+  await open({ onlyDevice: true, device: "HD 600" });
+  expect([rows().length, empty()]).toEqual([0, "No EQs for this measurement. Untick This measurement only to see the others."]);
 });
 
 test("with no measurement on the graph there is no This measurement only", async () => {
@@ -337,12 +348,12 @@ test("removed one after another without waiting, each goes; a removal that fails
 
 const kept = (stand: HistoryStand) => stand.told.filter((m) => m.type === "KeepToCompare");
 
-test("listen: History's Keep to compare adds an EQ made for another IEM, and says in History's own line that it won't sound as intended", async () => {
+test("listen: History's Keep to compare adds an EQ made for another IEM, named by that IEM, and says in History's own line that it won't sound as intended", async () => {
   const { stand } = await open({ entries: [entry(0, { device: "Another IEM", when: at(0, "14:02") })] });
   await act(0, "Keep to compare");
   const day = new Date().toLocaleDateString("en-GB", { weekday: "long" });
   expect(kept(stand)).toEqual([
-    { type: "KeepToCompare", device: "Look IEM", name: `Best fit, 1 filter (${day} 14:02)`, note: "made for Another IEM", filters: filters(1), engine: null },
+    { type: "KeepToCompare", device: "Look IEM", name: `Another IEM, 1 filter (${day} 14:02)`, note: "made for Another IEM", filters: filters(1), engine: null },
   ]);
   expect(line()).toBe("Added to EQs to compare. Built for Another IEM, so it won't sound accurate on Look IEM.");
 });

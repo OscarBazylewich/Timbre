@@ -4,7 +4,7 @@
 import type { Version as Heard } from "../../../lib/api/types/Version.gen";
 import type { MakeEq } from "../layout/eq.svelte";
 import type { Card, Compared } from "./compared.svelte";
-import { colourOf } from "./pins";
+import { colourOf, heard, signature } from "./pins";
 
 export interface Version {
   key: string;
@@ -46,7 +46,9 @@ export class Versions {
     const card = this.#card();
     if (card) {
       const what = card.mode === "manual" ? "manual" : card.n === undefined ? "" : `#${card.n}`;
-      const about = [what, card.edited ? "edited" : ""].filter(Boolean).join(", ");
+      // (an EQ made by hand is always edited; said at its first filter, the word made the bar jump to two lines)
+      const edited = card.edited && card.mode !== "manual";
+      const about = [what, edited ? "edited" : ""].filter(Boolean).join(", ");
       out.push({ key: "sel", label: `Selected EQ${about && ` (${about})`}`, mark: "var(--g-with)" });
     }
     return [...out, ...this.#compared.list.map((p) => ({ key: p.key, label: p.name, mark: colourOf(p) }))];
@@ -103,12 +105,15 @@ export class Versions {
     }
     const sel = keys.includes("sel");
     if (!keys.includes(this.active) || (!this.picked && sel)) this.active = sel ? "sel" : "off";
-    if (!this.order || this.order.toSorted().join(" ") === keys.toSorted().join(" ")) return;
-    if (keys.length < 2) {
+    if (!this.order) return;
+    const tested = this.#tested();
+    if (this.order.toSorted().join(" ") === tested.toSorted().join(" ")) return;
+    if (tested.length < 2) {
       this.endBlind();
       return;
     }
     this.#mix();
+    if (!tested.includes(this.active)) this.active = this.order[0];
     this.#picks = new Map([...this.#picks].filter(([key]) => keys.includes(key)));
   }
 
@@ -121,15 +126,27 @@ export class Versions {
 
   // ---------------------------------------------------------------- the blind test
 
+  /** The keys of the versions that a blind test mixes: no two that play the same, as a pick between them says nothing.
+   * The first of them stays: EQ off for a Selected EQ with no filter on, the Selected EQ for the one just kept to compare. */
+  #tested(): string[] {
+    const seen = new Set<string>();
+    return this.heard()
+      .filter(({ filters }) => {
+        const plays = signature(heard(filters));
+        return !seen.has(plays) && seen.add(plays);
+      })
+      .map(({ key }) => key);
+  }
+
   #mix(): void {
-    this.order = shuffled(this.all.map((v) => v.key));
+    this.order = shuffled(this.#tested());
     this.revealed = false;
     this.said = ""; // (it named the letters of the order before)
   }
 
   /** False: there is nothing to compare. */
   beginBlind(): boolean {
-    if (this.all.length < 2) return false;
+    if (this.#tested().length < 2) return false;
     this.#picks = new Map();
     this.#rounds = 0;
     this.again();

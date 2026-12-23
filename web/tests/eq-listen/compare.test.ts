@@ -81,6 +81,12 @@ describe("adding", () => {
     expect(bubbleWords("tell")).toBe("No EQ to add. Calculate an EQ or create a manual EQ first.");
   });
 
+  test("with Manual hidden (Simple), The selected EQ with no EQ yet doesn't name it", async () => {
+    const w = await openRows({ filters: null, hidden: ["manual"] });
+    await w.click("compare-add-selected");
+    expect(bubbleWords("tell")).toBe("No EQ to add. Calculate an EQ first.");
+  });
+
   test("listen: Keep to compare of a graphic EQ's result names it with “N bands”, keeps its engine, and its row counts bands", async () => {
     const w = await openRows({ card: { n: 1, mode: "best_fit", edited: false, engine: "graphic" } });
     await w.click("compare-add-selected");
@@ -254,6 +260,11 @@ describe("the rows", () => {
     expect(none.textContent!.trim()).toBe("No saved EQs yet. Click Keep to compare on a result, or add one below.");
   });
 
+  test("with Keep to compare hidden (Simple), the line of an empty list doesn't name it", async () => {
+    const w = await openRows({ hidden: ["compare"] });
+    expect(w.c.querySelector(".sect .none")!.textContent!.trim()).toBe("No EQs to compare yet. Add one below.");
+  });
+
   test("listen: the line of an empty list of EQs to compare follows the measurement: with no measurement it tells to select one, and when a measurement with no EQs comes it tells how to add an EQ", async () => {
     const w = await openRows();
     const none = () => w.c.querySelector(".sect .none")!.textContent!.trim();
@@ -352,6 +363,23 @@ describe("the rows", () => {
     await says("Restored “Crinacle's EQ” to EQs to compare for HD 600");
   });
 
+  for (const elsewhere of [false, true]) {
+    test(`Undo of ✕ puts the EQ back as it was, in its place: its key, its colour, and off the graph as before${elsewhere ? " (after another IEM was chosen)" : ""}`, async () => {
+      const list = pins(3).map((p, i) => (i === 1 ? { ...p, shown: false } : p));
+      const w = await openRows({ list });
+      await w.click("compare-remove:2");
+      expect(w.texts().slice(2)).toEqual(["3 Crinacle's EQ", "4 My warm one"]);
+      if (elsewhere) {
+        w.eq.chooseDevice("IE 900");
+        await waitFor(() => expect(names(w)).toEqual([]));
+      }
+      await undo(w);
+      await says("Restored “oratory1990” to EQs to compare for HD 600");
+      expect(w.player.lists[HD600]).toEqual(list);
+      if (!elsewhere) expect(w.texts().slice(2)).toEqual(["3 Crinacle's EQ", "4 oratory1990", "5 My warm one"]);
+    });
+  }
+
   test("Undo after another IEM was chosen puts the EQ back in the list it came from", async () => {
     const w = await openRows({ list: pins(1) });
     w.player.lists["IE 900"] = [pin("i", "For the IE 900")];
@@ -377,6 +405,18 @@ describe("the list of each IEM", () => {
     await undo(w);
     await says("EQs to compare is full (max 3). Remove one first.");
     expect(kept(w)).toEqual(["oratory1990", "My warm one", "From History"]);
+  });
+
+  test("Undo of ✕ after another IEM was chosen adds no second one of an EQ that is there again, and says so", async () => {
+    const player = new Player(pins(2));
+    const w = await openRows({ player });
+    await w.click("compare-remove:2");
+    w.eq.chooseDevice("IE 900");
+    await waitFor(() => expect(names(w)).toEqual([]));
+    player.lists[HD600].push({ ...pins(2)[1], key: "h", name: "From History" });
+    await undo(w);
+    await says("Already in EQs to compare");
+    expect(kept(w)).toEqual(["Crinacle's EQ", "From History"]);
   });
 
   test("another measurement shows its own list, and its curves only over its own graph", async () => {

@@ -50,8 +50,11 @@ export function matches(e: HistoryEntry, typed: string): boolean {
     .every((word) => whole.includes(word));
 }
 
-/** An entry as an EQ to compare on `device`'s list: its name, and the note under it. */
-export const keptName = (e: HistoryEntry, now?: Date): string =>
-  `${modeName(text(e.mode)) || "EQ"}, ${count(e)} (${dayOfEntry(e, now)} ${timeOf(e)})`;
+/** An entry as an EQ to compare on `device`'s list: its name, and the note under it. An EQ of another IEM begins with
+ * that IEM, so that a name cut in Listen and on the graph still tells it. */
+export const keptName = (e: HistoryEntry, device: string): string => {
+  const other = deviceOf(e) === device ? "" : deviceOf(e);
+  return `${other || modeName(text(e.mode)) || "EQ"}, ${count(e)} (${dayOfEntry(e)} ${timeOf(e)})`;
+};
 export const keptNote = (e: HistoryEntry, device: string): string =>
   deviceOf(e) === device ? ["from History", errorOf(e)].filter(Boolean).join(" · ") : `made for ${deviceOf(e)}`;

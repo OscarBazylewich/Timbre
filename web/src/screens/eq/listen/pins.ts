@@ -16,8 +16,9 @@ export interface Kept {
   engine?: string;
 }
 
-/** Their colours on the graph and beside their names, in turn. */
-export const COLOURS = ["var(--g-c3)", "var(--g-c5)", "var(--g-c4)", "var(--g-eq)"] as const;
+/** Their colours on the graph and beside their names, in turn. (the previews' c4 is a second green: the third EQ has a
+ * colour of its own) */
+export const COLOURS = ["var(--g-c3)", "var(--g-c5)", "var(--g-c6)", "var(--g-eq)"] as const;
 export const colourOf = ({ color }: Kept): string => COLOURS[color % COLOURS.length];
 
 export const PASTE_HINT = "Paste Equalizer APO lines, REW filters, or “frequency gain Q” (one per line)";
@@ -42,7 +43,8 @@ export const heard = (filters: readonly Partial<EqFilter>[]): EqFilter[] =>
     .filter((f) => f.enabled !== false && f.freq && f.q)
     .map((f) => ({ type: f.type || "PK", freq: f.freq!, gain: f.gain ?? 0, q: f.q!, enabled: true }));
 
-const signature = (filters: readonly EqFilter[]): string =>
+/** One text for the same filters, in any order. */
+export const signature = (filters: readonly EqFilter[]): string =>
   filters
     .filter((f) => f.enabled !== false)
     .map((f) => [f.type, f.freq, f.gain, f.q].join(" "))

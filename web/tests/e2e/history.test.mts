@@ -118,9 +118,9 @@ its own time, words, filters and scores",
     const lists = json("listen.json") as Record<string, { eqs: Record<string, unknown>[] }>;
     const [added] = lists["Test IEM 7"]?.eqs ?? [];
     c.check(
-      "EW-H10 and EQ-HIST-08: Keep to compare adds the EQ to the EQs to compare of the measurement in use, with a note of \
+      "EW-H10 and EQ-HIST-08: Keep to compare adds the EQ to the EQs to compare of the measurement in use, its name and note saying \
 the IEM it was made for, in the file and in Make an EQ at once",
-      String(added?.name).startsWith("Manual, 1 filter (") && added?.note === "made for Other IEM" && (added?.filters as { freq: number }[])[0].freq === 900,
+      String(added?.name).startsWith("Other IEM, 1 filter (") && added?.note === "made for Other IEM" && (added?.filters as { freq: number }[])[0].freq === 900,
       lists,
     );
 
@@ -162,7 +162,7 @@ after it saves its settings",
     const compared = await by("compare-name:1").inputValue();
     c.check(
       "EW-H: after a new start History has the same EQs, what it keeps is as chosen, and the EQ kept to compare is in its list",
-      listed.length === 3 && read("history.json") === kept.history && keeps.startsWith("The result of every run") && compared.startsWith("Manual, 1 filter ("),
+      listed.length === 3 && read("history.json") === kept.history && keeps.startsWith("The result of every run") && compared.startsWith("Other IEM, 1 filter ("),
       { listed, keeps, compared },
     );
 

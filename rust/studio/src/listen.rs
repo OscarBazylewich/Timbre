@@ -516,20 +516,18 @@ impl EditFollower for SelectedFollows {
 
 // ---------------------------------------------------------------- the playing device's own EQ (EW-L03, 04)
 
-/// The playing device's own EQ while it is on: its words on Listen's warning bar, and the line Disable it says.
+/// The playing device's own EQ while it is on: its words on Listen's warning bar.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 pub struct DeviceEq {
-    /// The device's key (Disable it: sw_set_active with no profile).
+    /// The device's key (Disable it: sw_compare_off).
     pub key: String,
     pub device: String,
     /// "<device> has “<profile>” active, which also affects the sound you hear in Listen. Disable it while comparing."
     pub words: String,
-    /// "Turned off EQ for <device>. Re-enable it in Devices or the system tray." (the main window's line, 8 s)
-    pub off_words: String,
 }
 
-/// render_device_eq: the playing device's EQ, unless it's off for now (the on/off hotkey) or can't play (APO's
-/// config.txt has no AutoEQ Studio line, or APO isn't on the device).
+/// render_device_eq: the playing device's EQ, unless it's off for now (the on/off hotkey, or Disable it) or can't play
+/// (APO's config.txt has no AutoEQ Studio line, or APO isn't on the device).
 pub fn device_eq_of(sw: &switcher::Switcher) -> Option<DeviceEq> {
     let (key, rec) = sw.playing();
     let (key, rec) = (key?, rec?);
@@ -547,7 +545,6 @@ pub fn device_eq_of(sw: &switcher::Switcher) -> Option<DeviceEq> {
             "{device} has \u{201c}{name}\u{201d} active, which also affects the sound you hear in Listen. Disable it \
              while comparing."
         ),
-        off_words: format!("Turned off EQ for {device}. Re-enable it in Devices or the system tray."),
         device,
     })
 }

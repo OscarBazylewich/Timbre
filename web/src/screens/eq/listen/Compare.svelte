@@ -94,7 +94,9 @@
     <p class="muted none">
       {compared.device === null
         ? "Select a measurement"
-        : "No saved EQs yet. Click Keep to compare on a result, or add one below."}
+        : eq.shows("compare")
+          ? "No saved EQs yet. Click Keep to compare on a result, or add one below."
+          : "No EQs to compare yet. Add one below."}
     </p>
   {/if}
   <div class="adds">

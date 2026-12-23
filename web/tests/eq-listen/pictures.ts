@@ -35,7 +35,7 @@ async function show(look: Look): Promise<void> {
   if (look.device) {
     const words =
       "Headphones (USB DAC) has “HD 600 for games” active, which also affects the sound you hear in Listen. Disable it while comparing.";
-    player.device = { key: "k", device: "Headphones (USB DAC)", words, off_words: "" };
+    player.device = { key: "k", device: "Headphones (USB DAC)", words };
   }
   const o: Open = { player, ...(look.eq === false && { filters: null }) };
   prepare(standIn, o);

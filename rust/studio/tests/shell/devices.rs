@@ -100,6 +100,39 @@ fn the_list_and_the_card() {
 }
 
 #[test]
+fn disable_it_switches_the_eq_off_for_now() {
+    let mut c = testkit::checks();
+    let k = kit("devices off for now");
+    let ids = k.profiles(&[("Daily", &[(KEY, "on")]), ("Night", &[(KEY, "list")])], EQ);
+    let plays = || k.switcher_txt().contains("Include: profiles\\Daily.txt");
+    let bar = || k.must("app_state", json!({}))["compare"]["title"].clone();
+    k.must("sw_compare_off", json!({ "key": KEY }));
+    let off = (plays(), bar(), k.active(KEY));
+    k.must("sw_compare_off", json!({ "key": KEY }));
+    let twice = (plays(), bar());
+    k.must("sw_compare_toggle", json!({}));
+    let again = (plays(), bar());
+    c.check(
+        "listen: Disable it switches the device's EQ off for now: the window's bar says so, the EQ stays the one saved, \
+         a second click changes nothing, and Enable it again puts it back",
+        off == (false, json!("EQ off, to compare"), Some(ids[0].clone()))
+            && twice == (false, json!("EQ off, to compare"))
+            && again == (true, json!(null)),
+        &(off, twice, again),
+    );
+    k.must("sw_set_active", json!({ "key": KEY }));
+    k.must("sw_compare_off", json!({ "key": KEY }));
+    k.must("sw_compare_off", json!({ "key": "Gone|now" }));
+    c.check(
+        "listen: Disable it for a device whose EQ is off (Off chosen in the tray just before) or that is gone switches \
+         no EQ on",
+        k.active(KEY).is_none() && bar().is_null() && !plays(),
+        &(k.active(KEY), bar()),
+    );
+    c.done();
+}
+
+#[test]
 fn an_eq_that_cant_play_says_so_in_the_list() {
     let mut c = testkit::checks();
     let k = kit("devices blocked");
