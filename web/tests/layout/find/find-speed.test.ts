@@ -11,7 +11,7 @@ import List from "../../../src/screens/find/List.svelte";
 import Window from "../../../src/screens/find/Window.svelte";
 import { FindStand, madeUp, settled } from "../../find/stand";
 import { timeLimit } from "../../kit/time";
-import { nextFrame } from "../drawn";
+import { framesUntil, nextFrame } from "../drawn";
 
 afterEach(async () => {
   cleanup();
@@ -35,7 +35,7 @@ async function open(change: Partial<FindStand>): Promise<FindStand> {
   const stand = new FindStand(change);
   standIn(stand.handlers({ kind: "measurement" }));
   render(Window, { target: host() });
-  for (let i = 0; i < 200 && !all(".f-row").length; i++) await nextFrame();
+  await framesUntil(() => all(".f-row").length);
   await settled();
   await nextFrame();
   await nextFrame();

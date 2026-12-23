@@ -15,7 +15,7 @@ import { commands, userEvent } from "vitest/browser";
 import Window from "../../../src/screens/help/Window.svelte";
 import { focusRing } from "../../../src/lib/api/focus-ring";
 import { standIn, standInOff } from "../../../src/lib/api/mock";
-import { computed, nextFrame, windowColour } from "../drawn";
+import { computed, framesUntil, nextFrame, windowColour } from "../drawn";
 
 afterEach(() => {
   standInOff();
@@ -29,7 +29,7 @@ async function open(width: number, height: number, entry?: string) {
   host.style.cssText = `width: ${width}px; height: ${height}px; position: relative; overflow: hidden`;
   document.body.append(host);
   render(Window, { target: host });
-  for (let i = 0; i < 50 && !host.querySelector(".help"); i++) await nextFrame();
+  await framesUntil(() => host.querySelector(".help"));
   await nextFrame();
   const q = <T extends Element = HTMLElement>(s: string) => host.querySelector<T>(s) as T;
   return { host, q, rows: () => [...host.querySelectorAll<HTMLElement>("[role='treeitem']")] };

@@ -15,7 +15,7 @@ import type { TraceState } from "../../../src/lib/api/types/TraceState.gen";
 import { standInOff } from "../../../src/lib/api/mock";
 import { bubbleWords, closeBubble } from "../../../src/lib/ui/bubbles.svelte";
 import { STATES } from "../../tracer/stand";
-import { computed, nextFrame } from "../drawn";
+import { computed, framesUntil, nextFrame } from "../drawn";
 import { SMALL, USUAL, open, rect, tenth } from "./open";
 
 afterEach(async () => {
@@ -91,7 +91,7 @@ test("tracer: “A measurement as the difference from a target” is whole in it
   const box = w.guide("trace-shows");
   const tip = box.getAttribute("aria-description");
   await userEvent.click(box);
-  for (let i = 0; i < 50 && !document.querySelector("[role='option']"); i++) await nextFrame();
+  await framesUntil(() => document.querySelector("[role='option']"));
   await nextFrame();
   const row = [...document.querySelectorAll<HTMLElement>("[role='option']")].find((o) => o.textContent?.trim() === words) as HTMLElement;
   const r = rect(row);
@@ -129,7 +129,7 @@ test("tracer: the content of 1 Axes starts and ends where the tabs do; Revert to
   for (const tab of [0, 1, 2] as const) {
     w.stand.change({ tab });
     window.dispatchEvent(new Event("focus"));
-    for (let i = 0; i < 50 && w.q("[role='tabpanel']").ariaLabel !== ["Axes", "Trace", "Save"][tab]; i++) await nextFrame();
+    await framesUntil(() => w.q("[role='tabpanel']").ariaLabel === ["Axes", "Trace", "Save"][tab]);
     const revert = rect(w.guide("trace-defaults"));
     under.push([...w.host.querySelectorAll(".step button, .step input")].every((e) => e === w.guide("trace-defaults") || rect(e).bottom <= revert.top));
   }
@@ -178,9 +178,9 @@ test("tracer: a curve's name typed, then a real click on a ✕: the list shows t
     const shown = () => [...w.host.querySelectorAll<HTMLInputElement>(".c-row input")].map((b) => b.value);
     await userEvent.click(w.guide("trace-name:1"));
     await userEvent.keyboard("{End}ight");
-    for (let i = 0; i < 50 && w.stand.state.curves[1].name !== "Right"; i++) await nextFrame();
+    await framesUntil(() => w.stand.state.curves[1].name === "Right");
     await userEvent.click(w.guide(`trace-remove-curve:${at}`));
-    for (let i = 0; i < 50 && shown().length > 2; i++) await nextFrame();
+    await framesUntil(() => shown().length <= 2);
     await nextFrame();
     await userEvent.keyboard("x");
     await nextFrame();
@@ -245,7 +245,7 @@ test("website flow: after the automatic read, 3 Save's note has all the height t
     const w = await open(tenth({ ...STATES.opened, tab: 0 }));
     w.stand.change({ ...STATES.website, width: 120, height: 72, traces: null, save: { ...STATES.website.save, target_line: target === "" ? null : STATES.website.save.target_line } } as never);
     window.dispatchEvent(new Event("focus"));
-    for (let i = 0; i < 50 && !w.guide("trace-note"); i++) await nextFrame();
+    await framesUntil(() => w.guide("trace-note"));
     const line = w.guide("trace-note");
     seen.push([line.innerText === STATES.website.save.note, line.scrollHeight <= line.clientHeight + 1]);
     w.host.remove();
@@ -315,7 +315,7 @@ test("tracer: a “do this first” of the add button and of Save .txt shows at 
   const seen = [];
   for (const name of ["trace-add", "trace-save-txt"]) {
     await userEvent.click(w.guide(name));
-    for (let i = 0; i < 50 && !bubbleWords("tell"); i++) await nextFrame();
+    await framesUntil(() => bubbleWords("tell"));
     await nextFrame();
     const gap = rect(document.querySelector("[data-bubble]") as Element).top - rect(w.guide(name)).bottom;
     seen.push([bubbleWords("tell"), Math.abs(gap) < 30]);
@@ -328,7 +328,7 @@ test("tracer: a “do this first” of the add button and of Save .txt shows at 
 test("website flow: the name box of Add the target line as target has a name for each control, and Tab goes from the box to the dialog's two buttons", async () => {
   const w = await open(tenth({ ...STATES.website, tab: 2 }));
   await userEvent.click(w.guide("trace-target-line"));
-  for (let i = 0; i < 50 && !document.querySelector("dialog[open]"); i++) await nextFrame();
+  await framesUntil(() => document.querySelector("dialog[open]"));
   await nextFrame();
   const at = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent?.trim();
   const seen = [at()];

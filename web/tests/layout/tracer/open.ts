@@ -6,7 +6,7 @@ import type { TraceState } from "../../../src/lib/api/types/TraceState.gen";
 import { standIn } from "../../../src/lib/api/mock";
 import Window from "../../../src/screens/tracer/Window.svelte";
 import { Stand } from "../../tracer/stand";
-import { nextFrame } from "../drawn";
+import { framesUntil, nextFrame } from "../drawn";
 
 export const USUAL = [1300, 820];
 /** (the smallest that the window is made for: 1.7.17's was 1,040 px wide with its wider side) */
@@ -24,7 +24,7 @@ export async function open(state: TraceState, [width, height] = USUAL, pixels?: 
   document.body.append(host);
   render(Window, { target: host });
   const part = state.picture ? ".stage" : ".drop";
-  for (let i = 0; i < 100 && !host.querySelector(part); i++) await nextFrame();
+  await framesUntil(() => host.querySelector(part));
   await nextFrame();
   await nextFrame();
   const q = <T extends Element = HTMLElement>(s: string) => host.querySelector<T>(s) as T;

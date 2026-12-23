@@ -1,5 +1,6 @@
 // Colours as Edge draws them, for the layout tests.
 
+import { timeLimit } from "../kit/time";
 import type { Rgba } from "../theme/colour";
 
 const canvas = document.createElement("canvas");
@@ -62,4 +63,9 @@ export async function pixelsOf(png: string): Promise<(x: number, y: number) => R
 /** Wait until the page has drawn again (a change of look reaches the styles by then). */
 export function nextFrame(): Promise<void> {
   return new Promise((r) => requestAnimationFrame(() => r()));
+}
+
+/** Frame after frame until `is` holds, at most 3 s times the time factor: the check after it then says what is wrong. */
+export async function framesUntil(is: () => unknown): Promise<void> {
+  for (const end = performance.now() + timeLimit(3_000); !is() && performance.now() < end; ) await nextFrame();
 }

@@ -10,7 +10,7 @@ import { standIn, standInOff } from "../../../src/lib/api/mock";
 import { shownTip } from "../../../src/lib/ui/tooltip";
 import Window from "../../../src/screens/find/Window.svelte";
 import { BROWSE, FLOW, FindStand, GATE, REFUSED, SUPER, madeUp, settled, type Kind } from "../../find/stand";
-import { apart, drawn, nextFrame, pixelsOf, windowColour } from "../drawn";
+import { apart, drawn, framesUntil, nextFrame, pixelsOf, windowColour } from "../drawn";
 
 afterEach(async () => {
   cleanup();
@@ -59,7 +59,7 @@ async function open(width = 900, height = 720, change: Partial<FindStand> = {}, 
   const stand = new FindStand(change);
   standIn(stand.handlers({ kind }));
   render(Window, { target: host() });
-  for (let i = 0; i < 200 && !q(".f-row"); i++) await nextFrame();
+  await framesUntil(() => q(".f-row"));
   await still();
   return stand;
 }
@@ -455,6 +455,6 @@ test("find: a name longer than its room ends in “…” and its tooltip gives 
   await open(680, 420, { devices: { [long]: ["a.txt"] }, excluded: [] });
   const name = q(".f-name b");
   await userEvent.hover(name);
-  for (let i = 0; i < 90 && !shownTip(); i++) await nextFrame();
+  await framesUntil(() => shownTip());
   expect([name.scrollWidth > name.clientWidth, getComputedStyle(name).textOverflow, shownTip()]).toEqual([true, "ellipsis", long]);
 });

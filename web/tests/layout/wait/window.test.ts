@@ -11,7 +11,7 @@ import { called, cmdError, standIn, standInOff } from "../../../src/lib/api/mock
 import { shownTip } from "../../../src/lib/ui/tooltip";
 import Window from "../../../src/screens/wait/Window.svelte";
 import { LONG, NO_IMAGE, WORDS } from "../../wait/words";
-import { nextFrame, pixelsOf } from "../drawn";
+import { framesUntil, nextFrame, pixelsOf } from "../drawn";
 
 const WIDTH = 568;
 const stops: (() => void)[] = [];
@@ -42,7 +42,7 @@ async function open(words: WaitWindow, { note = false, most = 2000 } = {}) {
   stops.push(stop);
   render(Window, { target: host });
   const until = async (is: () => unknown) => {
-    for (let i = 0; i < 100 && !is(); i++) await nextFrame();
+    await framesUntil(is);
     await nextFrame();
     await nextFrame();
   };
@@ -92,7 +92,7 @@ async function drawnAt(ratio: number) {
   // (cleared first: page.viewport takes it back to 1, and the same one sent again would do nothing)
   await cdp().send("Emulation.clearDeviceMetricsOverride");
   await cdp().send("Emulation.setDeviceMetricsOverride", { width: 0, height: 0, deviceScaleFactor: ratio, mobile: false });
-  for (let i = 0; i < 100 && devicePixelRatio !== ratio; i++) await nextFrame();
+  await framesUntil(() => devicePixelRatio === ratio);
   await nextFrame();
 }
 
@@ -129,10 +129,10 @@ test("website flow: a long Downloads path with no space (91 and 115 characters):
     const w = await open({ ...WORDS, folder });
     const [head, tail] = [...w.host.querySelectorAll<HTMLElement>(".path span")];
     await userEvent.hover(head);
-    for (let i = 0; i < 90 && !shownTip(); i++) await nextFrame();
+    await framesUntil(() => shownTip());
     seen.push([folder.length, head.scrollWidth > head.clientWidth, getComputedStyle(head).textOverflow, tail.textContent, tail.scrollWidth <= tail.clientWidth, shownTip() === folder, wrong(w.host)]);
     await commands.pointerAway();
-    for (let i = 0; i < 90 && shownTip(); i++) await nextFrame();
+    await framesUntil(() => !shownTip());
     w.host.remove();
   }
   expect(seen).toEqual([91, 115].map((n) => [n, true, "ellipsis", "OneDrive\\Downloads", true, true, []]));

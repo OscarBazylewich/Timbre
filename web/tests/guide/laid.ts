@@ -11,6 +11,7 @@ import { SPEEDS } from "../../src/lib/guide/guide.svelte";
 import { closeBubble } from "../../src/lib/ui/bubbles.svelte";
 import { FILTERS, openEq, Studio } from "../eq/fixture";
 import { giveParts } from "../eq/parts";
+import { timeLimit } from "../kit/time";
 import { nextFrame } from "../layout/drawn";
 import { open as openTracer } from "../layout/tracer/open";
 import { STATES } from "../tracer/stand";
@@ -72,11 +73,11 @@ const parts = (guide: Guide) => {
   };
 };
 
-/** What `ready` waits for, looked at each frame. */
+/** What `ready` waits for, looked at each frame, at most 8 s times the time factor. */
 export async function until(ready: () => unknown, what = String(ready)): Promise<void> {
-  const from = performance.now();
+  const [from, limit] = [performance.now(), timeLimit(8_000)];
   while (!ready()) {
-    if (performance.now() - from > 8000) throw new Error(`Not within 8 s: ${what}`);
+    if (performance.now() - from > limit) throw new Error(`Not within ${limit / 1000} s: ${what}`);
     await nextFrame();
   }
 }

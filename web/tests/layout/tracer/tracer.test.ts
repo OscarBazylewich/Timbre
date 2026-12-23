@@ -13,7 +13,7 @@ import { focusRing } from "../../../src/lib/api/focus-ring";
 import { standInOff } from "../../../src/lib/api/mock";
 import { bubbleWords, closeBubble } from "../../../src/lib/ui/bubbles.svelte";
 import { STATES, sent } from "../../tracer/stand";
-import { computed, nextFrame } from "../drawn";
+import { computed, framesUntil, nextFrame } from "../drawn";
 import { SMALL, USUAL, open, rect, tenth } from "./open";
 
 afterEach(async () => {
@@ -55,7 +55,7 @@ test("trace: a long picture name is cut in its middle (…), its whole name in i
   const w = await open(tenth(STATES.opened, { name }), SMALL);
   const [head, tail, h1] = [w.q(".name .head"), w.q(".name .tail"), w.q("h1")];
   await userEvent.hover(h1);
-  for (let i = 0; i < 90 && !document.querySelector("[data-tooltip]:not([hidden])"); i++) await nextFrame();
+  await framesUntil(() => document.querySelector("[data-tooltip]:not([hidden])"));
   expect({
     cut: head.scrollWidth > head.clientWidth && getComputedStyle(head).textOverflow === "ellipsis",
     end: [tail.textContent, tail.scrollWidth <= tail.clientWidth],
@@ -234,10 +234,10 @@ test("tracer: a press of the real mouse on Remove image while a picture loads is
   w.stand.on("trace_remove_image", () => ({}));
   w.stand.change({ busy: "load", status: "Opening image…" });
   window.dispatchEvent(new Event("focus"));
-  for (let i = 0; i < 50 && !w.q<HTMLButtonElement>("[data-guide='trace-guide']").disabled; i++) await nextFrame();
+  await framesUntil(() => w.q<HTMLButtonElement>("[data-guide='trace-guide']").disabled);
   await userEvent.click(w.guide("trace-remove"));
   w.stand.change({ busy: "", status: "", picture: 2, name: "Second" });
-  for (let i = 0; i < 50 && w.q("h1").getAttribute("aria-label") !== "Second"; i++) await nextFrame();
+  await framesUntil(() => w.q("h1").getAttribute("aria-label") === "Second");
   await nextFrame();
   expect(document.activeElement).toBe(w.guide("trace-remove"));
 });
@@ -248,17 +248,17 @@ test("tracer: Remove image asks first: No is the safe default, its focus goes ba
   w.stand.on("trace_remove_image", ({ yes }) => (yes ? { ...STATES.empty } : yes === false ? {} : { says: { ask } }));
   const asked = async () => {
     await userEvent.click(w.guide("trace-remove"));
-    for (let i = 0; i < 50 && !w.q("dialog[open]"); i++) await nextFrame();
+    await framesUntil(() => w.q("dialog[open]"));
     return document.activeElement?.textContent;
   };
   const first = await asked();
   await userEvent.keyboard("{Escape}");
-  for (let i = 0; i < 50 && w.q("dialog[open]"); i++) await nextFrame();
+  await framesUntil(() => !w.q("dialog[open]"));
   await nextFrame();
   const no = document.activeElement === w.guide("trace-remove");
   await asked();
   await userEvent.click([...w.host.querySelectorAll("dialog button")].find((b) => b.textContent === "Yes") as Element);
-  for (let i = 0; i < 50 && !w.q(".drop"); i++) await nextFrame();
+  await framesUntil(() => w.q(".drop"));
   await nextFrame();
   expect([first, no, document.activeElement === w.guide("trace-open")]).toEqual(["No", true, true]);
 });
@@ -267,7 +267,7 @@ test("tracer: a “do this first” shows at the button that was clicked", async
   const w = await open(tenth(STATES.opened));
   w.stand.on("trace_remove_image", () => ({ says: { bubble: "Trace a curve first." } }));
   await userEvent.click(w.guide("trace-remove"));
-  for (let i = 0; i < 50 && !bubbleWords("tell"); i++) await nextFrame();
+  await framesUntil(() => bubbleWords("tell"));
   const bubble = document.querySelector("[data-bubble]") as Element;
   await nextFrame();
   expect([bubbleWords("tell"), Math.abs(rect(bubble).top - rect(w.guide("trace-remove")).bottom) < 30]).toEqual(["Trace a curve first.", true]);

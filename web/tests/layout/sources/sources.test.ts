@@ -8,7 +8,7 @@ import { standIn, standInOff } from "../../../src/lib/api/mock";
 import Window from "../../../src/screens/sources/Window.svelte";
 import { settled } from "../../find/stand";
 import { SourcesStand } from "../../sources/stand";
-import { nextFrame } from "../drawn";
+import { framesUntil, nextFrame } from "../drawn";
 
 afterEach(async () => {
   cleanup();
@@ -42,7 +42,7 @@ async function open(width = 760, height = 820, change: Partial<SourcesStand> = {
   div.style.cssText = "position: fixed; inset: 0";
   document.body.append(div);
   render(Window, { target: div });
-  for (let i = 0; i < 200 && !q(".s-row"); i++) await nextFrame();
+  await framesUntil(() => q(".s-row"));
   await still();
   return stand;
 }
