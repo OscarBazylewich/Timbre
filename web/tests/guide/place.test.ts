@@ -5,7 +5,7 @@ import { box, disc, EDGE, holesFor, joined, meets, muchLess, pageToMarkers, plac
 
 const WIN = { width: 1200, height: 760 };
 const CARD = { width: 400, height: 300 };
-const NONE = { avoid: [], pointer: null, markers: [], now: null };
+const NONE = { avoid: [], own: [], pointer: null, markers: [], now: null };
 const cardAt = (p: { x: number; y: number }): Box => box(p.x, p.y, CARD.width, CARD.height);
 
 test("lit parts that touch in line are one, others stay apart, one inside another is left out", () => {
@@ -49,6 +49,17 @@ test("the card stays where it is while that is as good, and goes off a control i
   const [low, high] = [box(0, 0, 1200, 380), box(0, 380, 1200, 380)];
   expect(place({ lit: [], avoid: [[low, 1], [high, 8]] }).y).toBeLessThan(80 + EDGE);
   expect(place({ lit: [], avoid: [[low, 8], [high, 1]] }).y).toBeGreaterThanOrEqual(380);
+});
+
+test("the card keeps off all that is lit where it can, however much of what the step asks to keep free it then covers; of the places clear of what is lit, the one that covers the least of that", () => {
+  // (a lit row with 8 px too little over it, and the graph under it)
+  const [row, graph] = [box(8, 300, 822, 40), box(8, 350, 1184, 310)];
+  const place = (o: Partial<Parameters<typeof placeCard>[0]>) => cardAt(placeCard({ ...NONE, card: CARD, win: WIN, lit: [row], ...o }));
+  const at = place({ own: [graph] });
+  expect([meets(at, row), at.top]).toEqual([false, 452]);
+  // (no place is clear of what is lit: both count)
+  const all = [box(0, 0, 1200, 760), box(0, 560, 1200, 10)];
+  expect(place({ lit: all, own: [box(0, 0, 1200, 380)] }).top).toBeGreaterThanOrEqual(380);
 });
 
 test("a smaller card is worth it when it hides fewer markers, or as many and covers far less of the rest", () => {

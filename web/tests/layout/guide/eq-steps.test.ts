@@ -76,6 +76,15 @@ test("with the bar over Make an EQ (its EQ can't play), at the window's smallest
   }
 });
 
+for (const size of SIZES.slice(1)) {
+  test(`with the bar over Make an EQ, at ${size.join(" × ")}: the card of each step is inside the window, off what it lights where there is room, with five lines of words or fewer`, { timeout: 90_000 }, async () => {
+    const w = await eqWindow("result", { size, bar: true });
+    const guide = await w.begin();
+    await placed(guide, "with the bar");
+    expect([w.host.querySelector(".bars") !== null, guide.errors]).toEqual([true, []]);
+  });
+}
+
 test("what lies behind Calculate's bar is out of sight for the Guide, which scrolls it clear; the bar's own buttons scroll nothing", async () => {
   const w = await eqWindow("curves");
   (w.guide("eq-settings") as HTMLDetailsElement).open = true;
@@ -165,8 +174,8 @@ for (const size of [SIZES[3], SIZES[0]]) {
         await guide.go(i);
         guide.play();
         // (the floating graph comes with a page that scrolled)
-        const page = () => ({ ...w.now("[data-guide='live-graph']"), scrolled: [] });
-        const before = page();
+        const page = async () => ({ ...(await w.now("[data-guide='live-graph']")), scrolled: [] });
+        const before = await page();
         await drawnAgain();
         const here = `${kind}: ${s.title}`;
         const marks = [...document.querySelectorAll<HTMLElement>("[data-marker]")];
@@ -176,7 +185,7 @@ for (const size of [SIZES[3], SIZES[0]]) {
         expect(marks.every((m) => Number(m.dataset.marker) <= said.length && shared(rect(m), rect(card())) === 0), here).toBe(true);
         if (!marks.length) bare.push(here);
         expect([inside(rect(card()), 7.5), guide.pointer, document.querySelector("[data-pointer]")], here).toEqual([true, null, null]);
-        expect(changes(before, page()), here).toEqual([]);
+        expect(changes(before, await page()), here).toEqual([]);
       }
       expect(guide.errors).toEqual([]);
       await allBack();
@@ -261,7 +270,7 @@ test("with nothing selected the steps about a graph, a result and Listen are gra
 
 test("before a result there is an example on the real card in the steps about a result, and it goes with them: no EQ is made, kept in History or heard", { timeout: 30_000 }, async () => {
   const w = await eqWindow("curves");
-  const before = w.now();
+  const before = await w.now();
   const guide = await w.begin();
   for (const title of ["Your result", "Edit the filters", "Edit on the EQ graph", "Save it, or use it on a device"]) {
     await goTo(guide, at(guide, title));
@@ -275,7 +284,7 @@ test("before a result there is an example on the real card in the steps about a 
   await goTo(guide, at(guide, "Your result"));
   await guide.end();
   await drawnAgain();
-  expect(changes({ ...before, focus: null }, { ...w.now(), focus: null })).toEqual([]);
+  expect(changes({ ...before, focus: null }, { ...(await w.now()), focus: null })).toEqual([]);
   expect(deeds()).toEqual(expect.not.arrayContaining(["hist_add", "eq_export", "listen_save", "eq_edit"]));
 });
 
@@ -407,7 +416,7 @@ test("guide: when the Guide ends, the focus goes back to the control that had it
     calculate.scrollIntoView({ block: "center" });
     calculate.focus({ preventScroll: true });
     await drawnAgain();
-    const scrolled = w.now().scrolled;
+    const { scrolled } = await w.now();
     const guide = await w.begin();
     // (the step before it takes Calculate away for a moment: Manual's rows show)
     if (ending.startsWith("after")) {
@@ -420,7 +429,7 @@ test("guide: when the Guide ends, the focus goes back to the control that had it
     await drawnAgain();
     const now = w.guide("calculate")!;
     expect([guide.open, document.activeElement === now, inside(rect(now))], ending).toEqual([false, true, true]);
-    expect(w.now().scrolled, ending).toEqual(scrolled);
+    expect((await w.now()).scrolled, ending).toEqual(scrolled);
   }
 });
 

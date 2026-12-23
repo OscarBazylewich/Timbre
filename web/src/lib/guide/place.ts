@@ -114,6 +114,8 @@ export interface CardPlace {
   lit: readonly Box[];
   /** what the demo uses, each with its weight */
   avoid: readonly (readonly [Box, number])[];
+  /** more that the step asks to keep free */
+  own: readonly Box[];
   pointer: Point | null;
   markers: readonly Point[];
   /** where the card is; null: it may go anywhere */
@@ -121,9 +123,10 @@ export interface CardPlace {
 }
 
 /** Where the card covers least: of what is lit (3 times), of what the demo uses and of the pointer (4 times); before
- * all that, of the markers. Beside, under and over each lit part, then round the window's edges, then round each
+ * all that, of the markers. What the step asks to keep free only chooses between places clear of all that is lit; with
+ * none it counts once. Beside, under and over each lit part, then round the window's edges, then round each
  * marker. It stays where it is while that is as good. */
-export function placeCard({ card, win, lit, avoid, pointer, markers, now }: CardPlace): Point & { cost: number } {
+export function placeCard({ card, win, lit, avoid, own, pointer, markers, now }: CardPlace): Point & { cost: number } {
   const at = (x: number, y: number): Box =>
     box(
       Math.max(EDGE, Math.min(x, win.width - card.width - EDGE)),
@@ -136,6 +139,8 @@ export function placeCard({ card, win, lit, avoid, pointer, markers, now }: Card
   const cost = (r: Box): number => {
     let sum = 0;
     for (const h of lit) sum += shared(r, h) * 3;
+    const each = sum ? 1 : 0.001;
+    for (const o of own) sum += shared(r, o) * each;
     for (const [a, weight] of avoid) sum += shared(r, a) * weight;
     for (const m of marks) if (meets(r, m)) sum += MARK_COST;
     return drawn ? sum + shared(r, drawn) * 4 : sum;
