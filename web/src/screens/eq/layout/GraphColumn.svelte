@@ -2,7 +2,7 @@
      range and Channels, the values under the pointer, the graph, the EQ graph, and the Filters fold while an EQ is
      shown. The graph takes the height the window has. -->
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import CurveNames from "../../../lib/graph/CurveNames.svelte";
   import EqGraph from "../../../lib/graph/EqGraph.svelte";
   import Graph from "../../../lib/graph/Graph.svelte";
@@ -44,9 +44,26 @@
 
   let opened = $state(false);
   const filtersOpen = $derived(eq.guided?.filtersOpen ?? opened);
+  /** The title was pressed to open it: only then does the column scroll. */
+  let pressed = false;
   /** (a fold says so too when it is opened for the Guide) */
   function toggled(open: boolean): void {
-    if (eq.guided?.filtersOpen === undefined) opened = open;
+    const byYou = pressed;
+    pressed = false;
+    if (eq.guided?.filtersOpen !== undefined) return;
+    opened = open;
+    if (open && byYou) void slidersInSight();
+  }
+  /** The column scrolled down until the sliders show, never past the Filters title. No further than that: with less
+   * than half of the graph in sight its floating copy comes, over the filters. */
+  async function slidersInSight(): Promise<void> {
+    await tick(); // (the graph gets lower as the fold opens)
+    const fold = stage?.querySelector(".filters");
+    const to = fold?.querySelector("[data-guide^='filter-slider:']") ?? fold?.querySelector("[data-guide='filter-tools']");
+    if (!stage || !fold || !to) return;
+    const seen = stage.getBoundingClientRect();
+    const down = Math.min(to.getBoundingClientRect().bottom - seen.bottom, fold.getBoundingClientRect().top - seen.top);
+    if (down > 0) stage.scrollTop += Math.ceil(down);
   }
   // (a new EQ with no filters: its words say to click Add filter, which is in the fold. Only then, not after the last
   // filter of an EQ is removed)
@@ -182,7 +199,7 @@
 
   {#if shown}
     <div class="filters">
-      <Fold title="Filters" {summary} bind:open={() => filtersOpen, toggled} data-guide="filters-fold">
+      <Fold title="Filters" {summary} bind:open={() => filtersOpen, toggled} onpress={(open) => (pressed = open)} data-guide="filters-fold">
         <Slot {eq} part={parts?.filters} title="Filters" />
       </Fold>
     </div>
