@@ -201,14 +201,15 @@ shown, with the key that turns it back on",
       return { inner: w.inner[1], least: w.smallest_inner[1], maximized: w.maximized };
     };
     const seen: Record<string, unknown> = {};
-    // (what the banner is about; Make an EQ shows none)
-    writeFileSync(CONFIG(), "Preamp: 0 dB\r\n");
     await tab(main, "Make an EQ").click();
     const free = (await run.until((x) => x.windows.main.smallest_inner[1] <= 421)).windows.main.smallest_inner[1];
     await run.call("win_resize", { label: "main", w: 680, h: free });
     const none = await size((h) => h <= 421);
     const plain = await screen();
     await tab(main, "Devices").click();
+    // (what the banner is about)
+    writeFileSync(CONFIG(), "Preamp: 0 dB\r\n");
+    await run.call("poll_now");
     const banner = await size((h) => h > none.inner);
     const withBanner = await poll(screen, (h) => h >= 360);
     await run.call("hotkey", { which: "onoff" });
@@ -234,6 +235,9 @@ and the compare bar, whose coming makes the window higher",
     await bar(main, "compare").getByRole("button", { name: "Enable it again" }).click();
     await bar(main, "compare").waitFor({ state: "detached" });
     const least = await size(() => true);
+    writeFileSync(CONFIG(), LINKED);
+    await run.call("poll_now");
+    await bar(main, "banner").waitFor({ state: "detached" });
     await tab(main, "Make an EQ").click();
     const small = await poll(async () => (await size(() => true)).least, (h) => h <= none.least);
     c.check(

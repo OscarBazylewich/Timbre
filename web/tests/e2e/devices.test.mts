@@ -155,7 +155,7 @@ list and from switcher.txt, and Undo puts it back as it was",
       const order = await poll(guides, (g) => g.length === 2);
       seen.push([off[0], words, on[0], order.join()]);
     }
-    const want = ["Headset (EarPods): off", "Removed “Day” from Headset (EarPods)", "Headset (EarPods): Day", "dev-profile:p1,dev-profile:p2"];
+    const want = ["Headset (EarPods): off", "Removed “Day” from My dongle", "Headset (EarPods): Day", "dev-profile:p1,dev-profile:p2"];
     c.check(
       "SH-DV-18, SH-MS-02: a profile's Remove takes it off the device and says so with Undo; Undo, by its button and \
 by Ctrl+Z, puts it back in its place, playing",

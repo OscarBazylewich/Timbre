@@ -239,16 +239,20 @@ back byte for byte as it was before those edits, and the filters here as they we
     const shows = await said("Loaded from History");
     const tip = await by("result-title").getAttribute("aria-description");
     const curve = await main.locator("[data-curve='with']").count();
+    // (the message no longer names them: the graph's title does)
+    const used = await main.locator("h2.title").first().innerText();
     c.check(
       "EQ-HIST-03, 04: the EQ saved is in History after a new start, and its Show brings it back on the graph, with its \
 measurement and target",
       note.startsWith("Previously EQ'd once") &&
         entries.length === 1 &&
         none === 1 &&
-        shows.includes("Test IEM 7 → Test target") &&
+        shows === "Loaded from History" &&
+        used.includes("Test IEM 7") &&
+        used.includes("Test target") &&
         (tip ?? "").startsWith("History (") &&
         curve === 1,
-      { note, entries, none, shows, tip, curve },
+      { used, shows, tip, curve, note, none, entries },
     );
     endChecks(c, await run.stop());
     c.done();
