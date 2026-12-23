@@ -126,7 +126,9 @@ test("Calculate with a wrong text in Settings, closed and out of sight: the pane
     const counts = w.input("best_fit.filter_counts");
     await userEvent.click(counts);
     await userEvent.keyboard("{Control>}a{/Control}abc");
-    await settings(w);
+    // (at its start: Revert to defaults is in its middle)
+    await userEvent.click(w.guide("eq-settings")!.querySelector("summary")!, { position: { x: 8, y: 12 } });
+    expect(w.guide<HTMLDetailsElement>("eq-settings")!.open).toBe(false);
     panel(w).scrollTop = 0;
     await userEvent.click(w.guide("calculate")!);
     await settled();

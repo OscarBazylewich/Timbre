@@ -165,6 +165,7 @@ export class Method {
   }
 
   async #toBox(box: HTMLElement, words: string): Promise<void> {
+    this.settingsOpen = true;
     await tick();
     box.scrollIntoView?.({ block: "center" });
     box.focus({ preventScroll: true });
