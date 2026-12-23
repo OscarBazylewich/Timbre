@@ -3,7 +3,7 @@
 // test_page.py, test_settings_folds.py, test_settings_places.py, test_settings_sections.py, test_eq_app_list.py,
 // test_custom_tag_keeps_the_page.py and test_run_keeps_the_page.py (names kept).
 
-import { cleanup } from "@testing-library/svelte";
+import { cleanup, waitFor } from "@testing-library/svelte";
 import { afterEach, expect, test } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { standInOff } from "../../../src/lib/api/mock";
@@ -102,6 +102,45 @@ test("EQ method: each way, its Settings, a calculation and an EQ made by hand fi
     seen.push([width, "manual", problems(w)]);
   }
   expect(seen).toEqual(["automatic", "manual"].flatMap((way) => SIZES.map(([width]) => [width, way, []])));
+});
+
+test("after a number is typed in Settings, the wheel over its box scrolls the panel on and leaves the number", async () => {
+  const w = await at(1200, 632);
+  await settings(w);
+  const to = w.input("scoring.band_hz.1");
+  await userEvent.click(to);
+  await userEvent.keyboard("{Control>}a{/Control}12000");
+  await settled();
+  const before = panel(w).scrollTop;
+  await userEvent.wheel(to, { delta: { y: 60 } });
+  await waitFor(() => expect(panel(w).scrollTop).toBeGreaterThan(before));
+  await settled();
+  expect([to.value, w.studio.setting("scoring.band_hz.1")]).toEqual(["12000", 12000]);
+});
+
+test("Calculate with a wrong text in Settings, closed and out of sight: the panel shows that box, above Calculate, with the reason at it, in each size of the window", async () => {
+  const seen: unknown[] = [];
+  for (const [width, height] of SIZES) {
+    const w = await at(width, height);
+    await settings(w);
+    const counts = w.input("best_fit.filter_counts");
+    await userEvent.click(counts);
+    await userEvent.keyboard("{Control>}a{/Control}abc");
+    await settings(w);
+    panel(w).scrollTop = 0;
+    await userEvent.click(w.guide("calculate")!);
+    await settled();
+    await settle();
+    await frames();
+    const [box, foot, top] = [rect(counts), rect(w.guide("calculate")!.closest(".foot")!), rect(panel(w)).top];
+    const said = document.querySelector<HTMLElement>("[data-bubble='say']")!;
+    const near = Math.min(Math.abs(rect(said).top - box.bottom), Math.abs(rect(said).bottom - box.top)) < 20;
+    seen.push([width, box.top >= top && box.bottom <= foot.top, document.activeElement === counts, near, !!w.guide("cancel")]);
+    closeBubble("say");
+    cleanup();
+    document.body.querySelectorAll(":scope > div").forEach((d) => d.remove());
+  }
+  expect(seen).toEqual(SIZES.map(([width]) => [width, true, true, true, false]));
 });
 
 test("Calculate stays in sight at the panel's bottom, with its progress, in each size of the window, also with Settings open; what scrolls behind it shows neither through nor under it, and at the end the last setting is clear of it", async () => {

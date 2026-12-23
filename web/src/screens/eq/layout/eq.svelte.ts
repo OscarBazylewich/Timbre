@@ -8,8 +8,8 @@
 //   feature in sight (studio's FEATURES)?
 // - eq.curves (null: none, eq.note says why), eq.inputs (your files), eq.history, eq.shown (the EQ shown) and
 //   eq.numbers (what it does). All are replaced, never changed in place: follow one with $derived or $effect.
-// - eq.say(words, { ms, undo }): the main window's message, kept until the page is first seen. eq.pane: "choose" or
-//   "result", the panel's tab in front.
+// - eq.say(words, { ms, undo, anchor }): the main window's message, kept until the page is first seen. eq.pane:
+//   "choose" or "result", the panel's tab in front.
 // - eq.on("ShowResult", fn): a message from another window (plan 2.10); one that came before `fn` is given to it.
 // - eq.onProfile(fn): the profile that Profiles' Edit in Make an EQ opens here, for the part that makes it the EQ
 //   shown (W6's, with eq_read_profile); one that came before `fn` is given to it.
@@ -39,6 +39,7 @@ import { untrack } from "svelte";
 import { call, on } from "../../../lib/api";
 import { studioError } from "../../../lib/api/errors";
 import { fault } from "../../../lib/api/faults";
+import type { SayOptions } from "../../../lib/api/message";
 import type { CurvesAnswer } from "../../../lib/api/types/CurvesAnswer.gen";
 import type { EqFilter } from "../../../lib/api/types/EqFilter.gen";
 import type { EqState } from "../../../lib/api/types/EqState.gen";
@@ -779,7 +780,7 @@ export class MakeEq {
 
   // ----------------------------------------------------------------
 
-  say(said: string, o: { ms?: number | null; undo?: () => void } = {}): void {
+  say(said: string, o: SayOptions = {}): void {
     if (!this.#ended) this.#onceSeen(() => this.shell.say(said, o));
   }
 

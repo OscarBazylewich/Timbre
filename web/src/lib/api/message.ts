@@ -24,18 +24,25 @@ export function usedLast(): HTMLElement | null {
   return f.matches(POINTABLE) && !f.closest("[role='listbox'], [role='menu'], .menu, dialog") ? f : null;
 }
 
+export interface SayOptions {
+  ms?: number | null;
+  undo?: () => void;
+  /** the control that the words are about, when it isn't the one with the focus any more (a box you have left) */
+  anchor?: HTMLElement | null;
+}
+
 let latest = 0;
 
-/** The message `words`, near the control you used last or at the window's bottom, for at least `ms` (lib\ui's
- * messageMs: 6 s, 20 s with Undo, longer for long words; 0: until the next one); `undo`: what its Undo does. A newer
- * message wins over one still waiting for the idle time; empty words close it. */
-export async function message(words: string, opts: { ms?: number | null; undo?: () => void } = {}): Promise<void> {
+/** The message `words`, near `anchor` or the control you used last, or at the window's bottom, for at least `ms`
+ * (lib\ui's messageMs: 6 s, 20 s with Undo, longer for long words; 0: until the next one); `undo`: what its Undo does.
+ * A newer message wins over one still waiting for the idle time; empty words close it. */
+export async function message(words: string, opts: SayOptions = {}): Promise<void> {
   const mine = ++latest;
   if (!words) {
     closeBubble("say");
     return;
   }
-  const near = usedLast();
+  const near = opts.anchor ?? usedLast();
   // (0 when Windows can't say, as winsys.idle_ms: the message then goes near the control)
   const idle = await call("app_idle_ms").catch(() => 0);
   if (mine !== latest) return;

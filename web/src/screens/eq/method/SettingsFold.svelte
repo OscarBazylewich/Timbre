@@ -46,6 +46,12 @@
     if (guided?.settingsOpen === undefined) method.settingsOpen = open;
   }
 
+  let boxes = $state<Form>();
+  $effect(() => {
+    method.wrongBox = async () => (await boxes?.wrong()) ?? null;
+    return () => (method.wrongBox = null);
+  });
+
   let tagClicks = $state.raw<Record<string, number>>({});
 
   function setAuto(path: string): void {
@@ -80,6 +86,7 @@
       >
     {/snippet}
     <Form
+      bind:this={boxes}
       {sections}
       texts={shown.texts}
       values={shown.values}
@@ -91,7 +98,7 @@
       {rules}
       onchange={change}
       onmakeauto={setAuto}
-      say={(words) => eq.say(words, { ms: 6000 })}
+      say={(words, anchor) => eq.say(words, { anchor })}
     />
   </Fold>
 </div>

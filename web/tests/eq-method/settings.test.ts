@@ -7,8 +7,10 @@ import { beforeEach, expect, test, vi } from "vitest";
 import type { AutoResult } from "../../src/lib/api/types/AutoResult.gen";
 import { DATA, entryFor } from "../../src/lib/help";
 import { FILES, argsOf, count, key, names } from "../eq/fixture";
+import { bubbles, closeBubble } from "../../src/lib/ui/bubbles.svelte";
 import { also, conventionProblems } from "../kit";
-import { again, AUTO, CHOICES, line, MethodStudio, noWait, openMethod, settle, undo, type Page } from "./fixture";
+import { again, AUTO, CHOICES, line, MethodStudio, noWait, openMethod, settle, told, undo, type Page } from "./fixture";
+import { inSight } from "./sight";
 
 beforeEach((t) => {
   if (!t.task.name.startsWith(ONCE)) noWait();
@@ -104,8 +106,46 @@ test("ui: settings: a value of your own is used and marked yours; a wrong one is
   await w.type(box, "0.4");
   expect([w.studio.setting("scoring.ear_db"), w.tag("scoring.ear_db"), mine(w)]).toEqual([0.4, "custom ↺", ["scoring.ear_db"]]);
   await w.type(box, "9");
-  expect([box.ariaInvalid, w.studio.setting("scoring.ear_db")]).toEqual(["true", 0.4]);
-  expect(line()).toMatch(/^Allowed: /);
+  expect([box.ariaInvalid, w.studio.setting("scoring.ear_db"), line()]).toEqual(["true", 0.4, ""]);
+  box.blur();
+  await again();
+  expect(line()).toMatch(/^Adjusted to /);
+});
+
+test("the reason of a wrong value is said as you leave its box, at that box, not at the one with the focus by then", async () => {
+  inSight();
+  const w = await opened();
+  const [from, to] = [w.input("scoring.band_hz.0"), w.input("scoring.band_hz.1")];
+  await w.type(from, "300");
+  await w.type(to, "200");
+  expect([to.ariaInvalid, line()]).toEqual(["true", ""]);
+  w.input("scoring.ear_db").focus();
+  await again();
+  expect([line(), bubbles.say.anchor]).toEqual(["Must be more than 300", to]);
+});
+
+test("Calculate with a wrong text in Settings doesn't begin: Settings opens at that box, which gets the focus and says why; one in a row that doesn't show, or put right, doesn't stop it", async () => {
+  inSight();
+  const w = await opened();
+  const counts = w.input("best_fit.filter_counts");
+  await w.type(counts, "abc");
+  counts.blur();
+  w.guide("eq-settings")!.querySelector("summary")!.click();
+  await settle();
+  const fold = w.guide<HTMLDetailsElement>("eq-settings")!;
+  expect(fold.open).toBe(false);
+  closeBubble("say");
+  await w.click("calculate");
+  await again();
+  expect([count("run_start"), fold.open, document.activeElement === counts]).toEqual([0, true, true]);
+  expect([line(), bubbles.say.anchor === counts, told()]).toEqual(["Enter a number", true, ""]);
+  // (the row of the counts hides with an app of fixed bands)
+  w.eq.set({ "best_fit.layout": "bands" });
+  await again();
+  expect(shows(w, "best_fit.filter_counts")).toBe(false);
+  await w.click("calculate");
+  await again();
+  expect(count("run_start")).toBe(1);
 });
 
 test("ui: settings: past a limit it moves to the limit on leaving (said); a “to” below its “from” is red", async () => {
