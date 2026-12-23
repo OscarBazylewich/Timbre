@@ -100,7 +100,7 @@
       {#if eq.title}<span>{eq.title[0]}</span> <span><span class="arrow">→</span> {eq.title[1]}</span>{/if}
     </h2>
     {#if curves && curves.no_eq_rms !== null}
-      <span class="tag" data-guide="error-without-eq">Error without EQ&nbsp; {curves.no_eq_rms.toFixed(2)} dB</span>
+      <span class="tag" class:elsewhere={eq.front === "result" && shown} data-guide="error-without-eq">Error without EQ&nbsp; {curves.no_eq_rms.toFixed(2)} dB</span>
     {/if}
     {#if eq.shows("history")}
       <Button icon="history" tooltip="History" data-guide="history" onclick={() => void eq.openHistory(false)} />
@@ -244,6 +244,10 @@
   .arrow {
     margin-right: 4px;
   }
+  /* (Your result shows it under the EQ's error. Its room stays: the title and the graph don't move as you change tabs) */
+  .tag.elsewhere {
+    visibility: hidden;
+  }
   .view-line {
     display: flex;
     flex-wrap: wrap;
@@ -320,6 +324,18 @@
   @media (max-width: 1099px) {
     .stage {
       padding: 16px 16px 12px;
+    }
+  }
+  /* (near the smallest window the title has the whole width, the rest a line under it: beside them a long name took ten
+     lines, all of the graph's room) */
+  @media (max-width: 840px) {
+    .head {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 4px 12px;
+    }
+    .title {
+      flex-basis: 100%;
     }
   }
 </style>
