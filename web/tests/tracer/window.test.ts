@@ -115,6 +115,33 @@ test("tracer: a file dropped on the window goes to the tracer, the first of seve
   expect([sent(), document.querySelector("dialog")]).toEqual([[["trace_load", { from: "drop", path: "C:\\a.txt" }]], null]);
 });
 
+test("tracer: a picture opened, pasted or dropped over traced curves: the question of the answer shows with No as the default; No sends nothing more, Yes sends the same step again with yes", async () => {
+  const ask = { title: "Replace image", words: "Replace this image and its traced curves?" };
+  const path = "C:\\Graphs\\Gate.png";
+  dialogs.answer("open", path);
+  const ways: [Record<string, unknown>, () => Promise<unknown>][] = [
+    [{ from: "clipboard" }, () => key("v", { ctrlKey: true })],
+    [{ from: "drop", path }, () => emit("tauri://drag-drop", { paths: [path], position: { x: 1, y: 1 } })],
+    [{ from: "file", path }, () => fireEvent.click(button("Open image"))],
+  ];
+  const { stand } = await open(STATES.traced);
+  stand.on("trace_load", ({ yes }) => (yes ? {} : { says: { ask } }));
+  const dialog = () => document.querySelector("dialog");
+  for (const [args, come] of ways) {
+    for (const answer of ["No", "Yes"]) {
+      const before = sent().length;
+      await come();
+      await waitFor(() => expect(document.activeElement).toBe(button("No")));
+      expect([dialog()?.ariaLabel, dialog()?.querySelector(".win-body")?.textContent]).toEqual([ask.title, ask.words]);
+      await fireEvent.click(button(answer));
+      await waitFor(() => expect(dialog()).toBe(null));
+      await new Promise((r) => setTimeout(r));
+      const steps = [["trace_load", args], ...(answer === "Yes" ? [["trace_load", { ...args, yes: true }]] : [])];
+      expect(sent().slice(before)).toEqual(steps);
+    }
+  }
+});
+
 test("tracer: several message boxes show one after the other, each with its title; a failed step says why in one", async () => {
   const { stand } = await open(STATES.opened);
   stand.on("trace_auto", () => ({ says: { boxes: [{ title: "Trace", words: "One." }, { title: "Trace", words: "Two." }] } }));

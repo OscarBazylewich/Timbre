@@ -7,6 +7,10 @@ export type TraceLoadArgs = {
  */
 from: "file" | "drop" | "clipboard" | "files", path?: string, 
 /**
- * Asked for on Make an EQ's page: the tracer's window says what there is to say.
+ * Asked for on Make an EQ's page: the tracer's window says what there is to say (but the question, `ask`).
  */
-away?: boolean, have?: number, };
+away?: boolean, 
+/**
+ * Yes to the question about the traced curves that the picture replaces.
+ */
+yes?: boolean, have?: number, };

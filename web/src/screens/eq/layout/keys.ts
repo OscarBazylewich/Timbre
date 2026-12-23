@@ -3,7 +3,7 @@
 
 import { anyPopupOpen, isTyping } from "../../../lib/ui";
 import type { MakeEq } from "./eq.svelte";
-import { pasted } from "./pictures";
+import { pasted } from "./pictures.svelte";
 
 /** The letter of a shortcut as Windows reads it: a layout without Latin letters gives the key's place. */
 const isV = (e: KeyboardEvent) => e.key.toLowerCase() === "v" || (e.code === "KeyV" && !/^[a-z]$/i.test(e.key));

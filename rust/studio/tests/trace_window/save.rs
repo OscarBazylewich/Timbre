@@ -420,8 +420,10 @@ fn the_app_selects_the_type() {
         (at_once, k.settle())
     };
     let good = || Reads::Good { target: false };
+    // (yes: a type that you chose makes the website's curves your work, so a new picture asks)
     let mine = |w: usize| {
-        k.open("A picture of yours.bmp", &sized(sample(), w, 500));
+        let path = k.file("A picture of yours.bmp", &bmp(&sized(sample(), w, 500)));
+        k.go("trace_load", json!({ "from": "file", "path": path, "yes": true }));
         k.settle()
     };
     let state = |s: &J| (save(s, "shows"), save(s, "add"), s["save"]["from_target"] == true, k.s.held().is_some());

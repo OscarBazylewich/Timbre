@@ -324,3 +324,24 @@ test("tracer: Remove image, then No: Remove image keeps the focus that it had, a
   await press();
   expect([still, has(), document.querySelector(".side > .status")?.textContent]).toEqual(["Remove image", "Remove image", ""]);
 });
+
+test("tracer: a picture over traced curves, then No: the control that had the focus keeps it, and the next load places the focus as any other", async () => {
+  const { stand } = await open(STATES.traced);
+  const ask = { title: "Replace image", words: "Replace this image and its traced curves?" };
+  stand.on("trace_load", () => ({ status: "", says: { ask } }));
+  const no = async () => {
+    await key("v", { ctrlKey: true });
+    await fireEvent.click(await waitFor(() => button("No")));
+    await waitFor(() => expect(document.querySelector("dialog")).toBe(null));
+    await new Promise((r) => setTimeout(r));
+    return has();
+  };
+  const picture = await no();
+  await goTo(button("Open image"));
+  const control = await no();
+  // (a load from Make an EQ, and Remove image chosen during it)
+  await change(stand, LOAD);
+  await goTo(button("Remove image"));
+  await change(stand, { ...second, status: "" });
+  expect([picture, control, has()]).toEqual(["picture", "Open image", "Remove image"]);
+});

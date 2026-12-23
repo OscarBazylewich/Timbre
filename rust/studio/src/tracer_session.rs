@@ -232,6 +232,9 @@ pub(crate) struct Inner {
     late: Option<Answered>,
     entry: Option<Dict>,
     added: bool,
+    /// The points of each curve as an add or Save .txt wrote it. (Copies, not a mark on the curve: a curve changed
+    /// after it, and one that Undo brings back to it, tell themselves apart, and Add as target writes one curve only.)
+    written: Vec<Vec<f64>>,
     read_ok: Option<bool>,
     read_target: bool,
     auto_note: String,
@@ -245,6 +248,8 @@ pub(crate) struct Inner {
     kept: Option<Kept>,
     pub status: String,
     said: String,
+    /// The status line says that a value box just left moved to its limit ("Adjusted to …").
+    adjusted: bool,
     status_kept: String,
     pub tab: usize,
     pub tool: Tool,
@@ -280,6 +285,7 @@ impl Inner {
             late: None,
             entry: None,
             added: false,
+            written: Vec::new(),
             read_ok: None,
             read_target: false,
             auto_note: String::new(),
@@ -292,6 +298,7 @@ impl Inner {
             kept: None,
             status: String::new(),
             said: String::new(),
+            adjusted: false,
             status_kept: String::new(),
             tab: 0,
             tool: Tool::Trace,
@@ -337,17 +344,35 @@ impl Inner {
         };
         self.said = format!("{text}{join}{wait}");
         self.status = self.said.clone();
+        self.adjusted = false;
     }
 
-    /// Behind a message box or a question the status line shows no step's message (TR-803).
-    fn behind_a_box(&mut self) {
+    /// A step's message goes from the status line: behind a message box or a question (TR-803), or at the user's next
+    /// step (`next_step`). Words that tell what to do, as a failed read's, stay.
+    fn drop_said(&mut self) {
         if self.status == self.said {
             self.status = self.wait_words().to_owned();
         }
     }
 
+    /// A step with no words of its own: those of the step before went with what they said ("Curve cleared" stayed after
+    /// Undo). Only "Adjusted to …" stays for one step more: the click that leaves the value box is that step itself.
+    fn next_step(&mut self) {
+        if !std::mem::take(&mut self.adjusted) {
+            self.drop_said();
+        }
+    }
+
+    /// Another tab shows.
+    pub fn show_tab(&mut self, tab: usize) {
+        if tab != self.tab {
+            self.next_step();
+            self.tab = tab;
+        }
+    }
+
     fn say_in_box(&mut self, text: String) {
-        self.behind_a_box();
+        self.drop_said();
         self.boxes.push(text);
     }
 
@@ -398,12 +423,38 @@ impl Inner {
     /// The curves with points that the user traced or changed and didn't add (unadded_curves): the automatic read's
     /// own, unchanged, don't count, nor do the Guide's on its sample graph.
     fn unadded_curves(&self) -> usize {
-        let n = self.t.curves.iter().filter(|c| c.has_data()).count();
-        if n == 0 || self.sample || self.added || (self.entry.is_some() && self.read_ok.is_some() && !self.users_work())
-        {
+        if self.added || self.not_users_curves() {
             return 0;
         }
-        n
+        self.t.curves.iter().filter(|c| c.has_data()).count()
+    }
+
+    /// The website's picture that the tracer has already, not added yet: the same one again changes nothing (TR-308).
+    fn has_websites(&self, mark: Mark) -> bool {
+        self.entry.is_some()
+            && self.t.has_image()
+            && self.mark == Some(mark)
+            && !self.added
+            && (self.read_ok.is_some() || self.reading_graph)
+    }
+
+    /// The curves are the Guide's on its sample graph, or the automatic read's with nothing changed.
+    fn not_users_curves(&self) -> bool {
+        self.sample || (self.entry.is_some() && self.read_ok.is_some() && !self.users_work())
+    }
+
+    /// The curves of the user's that another picture would lose: with points that no add and no Save .txt wrote. (Not
+    /// `unadded_curves`, Find…'s: there one add of any curve is enough, and a saved file counts as nothing.)
+    fn unsaved_curves(&self) -> usize {
+        if self.not_users_curves() {
+            return 0;
+        }
+        let written = |ys: &[f64]| {
+            self.written
+                .iter()
+                .any(|w| w.len() == ys.len() && w.iter().zip(ys).all(|(a, b)| a == b || a.is_nan() && b.is_nan()))
+        };
+        self.t.curves.iter().filter(|c| c.has_data() && !c.target && !written(&c.ys)).count()
     }
 
     /// A picture with no curve that the user changed (changed_picture); a website's only after its read.
@@ -663,8 +714,27 @@ impl Session {
 
     // ------------------------------------------------------------ a load
 
-    /// A picture file by its path, as Open image and a drop give it.
-    pub fn load_file(self: &Arc<Self>, path: &str, entry: Entry) {
+    /// Whether a picture of the user's would take the place of curves that no add and no Save .txt wrote: the page then
+    /// asks first. (Not while another picture loads, which takes their place already, nor for what replaces nothing:
+    /// bytes of no picture, and the website's picture again.)
+    fn would_lose_curves(&self, bytes: &[u8]) -> bool {
+        let (lose, website) = {
+            let s = self.lock();
+            (!s.loading && s.unsaved_curves() > 0, s.entry.is_some())
+        };
+        if !lose || picture::header(bytes).is_none() {
+            return false;
+        }
+        if website && let Ok(Ok(rgb)) = self.opened_picture(Source::Bytes(bytes.to_vec())) {
+            let mark = rgb.mark();
+            return !self.lock().has_websites(mark);
+        }
+        true
+    }
+
+    /// A picture file by its path, as Open image and a drop give it. True: nothing is loaded, the page asks "Replace
+    /// this image and its traced curves?" first and sends the step again with its answer (`yes`).
+    pub fn load_file(self: &Arc<Self>, path: &str, entry: Entry, yes: bool) -> bool {
         let closes = self.closes();
         let read = || -> std::io::Result<Vec<u8>> {
             use std::io::Read;
@@ -675,11 +745,27 @@ impl Session {
         // (a file longer than any picture the tracer opens is refused by the reader too: its pixels are past the limit)
         match read() {
             Ok(bytes) if bytes.len() as u64 <= MOST_BYTES => {
+                if !yes && self.would_lose_curves(&bytes) {
+                    self.change(Inner::drop_said);
+                    return true;
+                }
                 let (name, jpeg) = picture::name_and_jpeg(path);
                 self.load_asked(Source::Bytes(bytes), &name, jpeg, entry, Unread::Say, closes);
             }
             _ => self.change(|s| s.say_in_box(CANT_READ.to_owned())),
         }
+        false
+    }
+
+    /// The clipboard's picture data; true as in `load_file`.
+    pub fn load_pasted(self: &Arc<Self>, bytes: Vec<u8>, entry: Entry, yes: bool) -> bool {
+        let ask = !yes && self.would_lose_curves(&bytes);
+        if ask {
+            self.change(Inner::drop_said);
+        } else {
+            self.load(Source::Bytes(bytes), tracer::core_axes::NO_NAME, false, entry, Unread::Clipboard);
+        }
+        ask
     }
 
     /// A picture into the tracer (load_image). One of `SYNC_PIXELS` pixels or fewer is there when this returns; a
@@ -789,13 +875,7 @@ impl Session {
     }
 
     fn take_picture(self: &Arc<Self>, s: &mut Inner, ready: Ready, entry: Entry, closes: u64) {
-        let again = !matches!(entry, Entry::New(_))
-            && s.entry.is_some()
-            && s.t.has_image()
-            && s.mark == Some(ready.mark)
-            && !s.added
-            && (s.read_ok.is_some() || s.reading_graph);
-        if again {
+        if !matches!(entry, Entry::New(_)) && s.has_websites(ready.mark) {
             return s.say(HAS_PICTURE);
         }
         s.mark = Some(ready.mark);
@@ -804,6 +884,7 @@ impl Session {
         s.read_target = false;
         s.select_shows();
         s.added = false;
+        s.written.clear();
         s.read_ok = None;
         (s.auto_note, s.auto_line) = (String::new(), false);
         s.closes = closes;
@@ -1071,7 +1152,7 @@ impl Session {
                 return false;
             }
             if answer.is_none() && s.t.curves.iter().any(|c| c.has_data()) {
-                s.behind_a_box();
+                s.drop_said();
                 return true;
             }
             s.remove();
@@ -1137,6 +1218,7 @@ impl Inner {
     fn remove(&mut self) {
         self.entry = None;
         self.added = false;
+        self.written.clear();
         self.read_ok = None;
         self.read_target = false;
         (self.auto_note, self.auto_line) = (String::new(), false);
@@ -1178,6 +1260,7 @@ impl Inner {
                 self.edited.range.get_or_insert(before);
             }
             self.say(&adjusted.said);
+            self.adjusted = true;
         }
     }
 
@@ -1229,6 +1312,7 @@ impl Inner {
             return;
         }
         if start {
+            self.next_step();
             self.t.push_undo();
             self.t.draw_segment(first.0, first.1, first.0, first.1);
         }
@@ -1239,6 +1323,7 @@ impl Inner {
     }
 
     pub fn erase(&mut self, a: (f64, f64), b: (f64, f64)) {
+        self.next_step();
         self.t.erase(a.0, a.1, b.0, b.1);
         self.changed();
     }
@@ -1271,18 +1356,21 @@ impl Inner {
 
     /// A curve step with no words of its own (remove, select, Smooth, Undo, Redo).
     pub fn curve_step(&mut self, f: impl FnOnce(&mut Tracer)) {
+        self.next_step();
         f(&mut self.t);
         self.changed();
     }
 
     // ------------------------------------------------------------ 3 Save
 
-    pub fn added(&mut self, note: String) {
+    /// `written`: the points of the curves added.
+    pub fn added(&mut self, note: String, written: Vec<Vec<f64>>) {
         self.added = true;
-        self.saved = Some(note);
+        self.saved(note, written);
     }
 
-    pub fn saved(&mut self, note: String) {
+    pub fn saved(&mut self, note: String, written: Vec<Vec<f64>>) {
+        self.written.extend(written);
         self.saved = Some(note);
     }
 
@@ -1292,7 +1380,7 @@ impl Inner {
     }
 
     pub fn questioned(&mut self) {
-        self.behind_a_box();
+        self.drop_said();
     }
 }
 

@@ -476,13 +476,194 @@ fn the_question_of_remove_image() {
     c.done();
 }
 
+const REPLACE: &str = "Replace this image and its traced curves?";
+
+/// The words of the question of an answer ("": none).
+fn asked(a: &J) -> &str {
+    a["ask"]["words"].as_str().unwrap_or_default()
+}
+
+/// A piece drawn on the selected curve.
+fn draw(k: &Kit) {
+    k.go("trace_tool", json!({ "tool": "draw", "points": [[300, 300], [340, 310]], "start": true }));
+}
+
+#[test]
+fn a_new_picture_asks_before_it_replaces_traced_curves() {
+    let mut c = testkit::checks();
+    let k = kit("a picture over traced curves");
+    let other = sized(sample(), 900, 600);
+    k.sample();
+    let nothing = k.paste(&sized(sample(), 1000, 700));
+    k.remove();
+    k.sample();
+    k.go("trace_auto", json!({}));
+    let before = k.state();
+    let path = k.file("Other.bmp", &bmp(&other));
+    let file = json!({ "from": "file", "path": path });
+    let mut asks = vec![k.paste(&other), k.go("trace_load", file.clone())];
+    asks.push(k.go("trace_load", json!({ "from": "drop", "path": path })));
+    let away = k.go("trace_load", json!({ "from": "files", "away": true }));
+    let same = asks.iter().chain([&away]).all(|a| {
+        let s = &a["state"];
+        s["picture"] == before["picture"] && traced_curves(s) == 1 && s["status"] == ""
+    });
+    c.check(
+        "tracer: a picture opened, dropped or pasted over a traced curve that you neither added nor saved asks first, \
+         and nothing changes until the answer (one paste took it, with no Undo)",
+        nothing["ask"].is_null()
+            && asks.iter().all(|a| asked(a) == REPLACE && a["ask"]["title"] == "Replace image")
+            && same,
+        &(&nothing["ask"], asks.iter().map(asked).collect::<Vec<_>>(), same),
+    );
+    c.check(
+        "tracer: from Make an EQ, the question names the tracer",
+        asked(&away) == "Replace the image and traced curves in the tracer?",
+        &away["ask"],
+    );
+    let junk = k.file("Not a picture.png", b"junk");
+    let unread = k.go("trace_load", json!({ "from": "drop", "path": junk }));
+    c.check(
+        "tracer: a file that is no picture replaces nothing, so it says only that it can't be read",
+        unread["ask"].is_null() && boxes(&unread).concat().starts_with("Can't read this image file"),
+        &(&unread["ask"], boxes(&unread)),
+    );
+    let mut yes = file;
+    yes["yes"] = json!(true);
+    let replaced = k.go("trace_load", yes)["state"].take();
+    c.check(
+        "tracer: after Yes the new picture is in the tracer, with no curve",
+        replaced["name"] == "Other" && traced_curves(&replaced) == 0,
+        &(&replaced["name"], &replaced["curves"]),
+    );
+    c.done();
+}
+
+#[test]
+fn curves_that_are_safe_in_a_file_ask_nothing() {
+    let mut c = testkit::checks();
+    let k = kit("curves added or saved");
+    // (a picture that asks nothing would be loaded: only the question is wanted, so a cut one, with a good header)
+    let mut cut = bmp(&sized(sample(), 900, 600));
+    cut.truncate(100);
+    let cut = k.file("Cut.bmp", &cut);
+    let asks = || asked(&k.go("trace_load", json!({ "from": "drop", "path": cut }))) == REPLACE;
+    let edit = |action: &str| k.go("trace_edit", json!({ "action": action }));
+    k.sample();
+    k.go("trace_auto", json!({}));
+    k.go("trace_auto", json!({}));
+    let traced = asks();
+    let added = k.go("trace_add", json!({}))["added"].clone();
+    let mut after_add = vec![asks()];
+    k.go("trace_curve", json!({ "action": "select", "index": 0 }));
+    after_add.push(asks());
+    draw(&k);
+    let drawn = asks();
+    edit("undo");
+    after_add.push(asks());
+    c.check(
+        "tracer: curves added are safe: a new picture asks nothing, also after another curve is selected; changed after \
+         the add it asks, and not once Undo has the added curve back",
+        traced && added == true && drawn && after_add == [false; 3],
+        &(traced, &added, drawn, &after_add),
+    );
+    // (the selected curve alone goes into a target)
+    edit("smooth");
+    k.set("shows", json!("target"));
+    let one = k.go("trace_add", json!({}))["added"].clone();
+    k.go("trace_curve", json!({ "action": "select", "index": 1 }));
+    edit("smooth");
+    let other_left = asks();
+    k.go("trace_add", json!({}));
+    let both = asks();
+    c.check(
+        "tracer: Add as target saves the selected curve only, so a new picture still asks about the other one",
+        one == true && other_left && !both,
+        &(&one, other_left, both),
+    );
+    draw(&k);
+    let folder = k.folder("txt");
+    let before = asks();
+    k.go("trace_save_txt", json!({ "folder": folder.to_string_lossy() }));
+    let saved = asks();
+    c.check("tracer: curves saved with Save .txt are safe too", before && !saved, &(before, saved));
+    k.remove();
+    k.traced(Reads::Good { target: true });
+    let untouched = asks();
+    draw(&k);
+    let touched = asks();
+    k.set("shows", json!("measurement"));
+    k.go("trace_add", json!({}));
+    let line_left = asks();
+    c.check(
+        "tracer: the automatic read's own curves ask nothing until you change one; its target line alone never does",
+        !untouched && touched && !line_left,
+        &(untouched, touched, line_left),
+    );
+    c.done();
+}
+
+#[test]
+fn the_line_of_words_after_another_step() {
+    let mut c = testkit::checks();
+    let k = kit("the words of the step before");
+    let status = |a: J| a["state"]["status"].as_str().unwrap().to_owned();
+    k.sample();
+    let traced = status(k.go("trace_auto", json!({})));
+    let same_tab = status(k.set("tab", json!(0)));
+    let other_tab = status(k.set("tab", json!(2)));
+    k.set("tab", json!(1));
+    let mut after = Vec::new();
+    for action in ["undo", "redo", "smooth"] {
+        k.go("trace_auto", json!({}));
+        after.push(status(k.go("trace_edit", json!({ "action": action }))));
+    }
+    let cleared = status(k.go("trace_edit", json!({ "action": "clear" })));
+    after.push(status(k.go("trace_edit", json!({ "action": "undo" }))));
+    k.go("trace_auto", json!({}));
+    draw(&k);
+    after.push(status(k.go("trace_state", json!({}))));
+    k.go("trace_auto", json!({}));
+    after.push(status(k.go("trace_tool", json!({ "tool": "erase", "points": [[300, 200], [320, 400]] }))));
+    c.check(
+        "tracer: the words of a step go with the next one: Undo, Redo, Smooth, Draw, Erase and another tab empty the \
+         line (“Curve cleared” stayed after Undo had the curve back)",
+        traced.starts_with("Traced ")
+            && same_tab == traced
+            && other_tab.is_empty()
+            && cleared == "Curve cleared"
+            && after.iter().all(String::is_empty),
+        &(&traced, &same_tab, &other_tab, &cleared, &after),
+    );
+    // (the click on the tab takes the focus from the box first)
+    let left = status(k.go("trace_set", json!({ "what": "d1", "value": "500", "left": true })));
+    let clicked = status(k.set("tab", json!(0)));
+    let later = status(k.set("tab", json!(1)));
+    c.check(
+        "tracer: “Adjusted to …” stays when the click that left the box is on another tab",
+        left.starts_with("Adjusted to 194") && clicked == left && later.is_empty(),
+        &(&left, &clicked, &later),
+    );
+    k.remove();
+    let poor = k.traced(Reads::Poor("trace_curve", "The reason of this check"));
+    let tabs = [0, 2].map(|t| status(k.set("tab", json!(t))));
+    c.check(
+        "tracer: the words of a failed read, which say what to do, stay on each tab",
+        poor["status"].as_str().unwrap().starts_with(AUTO_FAILED) && tabs.iter().all(|t| *t == poor["status"]),
+        &(&poor["status"], &tabs),
+    );
+    c.done();
+}
+
 #[test]
 fn the_words_of_a_load_that_is_dropped() {
     let mut c = testkit::checks();
     let k = kit("words of a dropped load");
     let drop_with_no = |k: &Kit| {
         k.stand.loads.close();
-        k.open("Large.bmp", &large(900));
+        // (yes to the question about the traced curves)
+        let path = k.file("Large.bmp", &bmp(&large(900)));
+        k.go("trace_load", json!({ "from": "file", "path": path, "yes": true }));
         k.stand.loads.arrived(1);
         k.go("trace_remove_image", json!({}));
         let s = k.go("trace_remove_image", json!({ "yes": false }))["state"].take();

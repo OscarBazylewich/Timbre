@@ -4,7 +4,7 @@
   import { onMount, tick, untrack } from "svelte";
   import { call } from "../../../lib/api";
   import { fault } from "../../../lib/api/faults";
-  import { anyPopupOpen, Segmented } from "../../../lib/ui";
+  import { anyPopupOpen, Dialog, Segmented } from "../../../lib/ui";
   import { onFileDrop } from "../../tracer/drops";
   import type { ScreenProps } from "../../main/screens";
   import { offerMove } from "../../main/settings/folder";
@@ -13,7 +13,7 @@
   import { MakeEq } from "./eq.svelte";
   import GraphColumn from "./GraphColumn.svelte";
   import { keyDown } from "./keys";
-  import { dropped } from "./pictures";
+  import { dropped, replacing } from "./pictures.svelte";
   import { savesDone } from "./saves";
   import Slot from "./Slot.svelte";
   import { loadParts, type PartLoaders, type Parts } from "./slots";
@@ -71,6 +71,7 @@
       waits();
       window.removeEventListener("keydown", keys);
       window.removeEventListener("focus", back);
+      replacing.question?.answer(false);
       eq.end();
     };
   });
@@ -127,6 +128,17 @@
 </div>
 <Slot {eq} part={parts?.floating} title="The graph while you edit" />
 <Slot {eq} part={parts?.guide} title="Guide" />
+<Dialog
+  open={replacing.question !== null}
+  danger
+  title={replacing.question?.title ?? ""}
+  verb="Yes"
+  cancel="No"
+  onverb={() => replacing.question?.answer(true)}
+  oncancel={() => replacing.question?.answer(false)}
+>
+  <p>{replacing.question?.words}</p>
+</Dialog>
 
 <style>
   .make-eq {

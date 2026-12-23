@@ -80,7 +80,7 @@ test("tracer: with no picture, Find axes again is off, as Read labels beside it;
   await waitFor(() => expect(off("Read labels")).toBe(true));
   expect([none, one, both(), sent()]).toEqual([
     [[true, true], ["", "", "", ""]],
-    [[false, false], ["Enter dB", "Enter dB", "", ""]],
+    [[false, false], ["Enter dB", "Enter dB", "Enter Hz", "Enter Hz"]],
     [false, true],
     [["trace_detect", {}]],
   ]);

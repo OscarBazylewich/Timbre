@@ -7,7 +7,7 @@ import { emit } from "@tauri-apps/api/event";
 import { tick } from "svelte";
 import { beforeEach, expect, test } from "vitest";
 import { bubbleWords, closeBubble } from "../../src/lib/ui/bubbles.svelte";
-import { NO_PICTURE } from "../../src/screens/eq/layout/pictures";
+import { NO_PICTURE } from "../../src/screens/eq/layout/pictures.svelte";
 import { boxes } from "../../src/screens/main/boxes.svelte";
 import { savesDone } from "../../src/screens/main/settings/saves";
 import { fromRust, LOG } from "../main/fixture";
@@ -193,6 +193,35 @@ test("review: “/” opens Find…; a picture pasted on Make an EQ opens the tr
   await tick();
   key("/");
   expect([count("win_open"), count("trace_load")]).toEqual([3, 3]);
+});
+
+test("eq page: a picture pasted or dropped on Make an EQ over curves traced in the tracer asks here first: No leaves the tracer as it is and closed, Yes loads the picture and opens it", async () => {
+  also(new Studio().handlers());
+  const ask = { title: "Replace image", words: "Replace the image and traced curves in the tracer?" };
+  also({ trace_load: ({ yes }) => ({ state: { status: "" }, ask: yes ? null : ask }) as never });
+  await openEq();
+  const answer = async (text: string) => {
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("No"));
+    const box = document.activeElement?.closest("dialog") as HTMLDialogElement;
+    expect([box.ariaLabel, box.querySelector(".win-body")?.textContent?.trim()]).toEqual([ask.title, ask.words]);
+    await fireEvent.click([...box.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement);
+    await waitFor(() => expect(box.open).toBe(false));
+  };
+  key("v", { ctrlKey: true });
+  await answer("No");
+  await tick();
+  expect([count("trace_load"), count("win_open")]).toEqual([1, 0]);
+  key("v", { ctrlKey: true });
+  await answer("Yes");
+  await waitFor(() => expect(argsOf("win_open").map((a) => a.label)).toEqual(["tracer"]));
+  await emit("tauri://drag-drop", { paths: ["C:\\graph.png"] });
+  await answer("Yes");
+  await waitFor(() => expect(count("win_open")).toBe(2));
+  expect(argsOf("trace_load").slice(2)).toEqual([
+    { from: "files", away: true, yes: true },
+    { from: "drop", path: "C:\\graph.png", away: true },
+    { from: "drop", path: "C:\\graph.png", away: true, yes: true },
+  ]);
 });
 
 test("features: with Trace hidden (as in Simple), a picture pasted or dropped on Make an EQ opens the tracer with it all the same", async () => {

@@ -359,12 +359,15 @@ impl Tracer {
         note: &str,
         name: Option<&str>,
     ) -> Result<Vec<Output>, String> {
-        let list: Vec<&Curve> = if only_current {
+        self.outputs_of(&self.listed(only_current), comp, note, name)
+    }
+
+    fn listed(&self, only_current: bool) -> Vec<&Curve> {
+        if only_current {
             self.curves.get(self.cur).into_iter().collect()
         } else {
             self.curves.iter().filter(|c| c.has_data() && !c.target).collect()
-        };
-        self.outputs_of(&list, comp, note, name)
+        }
     }
 
     fn outputs_of(
@@ -430,7 +433,17 @@ impl Tracer {
         source_note: &str,
     ) -> Result<Vec<Output>, String> {
         let note = format!("{}{source_note}", comp.map(Compensation::note).unwrap_or_default());
-        self.outputs(target || self.target_line_alone(), comp, &note, None)
+        self.outputs_of(&self.curves_to_save(target), comp, &note, None)
+    }
+
+    /// The curves of `save_outputs`' files.
+    pub fn curves_to_save(&self, target: bool) -> Vec<&Curve> {
+        self.listed(target || self.target_line_alone())
+    }
+
+    /// The target line that the automatic read marked, with points: Add the target line as target's curve.
+    pub fn target_line(&self) -> Option<&Curve> {
+        self.curves.iter().find(|c| c.target && c.has_data())
     }
 
     /// Add the target line as target: the curve that the automatic read marked as the target line, as one file named
@@ -441,7 +454,7 @@ impl Tracer {
         comp: Option<&Compensation>,
         source_note: &str,
     ) -> Option<Result<Vec<Output>, String>> {
-        let line = self.curves.iter().find(|c| c.target && c.has_data())?;
+        let line = self.target_line()?;
         let name = Some(words::strip(name)).filter(|n| !n.is_empty())?;
         let note = format!("{}{source_note}", comp.map(Compensation::note).unwrap_or_default());
         Some(self.outputs_of(&[line], comp, &note, Some(name)))

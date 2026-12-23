@@ -408,7 +408,7 @@ fn make(app: &AppHandle, label: &str, owner: Option<&str>, near: &str) -> Result
     });
     let over = owner.and_then(|o| hwnd_of(app, o));
     let handle = app.clone();
-    let is_main = spec.kind == Kind::Main;
+    let (is_main, named) = (spec.kind == Kind::Main, spec.label);
     on_main(app, move || {
         win::watch(hwnd(h));
         if is_main {
@@ -416,7 +416,7 @@ fn make(app: &AppHandle, label: &str, owner: Option<&str>, near: &str) -> Result
         }
         let (frame, whole) = (win::frame(hwnd(h)), win::window_rect(hwnd(h)));
         let over = over.map_or(frame, |o| win::frame(hwnd(o)));
-        let (x, y) = rules::place(over, (frame.w, frame.h), area);
+        let (x, y) = rules::opens_at(named, over, (frame.w, frame.h), area);
         win::move_to(hwnd(h), x - (frame.x - whole.x), y - (frame.y - whole.y));
         sync_owners(&handle);
         apply_inputs(&handle);

@@ -195,6 +195,13 @@ impl ValueBox {
     }
 }
 
+/// Whether f is a frequency that the blue lines' boxes take.
+pub(crate) fn hz_allowed(f: f64) -> bool {
+    let limit = *limits().of(ValueBox::F1.limit()).expect("the tracer's limits are in UI_LIMITS");
+    let (min, max) = (limit.min.value().as_f64(), limit.max.value().as_f64());
+    min.is_none_or(|m| f >= m) && max.is_none_or(|m| f <= m)
+}
+
 fn limits() -> Limits<'static> {
     Limits { table: UI_LIMITS, pairs: &[] }
 }
