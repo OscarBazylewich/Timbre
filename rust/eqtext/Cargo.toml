@@ -2,7 +2,7 @@
 name = "eqtext"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's EQ text: Equalizer APO's filter lines, EQ files read as APO plays them, a profile file's summary, and the loudness measure shared by the on/off hotkey and Listen"
+description = "Timbre's EQ text: Equalizer APO's filter lines, EQ files read as APO plays them, a profile file's summary, and the loudness measure shared by the on/off hotkey and Listen"
 publish = false
 
 [dependencies]

@@ -958,7 +958,7 @@ fn the_guide_s_example_as_1_7_17_worked_it_out() {
 #[test]
 fn autoeq_local_s_files_brought_over_once() {
     let mut c = testkit::checks();
-    let t = common::studio_from("bring over", Some("AutoEQ Studio"), true);
+    let t = common::studio_from("bring over", Some("Timbre"), true);
     let local = t.folder.join("AutoEQ Local");
     for (file, text) in [
         (local.join("data").join("settings.json"), "{}".to_owned()),
@@ -984,8 +984,8 @@ fn autoeq_local_s_files_brought_over_once() {
 #[test]
 fn a_new_copy_gets_the_first_start_s_samples() {
     let mut c = testkit::checks();
-    let t = common::studio_from("first start", Some("AutoEQ Studio"), false);
-    let seed = t.folder.join("AutoEQ Studio").join("first-start");
+    let t = common::studio_from("first start", Some("Timbre"), false);
+    let seed = t.folder.join("Timbre").join("first-start");
     for file in [seed.join("Targets").join("Sample target.txt"), seed.join("Measurements").join("Sample IEM L.txt")] {
         base::files::make_folder(file.parent().unwrap()).unwrap();
         base::files::write_atomic(&file, curve().as_bytes()).unwrap();

@@ -35,7 +35,7 @@ fn a_backup_saved_and_loaded() {
         read["question"]
             .as_str()
             .is_some_and(|q| q.starts_with("Restore backup from 2026-12-21 12:00 (") && q.contains("1 profile"))
-            && odd == Err("This file isn't an AutoEQ Studio backup".to_owned()),
+            && odd == Err("This file isn't a Timbre backup".to_owned()),
         &(&read, &odd),
     );
     base::files::remove_file(&k.studio.places.targets.join("mine.csv")).unwrap();
@@ -59,7 +59,7 @@ fn a_backup_saved_and_loaded() {
             && k.sw(|sw| sw.devices().len()) == 1
             && done["words"]
                 .as_str()
-                .is_some_and(|w| w.starts_with("Restored ") && w.ends_with("AutoEQ Studio will now restart.")),
+                .is_some_and(|w| w.starts_with("Restored ") && w.ends_with("Timbre will now restart.")),
         &(&done, &simple),
     );
     c.check(
@@ -115,7 +115,7 @@ fn a_restore_that_fails_leaves_the_app_as_it_was() {
     let saved = std::fs::read_to_string(k.folder.join("data").join("settings.json")).unwrap();
     c.check(
         "settings: a backup that can't be put back is said, and the settings and the poll go on",
-        refused == Err("Couldn't restore backup: This file isn't an AutoEQ Studio backup".to_owned())
+        refused == Err("Couldn't restore backup: This file isn't a Timbre backup".to_owned())
             && saved.contains("Still saved")
             && k.sw(|sw| sw.devices().len()) == 2,
         &(&refused, &saved),
@@ -145,7 +145,7 @@ fn an_edit_still_waiting_when_a_backup_is_loaded() {
     // (the copy of how things were, put back in its turn, has the last edit)
     let before = kit("backup edit kept");
     before.must("backup_restore", json!({ "path": kept }));
-    let profiles = before.conf.join("AutoEQ Studio").join("profiles");
+    let profiles = before.conf.join("Timbre").join("profiles");
     let copy = std::fs::read_to_string(profiles.join("Mine.txt")).unwrap_or_default();
     c.check(
         "settings: an edit of an applied EQ still waiting to be written goes into the copy kept before a backup is put \

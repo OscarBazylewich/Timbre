@@ -2,7 +2,7 @@
 name = "databases"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's online databases: their lists (graph sites, AutoEq, squig.link's list), the entries' ids, the lists kept on this PC and when they are fetched again, and the databases you add"
+description = "Timbre's online databases: their lists (graph sites, AutoEq, squig.link's list), the entries' ids, the lists kept on this PC and when they are fetched again, and the databases you add"
 publish = false
 
 [dependencies]

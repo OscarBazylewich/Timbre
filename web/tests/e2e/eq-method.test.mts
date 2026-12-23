@@ -35,8 +35,8 @@ before(async () => {
         profiles: { p1: { name: "Day", file: "Day.txt" } },
       }),
       "studio\\data\\eq\\settings.json": JSON.stringify(SETTINGS),
-      "apo\\config\\config.txt": "Include: AutoEQ Studio\\switcher.txt\r\n",
-      "apo\\config\\AutoEQ Studio\\profiles\\Day.txt":
+      "apo\\config\\config.txt": "Include: Timbre\\switcher.txt\r\n",
+      "apo\\config\\Timbre\\profiles\\Day.txt":
         "Preamp: -3 dB\r\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\r\nFilter 2: OFF PK Fc 200 Hz Gain -2 dB Q 2\r\n",
       "given\\Test IEM 7.txt": file(4, 3000),
       "given\\Test target.txt": file(9, 2000),

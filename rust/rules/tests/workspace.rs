@@ -58,6 +58,25 @@ const INCLUDES_ALLOWED: &[(&str, &str, &str)] = &[(
     "the tray menu's Poppins: the page's own font files, built in, no second copy",
 )];
 
+/// Where the app's name up to 1.7.17 still stands, how often and why: a new place is counted here, or gets the new name.
+const OLD_NAMES: &[(&str, usize, &str)] = &[
+    ("README.md", 2, "the project's address on GitHub, and what the app was called"),
+    ("README.txt", 2, "what the app was called, and that its folders keep the name"),
+    ("installer/Timbre.iss", 2, "comments on what it installs over"),
+    ("rust/app/src/names.rs", 2, "comments on the names that stay"),
+    ("rust/backup/src/lib.rs", 1, "a backup's own id"),
+    ("rust/base/src/places.rs", 3, "its folders"),
+    ("rust/check/src/installer.rs", 3, "its program's and its icon's file names"),
+    ("rust/check/src/installer/trial.rs", 1, "its line in Equalizer APO's config.txt"),
+    ("rust/check/src/installer/trial/back.rs", 2, "what 1.7.17 logs, and its line"),
+    ("rust/switcher/src/apo.rs", 4, "its folder, line and mark in Equalizer APO's config folder"),
+    ("rust/switcher/src/compare.rs", 1, "a comment on what 1.7.17 did"),
+    ("rust/switcher/src/rename.rs", 2, "comments on what 1.7.17 did"),
+    ("rust/testkit/src/lib.rs", 12, "the recordings of 1.7.17, read under the new name"),
+    ("rust/winsys/src/autostart.rs", 2, "the name of its Start with Windows value"),
+    ("web/src/lib/help/help-data.json", 3, "Help says that its folders keep the name"),
+];
+
 /// Characters that show as nothing, known and left for their owner: (file, line, why).
 const INVISIBLE_ALLOWED: &[(&str, usize, &str)] = &[];
 
@@ -386,6 +405,31 @@ fn the_app_s_texts_use_a_plain_apostrophe() {
     );
 }
 
+#[test]
+fn the_app_s_old_name_stands_only_where_1_7_17_is_met() {
+    let mut c = checks();
+    let mut files = rust_files(&["src"]);
+    files.extend(files_under(&web().join("src"), &["svelte", "ts", "js", "json", "html"], &[]));
+    let more = ["web/index.html", "README.txt", "README.md", "samples/README.txt", "rust/app/tauri.conf.json"];
+    files.extend(more.map(|f| project().join(f)));
+    files.extend(files_under(&project().join("installer"), &["iss"], &[]));
+    let mut wrong = Vec::new();
+    for f in &files {
+        let found = old_names(&read(f));
+        let meant = OLD_NAMES.iter().find(|(p, ..)| rel(f) == *p).map_or(0, |(_, n, _)| *n);
+        if found.len() != meant {
+            wrong.push((rel(f), meant, found));
+        }
+    }
+    let gone: Vec<_> = OLD_NAMES.iter().filter(|(p, ..)| !files.iter().any(|f| rel(f) == *p)).collect();
+    c.check(
+        "texts: the app is called Timbre everywhere (the page, the program, the installer, the readme files); its name up \
+         to 1.7.17 stands only where OLD_NAMES says, as often as it says",
+        wrong.is_empty() && gone.is_empty(),
+        &(&wrong, &gone),
+    );
+}
+
 /// The project's own text files: the main folder's, and those of rust\, web\ and installer\ (not build output, not
 /// node_modules, not test data: a test file may hold any bytes).
 fn project_text_files() -> Vec<PathBuf> {
@@ -471,6 +515,15 @@ fn each_rule_catches_a_planted_case() {
         js_engines(lock) == ["boa_engine", "rquickjs-core", "v8"]
             && manifest_deps("[dependencies]\ndeno_core = \"1\"\n").iter().any(|d| js_engine_name(d)),
         &js_engines(lock),
+    );
+    c.check(
+        "rules: the old name is found in a text, over the end of a line too, and AutoEQ and AutoEQ Local aren't",
+        old_names("x\nin AutoEQ Studio.\n// AutoEQ\n// Studio\nAutoEQ Local, AutoEQ\nautoeq studio\nautoeq-studio.exe\n/AutoEQ-Studio/\n\"AutoEQ \\\n  Studio\"")
+            .iter()
+            .map(|f| f.0)
+            .collect::<Vec<_>>()
+            == [2, 3, 6, 8, 9],
+        &old_names("x"),
     );
     let engines = [
         "quick-js",

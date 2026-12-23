@@ -2,7 +2,7 @@
 name = "find"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's Find…: one search over the app's files, This PC and the online lists, its tabs, filters and counts, and only the rows shown"
+description = "Timbre's Find…: one search over the app's files, This PC and the online lists, its tabs, filters and counts, and only the rows shown"
 publish = false
 
 [dependencies]

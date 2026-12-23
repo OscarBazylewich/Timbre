@@ -1,10 +1,11 @@
-//! The app's names, in one place, so a new name for the app is one change (the owner plans one: plan 3.9). The shown
-//! name and the folders' names are base::places' (NAME, TEST_NAME); Tauri's identifier and product name are in
-//! tauri.conf.json, which a test holds to these; the installer's names are X1's.
+//! The app's names, in one place, so a new name for the app is one change. The shown name and the folders' names are
+//! base::places' (NAME, TEST_NAME); Tauri's identifier and product name are in tauri.conf.json, which a test holds to
+//! these; the installer's names are rust\check\src\installer.rs's.
 //!
-//! The names that find 1.7.17 stay as they are for the take-over (plan 5.3): its one-copy channel
-//! "AutoEQStudio-<USERNAME>" and mutex "AutoEQStudioRunning" (base::places works them out), its AppUserModelID
-//! APP_ID, its folders. The owner's running 1.7.17 holds them, so nothing started on this PC before the switch takes
+//! The app was called AutoEQ Studio up to 1.7.17. The names that Windows and 1.7.17 know the app by stay as they were,
+//! for good, so that each takes the other's place: its one-copy channel "AutoEQStudio-<USERNAME>" and mutex
+//! "AutoEQStudioRunning" (base::places works them out), its AppUserModelID APP_ID, its Start with Windows value
+//! (winsys::autostart). So do 1.7.17's folders where they are there (base::places, switcher::apo). The owner's running 1.7.17 holds them, so nothing started on this PC before the switch takes
 //! them: a test build, a test copy and every debug build get test names (S5's rule 4).
 
 use base::places::{self, Places};
@@ -17,7 +18,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 /// given (webview_folder).
 // (Tauri reads its own copy in tauri.conf.json; a test holds the two the same)
 #[allow(dead_code)]
-pub const IDENTIFIER: &str = "studio.autoeq.app";
+pub const IDENTIFIER: &str = "timbre.desktop";
 /// Windows' id for the app: the taskbar groups and pins it by this, and 1.7.17's Start menu shortcut and the owner's
 /// pin carry it (start.py's APP_ID; inventory 3's traps: the same id must stay).
 pub const APP_ID: &str = "AutoEQStudio.AutoEQStudio";
@@ -25,8 +26,8 @@ pub const APP_ID: &str = "AutoEQStudio.AutoEQStudio";
 pub const TEST_APP_ID: &str = "AutoEQStudio.AutoEQStudioTest";
 /// The web view's data folder's name, in the app's local folder (its data folder when it has none).
 pub const WEBVIEW_FOLDER: &str = "WebView2";
-/// The installed program's folder name for the exe (plan 5.2: `{app}\runtime\AutoEQ Studio.exe`, where 1.7.17's
-/// launcher was): the program's folder is the one above it.
+/// The installed program's folder name for the exe (plan 5.2: `{app}\runtime\Timbre.exe`; over 1.7.17
+/// `{app}\runtime\AutoEQ Studio.exe`, its launcher's name): the program's folder is the one above it.
 pub const RUNTIME_FOLDER: &str = "runtime";
 
 /// The names this copy runs under.
@@ -58,7 +59,7 @@ pub fn identity(places: &Places, debug_build: bool) -> Identity {
     }
 }
 
-/// The web view's data folder: in the app's local folder (%LOCALAPPDATA%\AutoEQ Studio when installed), else in its
+/// The web view's data folder: in the app's local folder (%LOCALAPPDATA%\Timbre when installed), else in its
 /// data folder; never the folder WebView2 would pick by itself (%LOCALAPPDATA%\<identifier>), so a test copy's stays
 /// in its session.
 pub fn webview_folder(places: &Places) -> std::path::PathBuf {
@@ -91,12 +92,13 @@ mod tests {
         let beside = |_: &str| false;
         Places::work_out(&Facts {
             env: &env,
-            program: r"C:\Users\Owner\AppData\Local\Programs\AutoEQ Studio",
+            program: r"C:\Users\Owner\AppData\Local\Programs\Timbre",
             installed,
             test_build,
             chosen: None,
             documents: None,
             beside: &beside,
+            old_name: false,
         })
     }
 
@@ -151,7 +153,7 @@ mod tests {
         let test_copy = places(&[("AUTOEQSTUDIO_DATA", r"C:\t\s\data")], false, true);
         c.check(
             "names: the web view's data folder is in the app's local folder when installed, else in its data folder",
-            webview_folder(&installed) == Path::new(r"C:\Users\Owner\AppData\Local\AutoEQ Studio\WebView2")
+            webview_folder(&installed) == Path::new(r"C:\Users\Owner\AppData\Local\Timbre\WebView2")
                 && webview_folder(&test_copy) == Path::new(r"C:\t\s\data\WebView2"),
             &(webview_folder(&installed), webview_folder(&test_copy)),
         );
@@ -160,13 +162,13 @@ mod tests {
     #[test]
     fn the_program_s_folder_is_above_runtime_when_installed() {
         let mut c = testkit::checks();
-        let installed = folders_of(Path::new(r"C:\Programs\AutoEQ Studio\runtime\AutoEQ Studio.exe"));
+        let installed = folders_of(Path::new(r"C:\Programs\Timbre\runtime\Timbre.exe"));
         let built = folders_of(Path::new(r"C:\p\rust\target\debug\autoeq-studio.exe"));
         let copied = folders_of(Path::new(r"C:\t\s\program\autoeq-studio.exe"));
         c.check(
             "names: the marks are beside the exe; the program's folder is the one above runtime\\ (installed), else \
              the exe's own",
-            installed == (r"C:\Programs\AutoEQ Studio\runtime".into(), r"C:\Programs\AutoEQ Studio".into())
+            installed == (r"C:\Programs\Timbre\runtime".into(), r"C:\Programs\Timbre".into())
                 && built == (r"C:\p\rust\target\debug".into(), r"C:\p\rust\target\debug".into())
                 && copied == (r"C:\t\s\program".into(), r"C:\t\s\program".into()),
             &(installed, built, copied),

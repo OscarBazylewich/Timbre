@@ -30,9 +30,9 @@ fn apo_is_not_writable_when_its_probe_file_cannot_be_made() {
     let left_after = std::fs::read_dir(&conf)
         .unwrap()
         .flatten()
-        .any(|e| e.file_name().to_string_lossy().starts_with(".autoeq-studio-probe-"));
+        .any(|e| e.file_name().to_string_lossy().starts_with(".timbre-probe-"));
     // (a folder where the probe file would go: Windows refuses to make the file)
-    let probe = conf.join(format!(".autoeq-studio-probe-{}", std::process::id()));
+    let probe = conf.join(format!(".timbre-probe-{}", std::process::id()));
     files::make_folder(&probe).unwrap();
     let blocked = apo.writable();
     files::remove_tree(&probe).unwrap();

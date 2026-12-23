@@ -97,19 +97,19 @@ test("titlebar: the screens' names go only when the bar is narrower than they ne
 });
 
 test("titlebar: a hidden top bar keeps its names (it has no width of its own yet); shown, it is measured: narrow, only the symbols, and with room, the names", async () => {
-  const w = await at(700, 600, { page: "eq" });
+  const w = await at(660, 600, { page: "eq" });
   const host = w.c;
   host.style.display = "none";
-  await w.to(690);
+  await w.to(650);
   const hidden = w.narrow();
   await w.to(1200);
   host.style.display = "";
   await nextFrame();
   await nextFrame();
-  expect([hidden, w.narrow(), await w.to(690)]).toEqual([true, false, true]);
+  expect([hidden, w.narrow(), await w.to(650)]).toEqual([true, false, true]);
   // (made while hidden: the names)
   cleanup();
-  await page.viewport(690, 600);
+  await page.viewport(650, 600);
   const later = document.createElement("div");
   later.style.cssText = "position: fixed; inset: 0; display: none";
   document.body.append(later);
@@ -122,8 +122,8 @@ test("titlebar: a hidden top bar keeps its names (it has no width of its own yet
   expect([before, v.q(".topbar").classList.contains("narrow")]).toEqual([false, true]);
 });
 
-test("window: the top bar has Minimize, Maximize and Close at its end, lines around Guide on Make an EQ only; on a narrow window the screens and Guide show only their symbols (their names in the tooltips and for a screen reader), and the window can be narrower than 700 px", async () => {
-  const w = await at(680, 420, { page: "eq" });
+test("window: the top bar has Minimize, Maximize and Close at its end, lines around Guide on Make an EQ only; on a narrow window the screens and Guide show only their symbols (their names in the tooltips and for a screen reader), and nothing is squeezed", async () => {
+  const w = await at(640, 420, { page: "eq" });
   const buttons = [...w.bar().querySelectorAll<HTMLElement>("button")];
   const caps = buttons.slice(-3).map((b) => [b.ariaLabel, rect(b).width, Math.round(rect(b).height)]);
   const named = [...buttons.slice(0, 5)].map((b) => [b.ariaLabel, b.textContent?.trim(), b.querySelectorAll("svg").length]);
@@ -145,7 +145,7 @@ test("window: the top bar has Minimize, Maximize and Close at its end, lines aro
     // (with no Guide the names fit again)
     narrow: [true, false],
     caps: ["Minimize", "Maximize", "Close"].map((n) => [n, 46, 47]),
-    end: 680,
+    end: 640,
     named: ["Make an EQ", "Devices", "Profiles", "Settings", "Guide"].map((n) => [n, "", 1]),
     lines: [2, 0],
     help: "Help",

@@ -2,7 +2,7 @@
 name = "autoset"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's automatic settings: the curves analysed, Best fit's values and their reasons, a run's time"
+description = "Timbre's automatic settings: the curves analysed, Best fit's values and their reasons, a run's time"
 publish = false
 
 [dependencies]

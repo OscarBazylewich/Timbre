@@ -38,7 +38,7 @@ pub struct BackupRead {
     pub question: String,
 }
 
-/// What a restore did, and the box's words (which end "AutoEQ Studio will now restart.").
+/// What a restore did, and the box's words (which end "Timbre will now restart.").
 #[derive(Clone, Debug, PartialEq, Serialize, TS)]
 pub struct BackupRestored {
     #[serde(flatten)]

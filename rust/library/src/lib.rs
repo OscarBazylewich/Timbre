@@ -1,4 +1,4 @@
-//! AutoEQ Studio's This PC (app\eq\library.py): the frequency-response files found in your folders, for Find…, Other
+//! Timbre's This PC (app\eq\library.py): the frequency-response files found in your folders, for Find…, Other
 //! measurements and Sources.
 //!
 //! - The folders: your Downloads, Documents, Desktop and Music (and OneDrive's Documents and Desktop), or the folders

@@ -133,7 +133,7 @@ fn how_a_change_chooses() {
                 .all(|p| !app.parts.contains_key(*p) && !studio.parts.contains_key(*p)),
         &(&app.parts, &studio.parts, &good.parts),
     );
-    let read = chosen(&["README.md", "rust/tools/record_x.py", "installer/AutoEQ Studio.iss"]);
+    let read = chosen(&["README.md", "rust/tools/record_x.py", "installer/Timbre.iss"]);
     let unknown = chosen(&["elsewhere/notes.xyz"]);
     let not_a_crate = chosen(&["rust/newthing/src/lib.rs"]);
     c.check(

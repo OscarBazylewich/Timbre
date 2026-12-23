@@ -3,7 +3,7 @@
 //! ("Preamp: -6.5 dB", "Filter 1: ON PK Fc 105 Hz Gain 3.2 dB Q 0.70", "GraphicEQ: 20 -1; 25 -0.5; …").
 //!
 //! A profile is a copy of the file, as it is. What it has is counted for the lists (filters on, pre-amp). Lines that
-//! would break AutoEQ Studio's file are refused:
+//! would break Timbre's file are refused:
 //! - "Device:" would take the profile off the device it's chosen for (and onto others);
 //! - "Include:" and a convolution's file are found relative to the file they're in, and the copy is somewhere else
 //!   (a convolution with a full path, "C:\…\x.wav", works anywhere and is kept).

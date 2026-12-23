@@ -44,7 +44,7 @@ fn setup(name: &str) -> Setup {
     let devices = StandIn::new(vec![Endpoint::new("{5}", "Headset", "EarPods", ACTIVE, true)], Some("{5}"));
     let mut sw = Switcher::new(&top.join("settings.json"), Apo::new(Some(conf), None), Box::new(devices.clone()))
         .expect("the switcher starts");
-    sw.add_to_apo(false).expect("AutoEQ Studio's line in config.txt");
+    sw.add_to_apo(false).expect("Timbre's line in config.txt");
     let mine = put(&top.join("Mine.txt"), MINE);
     let pid = sw.import_profile(&mine, Some("Mine")).expect("Mine imported");
     sw.add_to_device(KEY, &pid, true, None, false).expect("Mine on the headset");
@@ -67,7 +67,7 @@ impl Setup {
 
 /// The menu's items as the app shows them (its name from names.rs).
 fn items(state: &TrayState) -> Vec<Item> {
-    menu::items(state, "AutoEQ Studio")
+    menu::items(state, "Timbre")
 }
 
 fn texts(m: &[Item]) -> Vec<String> {
@@ -85,11 +85,11 @@ fn the_tray_menu_open_first_quit_last() {
     let m = items(&s.state());
     let default: Vec<&str> = m.iter().filter(|i| i.default).map(|i| i.text.as_str()).collect();
     c.check(
-        "tray: Open AutoEQ Studio first and in bold (the icon's own click, as Windows' tray menus), Quit alone at the \
+        "tray: Open Timbre first and in bold (the icon's own click, as Windows' tray menus), Quit alone at the \
          end",
-        m.first().map(|i| i.text.as_str()) == Some("Open AutoEQ Studio")
-            && default == ["Open AutoEQ Studio"]
-            && m.last().map(|i| i.text.as_str()) == Some("Exit AutoEQ Studio")
+        m.first().map(|i| i.text.as_str()) == Some("Open Timbre")
+            && default == ["Open Timbre"]
+            && m.last().map(|i| i.text.as_str()) == Some("Exit Timbre")
             && m.get(m.len() - 2).is_some_and(|i| i.kind == Kind::Separator),
         &texts(&m),
     );
@@ -98,17 +98,7 @@ fn the_tray_menu_open_first_quit_last() {
          Off and its EQs, “EQ off, to compare” apart with the on/off hotkey, a choice naming the device and the \
          profile",
         texts(&m)
-            == [
-                "Open AutoEQ Studio",
-                "-",
-                "Headset (EarPods)",
-                "Off",
-                "Mine",
-                "-",
-                "EQ off, to compare",
-                "-",
-                "Exit AutoEQ Studio",
-            ]
+            == ["Open Timbre", "-", "Headset (EarPods)", "Off", "Mine", "-", "EQ off, to compare", "-", "Exit Timbre"]
             && m[2].kind == Kind::Heading
             && m[6].end == "Ctrl+Alt+Space"
             && matches!(&m[4].action, Some(Action::Choose { device, profile: Some(_) }) if device == KEY)
@@ -130,7 +120,7 @@ fn the_tray_texts() {
     let mut c = checks();
     let mut s = setup("tray texts");
     s.sw.compare_toggle(Some(KEY)).expect("off to compare");
-    let tip = s.state().tooltip("AutoEQ Studio");
+    let tip = s.state().tooltip("Timbre");
     s.sw.compare_toggle(Some(KEY)).expect("back on");
     s.sw.set_onoff_matched(false).expect("not level-matched");
     s.sw.compare_toggle(Some(KEY)).expect("off to compare, unmatched");
@@ -138,8 +128,7 @@ fn the_tray_texts() {
     c.check(
         "tray: the icon's tooltip has the device and its EQ on lines of their own, and an EQ off to compare uses the \
          survey's words",
-        tip == "AutoEQ Studio\nHeadset (EarPods)\nCompare: EQ off (same level)"
-            && plain.as_deref() == Some("Compare: EQ off"),
+        tip == "Timbre\nHeadset (EarPods)\nCompare: EQ off (same level)" && plain.as_deref() == Some("Compare: EQ off"),
         &(tip, plain),
     );
 }
@@ -347,10 +336,10 @@ fn nothing_playing_and_the_settings_read() {
     c.check(
         "tray: with nothing playing the menu says “No active device” (not choosable) and the tooltip says it; the \
          on/off hotkey's column is empty without a key, and Settings' notices tick is read",
-        texts(&m) == ["Open AutoEQ Studio", "-", "No active device", "-", "Exit AutoEQ Studio"]
+        texts(&m) == ["Open Timbre", "-", "No active device", "-", "Exit Timbre"]
             && m[2].kind == Kind::Note
             && m[2].action.is_none()
-            && nothing.tooltip("AutoEQ Studio") == "AutoEQ Studio\nNo active device"
+            && nothing.tooltip("Timbre") == "Timbre\nNo active device"
             && !nothing.icon_on()
             && compare_item.as_deref() == Some("EQ off, to compare")
             && !quiet.notify
@@ -408,7 +397,7 @@ fn ids_map_back_to_their_actions_and_a_profile_gone_reads_as_off() {
     c.check(
         "tray: an EQ whose profile is gone reads as “EQ off” with the grey icon and nothing ticked, as 1.7.17's group",
         !gone.icon_on()
-            && gone.tooltip("AutoEQ Studio") == "AutoEQ Studio\nHeadphones (FiiO KA17)\nEQ off"
+            && gone.tooltip("Timbre") == "Timbre\nHeadphones (FiiO KA17)\nEQ off"
             && m.iter().all(|i| !i.ticked)
             && m.iter().all(|i| i.text != "EQ off, to compare"),
         &texts(&m),
@@ -443,7 +432,7 @@ fn the_tray_says_1717s_words_and_cuts_them_at_whole_letters() {
             && eq_line(None, None, Level::None) == "EQ off"
             && eq_line(Some("x"), Some(Level::Same), Level::None) == "Compare: EQ off (same level)"
             && eq_line(Some("x"), Some(Level::None), Level::None) == "Compare: EQ off"
-            && tooltip("AutoEQ Studio", None) == "AutoEQ Studio\nNo active device"
+            && tooltip("Timbre", None) == "Timbre\nNo active device"
             && words::RUNNING_IN_THE_TRAY
                 == (
                     "Running in the system tray",
@@ -523,9 +512,9 @@ fn the_tray_menus_headings_readable() {
     let heavy = item_picture(&a, &open, Mode::Light, 1.0, false).map(|p| ink(&p)).unwrap_or(0);
     let light = item_picture(&a, &plain, Mode::Light, 1.0, false).map(|p| ink(&p)).unwrap_or(0);
     c.check(
-        "tray: Open AutoEQ Studio first, the menu's default (the icon's own click), its words heavier than a plain \
+        "tray: Open Timbre first, the menu's default (the icon's own click), its words heavier than a plain \
          item's",
-        m[0].text == "Open AutoEQ Studio" && m[0].default && heavy as f64 > 1.15 * light as f64 && light > 0,
+        m[0].text == "Open Timbre" && m[0].default && heavy as f64 > 1.15 * light as f64 && light > 0,
         &(heavy, light),
     );
 }
@@ -579,8 +568,7 @@ fn the_trays_pictures_and_fonts_are_built_into_the_program() {
         &(POPPINS.map(<[u8]>::len), page.map(|p| p.len())),
     );
     let (tx, _rx) = std::sync::mpsc::channel();
-    let cfg =
-        Config { app_name: "AutoEQ Studio".into(), mode: None, assets: std::sync::Arc::new(given), desktop: None };
+    let cfg = Config { app_name: "Timbre".into(), mode: None, assets: std::sync::Arc::new(given), desktop: None };
     let nothing = TrayState { playing: None, onoff_hotkey: String::new(), notify: false };
     let refused = Tray::start(cfg, nothing, tx).err().map(|e| (e.kind(), e.to_string()));
     let blocked = base::guard::take_blocked("tray");

@@ -395,7 +395,7 @@ fn the_requests_in_order() {
     let refused = t.ask("eq_open_folder", json!({ "path": "C:\\Windows" }));
     c.check(
         "requests: opens nothing outside its folder",
-        refused.as_ref().is_err_and(|e| e == "Cannot open folder: not an AutoEQ Studio folder"),
+        refused.as_ref().is_err_and(|e| e == "Cannot open folder: not a Timbre folder"),
         &refused,
     );
     let inside = t.folder.join("app").join("start.py");

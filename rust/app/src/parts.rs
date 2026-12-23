@@ -1,6 +1,6 @@
 //! The parts of this PC that the app joins: Windows' registry, playback devices, clipboard and programs, the sound
 //! card, the tray's icon and the two hotkeys. Only the released app takes the real ones (`real`). A test build, a test
-//! copy and every debug build get stand-ins (`Parts::stand_ins`): the owner's AutoEQ Studio may be running on the same
+//! copy and every debug build get stand-ins (`Parts::stand_ins`): the owner's Timbre may be running on the same
 //! PC with its own tray icon, hotkeys and Equalizer APO, and nothing started beside it may show an icon or a
 //! notification, take a key, make a sound, open a program or write the registry.
 //!
@@ -490,7 +490,7 @@ mod tests {
                 && parts.stand_ins.is_some()
                 && parts.devices().endpoints().is_empty()
                 && parts.devices().playing().is_none()
-                && parts.registry.value(Hive::CurrentUser, run_key, "AutoEQ Studio").is_none()
+                && parts.registry.value(Hive::CurrentUser, run_key, "Timbre").is_none()
                 && parts.system.documents().is_none()
                 && parts.system.downloads().is_none()
                 && parts.system.apo_keys().is_none()
@@ -520,13 +520,13 @@ mod tests {
         hardware.make_key(Hive::CurrentUser, run_key);
         let parts =
             Parts::to_try(&Env::from_pairs([("HOME", "x")]), Arc::new(StandInTray::default()), hardware.clone());
-        let written = parts.registry.set_text(Hive::CurrentUser, run_key, "AutoEQ Studio", "x");
+        let written = parts.registry.set_text(Hive::CurrentUser, run_key, "Timbre", "x");
         parts.keys.start(Which::Next, "F13");
         c.check(
             "parts: the try-out writes to a stand-in registry, never to the one its devices are read from",
             written.is_ok()
-                && parts.registry.value(Hive::CurrentUser, run_key, "AutoEQ Studio").is_some()
-                && hardware.value(Hive::CurrentUser, run_key, "AutoEQ Studio").is_none(),
+                && parts.registry.value(Hive::CurrentUser, run_key, "Timbre").is_some()
+                && hardware.value(Hive::CurrentUser, run_key, "Timbre").is_none(),
             &written,
         );
         c.check(

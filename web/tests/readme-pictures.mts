@@ -29,7 +29,7 @@ const run = await Run.start({
       onoff_hotkey: "F14",
     }),
     "studio\\data\\eq\\settings.json": JSON.stringify({ eq_app: "apo" }),
-    "apo\\config\\config.txt": "Include: AutoEQ Studio\\switcher.txt\r\n",
+    "apo\\config\\config.txt": "Include: Timbre\\switcher.txt\r\n",
   },
 });
 try {

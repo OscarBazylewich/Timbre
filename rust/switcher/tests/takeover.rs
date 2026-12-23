@@ -21,7 +21,7 @@ const OLD: &str = r#"{"profiles": {"p1": {"name": "EarPods", "file": "EarPods.tx
 /// The takeover's stand-ins: a stand-in APO folder with EQ Switcher's profiles folder (EarPods.txt) and its
 /// switcher.txt; config.txt with EQ Switcher's line on and two lines off; EQ Switcher's settings (old.json: the
 /// profile "EarPods" and one whose file is gone, the headset's choices, its hotkey, notices off); the headset {5},
-/// playing; and AutoEQ Studio's Switcher on new.json. Returns (top, APO's config folder, EQ Switcher's profiles
+/// playing; and Timbre's Switcher on new.json. Returns (top, APO's config folder, EQ Switcher's profiles
 /// folder, its settings, the switcher).
 fn takeover(name: &str) -> (PathBuf, PathBuf, PathBuf, PathBuf, Switcher) {
     let top = folder(name);

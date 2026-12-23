@@ -2,7 +2,7 @@
 name = "base"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's base: where every file is, how files are read and written, Python-style JSON, the log, the clock, words, the test write guard"
+description = "Timbre's base: where every file is, how files are read and written, Python-style JSON, the log, the clock, words, the test write guard"
 publish = false
 
 [dependencies]

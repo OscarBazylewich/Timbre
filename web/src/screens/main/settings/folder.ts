@@ -11,7 +11,7 @@ import { savesDone } from "./saves";
 import { question, Talk, told } from "./talk.svelte";
 
 const notAll = (why: string) =>
-  `Couldn't move all files (${why}). You'll be prompted for the remaining files next time AutoEQ Studio starts.`;
+  `Couldn't move all files (${why}). You'll be prompted for the remaining files next time Timbre starts.`;
 
 /** A folder chosen in Windows' picker; one that can't hold your files is said, and the picker comes again there. */
 async function choose(talk: Talk, start: string): Promise<string | null> {
@@ -19,7 +19,7 @@ async function choose(talk: Talk, start: string): Promise<string | null> {
     talk.close();
     const folder = await open({
       directory: true,
-      title: "Select a folder for your AutoEQ Studio files",
+      title: "Select a folder for your Timbre files",
       defaultPath: start,
     });
     if (!folder) return null;

@@ -166,9 +166,9 @@ fn the_app_names_itself_and_http_errors_are_told_apart() {
     let page = net.get(&server.url("/page"), &Limits::default());
     let head = server.requests().first().map(|r| r.head.clone()).unwrap_or_default();
     c.check(
-        "web: each request names the app (User-Agent \"AutoEQ-Studio/<version> (personal EQ tool)\")",
+        "web: each request names the app (User-Agent \"Timbre/<version> (personal EQ tool)\")",
         page.as_ref().is_ok_and(|p| p.text == "text")
-            && head.to_lowercase().contains("user-agent: autoeq-studio/2.0.0 (personal eq tool)\r\n"),
+            && head.to_lowercase().contains("user-agent: timbre/2.0.0 (personal eq tool)\r\n"),
         &head,
     );
     let errors: Vec<(Option<u16>, String)> = ["/401", "/403", "/404"]

@@ -287,7 +287,7 @@ fn whether_the_eq_applies_is_asked_once_until_something_changes() {
     let mut c = testkit::checks();
     let k = checkable();
     let ids = k.profiles(&[("Daily", &[(KEY, "on")])], EQ);
-    let own = k.conf.join("AutoEQ Studio");
+    let own = k.conf.join("Timbre");
     let out = format!(
         "Loading configuration from {}\r\nLoading configuration from {}\r\nMatching pattern \"Headset\" with device\r\nLoading configuration from {}\r\n",
         k.conf.join("config.txt").display(),

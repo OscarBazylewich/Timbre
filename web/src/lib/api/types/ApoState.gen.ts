@@ -5,7 +5,7 @@
  */
 export type ApoState = { found: boolean, writable: boolean, 
 /**
- * config.txt includes AutoEQ Studio.
+ * config.txt includes Timbre.
  */
 linked: boolean, config: string | null, profiles: string | null, configurator: boolean, 
 /**

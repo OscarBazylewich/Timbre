@@ -414,6 +414,7 @@ fn library_at(root: &std::path::Path) -> (Arc<Library>, std::sync::mpsc::Receive
         chosen: None,
         documents: None,
         beside: &|_| false,
+        old_name: false,
     });
     let home = testkit::session().home.to_string_lossy().into_owned();
     let vars: library::Vars =

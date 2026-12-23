@@ -58,10 +58,10 @@ test("eq page: once first shown, what it kept is said: the files set aside (one 
   also(studio.handlers());
   await openEq();
   await waitFor(() => expect(document.querySelector("[data-layer]")?.textContent).toContain("Imported 3 files"));
-  expect([box("AutoEQ Studio")?.querySelector(".win-body")?.textContent, boxes.shown?.words]).toEqual(
+  expect([box("Timbre")?.querySelector(".win-body")?.textContent, boxes.shown?.words]).toEqual(
     Array(2).fill("Couldn't read settings.json.\n\nCouldn't read history.json. Backed up as history.json.bad."),
   );
-  press(box("AutoEQ Studio")!, "OK");
+  press(box("Timbre")!, "OK");
   await tick();
   expect(boxes.shown).toBeUndefined();
 });
@@ -244,7 +244,7 @@ test("your files: an older copy's files are offered before Make an EQ opens; mov
     files_move_old: { folder: "C:\\New", moved: 3, renamed: 1, highest: 2 },
   });
   const w = await openEq({ waits: false });
-  const title = "Your AutoEQ Studio files";
+  const title = "Your Timbre files";
   await waitFor(() => expect(box(title)).not.toBeNull());
   const buttons = [...box(title)!.querySelectorAll(".win-foot button")].map((b) => b.textContent?.trim());
   expect([buttons, document.activeElement?.textContent?.trim(), count("eq_open")]).toEqual([
@@ -266,7 +266,7 @@ test("your files: an older copy's files are offered before Make an EQ opens; mov
 
 test("your files: not now opens the page as it is; a different folder is checked, gets the files, and the app starts again with it, nothing loaded meanwhile", async () => {
   const studio = new Studio();
-  const title = "Your AutoEQ Studio files";
+  const title = "Your Timbre files";
   also(studio.handlers());
   const problems = ["That folder can't be used", null];
   also({

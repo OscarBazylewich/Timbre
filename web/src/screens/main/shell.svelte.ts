@@ -168,7 +168,7 @@ export class Shell {
     const failed = await first;
     if (this.#ended) return;
     if (failed && !this.app) {
-      fault("Couldn't open AutoEQ Studio", failed.e);
+      fault("Couldn't open Timbre", failed.e);
       this.error = wordsOf(failed.e);
       this.eq = "failed";
       void this.#notices();
@@ -273,7 +273,7 @@ export class Shell {
     done.catch((e: unknown) => this.say(wordsOf(e)));
   }
 
-  /** "Add AutoEQ Studio to APO": the window puts Set up here as it starts (onSetUp); without it Settings opens. */
+  /** "Add Timbre to APO": the window puts Set up here as it starts (onSetUp); without it Settings opens. */
   #setUp: (() => void) | null = null;
   onSetUp(open: () => void): void {
     this.#setUp = open;

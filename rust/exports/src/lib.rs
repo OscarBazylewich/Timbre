@@ -1,4 +1,4 @@
-//! AutoEQ Studio's Save filters (app\eq\exports.py): an EQ written into your Saved EQs folder as the file each EQ app
+//! Timbre's Save filters (app\eq\exports.py): an EQ written into your Saved EQs folder as the file each EQ app
 //! imports, byte for byte as 1.7.17 writes it, so a file saved by either app is the same file:
 //!
 //! - `texts`: each format's text: Equalizer APO / squig.link (.txt), Poweramp (.json), USB Audio Player PRO (.xml),

@@ -1,4 +1,4 @@
-//! AutoEQ Studio's checks in one command, for the new app (what selftest.py, run_tests.py and relevant_tests.py do
+//! Timbre's checks in one command, for the new app (what selftest.py, run_tests.py and relevant_tests.py do
 //! for the Python app). From the rust folder:
 //!
 //! ```text
@@ -38,7 +38,7 @@
 //! still running after --timeout minutes (30; none for the bench tests unless given) is ended with everything it
 //! started.
 //!
-//! `cargo run -p check --release -- installer` makes AutoEQ Studio's installer and its test build (installer.rs).
+//! `cargo run -p check --release -- installer` makes Timbre's installer and its test build (installer.rs).
 
 pub mod changes;
 pub mod chooser;

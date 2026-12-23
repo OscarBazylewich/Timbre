@@ -24,7 +24,7 @@ function host(html: string): HTMLElement {
 }
 
 test("focus ring: a press on the title bar's empty part keeps the focus where it was; a press on one of its buttons doesn't", () => {
-  const h = host(`<div id="bar"><span id="brand">AutoEQ Studio</span><button id="help">Help</button></div>`);
+  const h = host(`<div id="bar"><span id="brand">Timbre</span><button id="help">Help</button></div>`);
   const action = dragRegion(h.querySelector<HTMLElement>("#bar")!);
   const press = (id: string) => !h.querySelector(`#${id}`)!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
   const kept = { brand: press("brand"), bar: press("bar"), help: press("help") };

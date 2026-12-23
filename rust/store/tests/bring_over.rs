@@ -1,5 +1,5 @@
 //! Bringing AutoEQ Local's files in, once (tests\eq\test_bring_over.py, ported): AutoEQ Local found beside the
-//! program, nothing brought while AutoEQ Studio's EQ part has settings of its own, its files copied in (the settings
+//! program, nothing brought while Timbre's EQ part has settings of its own, its files copied in (the settings
 //! last) but not its logs or the rig builds' download cache, a file already here kept, and only once; its record of
 //! where each file came from added to the app's (the app's own kept); and never on a test's data folder alone. Also
 //! the bring-over's parts of tests\eq\test_more_inputs_hostile.py (a folder link that goes round, files of another
@@ -44,6 +44,7 @@ fn places_of(top: &Path, vars: &[(&str, PathBuf)], unset: &[&str]) -> Places {
         chosen: None,
         documents: None,
         beside: &|_| false,
+        old_name: false,
     })
 }
 
@@ -56,7 +57,7 @@ fn relative(done: &[PathBuf], top: &Path) -> Vec<String> {
 fn brought_once() {
     let mut c = checks();
     let base = session().folder("bring over chain");
-    let top = base.join("AutoEQ Studio");
+    let top = base.join("Timbre");
     let places = places_of(&top, &[("AUTOEQSTUDIO_ROOT", top.clone()), ("AUTOEQSTUDIO_DATA", top.join("data"))], &[]);
     // a fake AutoEQ Local beside it, with what it keeps
     let src = base.join("AutoEQ Local");
@@ -138,7 +139,7 @@ fn records_merged_never_on_a_test_data_folder_alone() {
     bring_over::merge_sources(&a, &b, &mut done);
     let merged = files::read_json(&b).map(|m| pyjson::dumps(&m, &pyjson::Style::COMPACT)).unwrap_or_default();
     // (AutoEQ Local beside the program, as it would be found; only the data folder moved, as a test's)
-    let top = d.join("AutoEQ Studio");
+    let top = d.join("Timbre");
     write(&d.join(r"AutoEQ Local\data\settings.json"), "{}");
     let places = places_of(&top, &[("AUTOEQSTUDIO_DATA", top.join("data"))], &["AUTOEQSTUDIO_ROOT"]);
     let blocked = !bring_over::needed(&places) && places.autoeq_local().is_some();
@@ -156,6 +157,7 @@ fn records_merged_never_on_a_test_data_folder_alone() {
         chosen: None,
         documents: None,
         beside: &|_| true,
+        old_name: false,
     });
     c.check(
         "bring over: an installed copy never brings AutoEQ Local's files over (it starts fresh)",

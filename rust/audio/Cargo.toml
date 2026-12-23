@@ -2,7 +2,7 @@
 name = "audio"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's audio: Listen's sound (the test sounds, each version through its own filters, crossfades, level matching, the volume's glide, the marker frequency), your audio files read and resampled, and the sound card"
+description = "Timbre's audio: Listen's sound (the test sounds, each version through its own filters, crossfades, level matching, the volume's glide, the marker frequency), your audio files read and resampled, and the sound card"
 publish = false
 
 [dependencies]

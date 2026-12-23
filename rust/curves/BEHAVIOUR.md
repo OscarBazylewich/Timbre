@@ -1,6 +1,6 @@
 # What the curves library does
 
-How AutoEQ Studio turns measurement and target files into the curves a fit uses, as the app has always done it.
+How Timbre turns measurement and target files into the curves a fit uses, as the app has always done it.
 The library is written from this description and checked against the app's own results (tests/fixtures, made by
 `rust/tools/record_curve_fixtures.py`). Each value must agree within 0.001 dB.
 

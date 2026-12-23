@@ -2,7 +2,7 @@
 name = "exports"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's Save filters: each EQ app's file byte for byte, the pre-amp rule, the notes and refusals, the file names, and the convolution WAV"
+description = "Timbre's Save filters: each EQ app's file byte for byte, the pre-amp rule, the notes and refusals, the file names, and the convolution WAV"
 publish = false
 
 [dependencies]

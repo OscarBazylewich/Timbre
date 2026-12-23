@@ -14,8 +14,8 @@ use std::time::Duration;
 
 use base::files;
 
-use super::{LIMIT, NOT_PASSED, OLD_VERSION, Trial, last_lines, wait_for, windows_entry};
-use crate::installer::{RELEASED, TEST_BUILD, compile, exe_name, script, stage};
+use super::{LIMIT, NOT_PASSED, OLD_TEST_BUILD, OLD_VERSION, Trial, last_lines, wait_for, windows_entry};
+use crate::installer::{Names, OLD_EXE, RELEASED, TEST_BUILD, compile, script, stage};
 use crate::procs;
 
 /// Making 1.7.17's installer takes longer than a Setup.
@@ -106,7 +106,7 @@ impl Trial<'_> {
         // (LOCALAPPDATA: Inno Setup is looked for there)
         let compiler = self.given.iscc.ancestors().nth(3).unwrap_or(Path::new(""));
         let (code, said) = self.tool(make.env("LOCALAPPDATA", compiler), MAKING)?;
-        let made = self.at("old").join(format!("{} Setup {OLD_VERSION}.exe", TEST_BUILD.app));
+        let made = self.at("old").join(format!("{} Setup {OLD_VERSION}.exe", OLD_TEST_BUILD.app));
         if code != Some(0) || !made.is_file() {
             return Err(format!("1.7.17's installer wasn't made: {code:?} {said}"));
         }
@@ -136,7 +136,7 @@ impl Trial<'_> {
         let starts =
             || self.app_log().iter().filter(|l| l.contains("AutoEQ Studio 1.7.17 started (installed;")).count();
         let (before, faults) = (starts(), self.app_log().len());
-        let old = [self.program.join("runtime").join(exe_name()), self.program.join("app").join("start.py")];
+        let old = [self.program.join("runtime").join(OLD_EXE), self.program.join("app").join("start.py")];
         let mut extra = vec!["--old".into()];
         extra.extend(old.map(PathBuf::into_os_string));
         extra.push("--old-first".into());
@@ -174,11 +174,11 @@ impl Trial<'_> {
     }
 
     /// The program's files by path and size, and what the shortcut and Windows' entry say.
-    fn installation(&self) -> (Vec<(String, u64)>, bool, String) {
+    fn installation(&self, names: &Names) -> (Vec<(String, u64)>, bool, String) {
         let size = |to: &String| std::fs::metadata(self.program.join(to)).map_or(0, |m| m.len());
         let files = self.installed().into_iter().map(|to| (to.clone(), size(&to))).collect();
         let version = windows_entry().unwrap_or_default().into_iter().find(|(n, _)| n == "DisplayVersion");
-        (files, self.shortcut_keeps_its_form(), version.map(|(_, v)| v).unwrap_or_default())
+        (files, self.shortcut_keeps_its_form(names), version.map(|(_, v)| v).unwrap_or_default())
     }
 
     pub(super) fn over_and_back(&mut self) -> Result<(), String> {
@@ -206,7 +206,7 @@ impl Trial<'_> {
         self.alone()?;
         let program = self.program.clone();
         let ran = self.install(&old, Some(&program))?;
-        let first = self.installation();
+        let first = self.installation(&OLD_TEST_BUILD);
         self.check(
             &format!(
                 "over and back: 1.7.17's own installer installs it ({} files, {:.1} s)",
@@ -234,8 +234,8 @@ impl Trial<'_> {
 
         let before = self.data();
         let ran = self.install(&new, None)?;
-        let wrong = self.as_staged();
-        let (_, link, version) = self.installation();
+        let wrong = self.as_staged(true);
+        let (_, link, version) = self.installation(&TEST_BUILD);
         self.check(
             &format!(
                 "over and back: the new app installs over it, in the same folder, with no file of 1.7.17's left there \
@@ -261,9 +261,11 @@ impl Trial<'_> {
         self.check("over and back: the new app was used to its end", code == Some(0), &(code, &said));
 
         // (while the new app runs: 1.7.17's Setup closes it)
-        let ran = self.install(&old, None)?;
+        // (not run_alone: a first Setup that was refused would be hidden by its second try)
+        let options = self.options(None);
+        let ran = self.run(&old, &options);
         let end = app.stop();
-        let again = self.installation();
+        let again = self.installation(&OLD_TEST_BUILD);
         self.check(
             &format!(
                 "over and back: 1.7.17's installer closes the running new app, which ends by itself, and puts 1.7.17 back \
@@ -272,6 +274,12 @@ impl Trial<'_> {
             ),
             ran.code == Some(0) && end["ended_by_itself"] == true && end["exit_code"] == 0 && again == first,
             &(ran.code, &end, again.1, &again.2, differ(&first.0, &again.0), last_lines(&ran.log)),
+        );
+        // (1.7.17's installer doesn't know the new shortcut: it names the same program, so it starts 1.7.17)
+        self.check(
+            "over and back: the Start menu shortcut with the new name, which 1.7.17's installer leaves there, starts 1.7.17",
+            self.shortcut_keeps_its_form(&TEST_BUILD),
+            &self.shortcut(&TEST_BUILD),
         );
         let (code, said) = self.python_check(&[])?;
         self.lines("over and back: ", &said);
@@ -287,13 +295,15 @@ impl Trial<'_> {
         let ran = self.uninstall(&[])?;
         let config = std::fs::read(self.apo_config()).unwrap_or_default();
         let config = String::from_utf8_lossy(&config).into_owned();
-        let state = (self.program.exists(), self.shortcut().exists(), windows_entry().is_some());
+        let shortcut = [TEST_BUILD, OLD_TEST_BUILD].iter().any(|n| self.shortcut(n).exists());
+        let state = (self.program.exists(), shortcut, windows_entry().is_some());
         self.check(
             "over and back: uninstalled, nothing is left behind: not the program's folder, its shortcut or its entry in \
              Installed apps, and Equalizer APO's config.txt has your own lines on again",
             ran.code == Some(0)
                 && state == (false, false, false)
                 && config.contains("\r\nPreamp: -6 dB\r\n")
+                && !config.contains("Timbre")
                 && !config.contains("AutoEQ Studio"),
             &(ran.code, state, &config, last_lines(&ran.log)),
         );

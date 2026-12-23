@@ -1,4 +1,4 @@
-// "Add AutoEQ Studio to Equalizer APO" (Set up: SH-SU), over whichever screen shows: Settings' button and the banner's
+// "Add Timbre to Equalizer APO" (Set up: SH-SU), over whichever screen shows: Settings' button and the banner's
 // open it. What config.txt has is read each time it opens.
 
 import { mount, unmount } from "svelte";
@@ -9,11 +9,11 @@ import { wordsOf, type Shell } from "../shell.svelte";
 import SetUp from "./SetUp.svelte";
 
 /** The title of its error boxes. */
-export const ADD = "Add AutoEQ Studio to APO";
+export const ADD = "Add Timbre to APO";
 
 let opened = false;
 
-/** Answers true once AutoEQ Studio is in config.txt. One at a time: a click while it opens starts nothing more. */
+/** Answers true once Timbre is in config.txt. One at a time: a click while it opens starts nothing more. */
 export async function openSetUp(shell: Shell): Promise<boolean> {
   if (opened) return false;
   opened = true;

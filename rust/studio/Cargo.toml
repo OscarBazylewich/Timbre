@@ -2,7 +2,7 @@
 name = "studio"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's service layer, without Tauri: every command the page calls, as a plain function over one Studio state, and the contract's types for the page"
+description = "Timbre's service layer, without Tauri: every command the page calls, as a plain function over one Studio state, and the contract's types for the page"
 publish = false
 
 [dependencies]

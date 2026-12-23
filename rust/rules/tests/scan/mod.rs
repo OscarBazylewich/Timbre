@@ -1041,3 +1041,21 @@ pub fn deepest_below(top: &Path, dir: &Path) -> usize {
     }
     deepest
 }
+
+/// Each place with the app's name up to 1.7.17: in any case, over the end of a line too (a comment's or a broken
+/// string's), and as "AutoEQ-Studio"; not a program's own "autoeq-studio". Gives (line, the line).
+pub fn old_names(text: &str) -> Vec<(usize, String)> {
+    let low = text.to_ascii_lowercase();
+    let between = |c: char| c.is_whitespace() || "/!*#\\".contains(c);
+    low.match_indices("autoeq")
+        .filter(|(at, word)| {
+            let after = &low[at + word.len()..];
+            text[*at..].starts_with("AutoEQ-Studio")
+                || after.starts_with(between) && after.trim_start_matches(between).starts_with("studio")
+        })
+        .map(|(at, _)| {
+            let n = low[..at].matches('\n').count();
+            (n + 1, text.lines().nth(n).unwrap_or_default().trim().chars().take(120).collect())
+        })
+        .collect()
+}

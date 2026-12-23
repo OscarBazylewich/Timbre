@@ -1,4 +1,4 @@
-//! AutoEQ Studio's switcher: each playback device's own EQ through Equalizer APO, and the app's settings file, kept
+//! Timbre's switcher: each playback device's own EQ through Equalizer APO, and the app's settings file, kept
 //! exactly as 1.7.17 kept them (app\switcher\core.py, apo.py and devices.py), so 1.7.17 and this app read each
 //! other's files byte for byte:
 //!

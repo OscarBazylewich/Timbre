@@ -1,5 +1,5 @@
 //! What is in a built exe, read from the file (it is never started): its kind of window, its signature, its icon, its
-//! manifest and its version resource. Windows shows these: the icon everywhere, "AutoEQ Studio" in Task Manager
+//! manifest and its version resource. Windows shows these: the icon everywhere, "Timbre" in Task Manager
 //! (Processes, Startup apps) and in the taskbar's menu (SW-147, SH-AS-02).
 
 use std::collections::BTreeMap;

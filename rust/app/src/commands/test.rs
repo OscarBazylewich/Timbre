@@ -358,7 +358,7 @@ pub async fn hit_test(app: AppHandle, label: String, points: Vec<(String, f64, f
     .ok_or_else(|| "the window thread didn't answer".to_owned())
 }
 
-/// The tray's "Open AutoEQ Studio" (a second start's "show" too): the main window shown, made again if it went.
+/// The tray's "Open Timbre" (a second start's "show" too): the main window shown, made again if it went.
 #[tauri::command]
 pub async fn show_main(app: AppHandle) -> Result<String, String> {
     refused(&app)?;
@@ -366,7 +366,7 @@ pub async fn show_main(app: AppHandle) -> Result<String, String> {
         .map(|o| serde_json::to_value(o).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default())
 }
 
-/// The tray's "Exit AutoEQ Studio": the app's own quit.
+/// The tray's "Exit Timbre": the app's own quit.
 #[tauri::command]
 pub fn quit(app: AppHandle) -> Result<(), String> {
     refused(&app)?;

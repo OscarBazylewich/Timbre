@@ -489,7 +489,7 @@ fn the_playing_device_s_own_eq() {
     let not_on_device = (sw.eq_name(&key), studio::listen::device_eq_of(&sw));
     c.check(
         "listen: the warning of the playing device's own EQ, in today's words, only while it is on and APO's \
-         config.txt has AutoEQ Studio's line and APO is on the device (not while it is off for now)",
+         config.txt has Timbre's line and APO is on the device (not while it is off for now)",
         not_in_apo.is_none()
             && on.as_ref().is_some_and(|d| {
                 d.key == key

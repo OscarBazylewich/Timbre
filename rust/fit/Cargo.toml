@@ -2,7 +2,7 @@
 name = "fit"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's Best fit: an EQ grown one filter at a time, each filter count fitted as the Python app fits it"
+description = "Timbre's Best fit: an EQ grown one filter at a time, each filter count fitted as the Python app fits it"
 publish = false
 
 [dependencies]

@@ -1,4 +1,4 @@
-//! What AutoEQ Studio knows and does without a window (the Switcher), on stand-in APO folders and settings files in
+//! What Timbre knows and does without a window (the Switcher), on stand-in APO folders and settings files in
 //! each test's own folder, with stand-in playback devices the tests change. Ported from tests\switcher\test_core.py
 //! (its checks of the settings, the profiles, the devices and APO's file: the rename and removal checks are the
 //! actions' own), test_device_order.py, test_put_back.py, test_profiles_matched.py (its "off for now" too),
@@ -68,14 +68,14 @@ fn the_switcher_as_one_chain() {
     // (a settings file that can't be read is never written over)
     let bad = top.join("bad").join("settings.json");
     put(&bad, br#"{"profiles": {"a": {"name": "Mine", "file": "x.txt"}}, "dev"#);
-    let own = conf.join("AutoEQ Studio").join("switcher.txt");
+    let own = conf.join("Timbre").join("switcher.txt");
     put(&own, b"Device: x\r\nInclude: profiles\\x.txt\r\n");
     let apo_before = bytes(&own);
     let broken = switcher(&bad, &conf, &devices);
     let apo_after = bytes(&own);
     let said = "Couldn't read settings.json. Backed it up as settings.json.bad in the data folder and created a new \
                 settings file. Your device EQs are unchanged, but profiles were reset: re-import them in Profiles from \
-                Equalizer APO's “AutoEQ Studio\\profiles” folder.";
+                Equalizer APO's “Timbre\\profiles” folder.";
     c.check(
         "core: a damaged settings file is kept as .bad and said; the app starts fresh; APO's file isn't written \
          (every EQ would go off: review 2)",
@@ -97,7 +97,7 @@ fn the_switcher_as_one_chain() {
     locked.apply(false);
     let held_words = format!(
         "Couldn't read the settings file ([Errno 13] Permission denied: {}). Your device EQs are unchanged. Close any \
-         app using this file and restart AutoEQ Studio.",
+         app using this file and restart Timbre.",
         switcher::py::repr(&data.to_string_lossy())
     );
     c.check(

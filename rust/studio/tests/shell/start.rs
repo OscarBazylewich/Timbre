@@ -62,7 +62,7 @@ fn each_start_writes_switcher_txt_again() {
     let mut c = testkit::checks();
     let k = kit("start switcher txt");
     let ids = k.profiles(&[("Daily", &[(KEY, "on")])], EQ);
-    let file = k.conf.join("AutoEQ Studio").join("switcher.txt");
+    let file = k.conf.join("Timbre").join("switcher.txt");
     base::files::write_atomic(&file, b"# changed by hand\r\n").unwrap();
     let again = open(&k.folder, Setup { settings: None, ..Setup::default() });
     let written = again.switcher_txt();
@@ -79,7 +79,7 @@ fn each_start_writes_switcher_txt_again() {
     let twice = broken.must("notices_take", json!({}));
     let words = "Couldn't read settings.json. Backed it up as settings.json.bad in the data folder and created a new \
                  settings file. Your device EQs are unchanged, but profiles were reset: re-import them in Profiles from \
-                 Equalizer APO's “AutoEQ Studio\\profiles” folder.";
+                 Equalizer APO's “Timbre\\profiles” folder.";
     c.check(
         "start: settings that couldn't be read leave Equalizer APO's file as it was, and are said once",
         broken.switcher_txt() == "# changed by hand\r\n" && said == json!([words]) && twice == json!([]),
@@ -93,8 +93,7 @@ fn settings_another_program_holds() {
     let mut c = testkit::checks();
     let k = kit("start held");
     k.profiles(&[("Daily", &[(KEY, "on")])], EQ);
-    let (settings, own) =
-        (k.folder.join("data").join("settings.json"), k.conf.join("AutoEQ Studio").join("switcher.txt"));
+    let (settings, own) = (k.folder.join("data").join("settings.json"), k.conf.join("Timbre").join("switcher.txt"));
     base::files::write_atomic(&own, b"# changed by hand\r\n").unwrap();
     let was = std::fs::read(&settings).unwrap();
     let held = base::files::open_exclusive(&settings).unwrap();
@@ -104,7 +103,7 @@ fn settings_another_program_holds() {
     again.must("app_set_notify", json!({ "on": false }));
     let words = format!(
         "Couldn't read the settings file ([Errno 13] Permission denied: {}). Your device EQs are unchanged. Close any \
-         app using this file and restart AutoEQ Studio.",
+         app using this file and restart Timbre.",
         switcher::py::repr(&settings.to_string_lossy())
     );
     c.check(
@@ -133,9 +132,9 @@ fn start_with_windows_brought_up_to_date() {
         value(&*registry)
     };
     let older = started(&format!("\"C:\\Python\\pythonw.exe\" \"{program}\" --tray"));
-    let others = "\"D:\\Other\\runtime\\AutoEQ Studio.exe\" \"D:\\Other\\app\\start.py\" --tray";
+    let others = "\"D:\\Other\\runtime\\Timbre.exe\" \"D:\\Other\\app\\start.py\" --tray";
     let kept = started(others);
-    let exe = folder.join("runtime").join("AutoEQ Studio.exe");
+    let exe = folder.join("runtime").join("Timbre.exe");
     c.check(
         "start: this copy's Start with Windows entry is brought up to date, and another copy's is left alone",
         older == Some(winsys::autostart::command(&exe)) && kept.as_deref() == Some(others),
@@ -369,7 +368,7 @@ fn what_a_real_pc_gives_the_shell() {
         &places,
         &session.system(),
         "2.0.0",
-        std::path::Path::new("AutoEQ Studio.exe"),
+        std::path::Path::new("Timbre.exe"),
         k.keys.clone(),
         k.tray.clone(),
         k.life.clone(),

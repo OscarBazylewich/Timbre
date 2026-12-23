@@ -1,4 +1,4 @@
-<!-- Settings (SH-SE), demo I's one column: AutoEQ Studio's own settings, the hotkeys, Equalizer APO, your files and
+<!-- Settings (SH-SE), demo I's one column: Timbre's own settings, the hotkeys, Equalizer APO, your files and
      their backup. Everything applies at once; what the page shows is what the app has. -->
 <script lang="ts">
   import { tick } from "svelte";
@@ -58,7 +58,7 @@
 
   // ---------------------------------------------------------------- Equalizer APO
 
-  const REMOVE = "Remove AutoEQ Studio from APO";
+  const REMOVE = "Remove Timbre from APO";
   let addEl = $state<HTMLButtonElement>();
   let removeEl = $state<HTMLButtonElement>();
   let coming = $state<"add" | "remove" | null>(null);
@@ -88,7 +88,7 @@
   async function remove() {
     const talk = new Talk();
     const asked =
-      "Remove AutoEQ Studio from Equalizer APO?\n\nThis removes its line from config.txt and re-enables any lines it " +
+      "Remove Timbre from Equalizer APO?\n\nThis removes its line from config.txt and re-enables any lines it " +
       "disabled. Your profiles are kept.";
     if ((await talk.say(question(REMOVE, asked))) === "yes") {
       try {
@@ -102,7 +102,7 @@
     talk.close();
   }
 
-  /** Something opened outside AutoEQ Studio; what went wrong is said in a box. */
+  /** Something opened outside Timbre; what went wrong is said in a box. */
   function opens(done: Promise<unknown>, title: string) {
     done.catch((e: unknown) => boxes.say(wordsOf(e), title));
   }
@@ -127,7 +127,7 @@
 <div class="screen">
   <div class="column">
     <section aria-labelledby="set-app">
-      <h2 id="set-app" class="card-title">AutoEQ Studio</h2>
+      <h2 id="set-app" class="card-title">Timbre</h2>
       <Check
         text="Start with Windows (in the tray)"
         bind:checked={() => on("autostart"), (v) => put("autostart", v)}
@@ -224,7 +224,7 @@
         <div class="row">
           {#if apo.found && !apo.linked}
             <Button kind="accent" icon="tools" bind:el={addEl} data-guide="apo-add" onclick={setUp}
-              >Add AutoEQ Studio to APO</Button
+              >Add Timbre to APO</Button
             >
           {/if}
           {#if apo.configurator}
@@ -245,7 +245,7 @@
         </div>
         {#if apo.linked}
           <Button icon="remove" bind:el={removeEl} data-guide="apo-remove" onclick={() => once(remove)}
-            >Remove AutoEQ Studio from APO</Button
+            >Remove Timbre from APO</Button
           >
         {/if}
       </div>

@@ -1,7 +1,7 @@
 SAMPLE CURVES
 =============
 
-Ready-made curves to try AutoEQ Studio with. A fresh copy of the app starts with one of them already chosen
+Ready-made curves to try Timbre with. A fresh copy of the app starts with one of them already chosen
 (Truthear GATe to the 5128 diffuse-field target), so you can click Calculate straight away.
 
 To use another one: Add… next to Measurement (or Target) and pick the files here (a device's L and R files

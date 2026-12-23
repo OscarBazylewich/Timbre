@@ -1,7 +1,7 @@
-//! Equalizer APO's side (app\switcher\apo.py): its config folder, AutoEQ Studio's file there, and the one line in
+//! Equalizer APO's side (app\switcher\apo.py): its config folder, Timbre's file there, and the one line in
 //! config.txt that brings it in.
 //!
-//! AutoEQ Studio keeps what it writes in one folder inside APO's config folder ("AutoEQ Studio\"): the profiles
+//! Timbre keeps what it writes in one folder inside APO's config folder ("Timbre\"): the profiles
 //! (copies of your EQ files, in "profiles\") and switcher.txt, with a "Device:" section per device and the profile
 //! chosen for it:
 //!
@@ -12,14 +12,18 @@
 //!
 //! APO applies the lines after "Device:" only while sound plays through a device it names, so plugging a device in
 //! switches its EQ with nothing else running. The file ends with "Device: all", so whatever comes after it in
-//! config.txt applies to every device again, as before. config.txt gets one line, "Include: AutoEQ
-//! Studio\switcher.txt" (APO reads an Include relative to the file it's in), and APO applies a change to a file in its
+//! config.txt applies to every device again, as before. config.txt gets one line, "Include:
+//! Timbre\switcher.txt" (APO reads an Include relative to the file it's in), and APO applies a change to a file in its
 //! config folder at once: switching is writing switcher.txt again.
 //!
 //! Lines already on in config.txt (an Include of an EQ file, filters, a pre-amp) apply to every device on top of
-//! AutoEQ Studio's. Setting up turns them off with "# (AutoEQ Studio) " in front, after keeping a copy of config.txt;
-//! removing AutoEQ Studio from APO turns them on again and takes its line out. config.txt keeps its own encoding and
+//! Timbre's. Setting up turns them off with "# (Timbre) " in front, after keeping a copy of config.txt;
+//! removing Timbre from APO turns them on again and takes its line out. config.txt keeps its own encoding and
 //! line ends; the copy is its bytes, made once and never replaced.
+//!
+//! The app was called AutoEQ Studio up to 1.7.17, and so were its folder, its line and its mark there. On a PC that had
+//! it they stay in use as they are (`OLD`, chosen for all of the app's folders at once by base::places): what plays is
+//! never moved, and 1.7.17 finds its own names if you go back to it. A line of the other name is never left on.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -33,15 +37,33 @@ use regex::Regex;
 
 use crate::py::{self, Call, worded};
 
-/// AutoEQ Studio's own folder in APO's config folder.
-pub const OWN: &str = "AutoEQ Studio";
+/// What the app calls its own things in APO's config folder.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Names {
+    /// Its folder.
+    pub folder: &'static str,
+    /// Its line in config.txt.
+    pub line: &'static str,
+    /// What a line of config.txt that Set up turned off starts with.
+    pub off_mark: &'static str,
+    /// The file with config.txt's bytes before the first Set up.
+    pub backup: &'static str,
+}
+pub const NEW: Names = Names {
+    folder: "Timbre",
+    line: "Include: Timbre\\switcher.txt",
+    off_mark: "# (Timbre) ",
+    backup: "config.txt.timbre-backup",
+};
+/// Up to 1.7.17.
+pub const OLD: Names = Names {
+    folder: "AutoEQ Studio",
+    line: "Include: AutoEQ Studio\\switcher.txt",
+    off_mark: "# (AutoEQ Studio) ",
+    backup: "config.txt.autoeq-studio-backup",
+};
 pub const SWITCHER: &str = "switcher.txt";
 pub const PROFILES: &str = "profiles";
-pub const INCLUDE_LINE: &str = "Include: AutoEQ Studio\\switcher.txt";
-/// What a line of config.txt that Set up turned off starts with.
-pub const OFF_MARK: &str = "# (AutoEQ Studio) ";
-/// config.txt's bytes before the first Set up.
-pub const BACKUP: &str = "config.txt.autoeq-studio-backup";
 /// A profile file of versions before 1.7.16, an EQ tried on a device for a few minutes: a start removes it, a backup
 /// leaves it out.
 pub const OLD_TRIAL_FILE: &str = "_trying.txt";
@@ -55,16 +77,13 @@ pub(crate) const RESERVED: &[&str] = &[
     "LPT²", "LPT³",
 ];
 
-/// AutoEQ Studio's line in config.txt, in any case, with \ or /, with spaces around the colon and at the ends.
-static OURS: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(
-        r"^[{S}]*{}[{S}]*:[{S}]*{}[\\/]{}[{S}]*$",
-        ci("Include"),
-        ci("AutoEQ Studio"),
-        ci("switcher.txt")
-    ))
-    .expect("a valid pattern")
-});
+/// The app's line in config.txt under `names`, in any case, with \ or /, with spaces around the colon and at the ends.
+fn line_of(names: &Names) -> Regex {
+    let (include, folder, file) = (ci("Include"), ci(names.folder), ci(SWITCHER));
+    Regex::new(&format!(r"^[{S}]*{include}[{S}]*:[{S}]*{folder}[\\/]{file}[{S}]*$")).expect("a valid pattern")
+}
+static NEW_LINE: LazyLock<Regex> = LazyLock::new(|| line_of(&NEW));
+static OLD_LINE: LazyLock<Regex> = LazyLock::new(|| line_of(&OLD));
 /// An Include, on or off: "# Include: x.txt", and "# (EQ Switcher) Include: x.txt" (a line another app turned off).
 static INCLUDE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(r"^[{S}]*#*[{S}]*(?:\([^)]*\)[{S}]*)?{}[{S}]*:[{S}]*(.+?)[{S}]*$", ci("Include")))
@@ -73,9 +92,14 @@ static INCLUDE: LazyLock<Regex> = LazyLock::new(|| {
 static DEVICE_ID: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^\{?[0-9A-Za-z][0-9A-Za-z.\-]{0,100}\}?$").expect("a valid pattern"));
 
-/// Whether a line of config.txt is AutoEQ Studio's.
+/// Whether a line of config.txt is the app's, under its new name or its old one.
 pub fn is_ours(line: &str) -> bool {
-    OURS.is_match(line)
+    NEW_LINE.is_match(line) || OLD_LINE.is_match(line)
+}
+
+/// A line of config.txt without the mark that Set up turned it off with (the new name's or the old one's).
+fn unmarked(line: &str) -> &str {
+    [NEW.off_mark, OLD.off_mark].iter().find_map(|mark| line.strip_prefix(mark)).unwrap_or(line)
 }
 
 /// A device's id as Windows gives it ("{d3bfcd09-...}"): letters, digits, dots and dashes in its braces, beginning
@@ -111,17 +135,20 @@ pub struct Section {
     pub preamp: f64,
 }
 
-const HEAD: [&str; 2] = [
-    "# Written by AutoEQ Studio: one section per device, with the EQ chosen for it. Change it in AutoEQ Studio",
-    "# (this file is written again each time). APO applies the lines after \"Device:\" only on that device.",
-];
+const HEAD: &str =
+    "# (this file is written again each time). APO applies the lines after \"Device:\" only on that device.";
 const TAIL: &str = "# everything after this in config.txt applies to every device again";
 
 /// switcher.txt for these sections, with Windows' line ends. Each part is checked where it is written: a line break in
 /// a device's name, an id or a file name from the settings, a backup or EQ Switcher's, began a line of APO's own (one
 /// that loads a plug-in, say).
-pub fn switcher_text(sections: &[Section]) -> String {
-    let mut out: Vec<String> = vec![HEAD[0].to_owned(), HEAD[1].to_owned(), String::new()];
+///
+/// Its first line names the app as `names` do: over 1.7.17 the file stays byte for byte what 1.7.17 wrote, so the first
+/// start writes nothing and APO loads nothing again.
+pub fn switcher_text(sections: &[Section], names: &Names) -> String {
+    let app = names.folder;
+    let first = format!("# Written by {app}: one section per device, with the EQ chosen for it. Change it in {app}");
+    let mut out: Vec<String> = vec![first, HEAD.to_owned(), String::new()];
     for s in sections {
         let guids: Vec<&String> = s.guids.iter().filter(|g| device_id_ok(g)).collect();
         let file = s.file.as_deref().filter(|f| plain_profile_file(f));
@@ -157,17 +184,35 @@ fn no_apo() -> io::Error {
 }
 
 /// Equalizer APO's folders: its config folder (none when APO isn't installed) and its install folder.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Apo {
     pub config: Option<PathBuf>,
     pub install: Option<PathBuf>,
+    /// What the app calls its own things there (`named`).
+    names: &'static Names,
+}
+
+impl Default for Apo {
+    fn default() -> Apo {
+        Apo::new(None, None)
+    }
 }
 
 impl Apo {
-    /// An empty path counts as none.
+    /// An empty path counts as none. The app's names in it are Timbre's.
     pub fn new(config: Option<PathBuf>, install: Option<PathBuf>) -> Apo {
         let given = |p: Option<PathBuf>| p.filter(|p| !p.as_os_str().is_empty());
-        Apo { config: given(config), install: given(install) }
+        Apo { config: given(config), install: given(install), names: &NEW }
+    }
+
+    /// The same folders, with 1.7.17's names where the app's folders have them (Places::old_name).
+    pub fn named(self, old: bool) -> Apo {
+        Apo { names: if old { &OLD } else { &NEW }, ..self }
+    }
+
+    /// What the app calls its own things in this config folder.
+    pub fn names(&self) -> &'static Names {
+        self.names
     }
 
     /// The config folder, or nothing (paths under it are then relative, as Python's os.path.join("", …) made them).
@@ -184,9 +229,9 @@ impl Apo {
         self.folder().join("config.txt")
     }
 
-    /// AutoEQ Studio's own folder in APO's config folder.
+    /// Timbre's own folder in APO's config folder.
     pub fn own(&self) -> PathBuf {
-        self.folder().join(OWN)
+        self.folder().join(self.names.folder)
     }
 
     pub fn profiles(&self) -> PathBuf {
@@ -204,7 +249,7 @@ impl Apo {
     /// user, usually). APO watches its folder, so the screens ask only when a window shows and after an APO change.
     pub fn writable(&self) -> bool {
         let Some(config) = &self.config else { return false };
-        let probe = config.join(format!(".autoeq-studio-probe-{}", std::process::id()));
+        let probe = config.join(format!(".timbre-probe-{}", std::process::id()));
         match files::open_exclusive(&probe) {
             Ok(held) => {
                 drop(held);
@@ -225,11 +270,18 @@ impl Apo {
         files::read(&path).map_err(worded(Call::Open, &path))
     }
 
-    pub fn includes_studio(&self) -> io::Result<bool> {
-        Ok(splitlines(&self.read_config()?).into_iter().any(is_ours))
+    /// Whether config.txt has a line of the app's under either name, on or turned off by the version with the other one.
+    pub fn any_line_of_ours(&self) -> io::Result<bool> {
+        Ok(splitlines(&self.read_config()?).into_iter().any(|l| is_ours(unmarked(l))))
     }
 
-    /// config.txt's lines that are on and aren't AutoEQ Studio's: they'd apply to every device on top of it.
+    /// Whether config.txt has the line that brings in the file this app writes (a line under the other name wouldn't).
+    pub fn includes_studio(&self) -> io::Result<bool> {
+        let line = if *self.names == OLD { &OLD_LINE } else { &NEW_LINE };
+        Ok(splitlines(&self.read_config()?).into_iter().any(|l| line.is_match(l)))
+    }
+
+    /// config.txt's lines that are on and aren't Timbre's: they'd apply to every device on top of it.
     pub fn others_on(text: &str) -> Vec<String> {
         splitlines(text)
             .into_iter()
@@ -251,7 +303,7 @@ impl Apo {
         let config = folder.to_string_lossy();
         let mut out: Vec<String> = Vec::new();
         for line in splitlines(&text) {
-            let line = line.strip_prefix(OFF_MARK).unwrap_or(line);
+            let line = unmarked(line);
             let Some(m) = INCLUDE.captures(line) else { continue };
             if is_ours(&format!("Include: {}", &m[1])) {
                 continue;
@@ -282,11 +334,11 @@ impl Apo {
     }
 
     /// Set up: keep a copy of config.txt (the first one is never replaced), turn its other lines off (turn_off), and
-    /// add AutoEQ Studio's line at the end. Returns the lines turned off.
+    /// add Timbre's line at the end. Returns the lines turned off.
     pub fn install_line(&self, turn_off: bool) -> io::Result<Vec<String>> {
         let config = self.config.as_ref().ok_or_else(no_apo)?;
         let text = self.read_config()?;
-        let backup = config.join(BACKUP);
+        let backup = config.join(self.names.backup);
         if !backup.exists() {
             let path = self.config_txt();
             let raw = std::fs::read(&path).map_err(worded(Call::Open, &path))?;
@@ -295,13 +347,14 @@ impl Apo {
         let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
         let (mut lines, mut off) = (Vec::new(), Vec::new());
         for line in splitlines(&text) {
-            if is_ours(line) {
+            // (its own line under the other name too, on or turned off by the version with that name)
+            if is_ours(unmarked(line)) {
                 continue;
             }
             let s = words::strip(line);
             if turn_off && !s.is_empty() && !s.starts_with('#') {
                 off.push(s.to_owned());
-                lines.push(format!("{OFF_MARK}{line}"));
+                lines.push(format!("{}{line}", self.names.off_mark));
             } else {
                 lines.push(line.to_owned());
             }
@@ -309,12 +362,12 @@ impl Apo {
         while lines.last().is_some_and(|l| words::strip(l).is_empty()) {
             lines.pop();
         }
-        lines.push(INCLUDE_LINE.to_owned());
+        lines.push(self.names.line.to_owned());
         self.write_config(&format!("{}{nl}", lines.join(nl)))?;
         Ok(off)
     }
 
-    /// Remove AutoEQ Studio from APO: its line out, and the lines it turned off on again (only those that begin
+    /// Remove Timbre from APO: its line out, and the lines it turned off on again (only those that begin
     /// exactly with its mark: a line you indented or edited stays off).
     pub fn remove_line(&self) -> io::Result<()> {
         if self.config.is_none() {
@@ -322,19 +375,15 @@ impl Apo {
         }
         let text = self.read_config()?;
         let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
-        let lines: Vec<&str> = splitlines(&text)
-            .into_iter()
-            .filter(|line| !is_ours(line))
-            .map(|line| line.strip_prefix(OFF_MARK).unwrap_or(line))
-            .collect();
+        let lines: Vec<&str> = splitlines(&text).into_iter().map(unmarked).filter(|line| !is_ours(line)).collect();
         self.write_config(&format!("{}{}", lines.join(nl), if lines.is_empty() { "" } else { nl }))
     }
 
-    // ---------------------------------------------------------------- AutoEQ Studio's file
+    // ---------------------------------------------------------------- Timbre's file
 
     /// Write switcher.txt when its text changed (APO reloads it at each write). Returns whether it was written.
     pub fn write_switcher(&self, sections: &[Section]) -> io::Result<bool> {
-        let text = switcher_text(sections);
+        let text = switcher_text(sections, self.names);
         let path = self.own().join(SWITCHER);
         if files::read(&path).is_ok_and(|now| now == text) {
             return Ok(false);

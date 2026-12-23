@@ -2,7 +2,7 @@
 //! _load): every key kept, the keys of other parts (Listen's, Find's, the graph's, Features…) as they are, and the
 //! switcher's own checked as they are read, so no value a hand edit, a restored backup or EQ Switcher left can break
 //! a screen or begin a line of Equalizer APO's own:
-//! - profiles: {id (10 hex): {"name", "file" (its copy in APO's "AutoEQ Studio\profiles"), "filters" (switched on),
+//! - profiles: {id (10 hex): {"name", "file" (its copy in APO's "Timbre\profiles"), "filters" (switched on),
 //!   "preamp" (dB), "graphic", "source" (the file it was made from), "added", "changed"}}; EQ Switcher's records may
 //!   carry other keys, kept;
 //! - devices: {key ("Headset|EarPods"): {"label" (Windows' name), "nickname" (yours, 60 characters at most),
@@ -178,8 +178,8 @@ pub(crate) struct Loaded {
 
 /// The settings in `path`, checked. One that can't be read isn't written over: a damaged one is kept as .bad (and
 /// said), a locked one (another program has it open) makes the switcher read-only until the next start, so neither
-/// the settings nor APO's file are changed.
-pub(crate) fn load(path: &Path) -> Loaded {
+/// the settings nor APO's file are changed. `own_folder`: the app's folder in APO's config folder, for the words.
+pub(crate) fn load(path: &Path, own_folder: &str) -> Loaded {
     let existed = path.exists();
     let (mut problem, mut read_only) = (String::new(), false);
     let raw = match files::read_json_kept(path, Kind::Dict) {
@@ -189,7 +189,7 @@ pub(crate) fn load(path: &Path) -> Loaded {
             read_only = true;
             problem = format!(
                 "Couldn't read the settings file ({}). Your device EQs are unchanged. Close any app using this file and \
-                 restart AutoEQ Studio.",
+                 restart Timbre.",
                 py::os_words(&e, Call::Open, path)
             );
             Dict::new()
@@ -217,9 +217,10 @@ pub(crate) fn load(path: &Path) -> Loaded {
                 format!(
                     "Couldn't read {}. Backed it up as {} in the data folder and created a new settings file. Your \
                      device EQs are unchanged, but profiles were reset: re-import them in Profiles from Equalizer \
-                     APO's “AutoEQ Studio\\profiles” folder.",
+                     APO's “{}\\profiles” folder.",
                     py::basename(p),
-                    py::basename(bad)
+                    py::basename(bad),
+                    own_folder
                 )
             } else {
                 files::set_aside_words(p, bad)

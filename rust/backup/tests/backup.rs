@@ -1,8 +1,8 @@
 //! Settings › Backup (tests\app\test_backup.py, test_backup_hostile.py and test_files_survive.py's backup part,
 //! ported): everything of yours in one .zip (by the names backups have always had; not the log, downloads or an old
 //! version's trial file) and back again, keeping how things were first and this PC's folder for your files; a
-//! backup's odd names never written outside its parts, and a file that isn't a backup, or one from a newer AutoEQ
-//! Studio, said plainly. Backups made by hand or by another program: nothing written before every file is read and
+//! backup's odd names never written outside its parts, and a file that isn't a backup, or one from a newer Timbre,
+//! said plainly. Backups made by hand or by another program: nothing written before every file is read and
 //! checked, and its place on this PC (no restore half done: a drive that isn't there, a read-only file there, one
 //! another program holds open, a folder you may not add to, a folder link whose folder is gone), a zip bomb refused by
 //! its size, names that are a file and a folder refused, names Windows refuses or changes left out (its device names,
@@ -59,9 +59,9 @@ fn one_zip_of_whats_yours_restored_and_odd_backups() {
         ("Targets/T.csv", "20 0"),
         ("Saved EQs/My EQ.txt", "Preamp: -3 dB"),
         ("downloads/site/M.txt", "20 0"),
-        ("apo/AutoEQ Studio/profiles/P.txt", "Preamp: -1 dB"),
-        ("apo/AutoEQ Studio/profiles/_trying.txt", "Preamp: 0 dB"),
-        ("apo/AutoEQ Studio/profiles/_Aux.txt", "Preamp: -2 dB"),
+        ("apo/Timbre/profiles/P.txt", "Preamp: -1 dB"),
+        ("apo/Timbre/profiles/_trying.txt", "Preamp: 0 dB"),
+        ("apo/Timbre/profiles/_Aux.txt", "Preamp: -2 dB"),
     ] {
         put(&p.top, rel, text.as_bytes(), None);
     }
@@ -128,13 +128,13 @@ fn one_zip_of_whats_yours_restored_and_odd_backups() {
     let parent = p.top.parent().expect("the tests' folder");
     c.check(
         "backup: a backup's odd names are never written outside its parts; a file that isn't a backup, or one from a \
-         newer AutoEQ Studio, is said",
+         newer Timbre, is said",
         r.files == 1
             && !p.top.join("..").join("evil.txt").exists()
             && !parent.join("evil2.txt").exists()
             && !p.path("data/other.json").exists()
             && said.len() == 2
-            && said[0].contains("isn't an AutoEQ Studio backup")
+            && said[0].contains("isn't a Timbre backup")
             && said[1].contains("newer"),
         &(&r, &said),
     );
@@ -618,7 +618,7 @@ fn a_backup_whose_settings_are_nested_too_deep() {
         ("backup.json", MANIFEST),
         ("inputs/target/A.txt", b"20 1\n"),
         ("data/settings.json", deep.as_bytes()),
-        ("apo-profiles/Real.txt", b"# made in AutoEQ Studio\n"),
+        ("apo-profiles/Real.txt", b"# made in Timbre\n"),
         ("apo-profiles/Conv.txt", b"Convolution: room.wav\n"),
     ];
     let z = zip_of(&p.path("deep.zip"), &members, false);

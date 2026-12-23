@@ -13,10 +13,10 @@ use std::io;
 
 use base::places::Places;
 
-/// The start of every channel of AutoEQ Studio (start.py's SERVER) and of EQ Switcher, before the user's name.
+/// The start of every channel of Timbre (start.py's SERVER) and of EQ Switcher, before the user's name.
 pub const CHANNEL_START: &str = "AutoEQStudio-";
 pub const EQ_SWITCHER_START: &str = "EQSwitcher-";
-/// The running mutex of AutoEQ Studio, and of its test build.
+/// The running mutex of Timbre, and of its test build.
 pub const MUTEX: &str = "AutoEQStudioRunning";
 pub const TEST_BUILD_MUTEX: &str = "AutoEQStudioRunning-test";
 

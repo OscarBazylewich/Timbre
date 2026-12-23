@@ -1,4 +1,4 @@
-//! AutoEQ Studio's tracer, "Trace a graph image" (ui\trace_core.py, and the picture part of ui\trace_window.py).
+//! Timbre's tracer, "Trace a graph image" (ui\trace_core.py, and the picture part of ui\trace_window.py).
 //!
 //! - `picture`: a picture file read as 1.7.17 reads it with Qt: the six kinds, Qt's size limit, transparent parts on
 //!   white, the 16 MP scale, the same-picture mark, the picture's name and its JPEG mark.

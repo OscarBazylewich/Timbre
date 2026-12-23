@@ -1,11 +1,16 @@
-//! Where AutoEQ Studio's files are (app\paths.py, app\eq\paths.py and start.py's names): your files, the app's own,
+//! Where Timbre's files are (app\paths.py, app\eq\paths.py and start.py's names): your files, the app's own,
 //! the program, Equalizer APO's folders, the older apps it takes over from, and the one-copy channel and mutex.
 //!
-//! - Your files: Documents\AutoEQ Studio (Windows says where Documents is: it may be in OneDrive), or the folder
+//! - Your files: Documents\Timbre (Windows says where Documents is: it may be in OneDrive), or the folder
 //!   chosen in Settings › Your files (settings.json's "files_folder"): Targets, Measurements, Saved EQs.
-//! - Installed (installed.txt beside the program): settings, History and the log in %APPDATA%\AutoEQ Studio; what can
-//!   be fetched again (downloads, caches) in %LOCALAPPDATA%\AutoEQ Studio. Run from its folder: data\ and downloads\
-//!   in that folder. The test build (test-build.txt) has "AutoEQ Studio (test)" folders of its own.
+//! - Installed (installed.txt beside the program): settings, History and the log in %APPDATA%\Timbre; what can
+//!   be fetched again (downloads, caches) in %LOCALAPPDATA%\Timbre. Run from its folder: data\ and downloads\
+//!   in that folder. The test build (test-build.txt) has "Timbre (test)" folders of its own.
+//! - The app was called AutoEQ Studio up to 1.7.17. On a PC that had it, all of these folders, and the one in Equalizer
+//!   APO's config folder, are the ones under that name: nothing is moved or copied, so nothing of yours can get lost on
+//!   the way, and 1.7.17 still finds its files if you go back to it. One name for all, and the same one at each start
+//!   (`on_old_name`). Its channel and mutex keep their names for good: 1.7.17 and this app are one app to Windows, and
+//!   only one of them runs at a time.
 //! - Windows' Fonts folder (%WINDIR%\Fonts): the tracer's drawn numbers read their fonts there, read only.
 //! - The tests' stand-ins: AUTOEQSTUDIO_ROOT (your files' folder, and data\ in it), AUTOEQSTUDIO_DATA (the data
 //!   folder, your files in its files\), AUTOEQSTUDIO_DOCUMENTS and AUTOEQSTUDIO_DOWNLOADS (Windows' folders, whose own
@@ -26,8 +31,11 @@ use std::path::{Path, PathBuf};
 
 use crate::{files, ntpath, pyjson, words};
 
-pub const NAME: &str = "AutoEQ Studio";
-pub const TEST_NAME: &str = "AutoEQ Studio (test)";
+pub const NAME: &str = "Timbre";
+pub const TEST_NAME: &str = "Timbre (test)";
+/// The app's name up to 1.7.17, and its test build's: its folders' name on a PC that had it.
+pub const OLD_NAME: &str = "AutoEQ Studio";
+pub const OLD_TEST_NAME: &str = "AutoEQ Studio (test)";
 /// settings.json's key for the folder chosen in Settings › Your files.
 pub const FILES_KEY: &str = "files_folder";
 pub const TARGETS_NAME: &str = "Targets";
@@ -157,24 +165,28 @@ pub struct Facts<'a> {
     pub documents: Option<String>,
     /// Whether a folder of this name is beside the program's folder ("EQ Switcher", "AutoEQ Local").
     pub beside: &'a dyn Fn(&str) -> bool,
+    /// Whether the app's folders have its old name (on_old_name).
+    pub old_name: bool,
 }
 
 /// Every place, worked out once at start. The names are app\paths.py's (in lower case).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Places {
-    /// "AutoEQ Studio", or "AutoEQ Studio (test)" for the test build: the folders' names.
+    /// "Timbre", or "Timbre (test)" for the test build: the shown name, whatever its folders are called.
     pub name: &'static str,
+    /// Whether its folders have the old name, the one in Equalizer APO's config folder among them.
+    pub old_name: bool,
     pub installed: bool,
     pub test_build: bool,
     /// The program's folder (samples\, first-start\ in it).
     pub program: PathBuf,
     /// settings.json, History, sources.json and the log are here.
     pub data: PathBuf,
-    /// %LOCALAPPDATA%\AutoEQ Studio of an installed copy: downloads and caches.
+    /// %LOCALAPPDATA%\Timbre of an installed copy (or under the old name): downloads and caches.
     pub local: Option<PathBuf>,
     pub settings: PathBuf,
     pub log: PathBuf,
-    /// Documents\AutoEQ Studio: your files' folder when none is chosen.
+    /// Documents\Timbre (or under the old name): your files' folder when none is chosen.
     pub default_files: PathBuf,
     /// Your files' folder.
     pub root: PathBuf,
@@ -213,16 +225,27 @@ impl Places {
         let installed = marks.join(INSTALLED_MARK).is_file();
         let test_build = marks.join(TEST_BUILD_MARK).is_file();
         let program = program.to_string_lossy();
+        let documents = if env.get("AUTOEQSTUDIO_DOCUMENTS").is_none() { system.documents() } else { None };
+        let old_name = on_old_name(env, installed, test_build, documents.as_deref(), system);
         // (the folder chosen in Settings counts only when no stand-in names your files' folder)
         let chosen = if env.get("AUTOEQSTUDIO_ROOT").is_none() && env.get("AUTOEQSTUDIO_DATA").is_none() {
-            read_chosen(Path::new(&ntpath::join(&data_folder(env, &program, installed, test_build), "settings.json")))
+            let data = data_folder(env, &program, installed, folder_name(test_build, old_name));
+            read_chosen(Path::new(&ntpath::join(&data, "settings.json")))
         } else {
             None
         };
-        let documents = if env.get("AUTOEQSTUDIO_DOCUMENTS").is_none() { system.documents() } else { None };
         let parent = ntpath::dirname(&program);
         let beside = |name: &str| Path::new(&ntpath::join(&parent, name)).is_dir();
-        Places::work_out(&Facts { env, program: &program, installed, test_build, chosen, documents, beside: &beside })
+        Places::work_out(&Facts {
+            env,
+            program: &program,
+            installed,
+            test_build,
+            chosen,
+            documents,
+            beside: &beside,
+            old_name,
+        })
     }
 
     /// Every place from the facts (app\paths.py's locate, eq\paths.py and start.py's names, step for step).
@@ -230,17 +253,14 @@ impl Places {
         let env = f.env;
         let name = if f.test_build { TEST_NAME } else { NAME };
         let (env_root, env_data) = (env.get("AUTOEQSTUDIO_ROOT"), env.get("AUTOEQSTUDIO_DATA"));
-        let data = data_folder(env, f.program, f.installed, f.test_build);
+        let folder = folder_name(f.test_build, f.old_name);
+        let data = data_folder(env, f.program, f.installed, folder);
         let local = if f.installed && env_root.is_none() && env_data.is_none() {
-            Some(ntpath::join(&env.get("LOCALAPPDATA").map(str::to_owned).unwrap_or_else(|| env.home()), name))
+            Some(ntpath::join(&app_data(env, "LOCALAPPDATA"), folder))
         } else {
             None
         };
-        let documents = match env.get("AUTOEQSTUDIO_DOCUMENTS") {
-            Some(d) => d.to_owned(),
-            None => f.documents.clone().unwrap_or_else(|| ntpath::join(&env.home(), "Documents")),
-        };
-        let default_files = ntpath::join(&documents, name);
+        let default_files = ntpath::join(&documents_folder(env, f.documents.as_deref()), folder);
         let root = match (env_root, env_data) {
             (Some(r), _) => r.to_owned(),
             (None, Some(d)) => ntpath::join(d, "files"),
@@ -276,6 +296,7 @@ impl Places {
         let eq_data = ntpath::join(&data, "eq");
         Places {
             name,
+            old_name: f.old_name,
             installed: f.installed,
             test_build: f.test_build,
             program: PathBuf::from(f.program),
@@ -311,7 +332,7 @@ impl Places {
         self.env.raw(name)
     }
 
-    /// Where an app AutoEQ Studio took over from is (paths.old_app): beside the program's folder when a folder of
+    /// Where an app Timbre took over from is (paths.old_app): beside the program's folder when a folder of
     /// that name is there, or for a test copy or an installed copy; else the user's Downloads. Looked at now.
     pub fn old_app(&self, app: &str) -> PathBuf {
         let program = self.program.to_string_lossy();
@@ -333,23 +354,13 @@ impl Places {
     /// stand-in folder first; the test build has none unless one is given; else what APO's installer wrote in the
     /// registry (the config folder can be moved, so it is read, not assumed).
     pub fn apo_folders(&self, system: &dyn System) -> Option<(PathBuf, PathBuf)> {
-        if let Some(config) = self.env.get("AUTOEQSTUDIO_APO_CONFIG") {
-            let install =
-                self.env.get("AUTOEQSTUDIO_APO_INSTALL").map(str::to_owned).unwrap_or_else(|| ntpath::dirname(config));
-            return Some((PathBuf::from(install), PathBuf::from(config)));
-        }
-        if self.test_build {
-            return None;
-        }
-        let (install, config) = system.apo_keys()?;
-        let config = config.unwrap_or_else(|| ntpath::join(&install, "config"));
-        Some((PathBuf::from(install), PathBuf::from(config)))
+        apo_folders(&self.env, self.test_build, system).map(|(i, c)| (PathBuf::from(i), PathBuf::from(c)))
     }
 
     /// Whether this copy has stand-in folders (AUTOEQSTUDIO_ROOT or AUTOEQSTUDIO_DATA): a test copy, which never
     /// looks at older places of your files nor the real Downloads (userfiles.old_places, the picture wait).
     pub fn stand_in_folders(&self) -> bool {
-        self.env.get("AUTOEQSTUDIO_ROOT").is_some() || self.env.get("AUTOEQSTUDIO_DATA").is_some()
+        stand_in_folders(&self.env)
     }
 
     /// Whether AutoEQ Local may be brought over at all (bring_over.needed's first rule): never when only the data
@@ -380,20 +391,81 @@ impl Places {
     }
 }
 
+fn folder_name(test_build: bool, old: bool) -> &'static str {
+    match (test_build, old) {
+        (false, false) => NAME,
+        (false, true) => OLD_NAME,
+        (true, false) => TEST_NAME,
+        (true, true) => OLD_TEST_NAME,
+    }
+}
+
+/// Whether the app's folders have its old name: one answer for all of them, so none is left behind when only some of
+/// 1.7.17's are there (Documents' after an uninstall, or none in Equalizer APO's, installed later), and 1.7.17 finds
+/// them all when you go back to it.
+///
+/// An installed copy's answer stays the same for good: the settings' folder it makes at its first start says it. So
+/// 1.7.17 installed later, or its folder in Documents come from another PC, takes nothing away from a Timbre in use.
+/// The installer's OwnName is the same rule for the uninstaller.
+fn on_old_name(env: &Env, installed: bool, test_build: bool, documents: Option<&str>, system: &dyn System) -> bool {
+    let (new, old) = (folder_name(test_build, false), folder_name(test_build, true));
+    let there = |top: &str, name: &str| Path::new(&ntpath::join(top, name)).is_dir();
+    let stand_ins = stand_in_folders(env);
+    let mut left = false;
+    if installed && !stand_ins {
+        let settings = app_data(env, "APPDATA");
+        // (both files: another app's folder may have this name)
+        let own = ntpath::join(&settings, new);
+        if ["settings.json", "app.log"].iter().all(|f| Path::new(&ntpath::join(&own, f)).is_file()) {
+            return false;
+        }
+        left = there(&settings, old) || there(&app_data(env, "LOCALAPPDATA"), old);
+    }
+    // (a test copy without a stand-in for Documents never looks into yours)
+    let look = !stand_ins || env.get("AUTOEQSTUDIO_DOCUMENTS").is_some();
+    left || look && there(&documents_folder(env, documents), old)
+        // (the test build's folder there has the released name too: it has a config folder of its own)
+        || apo_folders(env, test_build, system).is_some_and(|(_, config)| there(&config, OLD_NAME))
+}
+
+fn app_data(env: &Env, variable: &str) -> String {
+    env.get(variable).map(str::to_owned).unwrap_or_else(|| env.home())
+}
+
+fn documents_folder(env: &Env, answer: Option<&str>) -> String {
+    match env.get("AUTOEQSTUDIO_DOCUMENTS").or(answer) {
+        Some(d) => d.to_owned(),
+        None => ntpath::join(&env.home(), "Documents"),
+    }
+}
+
+fn stand_in_folders(env: &Env) -> bool {
+    env.get("AUTOEQSTUDIO_ROOT").is_some() || env.get("AUTOEQSTUDIO_DATA").is_some()
+}
+
+/// Places::apo_folders: the install folder, then the config folder.
+fn apo_folders(env: &Env, test_build: bool, system: &dyn System) -> Option<(String, String)> {
+    if let Some(config) = env.get("AUTOEQSTUDIO_APO_CONFIG") {
+        let install = env.get("AUTOEQSTUDIO_APO_INSTALL").map(str::to_owned).unwrap_or_else(|| ntpath::dirname(config));
+        return Some((install, config.to_owned()));
+    }
+    if test_build {
+        return None;
+    }
+    let (install, config) = system.apo_keys()?;
+    let config = config.unwrap_or_else(|| ntpath::join(&install, "config"));
+    Some((install, config))
+}
+
 /// The data folder (paths.locate's DATA).
-fn data_folder(env: &Env, program: &str, installed: bool, test_build: bool) -> String {
-    let name = if test_build { TEST_NAME } else { NAME };
+fn data_folder(env: &Env, program: &str, installed: bool, folder: &str) -> String {
     if let Some(d) = env.get("AUTOEQSTUDIO_DATA") {
         return d.to_owned();
     }
     if let Some(r) = env.get("AUTOEQSTUDIO_ROOT") {
         return ntpath::join(r, "data");
     }
-    if installed {
-        ntpath::join(&env.get("APPDATA").map(str::to_owned).unwrap_or_else(|| env.home()), name)
-    } else {
-        ntpath::join(program, "data")
-    }
+    if installed { ntpath::join(&app_data(env, "APPDATA"), folder) } else { ntpath::join(program, "data") }
 }
 
 fn old_app_place(env: &Env, program: &str, installed: bool, app: &str, beside_there: bool) -> String {

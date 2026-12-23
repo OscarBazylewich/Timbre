@@ -1,5 +1,5 @@
 //! Profiles (app\switcher\core.py's profile parts, and eqfile.read_eq): an EQ file copied into APO's
-//! "AutoEQ Studio\profiles" folder as it is (any encoding, any line ends: APO read it like that already), its name made
+//! "Timbre\profiles" folder as it is (any encoding, any line ends: APO read it like that already), its name made
 //! from the file's name and unique, its file name safe and unique, its record in the settings; and what the screens
 //! ask of a profile (its devices, its file missing, a file like it).
 
@@ -60,7 +60,7 @@ impl From<NotAnEqFile> for Error {
 pub struct Profile {
     pub id: String,
     pub name: String,
-    /// Its file in APO's "AutoEQ Studio\profiles".
+    /// Its file in APO's "Timbre\profiles".
     pub file: String,
     /// The filters switched on.
     pub filters: u64,

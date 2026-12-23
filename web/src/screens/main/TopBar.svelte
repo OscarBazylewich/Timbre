@@ -75,7 +75,7 @@
 </script>
 
 <header class="topbar" class:narrow bind:this={bar} use:dragRegion>
-  <span class="brand">AutoEQ Studio</span>
+  <span class="brand">Timbre</span>
   <Tabs
     {items}
     bind:value={() => screen, (v) => v && onscreen(v)}
@@ -135,7 +135,7 @@
     </div>
   </div>
   <div class="named" bind:this={named} aria-hidden="true">
-    <span class="brand">AutoEQ Studio</span>
+    <span class="brand">Timbre</span>
     {#each SCREENS as s (s.value)}<span class="nav-item">{s.text}</span>{/each}
     {#if screen === "eq"}<span class="line"></span><span class="nav-item">Guide</span><span class="line"></span>{/if}
     <span class="nav-item">Help</span>

@@ -1,4 +1,4 @@
-//! AutoEQ Studio's web access (app\net.py and eq\databases.py's _get, _open, _OPENER and _WebRedirects): one switch,
+//! Timbre's web access (app\net.py and eq\databases.py's _get, _open, _OPENER and _WebRedirects): one switch,
 //! Online / Offline, for the whole app (Settings' tick box "Offline: use only the data on this PC"), and the one
 //! client that fetches anything from the internet, so nothing can slip past the switch or the limits:
 //!
@@ -7,7 +7,7 @@
 //!   Windows connect to that server and send the user's login).
 //! - 20 s for each wait for the server, 90 s for a whole file (a server that sent a byte every 19 s kept a list's
 //!   loading busy for days), 20 MB a file.
-//! - The app names itself: User-Agent "AutoEQ-Studio/<version> (personal EQ tool)".
+//! - The app names itself: User-Agent "Timbre/<version> (personal EQ tool)".
 //! - An answer of the server that is no page (HTTP 401, 403, 404 …) keeps its number, so a download can tell a
 //!   refusal from a missing file.
 //! - Every switch starts offline; the app sets the saved one as it starts.
@@ -40,7 +40,7 @@ pub const OFFLINE_WEBSITES: &str = "Offline: untick Offline in Settings to open 
 
 /// The User-Agent of every request: the app names itself.
 pub fn user_agent(version: &str) -> String {
-    format!("AutoEQ-Studio/{version} (personal EQ tool)")
+    format!("Timbre/{version} (personal EQ tool)")
 }
 
 /// The limits of one fetch.

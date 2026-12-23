@@ -2,7 +2,7 @@
 //! updated over 1.7.17's layout and over itself while it runs, refused where it must be, and uninstalled, with the
 //! settings kept and with them deleted.
 //!
-//! Your own AutoEQ Studio may be installed and running on the same PC, so:
+//! Your own Timbre may be installed and running on the same PC, so:
 //! - only the test build is ever installed (its own app id, name, mutex, channel and taskbar id: installer.rs, Names),
 //!   without a window, a desktop shortcut or a start at its end, and it is uninstalled at the end also after a failure;
 //! - the program, the shortcuts, AppData, Documents, TEMP and Equalizer APO's config folder are stand-ins in the
@@ -23,7 +23,7 @@ use base::files;
 use base::places::{self, Env};
 use serde_json::Value;
 
-use super::{Entry, Source, TEST_BUILD, compile, exe_name, icon_name, script, stage, temporary};
+use super::{EXE, Entry, ICON, Names, OLD_EXE, OLD_ICON, Source, TEST_BUILD, compile, script, stage, temporary};
 use crate::procs::{self, Started};
 
 mod back;
@@ -52,7 +52,10 @@ const TRIES: usize = 10;
 const TRAY_BYTES: u64 = 20 << 20;
 const OLD_VERSION: &str = "1.7.17";
 const SILENT: [&str; 3] = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"];
-const APO_LINE: &str = "Include: AutoEQ Studio\\switcher.txt";
+const APO_LINE: &str = "Include: Timbre\\switcher.txt";
+const OLD_APO_LINE: &str = "Include: AutoEQ Studio\\switcher.txt";
+/// 1.7.17's own test build: its names, for its script.
+const OLD_TEST_BUILD: Names = Names { app: places::OLD_TEST_NAME, exe: OLD_EXE, icon: OLD_ICON, ..TEST_BUILD };
 /// Variables of this process that would change the places or the browser of what the trial starts.
 const NOT_PASSED: &[&str] = &[
     "AUTOEQSTUDIO_ROOT",
@@ -123,7 +126,7 @@ fn wait_for(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
     }
 }
 
-/// Your installed AutoEQ Studio's files and shortcuts: each one's path, size and time, nothing of what is in them.
+/// Your installed Timbre's files and shortcuts: each one's path, size and time, nothing of what is in them.
 fn owner_places(env: &Env) -> Vec<String> {
     let mut found = Vec::new();
     let mut note = |path: &Path| {
@@ -135,8 +138,10 @@ fn owner_places(env: &Env) -> Vec<String> {
     let folder = |name: &str, inside: &[&str]| {
         env.get(name).map(|top| inside.iter().fold(PathBuf::from(top), |p, part| p.join(part)))
     };
-    if let Some(program) = folder("LOCALAPPDATA", &["Programs", places::NAME]) {
-        super::files_under(&program).unwrap_or_default().iter().for_each(|(_, path)| note(path));
+    for name in [places::NAME, places::OLD_NAME] {
+        if let Some(program) = folder("LOCALAPPDATA", &["Programs", name]) {
+            super::files_under(&program).unwrap_or_default().iter().for_each(|(_, path)| note(path));
+        }
     }
     for shortcuts in [
         folder("APPDATA", &["Microsoft", "Windows", "Start Menu", "Programs"]),
@@ -146,7 +151,7 @@ fn owner_places(env: &Env) -> Vec<String> {
     .into_iter()
     .flatten()
     {
-        for name in [places::NAME, places::TEST_NAME] {
+        for name in [places::NAME, places::TEST_NAME, places::OLD_NAME, places::OLD_TEST_NAME] {
             note(&shortcuts.join(format!("{name}.lnk")));
         }
     }
@@ -229,16 +234,28 @@ impl Trial<'_> {
         self.folder.join(inside)
     }
 
+    /// The app's folder in this one: 1.7.17's where it is there, as the app and the installer pick it.
+    fn own_folder(&self, top: &str) -> PathBuf {
+        let old = self.at(top).join(OLD_TEST_BUILD.app);
+        if old.is_dir() { old } else { self.at(top).join(TEST_BUILD.app) }
+    }
+
     fn roaming(&self) -> PathBuf {
-        self.at("home/AppData/Roaming").join(TEST_BUILD.app)
+        self.own_folder("home/AppData/Roaming")
     }
 
     fn local(&self) -> PathBuf {
-        self.at("home/AppData/Local").join(TEST_BUILD.app)
+        self.own_folder("home/AppData/Local")
     }
 
-    fn shortcut(&self) -> PathBuf {
-        self.at("start menu").join(format!("{}.lnk", TEST_BUILD.app))
+    /// The Start menu shortcut of this app or of 1.7.17.
+    fn shortcut(&self, names: &Names) -> PathBuf {
+        self.at("start menu").join(format!("{}.lnk", names.app))
+    }
+
+    /// The program installed here: over 1.7.17 it has 1.7.17's file name.
+    fn exe(&self) -> &'static str {
+        if self.program.join("runtime").join(OLD_EXE).is_file() { OLD_EXE } else { EXE }
     }
 
     fn app_log(&self) -> Vec<String> {
@@ -320,7 +337,7 @@ impl Trial<'_> {
         if wait_for(OTHERS, || !test_build_runs()) {
             return Ok(());
         }
-        Err("another test build of AutoEQ Studio still runs on this PC: try again when its tests have ended".to_owned())
+        Err("another test build of Timbre still runs on this PC: try again when its tests have ended".to_owned())
     }
 
     /// The installed app started by the launcher; its first line ("port", or "started" with --tray).
@@ -331,7 +348,7 @@ impl Trial<'_> {
     /// `start` with more of the launcher's own options.
     fn launch(&self, more: &[OsString], options: &[&str]) -> Result<(App, Value), String> {
         let mut c = Command::new(&self.given.launcher);
-        c.arg("--app").arg(self.program.join("runtime").join(exe_name()));
+        c.arg("--app").arg(self.program.join("runtime").join(self.exe()));
         c.arg("--session").arg(&self.folder).arg("--installed").args(more);
         options.iter().for_each(|o| {
             c.args(["--arg", o]);
@@ -360,14 +377,19 @@ impl Trial<'_> {
         all.into_iter().map(|(to, _)| to).filter(|to| !to.starts_with("unins000.")).collect()
     }
 
-    /// Whether the program's folder holds the test build's files, each as it was staged, and nothing else.
-    fn as_staged(&self) -> Vec<String> {
-        let mut want: Vec<&str> = self.given.entries.iter().map(|e| e.to.as_str()).collect();
-        want.sort_unstable();
+    /// Whether the program's folder holds the test build's files, each as it was staged, and nothing else; `over`
+    /// 1.7.17 the program and its icon with 1.7.17's file names.
+    fn as_staged(&self, over: bool) -> Vec<String> {
+        let named = |to: &str| match to {
+            _ if !over => to.to_owned(),
+            ICON => OLD_ICON.to_owned(),
+            _ => to.replace(&format!("runtime/{EXE}"), &format!("runtime/{OLD_EXE}")),
+        };
+        let want: Vec<String> = self.given.entries.iter().map(|e| named(&e.to)).collect();
         let have = self.installed();
-        let mut wrong: Vec<String> = have.iter().filter(|h| !want.contains(&h.as_str())).cloned().collect();
+        let mut wrong: Vec<String> = have.iter().filter(|h| !want.contains(h)).cloned().collect();
         for e in &self.given.entries {
-            let there = std::fs::read(self.program.join(&e.to)).ok();
+            let there = std::fs::read(self.program.join(named(&e.to))).ok();
             let staged = match &e.from {
                 Source::File(from) => std::fs::read(from).ok(),
                 Source::Bytes(bytes) => Some(bytes.clone()),
@@ -384,12 +406,12 @@ impl Trial<'_> {
         self.at("apo/config/config.txt")
     }
 
-    fn set_up_apo(&self) -> Result<(), String> {
-        self.write(&self.apo_config(), &format!("Preamp: 0 dB\r\n{APO_LINE}\r\n"))
+    fn set_up_apo(&self, line: &str) -> Result<(), String> {
+        self.write(&self.apo_config(), &format!("Preamp: 0 dB\r\n{line}\r\n"))
     }
 
     fn apo_is_clean(&self) -> bool {
-        files::read(&self.apo_config()).is_ok_and(|t| t.starts_with("Preamp: 0 dB") && !t.contains("AutoEQ Studio"))
+        files::read(&self.apo_config()).is_ok_and(|t| t.starts_with("Preamp: 0 dB") && !t.contains("switcher.txt"))
     }
 
     /// 1.7.17's installer from its own script (the tag python-final), as its test build: a few files where 1.7.17's
@@ -417,8 +439,9 @@ impl Trial<'_> {
         let script = self.at("1.7.17.iss");
         self.write(&script, &text)?;
         let bytes = |to: &str, text: &str| Entry { to: to.to_owned(), from: Source::Bytes(text.into()) };
-        let mut entries: Vec<Entry> = self.given.entries.iter().filter(|e| e.to == icon_name()).cloned().collect();
-        entries.push(Entry { to: format!("runtime/{}", exe_name()), from: Source::File(self.given.exe.clone()) });
+        let mut entries: Vec<Entry> = self.given.entries.iter().filter(|e| e.to == ICON).cloned().collect();
+        entries.iter_mut().for_each(|e| e.to = OLD_ICON.to_owned());
+        entries.push(Entry { to: format!("runtime/{OLD_EXE}"), from: Source::File(self.given.exe.clone()) });
         entries.extend([
             bytes("runtime/installed.txt", "stand-in\r\n"),
             bytes("runtime/test-build.txt", "stand-in\r\n"),
@@ -435,17 +458,17 @@ impl Trial<'_> {
         stage(&entries, &folder)?;
         // (made in a folder of its own: only the version tells its name from the new one's)
         let out = self.at("old");
-        compile(self.given.iscc, &script, &TEST_BUILD, OLD_VERSION, &folder, &out, None).map(Some)
+        compile(self.given.iscc, &script, &OLD_TEST_BUILD, OLD_VERSION, &folder, &out, None).map(Some)
     }
 
-    /// Whether the shortcut starts the program with start.py's path, and carries the taskbar id.
-    fn shortcut_keeps_its_form(&self) -> bool {
-        let link = std::fs::read(self.shortcut()).unwrap_or_default();
+    /// Whether the shortcut of this app or of 1.7.17 starts the program with start.py's path, and carries the taskbar id.
+    fn shortcut_keeps_its_form(&self, names: &Names) -> bool {
+        let link = std::fs::read(self.shortcut(names)).unwrap_or_default();
         let holds = |text: &str| {
             let units: Vec<u8> = text.encode_utf16().flat_map(u16::to_le_bytes).collect();
             link.windows(units.len()).any(|w| w == units)
         };
-        holds("\\runtime\\AutoEQ Studio.exe") && holds("\\app\\start.py\"") && holds(TEST_BUILD.taskbar_id)
+        holds(&format!("\\runtime\\{}", self.exe())) && holds("\\app\\start.py\"") && holds(TEST_BUILD.taskbar_id)
     }
 
     fn steps(&mut self) -> Result<(), String> {
@@ -468,11 +491,11 @@ impl Trial<'_> {
         self.over_1_7_17(&setup)
     }
 
-    /// On a PC that never had AutoEQ Studio, then uninstalled with its settings.
+    /// On a PC that never had Timbre, then uninstalled with its settings.
     fn new_installation(&mut self, setup: &Path) -> Result<(), String> {
         self.alone()?;
         let ran = self.install(setup, Some(&self.program.clone()))?;
-        let (wrong, entry, link) = (self.as_staged(), windows_entry(), self.shortcut().is_file());
+        let (wrong, entry, link) = (self.as_staged(false), windows_entry(), self.shortcut(&TEST_BUILD).is_file());
         let value =
             |name: &str| entry.iter().flatten().find(|(n, _)| n == name).map(|(_, v)| v.clone()).unwrap_or_default();
         self.check(
@@ -493,10 +516,10 @@ impl Trial<'_> {
         self.check(
             "install: the shortcut keeps 1.7.17's form (the program, start.py's path as its argument) and carries the \
              taskbar id",
-            self.shortcut_keeps_its_form(),
-            &self.shortcut(),
+            self.shortcut_keeps_its_form(&TEST_BUILD) && self.exe() == EXE,
+            &self.shortcut(&TEST_BUILD),
         );
-        self.set_up_apo()?;
+        self.set_up_apo(APO_LINE)?;
         let (mut app, _) = self.start(&["--tray"])?;
         let up = wait_for(LIMIT, || self.app_log().iter().any(|l| l.contains("Started with no window (--tray)")));
         // (what the start took is given back a moment later: measured once it stays the same)
@@ -541,14 +564,15 @@ impl Trial<'_> {
         Ok(())
     }
 
-    /// The program, its shortcut and its entry are gone, and AutoEQ Studio is out of Equalizer APO's config.
+    /// The program, its shortcut and its entry are gone, and Timbre is out of Equalizer APO's config.
     fn gone(&mut self, when: &str) {
         let left = self.installed();
-        let state = (self.program.exists(), self.shortcut().exists(), windows_entry().is_some(), self.apo_is_clean());
+        let shortcut = [TEST_BUILD, OLD_TEST_BUILD].iter().any(|n| self.shortcut(n).exists());
+        let state = (self.program.exists(), shortcut, windows_entry().is_some(), self.apo_is_clean());
         self.check(
             &format!(
-                "{when}: the program's folder, its shortcut and its entry in Installed apps are gone, and AutoEQ \
-                 Studio's line is out of Equalizer APO's config.txt (its other lines stay)"
+                "{when}: the program's folder, its shortcut and its entry in Installed apps are gone, and \
+                 Timbre's line is out of Equalizer APO's config.txt (its other lines stay)"
             ),
             state == (false, false, false, true),
             &(state, left),
@@ -597,19 +621,21 @@ impl Trial<'_> {
         if ran.code != Some(0) {
             return Err(format!("the stand-in of 1.7.17 wasn't installed: {:?} {:?}", ran.code, last_lines(&ran.log)));
         }
+        let roaming = self.at("home/AppData/Roaming").join(OLD_TEST_BUILD.app);
+        let local = self.at("home/AppData/Local").join(OLD_TEST_BUILD.app);
         let settings = [
-            (self.roaming().join("settings.json"), "{\"theme\": \"dark\"}"),
-            (self.roaming().join("eq").join("history.json"), "[]"),
-            (self.local().join("downloads").join("a curve.txt"), "20 0\r\n"),
+            (roaming.join("settings.json"), "{\"theme\": \"dark\"}"),
+            (roaming.join("eq").join("history.json"), "[]"),
+            (local.join("downloads").join("a curve.txt"), "20 0\r\n"),
         ];
         for (to, text) in &settings {
             self.write(to, text)?;
         }
         let kept = || settings.iter().all(|(at, text)| files::read(at).is_ok_and(|t| t == *text));
-        self.set_up_apo()?;
+        self.set_up_apo(OLD_APO_LINE)?;
         let config = files::read(&self.apo_config()).unwrap_or_default();
         let ran = self.install(setup, None)?;
-        let (wrong, entry) = (self.as_staged(), windows_entry().unwrap_or_default());
+        let (wrong, entry) = (self.as_staged(true), windows_entry().unwrap_or_default());
         let version = entry.iter().find(|(n, _)| n == "DisplayVersion").map(|(_, v)| v.as_str());
         self.check(
             "update: over 1.7.17 it takes the same folder, and no file of the old version is left (its Python, its app \
@@ -619,6 +645,18 @@ impl Trial<'_> {
                 && version == Some(self.given.version)
                 && !program.join("unins001.exe").exists(),
             &(ran.code, wrong, version, last_lines(&ran.log)),
+        );
+        let named = entry.iter().find(|(n, _)| n == "DisplayName").map(|(_, v)| v.as_str());
+        let icon = entry.iter().find(|(n, _)| n == "DisplayIcon").map(|(_, v)| v.as_str());
+        self.check(
+            "update: over 1.7.17 the shortcut and the entry in Installed apps have the new name and 1.7.17's shortcut is \
+             gone, while the program keeps 1.7.17's file name (a pin on the taskbar and Start with Windows name it)",
+            self.shortcut_keeps_its_form(&TEST_BUILD)
+                && self.exe() == OLD_EXE
+                && !self.shortcut(&OLD_TEST_BUILD).exists()
+                && named == Some(TEST_BUILD.app)
+                && icon.is_some_and(|i| i.ends_with(OLD_ICON) && Path::new(i).is_file()),
+            &(self.shortcut(&TEST_BUILD), self.exe(), named, icon),
         );
         self.check(
             "update: your settings, History, downloads and Equalizer APO's config.txt stay as they were",
@@ -644,9 +682,11 @@ impl Trial<'_> {
                 && !log.iter().any(|l| l.contains("didn't say it was ready") || l.contains("A fault")),
             &(&shown, &log),
         );
-        let ran = self.install(setup, None)?;
+        // (not run_alone: a first Setup that was refused would be hidden by its second try)
+        let options = self.options(None);
+        let ran = self.run(setup, &options);
         let end = app.stop();
-        let wrong = self.as_staged();
+        let wrong = self.as_staged(true);
         self.check(
             &format!(
                 "update: over a running copy it closes it first, and the copy ends by itself, its page's saves done \
@@ -662,7 +702,16 @@ impl Trial<'_> {
             &end,
         );
         self.alone()?;
-        self.set_up_apo()?;
+        files::remove_tree(&self.program.join("runtime")).map_err(|e| e.to_string())?;
+        let ran = self.install(setup, None)?;
+        let wrong = self.as_staged(true);
+        self.check(
+            "update: after a Setup over 1.7.17 that was cut off (the program deleted, not yet copied) the next one still \
+             gives it 1.7.17's file name",
+            ran.code == Some(0) && wrong.is_empty(),
+            &(ran.code, wrong, last_lines(&ran.log)),
+        );
+        self.set_up_apo(OLD_APO_LINE)?;
         let before = self.app_log().iter().filter(|l| l.contains("Uninstall:")).count();
         let ran = self.uninstall(&[])?;
         self.gone("uninstall over 1.7.17");
@@ -670,10 +719,10 @@ impl Trial<'_> {
         // one it runs and each one it passes over)
         let count = |words: &str, of: &str| ran.log.lines().filter(|l| l.contains(words) && l.contains(of)).count();
         let asked = count("Running Exec parameters:", "--uninstall");
-        let passed_over = count("Skipping RunOnceId \"TakeOutOfApo\"", &exe_name());
+        let passed_over = count("Skipping RunOnceId \"TakeOutOfApo\"", OLD_EXE);
         let said = self.app_log().iter().filter(|l| l.contains("Uninstall:")).count() - before;
         self.check(
-            "uninstall over 1.7.17: AutoEQ Studio is taken out of Equalizer APO once, not once for each version that \
+            "uninstall over 1.7.17: Timbre is taken out of Equalizer APO once, not once for each version that \
              was installed",
             ran.code == Some(0) && (asked, passed_over, said) == (1, 2, 1),
             &(ran.code, asked, passed_over, said, last_lines(&ran.log)),
@@ -683,6 +732,20 @@ impl Trial<'_> {
              stay",
             settings.iter().all(|(at, _)| at.is_file()) && !self.local().join("WebView2").exists(),
             &(super::files_under(&self.roaming()), super::files_under(&self.local())),
+        );
+        let program = self.program.clone();
+        let again = self.install(setup, Some(&program))?;
+        let mine = self.at("home/Documents").join(OLD_TEST_BUILD.app).join("Targets").join("Mine.csv");
+        self.write(&mine, "20,0\r\n")?;
+        let ran = self.uninstall(&["/DELETEDATA=yes".to_owned()])?;
+        self.check(
+            "uninstall: on a PC that had 1.7.17, Yes deletes the settings, History and downloaded curves in the folders \
+             with its name; your files in Documents stay",
+            (again.code, ran.code) == (Some(0), Some(0))
+                && !self.at("home/AppData/Roaming").join(OLD_TEST_BUILD.app).exists()
+                && ["cache", "downloads"].iter().all(|d| !self.local().join(d).exists())
+                && mine.is_file(),
+            &(again.code, ran.code, super::files_under(&self.at("home")), last_lines(&ran.log)),
         );
         Ok(())
     }
@@ -716,9 +779,7 @@ fn last_lines(log: &str) -> Vec<&str> {
 pub fn run(given: &Given<'_>) -> i32 {
     let began = Instant::now();
     if windows_entry().is_some() {
-        println!(
-            "AutoEQ Studio (test) is installed on this PC. Uninstall it in Windows' Settings › Apps, then try again."
-        );
+        println!("Timbre (test) is installed on this PC. Uninstall it in Windows' Settings › Apps, then try again.");
         return 1;
     }
     if given.back {
@@ -787,7 +848,7 @@ pub fn run(given: &Given<'_>) -> i32 {
         before.iter().filter(|b| !after.contains(b)).chain(after.iter().filter(|a| !before.contains(a))).collect();
     trial.check(
         &format!(
-            "install: your own AutoEQ Studio's program folder and shortcuts are as before ({} files, by name, size and \
+            "install: your own Timbre's program folder and shortcuts are as before ({} files, by name, size and \
              time)",
             before.len()
         ),

@@ -94,7 +94,7 @@ pub fn sw_profiles(s: &Studio) -> Result<Vec<ProfileRow>, CmdError> {
     }))
 }
 
-/// Import EQ files (SH-PR-10, 11, SH-DV-19): each file a profile (a copy in APO's "AutoEQ Studio\profiles", a name no
+/// Import EQ files (SH-PR-10, 11, SH-DV-19): each file a profile (a copy in APO's "Timbre\profiles", a name no
 /// other profile has); for a device, the files go on it, the first switched on (which ends its EQ off for now).
 pub fn sw_import_profiles(s: &Studio, a: ImportArgs) -> Result<Imported, CmdError> {
     Ok(shell(s)?.with_sw(s, |sw| {

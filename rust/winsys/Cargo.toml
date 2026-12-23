@@ -2,7 +2,7 @@
 name = "winsys"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's calls to Windows: the registry, the playback devices, known folders, one running copy, hotkeys, Start with Windows, opening files and web pages, Equalizer APO's tools, the restart"
+description = "Timbre's calls to Windows: the registry, the playback devices, known folders, one running copy, hotkeys, Start with Windows, opening files and web pages, Equalizer APO's tools, the restart"
 publish = false
 
 [dependencies]

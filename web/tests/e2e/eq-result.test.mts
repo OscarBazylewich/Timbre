@@ -28,7 +28,7 @@ const FILES = {
     best_fit: { filter_counts: [1, 2], gain_max: [6, 9], q_max: [2, 4] },
     auto: { enabled: true, manual: ["best_fit.filter_counts", "best_fit.gain_max", "best_fit.q_max"] },
   }),
-  "apo\\config\\config.txt": "Include: AutoEQ Studio\\switcher.txt\r\n",
+  "apo\\config\\config.txt": "Include: Timbre\\switcher.txt\r\n",
   "given\\Test IEM 7.txt": file(4, 3000),
   "given\\Test target.txt": file(9, 2000),
 };
@@ -56,7 +56,7 @@ const said = (words: string) => main.locator("[data-bubble='say'] .words", { has
 /** The message closed: it points at the control used last, and can cover the next one (it goes to the window's bottom
  * when the PC wasn't used for a minute). */
 const close = () => main.locator("[data-bubble='say'] .x").click();
-const profiles = () => join(run.session, "apo", "config", "AutoEQ Studio", "profiles");
+const profiles = () => join(run.session, "apo", "config", "Timbre", "profiles");
 const profile = (name: string) => readFileSync(join(profiles(), name), "utf8");
 const LONG = { timeout: 60_000 * TIME_FACTOR };
 

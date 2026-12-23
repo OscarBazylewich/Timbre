@@ -8,7 +8,7 @@ use std::path::Path;
 use crate::{Made, Manifest, Moved, Restored};
 
 /// The title of every box about your files' folder (the offer, Change…'s questions, refusals and messages).
-pub const FILES_TITLE: &str = "Your AutoEQ Studio files";
+pub const FILES_TITLE: &str = "Your Timbre files";
 /// The title of the box of a backup that couldn't be saved.
 pub const BACKUP_TITLE: &str = "Backup";
 /// The title of Load a backup's boxes (refusals, the question, the restored box).
@@ -16,8 +16,7 @@ pub const LOAD_TITLE: &str = "Load a backup";
 /// The first line of the offer to move files from an older copy.
 pub const STORED_IN: &str = "Your targets, measurements, and saved EQs are stored in:";
 /// The second line of Change…'s question when there are files to move.
-pub const MOVE_AND_RESTART: &str =
-    "Existing files won't be overwritten. AutoEQ Studio will restart to apply the change.";
+pub const MOVE_AND_RESTART: &str = "Existing files won't be overwritten. Timbre will restart to apply the change.";
 /// What the restored box adds when profiles' EQ files were left out because Equalizer APO isn't installed.
 pub const NO_APO: &str = "\n\nProfile EQ files weren't restored because Equalizer APO isn't installed. Install \
                           Equalizer APO, then restore the backup again.";
@@ -62,7 +61,7 @@ pub fn offer(root: &Path, n: usize, places: &[String]) -> String {
 
 /// The offer's move that failed: the files left are offered again at the next start.
 pub fn move_failed_at_start(e: &dyn Display) -> String {
-    format!("Couldn't move all files ({e}). You'll be prompted for the remaining files next time AutoEQ Studio starts.")
+    format!("Couldn't move all files ({e}). You'll be prompted for the remaining files next time Timbre starts.")
 }
 
 /// Change…'s question when the folder now holds files (its second line is MOVE_AND_RESTART).
@@ -72,7 +71,7 @@ pub fn move_question(n: usize, folder: &Path) -> String {
 
 /// Change…'s question when the folder now holds none (Yes / No).
 pub fn use_question(folder: &Path) -> String {
-    format!("Use {} for your files? AutoEQ Studio will restart to apply the change.", folder.display())
+    format!("Use {} for your files? Timbre will restart to apply the change.", folder.display())
 }
 
 /// Change…'s move that failed: the folder stays as it was.
@@ -114,7 +113,7 @@ pub fn restore_question(m: &Manifest) -> String {
 /// left out because APO isn't installed (1.7.17 named it for a profile left out for its Include: line too).
 pub fn restored(r: &Restored) -> String {
     format!(
-        "Restored {}. Your previous data was backed up to {}.{}\n\nAutoEQ Studio will now restart.",
+        "Restored {}. Your previous data was backed up to {}.{}\n\nTimbre will now restart.",
         count(r.files as i64, "file"),
         r.kept,
         if r.no_apo.is_empty() { "" } else { NO_APO }

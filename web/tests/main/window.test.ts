@@ -270,8 +270,8 @@ describe("the window's start", () => {
     await fromRust("switcher", { what: "active", playing_changed: null, key: "k", error: null });
     await waitFor(() => expect(w.shown()).toEqual(["profiles"]));
     expect({ said, failed, then: [w.q("[role='alert']"), w.shell.eq] }).toEqual({
-      said: `Couldn't open AutoEQ Studio: app_state: the settings went missing\nCheck ${LOG} for details.`,
-      failed: [CAPS, [{ action: "close" }], ["Couldn't open AutoEQ Studio"], null],
+      said: `Couldn't open Timbre: app_state: the settings went missing\nCheck ${LOG} for details.`,
+      failed: [CAPS, [{ action: "close" }], ["Couldn't open Timbre"], null],
       then: [null, "opening"],
     });
   });
@@ -298,7 +298,7 @@ describe("the window's start", () => {
     await waitFor(() => expect(v.q("[role='alert']")).toBeTruthy());
     expect([caps(v), v.q("[role='alert']").textContent]).toEqual([
       CAPS,
-      "Couldn't open AutoEQ Studio: a fault\nCheck app.log for details.",
+      "Couldn't open Timbre: a fault\nCheck app.log for details.",
     ]);
   });
 
@@ -388,7 +388,7 @@ describe("the bars", () => {
     });
   });
 
-  test("window: the banner shows on Settings only when its own card doesn't say it, and on Make an EQ only its own (an EQ is on that can't play); its button opens Equalizer APO's folder, or the way to add AutoEQ Studio to it", async () => {
+  test("window: the banner shows on Settings only when its own card doesn't say it, and on Make an EQ only its own (an EQ is on that can't play); its button opens Equalizer APO's folder, or the way to add Timbre to it", async () => {
     const seen: Record<string, unknown> = {};
     also({ apo_open: null });
     for (const [name, banner] of Object.entries(BANNERS)) {
@@ -415,7 +415,7 @@ describe("the bars", () => {
     });
   });
 
-  test("window: on Make an EQ the banner says that the EQ on can't play while Rust says so, and goes with it; its button opens APO's Configurator, or the way to add AutoEQ Studio", async () => {
+  test("window: on Make an EQ the banner says that the EQ on can't play while Rust says so, and goes with it; its button opens APO's Configurator, or the way to add Timbre", async () => {
     let state: Partial<AppState> = { page: "eq", eq_banner: DEVICE_BANNER };
     also({ apo_open: null, app_state: () => appState(state) });
     const w = await open();
@@ -716,7 +716,7 @@ describe("what is kept and said", () => {
     ]);
   });
 
-  test("window: the settings' problem at the start and a file set aside later are each said once, in a box titled AutoEQ Studio with only OK, one after the other, with their words as they are", async () => {
+  test("window: the settings' problem at the start and a file set aside later are each said once, in a box titled Timbre with only OK, one after the other, with their words as they are", async () => {
     let waiting = ["Couldn't read settings.json. Backed it up as settings.json.bad.", "Two\nlines <b>x</b>"];
     also({
       notices_take: () => {
@@ -742,8 +742,8 @@ describe("what is kept and said", () => {
     seen.push(read()[1]);
     expect({ seen, names }).toEqual({
       seen: [
-        ["AutoEQ Studio", "Couldn't read settings.json. Backed it up as settings.json.bad.", "OK"],
-        ["AutoEQ Studio", "Two\nlines <b>x</b>", "OK"],
+        ["Timbre", "Couldn't read settings.json. Backed it up as settings.json.bad.", "OK"],
+        ["Timbre", "Two\nlines <b>x</b>", "OK"],
         null,
         "A file set aside",
       ],

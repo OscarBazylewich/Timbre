@@ -49,7 +49,7 @@ const TEXTS: Readonly<Record<string, string>> = {
     "Save filters saves the file for your EQ app. Copy puts its text on the clipboard, and Open the Saved EQs folder " +
     "opens the folder. Use on device makes it a profile that plays each change.",
   "Your devices":
-    "Devices gives each playback device its EQ through Equalizer APO. The first time, click Add AutoEQ Studio to APO " +
+    "Devices gives each playback device its EQ through Equalizer APO. The first time, click Add Timbre to APO " +
     "there. Profiles shows the EQs. Two hotkeys work in all apps: “Next EQ of the active device” and “EQ off and on, " +
     "to compare”.",
   Settings:

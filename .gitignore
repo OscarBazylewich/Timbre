@@ -19,8 +19,10 @@ __pycache__/
 # the tests' logs, when kept in the main folder (selftest.py --out test-output, as GitHub's test run does)
 /test-output/
 
-# Claude Code's files (its notes, settings and skills) and the git guide: on this PC only
+# the AI tools' files (their notes, settings, skills and instructions) and the git guide: on this PC only
 .claude/
+AGENTS.md
+CLAUDE.md
 NOTES.md
 GIT-GUIDE.md
 .backups/

@@ -1,4 +1,4 @@
-# AutoEQ Studio's Rust code: one crate per folder. A folder with a Cargo.toml becomes a member by itself, so a new
+# Timbre's Rust code: one crate per folder. A folder with a Cargo.toml becomes a member by itself, so a new
 # crate needs no change here.
 [workspace]
 members = ["*"]

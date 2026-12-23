@@ -2,7 +2,7 @@
 name = "autoeq-studio"
 version = "2.0.0"
 edition = "2024"
-description = "AutoEQ Studio, the program: its start, its windows, the commands the page calls (thin wrappers over studio) and the events it sends"
+description = "Timbre, the program: its start, its windows, the commands the page calls (thin wrappers over studio) and the events it sends"
 publish = false
 default-run = "autoeq-studio"
 
@@ -62,8 +62,8 @@ testkit = { workspace = true }
 # The exe's version resource (tauri-build adds ProductName, FileDescription and CompanyName from tauri.conf.json, and
 # the version from this file).
 [package.metadata.tauri-winres]
-InternalName = "AutoEQ Studio"
-OriginalFilename = "AutoEQ Studio.exe"
+InternalName = "Timbre"
+OriginalFilename = "Timbre.exe"
 
 [features]
 # The page built into the exe (web\dist), as every release and the e2e tests' test build have it; without it the

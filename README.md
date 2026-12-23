@@ -1,6 +1,6 @@
-# AutoEQ Studio
+# Timbre
 
-AutoEQ Studio is a Windows app that makes EQs for headphones and IEMs. It also gives each playback device on your
+Timbre is a Windows app that makes EQs for headphones and IEMs. It also gives each playback device on your
 PC its EQ.
 
 - **Make an EQ.** The app compares a measurement of your headphones or IEMs with a target curve (the sound that you
@@ -64,7 +64,7 @@ It is a Windows desktop app (Rust, with its screens in Svelte), not a website. I
 
 ## Install the app
 
-1. Download `AutoEQ Studio Setup <version>.exe` from [the newest version on GitHub](https://github.com/OscarBazylewich/AutoEQ-Studio/releases/latest).
+1. Download `Timbre Setup <version>.exe` from [the newest version on GitHub](https://github.com/OscarBazylewich/AutoEQ-Studio/releases/latest).
 2. Start the file.
 
 The installer installs the app for your Windows account only (an administrator password is not necessary). The
@@ -72,6 +72,8 @@ installer does not have a digital signature. So, Windows can show "Windows prote
 message, click **More info**. Then click **Run anyway**.
 
 To update the app, start the Setup file of a newer version. The installer keeps your files and settings.
+
+Before version 2.0, the name of the app was AutoEQ Studio. The installer of Timbre updates it in the same way.
 
 ## Make the app from the source code
 
@@ -88,14 +90,14 @@ Then, in the folder of the repository:
 2. `cd rust`
 3. `cargo run -p check --release -- installer`
 
-This makes `releases\AutoEQ Studio Setup <version>.exe`. With `--test-build`, the command makes the installer of
-"AutoEQ Studio (test)", which has its own names and folders. So, it does not change an AutoEQ Studio that you installed.
+This makes `releases\Timbre Setup <version>.exe`. With `--test-build`, the command makes the installer of
+"Timbre (test)", which has its own names and folders. So, it does not change a Timbre that you installed.
 
 [README.txt](README.txt) has the full instructions for all screens and settings.
 
 ## Your files
 
-The app keeps your targets, measurements and saved EQs in `Documents\AutoEQ Studio`. You can select a
+The app keeps your targets, measurements and saved EQs in `Documents\Timbre`. You can select a
 different folder in Settings > Your files. The app keeps the settings and History in its `data` folder, or in
 AppData if you installed the app. This repository does not contain your data.
 

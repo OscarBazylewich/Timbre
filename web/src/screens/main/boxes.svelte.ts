@@ -13,7 +13,7 @@ class Boxes {
     return this.#waiting[0];
   }
 
-  say(words: string, title = "AutoEQ Studio"): void {
+  say(words: string, title = "Timbre"): void {
     this.#waiting = [...this.#waiting, { words, title }];
   }
 

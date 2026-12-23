@@ -323,7 +323,10 @@ fn whole_searches_and_averages() {
                 (Ok(avg), Some(w), None) => {
                     let of: Vec<&str> = list(w.get("of").unwrap()).iter().map(text).collect();
                     let head: Vec<&str> = list(w.get("head").unwrap()).iter().map(text).collect();
-                    let sha1: String = Sha1::digest(avg.text.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
+                    // (recorded under the app's old name)
+                    let as_recorded = avg.text.replace("made with Timbre", "made with AutoEQ Studio");
+                    let sha1: String =
+                        Sha1::digest(as_recorded.as_bytes()).iter().map(|b| format!("{b:02x}")).collect();
                     // (the first average's whole text; each other's by its "*" lines and the sha1 of its text)
                     let whole = w.get("text").and_then(Value::as_str).is_none_or(|t| t == avg.text);
                     if avg.file_name != text(w.get("file_name").unwrap())

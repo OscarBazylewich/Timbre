@@ -1,4 +1,4 @@
-//! AutoEQ Studio's curves: measurement and target files read onto one frequency grid, levelled to 60 dB, averaged,
+//! Timbre's curves: measurement and target files read onto one frequency grid, levelled to 60 dB, averaged,
 //! and the GraphicEQ text of a set of filters. BEHAVIOUR.md says what each step does; tests/fixtures holds the
 //! app's own results that every step is checked against.
 //!

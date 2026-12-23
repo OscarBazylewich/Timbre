@@ -85,7 +85,7 @@ pub trait Life: Send + Sync {
     fn stop_sound(&self);
 }
 
-/// EQ Switcher, which AutoEQ Studio replaces: its running copy, asked over its own channel.
+/// EQ Switcher, which Timbre replaces: its running copy, asked over its own channel.
 pub trait OldSwitcher: Send + Sync {
     fn running(&self) -> bool;
     /// Asked to quit; false when it still runs after 2 s (an older EQ Switcher doesn't know the word).
@@ -116,7 +116,7 @@ pub struct ShellWorld {
     pub apo: Apo,
     /// Windows' playback devices (winsys's WindowsDevices; switcher's StandIn in tests).
     pub devices: Box<dyn DeviceReader>,
-    /// The registry (winsys's: the Run values of AutoEQ Studio and EQ Switcher; its stand-in in tests).
+    /// The registry (winsys's: the Run values of Timbre and EQ Switcher; its stand-in in tests).
     pub registry: Arc<dyn Registry>,
     pub keys: Arc<dyn Keys>,
     pub tray: Arc<dyn TrayHook>,
@@ -142,7 +142,7 @@ impl ShellWorld {
         ShellWorld {
             version: version.to_owned(),
             exe: exe.to_path_buf(),
-            apo: Apo::new(config, install),
+            apo: Apo::new(config, install).named(places.old_name),
             devices: Box::new(winsys::devices::WindowsDevices::new(registry.clone())),
             registry,
             keys,
@@ -209,7 +209,7 @@ pub(crate) fn notify(sw: &Switcher) -> bool {
     sw.get("notify").is_some_and(truthy)
 }
 
-/// When config.txt and AutoEQ Studio's switcher.txt were last written (none: not there).
+/// When config.txt and Timbre's switcher.txt were last written (none: not there).
 fn apo_times(apo: &Apo) -> [Option<SystemTime>; 2] {
     let time = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).ok();
     [time(&apo.config_txt()), time(&apo.own().join(switcher::apo::SWITCHER))]
@@ -406,7 +406,7 @@ pub fn poll(s: &Studio) {
     }
 }
 
-/// The quit (Exit AutoEQ Studio, the installer's "quit": ui\app.py's quit): a device's EQ off for now back on in APO's
+/// The quit (Exit Timbre, the installer's "quit": ui\app.py's quit): a device's EQ off for now back on in APO's
 /// file (nothing written after Load a backup), both hotkeys let go. The app then takes the tray's icon away and ends.
 pub fn quit(s: &Studio) {
     let Ok(part) = shell(s) else { return };
@@ -483,7 +483,7 @@ pub fn tray_state(s: &Studio) -> Option<winsys::tray::menu::TrayState> {
     Some(part.with_sw(s, |sw| winsys::tray::menu::TrayState::of(sw)))
 }
 
-/// The words to say once in the main page's box titled "AutoEQ Studio" (notices_take, for W1): files set aside since
+/// The words to say once in the main page's box titled "Timbre" (notices_take, for W1): files set aside since
 /// the last look, and the settings' problem at start.
 pub fn notices_take(s: &Studio) -> Vec<String> {
     let mut out = Vec::new();

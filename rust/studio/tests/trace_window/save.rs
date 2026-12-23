@@ -163,7 +163,7 @@ fn each_type_saves_its_files() {
         (error(&difference, &points).1, a.iter().zip(&b).all(|(x, y)| x.0 == y.0))
     };
     let first = format!(
-        "* Traced from Sample IEM with AutoEQ Studio (the graph showed the difference from {}: the app added this target)",
+        "* Traced from Sample IEM with Timbre (the graph showed the difference from {}: the app added this target)",
         TARGET.trim_end_matches(".csv")
     );
     let worst: Vec<_> = added["difference"]
@@ -626,7 +626,7 @@ fn save_txt_into_files() {
         // (the bubble: the line's gaps where the recorded graph's curve crosses it)
         !a["bubble"].to_string().contains("Trace a curve first")
             && a["boxes"] == json!([])
-            && text.starts_with("* Traced from Truthear Gate (Hangout 5128) with AutoEQ Studio")
+            && text.starts_with("* Traced from Truthear Gate (Hangout 5128) with Timbre")
             && rows(&text).len() > 10
             && save(&a["state"], "note") == "Saved Target alone.txt",
         &(&a["bubble"], save(&a["state"], "note")),

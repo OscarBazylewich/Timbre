@@ -1,4 +1,4 @@
-//! AutoEQ Studio's own files of Make an EQ. It replaces app\eq\inputs.py, history.py, listening.py, bring_over.py,
+//! Timbre's own files of Make an EQ. It replaces app\eq\inputs.py, history.py, listening.py, bring_over.py,
 //! rigs.py's record of where files came from (sources(), record_source, forget_source) and exports.clean_filters,
 //! and the History key the page made (ui\eq_page_history.py's filters_fingerprint):
 //!

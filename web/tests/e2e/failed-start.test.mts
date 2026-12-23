@@ -18,7 +18,7 @@ describe("a failed start", () => {
     );
     c.check(
       "SH-ST-13: the fault and where it happened go to the log, after its start line",
-      log.some((l) => l.startsWith("AutoEQ Studio ") && l.includes(" started (")) &&
+      log.some((l) => l.startsWith("Timbre ") && l.includes(" started (")) &&
         log.some((l) => l.startsWith("A fault in main: a fault at the start") && /\(.+\.rs:\d+\)$/.test(l)) &&
         log.some((l) => l.startsWith("The start failed: a fault at the start")),
       log,
@@ -37,7 +37,7 @@ describe("a failed start", () => {
       run.first.event === "exited" &&
         run.first.exit_code === 1 &&
         log.includes(
-          "The start failed: Microsoft Edge WebView2 Runtime isn't installed. Download it from Microsoft's website, then start AutoEQ Studio again.",
+          "The start failed: Microsoft Edge WebView2 Runtime isn't installed. Download it from Microsoft's website, then start Timbre again.",
         ),
       { first: run.first, log },
     );

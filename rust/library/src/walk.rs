@@ -86,7 +86,7 @@ fn py_time(t: SystemTime) -> f64 {
     secs as f64 + f64::from(nanos) * 1e-9
 }
 
-/// A downloads folder of another copy of AutoEQ Studio (a test copy, an unzipped one) or of AutoEQ Local: online
+/// A downloads folder of another copy of Timbre (a test copy, an unzipped one) or of AutoEQ Local: online
 /// databases' entries, not your own curves (beside it, 1.7.17's app\eq\databases.py, AutoEQ Local's
 /// app\databases.py, or the new app's exe, by its own name or as cargo builds it: run from its folder, a copy keeps
 /// its downloads beside the exe).
@@ -96,6 +96,7 @@ fn app_downloads(parent: &Path, name: &str) -> bool {
             parent.join("app").join("eq").join("databases.py"),
             parent.join("app").join("databases.py"),
             parent.join(format!("{}.exe", places::NAME)),
+            parent.join(format!("{}.exe", places::OLD_NAME)),
             parent.join("autoeq-studio.exe"),
         ]
         .iter()

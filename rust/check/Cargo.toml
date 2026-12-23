@@ -2,7 +2,7 @@
 name = "check"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's checks in one command: rustfmt, clippy, every crate's tests and the page's checks and tests, with a summary in plain words"
+description = "Timbre's checks in one command: rustfmt, clippy, every crate's tests and the page's checks and tests, with a summary in plain words"
 publish = false
 
 [dependencies]

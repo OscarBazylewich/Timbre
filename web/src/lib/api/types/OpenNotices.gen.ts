@@ -9,6 +9,6 @@ export type OpenNotices = {
  */
 imported: string | null, 
 /**
- * Files of yours set aside ("Couldn't read history.json. Backed up as …"): one box titled "AutoEQ Studio".
+ * Files of yours set aside ("Couldn't read history.json. Backed up as …"): one box titled "Timbre".
  */
 set_aside: Array<string>, };

@@ -114,8 +114,8 @@ test("on Simple no step names Sources, Keep to compare or History, which Simple 
   ]);
 });
 
-test("the Guide's step “Your devices” and Help's steps both say to add AutoEQ Studio to APO the first time", () => {
-  const first = /The first time, (also )?click Add AutoEQ Studio to APO/;
+test("the Guide's step “Your devices” and Help's steps both say to add Timbre to APO the first time", () => {
+  const first = /The first time, (also )?click Add Timbre to APO/;
   expect([textOf("Your devices"), DATA.steps.at(-1)].map((words) => first.test(words ?? ""))).toEqual([true, true]);
 });
 

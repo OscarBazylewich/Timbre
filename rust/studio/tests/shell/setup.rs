@@ -45,16 +45,16 @@ fn setting_up_adds_the_eq_files() {
     );
     c.check(
         "set up: the other lines are turned off in config.txt, and its first copy is kept",
-        config.contains("# (AutoEQ Studio) Include: EarPods.txt")
-            && config.contains("Include: AutoEQ Studio\\switcher.txt")
-            && k.conf.join("config.txt.autoeq-studio-backup").is_file(),
+        config.contains("# (Timbre) Include: EarPods.txt")
+            && config.contains("Include: Timbre\\switcher.txt")
+            && k.conf.join("config.txt.timbre-backup").is_file(),
         &config,
     );
     k.must("apo_remove", json!({}));
     let back = base::files::read(&k.conf.join("config.txt")).unwrap();
     c.check(
-        "set up: Remove AutoEQ Studio from APO takes its line out and turns the others on again",
-        back.contains("\r\nInclude: EarPods.txt") && !back.contains("AutoEQ Studio\\switcher.txt"),
+        "set up: Remove Timbre from APO takes its line out and turns the others on again",
+        back.contains("\r\nInclude: EarPods.txt") && !back.contains("Timbre\\switcher.txt"),
         &back,
     );
     c.done();
@@ -101,7 +101,7 @@ fn done() -> (Vec<String>, Vec<String>, Option<String>, bool) {
     (texts(&["EarPods", "Samson"]), texts(&["EarPods"]), Some("EarPods".to_owned()), false)
 }
 
-/// Whether config.txt includes AutoEQ Studio, and switcher.txt has the headset's EQ.
+/// Whether config.txt includes Timbre, and switcher.txt has the headset's EQ.
 fn plays(k: &Kit) -> bool {
     k.sw(|sw| sw.apo().includes_studio().unwrap()) && k.switcher_txt().contains("Include: profiles\\EarPods.txt")
 }
@@ -185,13 +185,13 @@ fn set_up_leaves_config_txt_while_nothing_takes_its_eqs_place() {
     let settings = k.folder.join("data").join("settings.json");
     let new = read_only(&settings);
     // (now that both files are profiles: the device's own step)
-    let own = read_only(&k.conf.join("AutoEQ Studio").join("switcher.txt"));
+    let own = read_only(&k.conf.join("Timbre").join("switcher.txt"));
     let known = read_only(&settings);
     let says = |t: &(Result<J, String>, bool), file: &str| {
         t.1 && t.0.as_ref().is_err_and(|w| w.contains("[WinError 5] Access is denied") && w.contains(file))
     };
     c.check(
-        "set up: when settings.json or AutoEQ Studio's switcher.txt can't be written, it says why and stops, with \
+        "set up: when settings.json or Timbre's switcher.txt can't be written, it says why and stops, with \
          config.txt as it was and the device too",
         says(&new, "settings.json") && says(&own, "switcher.txt") && says(&known, "settings.json"),
         &(&new, &own, &known),
@@ -392,7 +392,7 @@ fn an_enabled_eq_file_that_a_profile_cant_hold() {
         &(&answer, now(&k)),
     );
 
-    // (no EQ is lost with these: a file without one, and EQ Switcher's own, which AutoEQ Studio replaces)
+    // (no EQ is lost with these: a file without one, and EQ Switcher's own, which Timbre replaces)
     let k = fresh("setup enabled notes", b"# only a note\r\n", setup());
     write(&k.conf.join("EQ Switcher").join("switcher.txt"), b"Device: Headset\r\nInclude: profiles\\a.txt\r\n");
     write(
@@ -473,11 +473,8 @@ fn set_up_that_may_change_nothing() {
     let folder = testkit::session().folder("setup held");
     prepare(&folder, &Setup { linked: false, ..Setup::default() });
     let conf = folder.join("apo").join("config");
-    let (settings, config, own) = (
-        folder.join("data").join("settings.json"),
-        conf.join("config.txt"),
-        conf.join("AutoEQ Studio").join("switcher.txt"),
-    );
+    let (settings, config, own) =
+        (folder.join("data").join("settings.json"), conf.join("config.txt"), conf.join("Timbre").join("switcher.txt"));
     write(&own, b"# changed by hand\r\n");
     let was = std::fs::read(&config).unwrap();
     let setup = || Setup { settings: None, linked: false, ..Setup::default() };
@@ -501,7 +498,7 @@ fn set_up_that_may_change_nothing() {
     let refused = k.ask("apo_add", json!({ "turn_off": true }));
     base::files::set_read_only(&config, false).unwrap();
     c.check(
-        "set up: after damaged settings, a config.txt that can't be written leaves AutoEQ Studio's switcher.txt too",
+        "set up: after damaged settings, a config.txt that can't be written leaves Timbre's switcher.txt too",
         refused.is_err() && as_it_was(&k),
         &(&refused, k.switcher_txt()),
     );
@@ -604,7 +601,7 @@ fn the_eq_switcher_line_only_when_its_profiles_came_over() {
     let k = kit_with("setup switcher line", Setup { linked: false, ..Setup::default() });
     let ids = k.profiles(&[("Imported", &[])], EQ);
     base::files::write_atomic(&k.conf.join("config.txt"), b"Include: EQ Switcher\\switcher.txt\r\n").unwrap();
-    let (has, has_not) = ("AutoEQ Studio has your EQ Switcher profiles", "does not have the EQ Switcher profiles");
+    let (has, has_not) = ("Timbre has your EQ Switcher profiles", "does not have the EQ Switcher profiles");
     let mut seen = Vec::new();
     for old in [
         None,
@@ -619,7 +616,7 @@ fn the_eq_switcher_line_only_when_its_profiles_came_over() {
     }
     c.check(
         "set up: with a profile that did not come from EQ Switcher (no settings of EQ Switcher found, or none of its \
-         profiles here), the line says that AutoEQ Studio does not have the EQ Switcher profiles; with one of them \
+         profiles here), the line says that Timbre does not have the EQ Switcher profiles; with one of them \
          here, that it has them",
         seen == [(false, true), (false, true), (true, false)],
         &seen,
@@ -632,7 +629,7 @@ fn what_apo_open_opens() {
     let mut c = testkit::checks();
     let k = kit("apo open");
     k.must("apo_open", json!({ "what": "config" }));
-    let own = k.conf.join("AutoEQ Studio").join("profiles");
+    let own = k.conf.join("Timbre").join("profiles");
     base::files::remove_tree(&own).unwrap();
     let missing = k.ask("apo_open", json!({ "what": "profiles" }));
     base::files::make_folder(&own).unwrap();
@@ -653,7 +650,7 @@ fn what_apo_open_opens() {
         })
         .collect();
     c.check(
-        "apo: its config folder, AutoEQ Studio's profiles folder, its Configurator and (online) its download page are \
+        "apo: its config folder, Timbre's profiles folder, its Configurator and (online) its download page are \
          opened; a missing folder is said, and offline a website isn't opened",
         opened
             == [
@@ -721,7 +718,7 @@ fn the_profiles_table_and_import() {
             && refused == json!(false)
             && k.must("sw_profiles", json!({})) == json!([])
             && k.active(KEY).is_none()
-            && !k.conf.join("AutoEQ Studio").join("profiles").join("Evening.txt").exists(),
+            && !k.conf.join("Timbre").join("profiles").join("Evening.txt").exists(),
         &(&renamed, &refused),
     );
     c.done();

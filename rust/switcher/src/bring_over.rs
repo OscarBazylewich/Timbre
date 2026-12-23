@@ -1,7 +1,7 @@
 //! EQ Switcher's profiles and choices brought over (app\switcher\core.py's has_profiles_from and bring_over, and
-//! ui\app.py's first start): AutoEQ Studio took over from EQ Switcher, whose profiles are in Equalizer APO's "EQ
+//! ui\app.py's first start): Timbre took over from EQ Switcher, whose profiles are in Equalizer APO's "EQ
 //! Switcher\profiles" folder and whose settings file says the devices' choices. At the very first start (no
-//! settings.json yet), with APO found and no profile here yet, each profile's file is copied into AutoEQ Studio's
+//! settings.json yet), with APO found and no profile here yet, each profile's file is copied into Timbre's
 //! profiles folder under the same name, its record kept with its id but without its "From" (renaming would rename
 //! that file: the owner, 2026-12-18), and its devices' ids, profiles and the one on go into the device records; its
 //! notices and hotkey settings come too.

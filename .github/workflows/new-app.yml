@@ -1,4 +1,4 @@
-# AutoEQ Studio's new app (rust\ and web\) checked on GitHub's Windows machine by the same one command as on the PC:
+# Timbre (rust\ and web\) checked on GitHub's Windows machine by the same one command as on the PC:
 # rust\check runs rustfmt, clippy, every crate's tests and the page's checks and tests, and prints the summary (a part
 # that isn't made yet, such as the page, is skipped with its reason). The Python app's tests stay in tests.yml.
 name: New app

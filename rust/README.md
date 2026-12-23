@@ -1,4 +1,4 @@
-# AutoEQ Studio's Rust code
+# Timbre's Rust code
 
 The app is in Rust, with its screens in Svelte and TypeScript (`..\web\`). Each part here is a library with its own
 tests. "1.7.17" and "the Python app" are the version before it (the tag `python-final`), whose results the tests
@@ -16,8 +16,8 @@ compare with. The Rust version is pinned in `rust-toolchain.toml`.
   the page, and the text rules.
 - `check\`: the runner of every check (formatting, clippy, the tests, the page's checks and tests, the end-to-end
   tests): one line per part, a FAIL line per failed check, the slowest tests, exit 0, 1 or 2. It also makes the
-  installer: `cargo run -p check --release -- installer`; `--test-build` makes "AutoEQ Studio (test)", which never
-  touches an installed AutoEQ Studio, and `--try` installs, starts, updates and uninstalls that one in a temporary
+  installer: `cargo run -p check --release -- installer`; `--test-build` makes "Timbre (test)", which never
+  touches an installed Timbre, and `--try` installs, starts, updates and uninstalls that one in a temporary
   folder. `--try-back` does the same from 1.7.17's test build to the new one and back (about 5 minutes; it needs the
   .venv, the git tag `python-final` and Inno Setup 6).
 - `eqset\`: Make an EQ's settings (defaults, limits, choices, loading and saving as 1.7.17 does), the EQ apps

@@ -2,7 +2,7 @@
 name = "library"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's This PC: the search of your folders for frequency-response files, grouped by device, kept in a cache, and searched again at once after the app's own files change"
+description = "Timbre's This PC: the search of your folders for frequency-response files, grouped by device, kept in a cache, and searched again at once after the app's own files change"
 publish = false
 
 [dependencies]

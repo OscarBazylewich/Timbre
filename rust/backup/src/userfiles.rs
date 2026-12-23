@@ -2,7 +2,7 @@
 //! copies kept them, or to another folder you choose in Settings › Your files; and why a folder can't hold them.
 //!
 //! Older copies kept them in the program's folder (inputs\target, inputs\measurement, output\), and the first
-//! installer in Documents\AutoEQ Studio with those names. A move never replaces a file: a different one with the same
+//! installer in Documents\Timbre with those names. A move never replaces a file: a different one with the same
 //! name already there is kept beside it as "name (2)" ("(3)" …); the same bytes aren't kept twice; a file reached by
 //! two paths (a junction, a subst or mapped drive) is never removed. The old record of where each file came from
 //! (inputs\sources.json then; data\eq\sources.json now) is merged, ours first. Emptied old folders are removed.
@@ -67,7 +67,7 @@ pub fn same_folder(a: &Path, b: &Path) -> bool {
 }
 
 /// [(old folder, its new folder)] that still hold files, and the old records of where they came from, below `bases`
-/// (where older copies kept your files: the program's folder, Documents\AutoEQ Studio and your files' folder now).
+/// (where older copies kept your files: the program's folder, Documents\Timbre and your files' folder now).
 /// Nothing for a test copy (it has its own folders) unless bases are given.
 pub fn old_places(places: &Places, bases: Option<&[PathBuf]>) -> (Vec<Pair>, Vec<PathBuf>) {
     let usual;
@@ -227,7 +227,7 @@ pub fn move_all(pairs: &[Pair], sources: &[PathBuf], ours: &Path) -> io::Result<
 }
 
 /// The refusal of a folder inside the program's folder.
-pub const INSIDE_PROGRAM: &str = "That folder is inside the AutoEQ Studio installation directory, where updates or \
+pub const INSIDE_PROGRAM: &str = "That folder is inside the Timbre installation directory, where updates or \
                                   reinstalls can delete your files. Choose a different folder.";
 
 /// Why a folder can't hold your files (None: it can): not in the program's folder (an update or a new copy would lose
@@ -250,7 +250,7 @@ pub fn problem_with(places: &Places, folder: &Path) -> Option<String> {
     if let Err(e) = files::make_folder(&folder) {
         return cant(strerror(&e, Call::Windows));
     }
-    let probe = folder.join(format!(".autoeq-studio-probe-{}", std::process::id()));
+    let probe = folder.join(format!(".timbre-probe-{}", std::process::id()));
     match files::open_exclusive(&probe) {
         Ok(handle) => drop(handle),
         Err(e) => return cant(strerror(&e, Call::Open)),

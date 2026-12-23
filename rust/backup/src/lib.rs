@@ -1,4 +1,4 @@
-//! AutoEQ Studio's backup and your files' folder. It replaces app\backup.py, app\userfiles.py, paths.first_start and
+//! Timbre's backup and your files' folder. It replaces app\backup.py, app\userfiles.py, paths.first_start and
 //! the words of ui\your_files.py and of Settings' backup boxes:
 //!
 //! - `make`: Save a backup: everything of yours in one .zip (format 1), written as "<file>.part", put on the disk, then
@@ -67,12 +67,15 @@ pub use userfiles::Moved;
 
 /// The format a backup's manifest names: a backup of a newer format is refused.
 pub const FORMAT: i64 = 1;
+/// The app a backup is of, in its manifest: the app's name up to 1.7.17, kept so that each version reads the others'
+/// backups.
+pub const BACKUP_OF: &str = "AutoEQ Studio";
 /// The main folder's data files a backup holds, below the data folder.
 pub const DATA_FILES: [&str; 4] = ["settings.json", "eq/settings.json", "eq/history.json", "eq/listen.json"];
 /// A backup's folders of your files (the names backups have always had: one made before the Targets, Measurements
 /// and Saved EQs folders restores into them, and one made now into an older copy).
 pub const FOLDERS: [&str; 2] = ["inputs", "output"];
-/// A backup's folder of the profiles' EQ files (Equalizer APO's "AutoEQ Studio\profiles").
+/// A backup's folder of the profiles' EQ files (Equalizer APO's "Timbre\profiles").
 pub const PROFILES: &str = "apo-profiles";
 /// A backup's name of the record of where your files came from (data\eq\sources.json here).
 pub const SOURCES: &str = "inputs/sources.json";
@@ -101,7 +104,7 @@ pub struct Yours {
     pub saved_eqs: PathBuf,
     /// data\eq\sources.json: which database each of your files came from.
     pub sources: PathBuf,
-    /// Equalizer APO's "AutoEQ Studio\profiles" folder, None when APO isn't found.
+    /// Equalizer APO's "Timbre\profiles" folder, None when APO isn't found.
     pub apo_profiles: Option<PathBuf>,
 }
 
@@ -131,7 +134,7 @@ impl Yours {
 /// Why a backup couldn't be made, read or restored.
 #[derive(Debug)]
 pub enum Error {
-    /// The app's own words: a file that isn't a backup, one from a newer AutoEQ Studio, a damaged one.
+    /// The app's own words: a file that isn't a backup, one from a newer Timbre, a damaged one.
     Words(String),
     /// A file that couldn't be read or written, in the words Python gave its OSError ("[Errno 13] Permission denied:
     /// '…'", "[WinError 32] The process cannot access the file …: '…'").

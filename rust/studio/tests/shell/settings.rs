@@ -44,17 +44,17 @@ fn the_state_and_the_banner() {
          name, with today's date",
         s["apo"]["folder_line"] == json!(format!("Config folder: {}", k.conf.display()))
             && s["documents"] == json!(testkit::session().documents.to_string_lossy())
-            && s["backup_name"] == json!("AutoEQ Studio backup 2026-12-21.zip"),
+            && s["backup_name"] == json!("Timbre backup 2026-12-21.zip"),
         &(&s["apo"]["folder_line"], &s["documents"], &s["backup_name"]),
     );
     let unlinked = state(&kit_with("settings unlinked", Setup { linked: false, ..Setup::default() }));
     let no_apo = state(&kit_with("settings no apo", Setup { apo: false, ..Setup::default() }));
     c.check(
-        "settings: without its line in config.txt the banner offers to add AutoEQ Studio (not on Settings), without \
+        "settings: without its line in config.txt the banner offers to add Timbre (not on Settings), without \
          Equalizer APO it says to install it",
         unlinked["banner"]["action"] == json!("setup")
             && unlinked["banner"]["on_settings"] == json!(false)
-            && unlinked["banner"]["words"] == json!("Equalizer APO isn't linked to AutoEQ Studio, so EQ won't apply.")
+            && unlinked["banner"]["words"] == json!("Equalizer APO isn't linked to Timbre, so EQ won't apply.")
             && unlinked["apo"]["state"] == json!("Not linked to Equalizer APO")
             && no_apo["banner"]["action"] == json!("download")
             && no_apo["banner"]["on_settings"] == json!(true)
@@ -63,7 +63,7 @@ fn the_state_and_the_banner() {
         &(&unlinked["banner"], &no_apo["banner"]),
     );
     // (a folder where the app writes its probe file: Windows refuses the file, as in a folder you may not write in)
-    let probe = k.conf.join(format!(".autoeq-studio-probe-{}", std::process::id()));
+    let probe = k.conf.join(format!(".timbre-probe-{}", std::process::id()));
     base::files::make_folder(&probe).unwrap();
     let refused = state(&k)["banner"].clone();
     base::files::remove_tree(&probe).unwrap();
@@ -75,7 +75,7 @@ fn the_state_and_the_banner() {
             == json!({
                 "words": format!(
                     "Cannot write to Equalizer APO's config folder ({}). Check your Windows folder permissions, then \
-                     restart AutoEQ Studio.",
+                     restart Timbre.",
                     k.conf.display()
                 ),
                 "button": "Open APO's config folder",
@@ -105,7 +105,7 @@ fn eq_banner(k: &Kit) -> Option<(String, String)> {
 fn make_an_eqs_banner_is_for_an_eq_that_cant_play() {
     let mut c = testkit::checks();
     let said = |words: &str, action: &str| Some((words.to_owned(), action.to_owned()));
-    let not_linked = "Equalizer APO isn't linked to AutoEQ Studio, so EQ won't apply.";
+    let not_linked = "Equalizer APO isn't linked to Timbre, so EQ won't apply.";
 
     let k = kit_with("eq banner unlinked", Setup { linked: false, ..Setup::default() });
     k.endpoints(vec![headset(), Endpoint::new("{6}", "Speakers", "Realtek", ACTIVE, true)]);
@@ -118,7 +118,7 @@ fn make_an_eqs_banner_is_for_an_eq_that_cant_play() {
     let off_to_compare = eq_banner(&k);
     k.sw(|sw| sw.compare_toggle(Some(KEY)).map(|_| ())).unwrap();
     let again = eq_banner(&k);
-    write(&k.conf.join("config.txt"), b"Include: AutoEQ Studio\\switcher.txt\r\n");
+    write(&k.conf.join("config.txt"), b"Include: Timbre\\switcher.txt\r\n");
     let linked = eq_banner(&k);
     let heard = listen_warns(&k);
     c.check("listen: once APO is linked, the EQ on is heard, and Listen says so", heard, &heard);
@@ -229,7 +229,7 @@ fn the_tick_boxes() {
     c.check(
         "settings: Start with Windows writes this copy's Run value and takes it away, and says when Windows refuses",
         on == json!({ "on": true, "error": null })
-            && value.as_deref().is_some_and(|v| v.contains("AutoEQ Studio.exe") && v.ends_with("--tray"))
+            && value.as_deref().is_some_and(|v| v.contains("Timbre.exe") && v.ends_with("--tray"))
             && refused["on"] == json!(true)
             && refused["error"].as_str().is_some_and(|e| e.starts_with("Couldn't update setting: "))
             && off == json!({ "on": false, "error": null })
@@ -313,9 +313,7 @@ fn your_files_folder() {
     c.check(
         "settings: Change… of your files' folder says why a folder can't be used, counts what would move, moves it, \
          saves the folder and asks for the restart",
-        inside
-            .as_str()
-            .is_some_and(|w| w.starts_with("That folder is inside the AutoEQ Studio installation directory"))
+        inside.as_str().is_some_and(|w| w.starts_with("That folder is inside the Timbre installation directory"))
             && count == json!({ "same": false, "count": 1 })
             && same == json!({ "same": true, "count": 0 })
             && moved["moved"] == json!({ "moved": 1, "renamed": 0, "highest": 0 })

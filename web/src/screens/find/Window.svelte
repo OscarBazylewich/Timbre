@@ -200,7 +200,7 @@
     beside={toList}
   >
     <p id="find-delete-words" class="question">
-      Delete “{doomed.label}” ({doomed.names.length} file{doomed.names.length === 1 ? "" : "s"}) from AutoEQ Studio? Original
+      Delete “{doomed.label}” ({doomed.names.length} file{doomed.names.length === 1 ? "" : "s"}) from Timbre? Original
       files in other folders won't be affected.
     </p>
     {#snippet foot()}

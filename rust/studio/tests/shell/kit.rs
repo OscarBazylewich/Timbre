@@ -1,5 +1,5 @@
 //! The shell's tests' kit: a studio of the test's own with the shell started on stand-ins: its own data folder, files'
-//! folder and Equalizer APO folder (the self-test's three files byte for byte, with AutoEQ Studio's line in config.txt
+//! folder and Equalizer APO folder (the self-test's three files byte for byte, with Timbre's line in config.txt
 //! unless a test asks for none), EQ Switcher's stand-in settings place, Windows' devices (switcher's StandIn: one
 //! device, Headset (EarPods), connected and playing), the registry (winsys's StandIn), Windows' shell (winsys's
 //! Recorder: nothing is opened or started), the hotkeys, the tray, the restart and EQ Switcher's running copy as
@@ -213,7 +213,7 @@ pub struct Setup {
     pub playing: Option<&'static str>,
     /// settings.json before the start (none: a first start).
     pub settings: Option<J>,
-    /// config.txt has AutoEQ Studio's line.
+    /// config.txt has Timbre's line.
     pub linked: bool,
     /// Equalizer APO's config folder is there (else APO isn't installed).
     pub apo: bool,
@@ -258,13 +258,13 @@ pub fn kit_with(name: &str, setup: Setup) -> Kit {
     open(&folder, setup)
 }
 
-/// The test's files before a start: APO's folder (with AutoEQ Studio's line, unless `linked` is false), EQ
+/// The test's files before a start: APO's folder (with Timbre's line, unless `linked` is false), EQ
 /// Switcher's settings and profile file (`old`), settings.json.
 pub fn prepare(folder: &Path, setup: &Setup) {
     let conf = folder.join("apo").join("config");
     if setup.apo {
         let config: Vec<u8> = if setup.linked {
-            [testkit::apo::CONFIG, b"Include: AutoEQ Studio\\switcher.txt\r\n"].concat()
+            [testkit::apo::CONFIG, b"Include: Timbre\\switcher.txt\r\n"].concat()
         } else {
             testkit::apo::CONFIG.to_vec()
         };
@@ -318,7 +318,7 @@ pub fn open(folder: &Path, setup: Setup) -> Kit {
         &studio,
         ShellWorld {
             version: "2.0.0".to_owned(),
-            exe: folder.join("runtime").join("AutoEQ Studio.exe"),
+            exe: folder.join("runtime").join("Timbre.exe"),
             apo,
             devices: Box::new(devices.clone()),
             registry: registry.clone(),
@@ -408,11 +408,11 @@ impl Kit {
 
     pub fn file(&self, pid: &str) -> PathBuf {
         let file = self.sw(|sw| sw.profile(pid).map(|p| p.file)).unwrap_or_default();
-        self.conf.join("AutoEQ Studio").join("profiles").join(file)
+        self.conf.join("Timbre").join("profiles").join(file)
     }
 
     pub fn switcher_txt(&self) -> String {
-        files::read(&self.conf.join("AutoEQ Studio").join("switcher.txt")).unwrap_or_default()
+        files::read(&self.conf.join("Timbre").join("switcher.txt")).unwrap_or_default()
     }
 
     pub fn active(&self, key: &str) -> Option<String> {

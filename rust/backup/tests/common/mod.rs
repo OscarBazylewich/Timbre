@@ -22,7 +22,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, ZipWriter};
 
 /// Equalizer APO's profiles folder below a place's top, as the Python tests had it.
-pub const PROFILES: &str = "apo\\AutoEQ Studio\\profiles";
+pub const PROFILES: &str = "apo\\Timbre\\profiles";
 
 /// A test's place: the app's folders in a new folder of the test's own (your files in it, the data in data\, the
 /// program in prog\, Documents in docs\), and Equalizer APO's profiles folder there too.

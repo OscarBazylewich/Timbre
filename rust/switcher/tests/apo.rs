@@ -10,7 +10,7 @@ mod common;
 
 use base::files;
 use common::*;
-use switcher::apo::{INCLUDE_LINE, OFF_MARK};
+use switcher::apo::{NEW, OLD};
 use switcher::{Apo, Section, StandIn, switcher_text};
 use testkit::checks;
 
@@ -61,9 +61,9 @@ fn setting_up_then_taken_out() {
     // (twice: still one line, and the first copy of config.txt kept)
     a.install_line(true).unwrap();
     let raw = bytes(&a.config_txt());
-    let backup = bytes(&a.config.clone().unwrap().join("config.txt.autoeq-studio-backup"));
-    let line_once = String::from_utf8_lossy(&raw).matches(INCLUDE_LINE).count() == 1;
-    let turned_off = String::from_utf8_lossy(&raw).contains(&format!("{OFF_MARK}Include: EarPods.txt\r\n"));
+    let backup = bytes(&a.config.clone().unwrap().join("config.txt.timbre-backup"));
+    let line_once = String::from_utf8_lossy(&raw).matches(NEW.line).count() == 1;
+    let turned_off = String::from_utf8_lossy(&raw).contains(&format!("{}Include: EarPods.txt\r\n", NEW.off_mark));
     c.check(
         "apo: setting up turns the other lines off, adds its line once, keeps the BOM, CRLF and the first copy",
         off == ["Include: EarPods.txt"]
@@ -77,21 +77,97 @@ fn setting_up_then_taken_out() {
     a.remove_line().unwrap();
     let back = bytes(&a.config_txt());
     c.check(
-        "apo: taking AutoEQ Studio out puts config.txt back as it was",
+        "apo: taking Timbre out puts config.txt back as it was",
         back == testkit::apo::CONFIG && !a.includes_studio().unwrap(),
         &String::from_utf8_lossy(&back),
     );
 }
 
 #[test]
+fn what_1_7_17_left_stays_in_use() {
+    let mut c = checks();
+    let conf = fake_apo(&folder("left by 1.7.17"));
+    put(&conf.join("AutoEQ Studio").join("switcher.txt"), b"# theirs\r\n");
+    let a = Apo::new(Some(conf.clone()), None).named(true);
+    a.install_line(true).unwrap();
+    a.write_switcher(&[section("A", &["{5}"], None)]).unwrap();
+    let config = String::from_utf8_lossy(&bytes(&a.config_txt())).into_owned();
+    let written = files::read(&a.own().join("switcher.txt")).unwrap();
+    let ours = config.lines().filter(|l| l.contains("switcher.txt")).count();
+    c.check(
+        "apo: on a PC that had 1.7.17 its names stay in use (its folder, one line, its mark and its copy of config.txt), \
+         in switcher.txt's first line too; elsewhere they are Timbre's",
+        a.names() == &OLD
+            && a.own() == conf.join("AutoEQ Studio")
+            && !conf.join("Timbre").exists()
+            && !config.contains("Timbre")
+            && config.contains("# (AutoEQ Studio) ")
+            && written.starts_with("# Written by AutoEQ Studio: ")
+            && !written.contains("Timbre")
+            && ours == 1
+            && a.includes_studio().unwrap()
+            && conf.join("config.txt.autoeq-studio-backup").is_file()
+            && apo_in("nothing of 1.7.17").names() == &NEW,
+        &(&config, &written),
+    );
+}
+
+#[test]
+fn both_names_taken_out() {
+    // (a config.txt with the lines of both names, by hand or from a backup: neither may load the EQ a second time)
+    let mut c = checks();
+    let conf = fake_apo(&folder("both names"));
+    // (1.7.17 doesn't know Timbre's line: its own Set up turned it off with its mark, as any line)
+    let text = format!(
+        "{}\r\n{}\r\n{}{}\r\n{}Preamp: -3 dB\r\n{}Preamp: -4 dB\r\n",
+        OLD.line, NEW.line, OLD.off_mark, NEW.line, OLD.off_mark, NEW.off_mark
+    );
+    put(&conf.join("config.txt"), text.as_bytes());
+    let a = Apo::new(Some(conf.clone()), None).named(true);
+    a.remove_line().unwrap();
+    let only_removed = files::read(&a.config_txt()).unwrap();
+    put(&conf.join("config.txt"), text.as_bytes());
+    a.install_line(true).unwrap();
+    let set_up = files::read(&a.config_txt()).unwrap();
+    let lines = |t: &str| t.lines().filter(|l| l.contains("switcher.txt")).map(str::to_owned).collect::<Vec<_>>();
+    a.remove_line().unwrap();
+    let removed = files::read(&a.config_txt()).unwrap();
+    c.check(
+        "apo: set up leaves one line of the app in config.txt whichever names were there, and taking it out turns the \
+         lines on that either name turned off",
+        lines(&set_up) == [OLD.line]
+            && lines(&removed).is_empty()
+            && only_removed == removed
+            && removed.lines().filter(|l| l.starts_with("Preamp: ")).count() == 2,
+        &(&set_up, &removed, &only_removed),
+    );
+}
+
+#[test]
+fn a_line_of_the_other_name_isn_t_this_one_s() {
+    // (Timbre's line where 1.7.17's names are in use: APO would load a folder that nothing writes)
+    let mut c = checks();
+    let conf = fake_apo(&folder("the other name's line"));
+    put(&conf.join("config.txt"), format!("{}\r\n", NEW.line).as_bytes());
+    let a = Apo::new(Some(conf), None).named(true);
+    c.check(
+        "apo: a line that loads the other name's folder doesn't count as linked",
+        !a.includes_studio().unwrap() && a.any_line_of_ours().unwrap(),
+        &a,
+    );
+}
+
+#[test]
 fn one_section_per_device() {
     let mut c = checks();
-    // (switcher_text is the same for any folder: it only makes the text)
-    let text = switcher_text(&[
-        section("Headset (EarPods)", &["{5}"], Some("EarPods.txt")),
-        section("Buds", &["{1}", "{2}"], None),
-        section("Never seen", &[], Some("x.txt")),
-    ]);
+    let text = switcher_text(
+        &[
+            section("Headset (EarPods)", &["{5}"], Some("EarPods.txt")),
+            section("Buds", &["{1}", "{2}"], None),
+            section("Never seen", &[], Some("x.txt")),
+        ],
+        &NEW,
+    );
     let lines: Vec<&str> = text.split("\r\n").filter(|x| !x.is_empty() && !x.starts_with('#')).collect();
     c.check(
         "apo: one Device section per device (its endpoints, its profile), none without endpoints, then all devices",
@@ -103,7 +179,7 @@ fn one_section_per_device() {
 #[test]
 fn ids_with_braces() {
     let mut c = checks();
-    let text = switcher_text(&[section("A", &["{d3bfcd09-14ce-41c7-b4f5-e83278716021}"], None)]);
+    let text = switcher_text(&[section("A", &["{d3bfcd09-14ce-41c7-b4f5-e83278716021}"], None)], &NEW);
     let lines: Vec<&str> = text.split("\r\n").filter(|x| x.starts_with("Device: {")).collect();
     c.check(
         "apo: each id written as Windows names it, with its { } (APO compares whole words: a bare id never matched)",
@@ -139,7 +215,7 @@ fn empty_config() {
     files::write_atomic(&a.config_txt(), b"").unwrap();
     a.install_line(true).unwrap();
     let now = files::read(&a.config_txt()).unwrap();
-    c.check("apo: an empty config.txt gets just the line", now.trim() == INCLUDE_LINE, &now);
+    c.check("apo: an empty config.txt gets just the line", now.trim() == NEW.line, &now);
 }
 
 #[test]
@@ -174,11 +250,14 @@ fn no_name_begins_a_line_of_apo() {
     // one that loads a plug-in into Windows' audio engine)
     let mut c = checks();
     let evil = "x\r\nVSTPlugin: Library C:\\x\\evil.dll\r\n#";
-    let text = switcher_text(&[
-        section(&format!("Headphones ({evil})"), &["{5}"], Some("Ok.txt")),
-        section("Buds", &["{1}\r\nInclude: C:\\x.txt", "-o x", "{2}"], Some(&format!("a.txt{evil}.txt"))),
-        section("Plain", &["{d3bfcd09-14ce-41c7-b4f5-e83278716021}"], None),
-    ]);
+    let text = switcher_text(
+        &[
+            section(&format!("Headphones ({evil})"), &["{5}"], Some("Ok.txt")),
+            section("Buds", &["{1}\r\nInclude: C:\\x.txt", "-o x", "{2}"], Some(&format!("a.txt{evil}.txt"))),
+            section("Plain", &["{d3bfcd09-14ce-41c7-b4f5-e83278716021}"], None),
+        ],
+        &NEW,
+    );
     let lines: Vec<&str> = text.split("\r\n").filter(|l| !l.is_empty() && !l.starts_with('#')).collect();
     let all = lines.join("\n");
     c.check(
@@ -296,7 +375,7 @@ fn apos_config_txt_and_its_kept_copy() {
         &cut,
     );
     apo.install_line(true).unwrap();
-    c.check("config.txt: Set up writes AutoEQ Studio's line", apo.includes_studio().unwrap(), &apo.read_config());
+    c.check("config.txt: Set up writes Timbre's line", apo.includes_studio().unwrap(), &apo.read_config());
     let cut = testkit::saved_under_cut(&conf, || apo.remove_line());
     c.check(
         "config.txt: a power cut in the middle of Remove leaves config.txt as it was",
@@ -313,7 +392,7 @@ fn apos_config_txt_and_its_kept_copy() {
         said.push(ok);
     }
     c.check(
-        "config.txt: a damaged one is read, and Set up writes it again with AutoEQ Studio's line",
+        "config.txt: a damaged one is read, and Set up writes it again with Timbre's line",
         said.iter().all(|ok| *ok),
         &said,
     );

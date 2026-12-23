@@ -73,7 +73,7 @@ function problems(root: HTMLElement, within: DOMRect = rect(root)): string[] {
 }
 const inPlace = (el: HTMLElement) => el.checkVisibility();
 
-const LONG = "C:\\Users\\you\\OneDrive - A company\\AVeryLongFolderNameWithoutAnySpacesThatNoLineOfTheWindowHasTheRoomForAtItsSmallestSize\\AutoEQ Studio";
+const LONG = "C:\\Users\\you\\OneDrive - A company\\AVeryLongFolderNameWithoutAnySpacesThatNoLineOfTheWindowHasTheRoomForAtItsSmallestSize\\Timbre";
 const WORST: Partial<AppState> = {
   hotkey_note: REFUSED("Ctrl+Alt+Shift+Meta+Volume Down"),
   onoff_note: REFUSED("Ctrl+Alt+Space"),
@@ -123,7 +123,7 @@ describe("the screen", () => {
     expect([new Set(starts).size, boxes.map((b) => b.width), inside]).toEqual([1, [220, 220], [true, true]]);
   });
 
-  test("settings: in a narrow window Remove AutoEQ Studio from APO goes to a line of its own, in line with the buttons over it; in a wide one it stands apart from them", async () => {
+  test("settings: in a narrow window Remove Timbre from APO goes to a line of its own, in line with the buttons over it; in a wide one it stands apart from them", async () => {
     const gap = async (width: number) => {
       const w = await at(width, 760);
       const [conf, folder, remove] = ["apo-configurator", "apo-folder", "apo-remove"].map((n) => rect(w.ctl(n)));
@@ -168,7 +168,7 @@ describe("Equalizer APO's button changes", () => {
     document.querySelector<HTMLButtonElement>(`[data-guide="${name}"]`)!.click();
   };
 
-  test("settings: Remove AutoEQ Studio from APO… gives the focus to Add AutoEQ Studio to APO…, in sight; the screen moves no farther than the room that the banner takes (it scrolled to Your files' Open the folder)", async () => {
+  test("settings: Remove Timbre from APO… gives the focus to Add Timbre to APO…, in sight; the screen moves no farther than the room that the banner takes (it scrolled to Your files' Open the folder)", async () => {
     const w = await small("apo-remove", {});
     await press("apo-remove");
     await press("talk-yes");
@@ -181,7 +181,7 @@ describe("Equalizer APO's button changes", () => {
     expect(Math.abs(w.screen.scrollTop - w.before.top)).toBeLessThanOrEqual(1);
   });
 
-  test("settings: Add AutoEQ Studio to APO… (its window's OK) gives the focus to Remove AutoEQ Studio from APO…, in sight; the screen moves no farther than the room that the banner takes", async () => {
+  test("settings: Add Timbre to APO… (its window's OK) gives the focus to Remove Timbre from APO…, in sight; the screen moves no farther than the room that the banner takes", async () => {
     const w = await small("apo-add", { apo: apoState("not") });
     await press("apo-add");
     await press("setup-add");
@@ -193,7 +193,7 @@ describe("Equalizer APO's button changes", () => {
     expect(w.screen.scrollTop - w.before.top).toBeLessThanOrEqual(40);
   });
 
-  test("settings, in the app's theme: Remove AutoEQ Studio from APO… at the bottom of a small screen gives the focus to Add AutoEQ Studio to APO…, in sight; no banner comes on Settings, so the screen keeps its room", async () => {
+  test("settings, in the app's theme: Remove Timbre from APO… at the bottom of a small screen gives the focus to Add Timbre to APO…, in sight; no banner comes on Settings, so the screen keeps its room", async () => {
     const w = await small("apo-remove", {}, 380);
     standIn({
       ...w.rust.handlers,
@@ -218,7 +218,7 @@ describe("the dialogs", () => {
     const w = await at(width, height, { apo: apoState("not") });
     w.rust.setup = SETUP_FULL;
     w.ctl("apo-add").click();
-    await expect.poll(() => open()?.ariaLabel).toBe("Add AutoEQ Studio to Equalizer APO");
+    await expect.poll(() => open()?.ariaLabel).toBe("Add Timbre to Equalizer APO");
     await nextFrame();
     return { ...w, d: open(), body: open().querySelector<HTMLElement>(".win-body")! };
   }
@@ -279,7 +279,7 @@ describe("the dialogs", () => {
       { plugin: () => LONG },
     );
     w.ctl("files-change").click();
-    await expect.poll(() => open()?.ariaLabel).toBe("Your AutoEQ Studio files");
+    await expect.poll(() => open()?.ariaLabel).toBe("Your Timbre files");
     await nextFrame();
     const tops = new Set([...open().querySelectorAll(".win-foot .btn")].map((b) => Math.round(rect(b).top)));
     expect([tops.size, problems(open())]).toEqual([1, []]);

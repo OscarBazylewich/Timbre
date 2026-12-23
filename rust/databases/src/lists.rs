@@ -29,7 +29,7 @@ pub const RECHECK: f64 = 30.0 * 60.0;
 /// Databases whose lists load at the same time.
 pub const AT_A_TIME: usize = 10;
 
-/// Where the lists are kept on this PC (the cache folder: installed, %LOCALAPPDATA%\AutoEQ Studio\cache).
+/// Where the lists are kept on this PC (the cache folder: installed, %LOCALAPPDATA%\Timbre\cache).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListFiles {
     /// databases.json: every database's list.

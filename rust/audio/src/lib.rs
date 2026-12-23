@@ -1,4 +1,4 @@
-//! AutoEQ Studio's audio: Listen's sound, as the Python app 1.7.17 made it (ui\audio.py and the sound part of
+//! Timbre's audio: Listen's sound, as the Python app 1.7.17 made it (ui\audio.py and the sound part of
 //! ui\listen.py).
 //!
 //! - `engine`: the test sounds (Music (short loop), Pink noise, White noise, the sweep, the tone), each version

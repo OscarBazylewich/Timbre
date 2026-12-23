@@ -2,7 +2,7 @@
 name = "backup"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's backup (Save a backup, Load a backup: everything of yours in one .zip) and your files' folder (older places, moves that never replace a file, the first start's samples)"
+description = "Timbre's backup (Save a backup, Load a backup: everything of yours in one .zip) and your files' folder (older places, moves that never replace a file, the first start's samples)"
 publish = false
 
 [dependencies]

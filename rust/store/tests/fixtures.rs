@@ -639,7 +639,7 @@ fn make_tree(top: &Path, tree: &Value) {
 fn bring_over_as_recorded() {
     let mut c = checks();
     let base = session().folder("bring over");
-    let (source, studio) = (base.join("AutoEQ Local"), base.join("AutoEQ Studio"));
+    let (source, studio) = (base.join("AutoEQ Local"), base.join("Timbre"));
     let b = fx().get("bring_over").unwrap();
     make_tree(&source, b.get("source").unwrap());
     make_tree(&studio, b.get("studio").unwrap());

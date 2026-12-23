@@ -85,7 +85,7 @@ describe("the table", () => {
       ["EarPods", "5 filters, pre-amp -4.1 dB", "Headset (EarPods), Speakers (Realtek(R) Audio)", "EarPods.txt"],
       "5 filters, pre-amp -4.1 dB (file missing)",
       "–",
-      "C:\\Users\\you\\Documents\\AutoEQ Studio\\Saved EQs\\EarPods.txt",
+      "C:\\Users\\you\\Documents\\Timbre\\Saved EQs\\EarPods.txt",
     ]);
   });
 

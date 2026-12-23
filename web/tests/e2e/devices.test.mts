@@ -11,7 +11,7 @@ import { Checks, Run, TIME_FACTOR, endChecks } from "./harness.mts";
 
 const KEY = "Headset|EarPods";
 const OLD = "Headphones|Old dongle";
-const INCLUDE = "Include: AutoEQ Studio\\switcher.txt\r\n";
+const INCLUDE = "Include: Timbre\\switcher.txt\r\n";
 const eq = (gain: number) => `Preamp: ${-gain} dB\r\nFilter 1: ON PK Fc 1000 Hz Gain ${gain} dB Q 1\r\n`;
 
 let run: Run;
@@ -32,8 +32,8 @@ before(async () => {
         },
       }),
       "apo\\config\\config.txt": INCLUDE,
-      "apo\\config\\AutoEQ Studio\\profiles\\Day.txt": eq(3),
-      "apo\\config\\AutoEQ Studio\\profiles\\Night.txt": eq(5),
+      "apo\\config\\Timbre\\profiles\\Day.txt": eq(3),
+      "apo\\config\\Timbre\\profiles\\Night.txt": eq(5),
       "eqs\\Imported.txt": eq(2),
       "eqs\\Not an EQ.txt": "Nothing of an EQ\r\n",
     },
@@ -59,12 +59,12 @@ async function poll<T>(get: () => T | Promise<T>, ok: (v: T) => boolean, ms = 5_
 const config = (...p: string[]) => join(run.session, "apo", "config", ...p);
 /** What Equalizer APO reads of the app in the session's folder. */
 const switcher = () => {
-  const path = config("AutoEQ Studio", "switcher.txt");
+  const path = config("Timbre", "switcher.txt");
   return existsSync(path) ? readFileSync(path, "utf8") : "";
 };
 /** switcher.txt's EQ of each device, by its comment line. */
 const playing = () => [...switcher().matchAll(/^# (.+): (.+?)\r\nDevice: /gm)].map((m) => `${m[1]}: ${m[2]}`);
-const files = () => readdirSync(config("AutoEQ Studio", "profiles")).sort();
+const files = () => readdirSync(config("Timbre", "profiles")).sort();
 const by = (name: string) => main.locator(`[data-guide="${name}"]`);
 const rows = () => main.locator(".list-row").allInnerTexts();
 const said = (p: Page) => p.locator("[data-bubble='say'] .words");

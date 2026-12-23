@@ -20,7 +20,7 @@ after(async () => {
   for (const r of runs) await r.stop();
 });
 
-const STARTED = /^AutoEQ Studio .+ started \(/;
+const STARTED = /^Timbre .+ started \(/;
 
 /** The start lines of app.log and of the one before it (a start makes a new log once the copy before has let go). */
 function starts(run: Run): number {
@@ -38,9 +38,9 @@ async function poll<T>(get: () => T | Promise<T>, ok: (v: T) => boolean, ms = 20
   }
 }
 
-/** What Equalizer APO's stand-in folder holds of AutoEQ Studio's own, by file. */
+/** What Equalizer APO's stand-in folder holds of Timbre's own, by file. */
 function apoFiles(run: Run): Record<string, string> {
-  const folder = join(run.session, "apo", "config", "AutoEQ Studio");
+  const folder = join(run.session, "apo", "config", "Timbre");
   const files = readdirSync(folder, { withFileTypes: true }).filter((f) => f.isFile());
   return Object.fromEntries(files.map((f) => [f.name, readFileSync(join(folder, f.name), "utf8")]));
 }
@@ -54,8 +54,8 @@ describe("one copy at a time", () => {
           profiles: { p1: { name: "Test EQ", file: "Test EQ.txt" } },
           devices: { "Headset|EarPods": { name: "Headset", conn: "EarPods", profiles: ["p1"], active: "p1" } },
         }),
-        "apo\\config\\config.txt": "Preamp: 0 dB\r\nInclude: AutoEQ Studio\\switcher.txt\r\n",
-        "apo\\config\\AutoEQ Studio\\profiles\\Test EQ.txt": "Preamp: -3 dB\r\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\r\n",
+        "apo\\config\\config.txt": "Preamp: 0 dB\r\nInclude: Timbre\\switcher.txt\r\n",
+        "apo\\config\\Timbre\\profiles\\Test EQ.txt": "Preamp: -3 dB\r\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\r\n",
       },
     });
     await run.call("stand_in_devices", { devices: [["{5}", "Headset", "EarPods"]], playing: "{5}" });
@@ -84,12 +84,12 @@ describe("one copy at a time", () => {
     const unstamped = log.filter((l) => !/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d {2}/.test(l));
     const end = await run.stop(true);
     c.check(
-      "installer: --uninstall makes the running copy quit and takes AutoEQ Studio out of APO's config.txt; the log's every line has its date and time",
+      "installer: --uninstall makes the running copy quit and takes Timbre out of APO's config.txt; the log's every line has its date and time",
       out.exit_code === 0 &&
         end.ended_by_itself &&
         end.exit_code === 0 &&
         config.startsWith("Preamp: 0 dB") &&
-        !config.includes("AutoEQ Studio") &&
+        !config.includes("Timbre") &&
         log.length > 0 &&
         unstamped.length === 0,
       { out, end, config, unstamped },
@@ -122,7 +122,7 @@ describe("one copy at a time", () => {
     const restarts = await start();
     await hang(restarts);
     await restarts.call("restart");
-    await restarts.logLine((l) => l === "AutoEQ Studio ended");
+    await restarts.logLine((l) => l === "Timbre ended");
     c.check(
       "SH-ST-20: a restart doesn't ask the page to save: the settings on disk aren't this copy's any more",
       !restarts.appLog().includes(WAITED),
@@ -132,15 +132,15 @@ describe("one copy at a time", () => {
     c.done();
   });
 
-  it("Exit AutoEQ Studio in the tray's menu ends the app", async () => {
-    const c = new Checks("copies: Exit AutoEQ Studio in the tray's menu ends the app");
+  it("Exit Timbre in the tray's menu ends the app", async () => {
+    const c = new Checks("copies: Exit Timbre in the tray's menu ends the app");
     const run = await start();
     const { menu } = await run.call<{ menu: { text: string }[] }>("stand_ins");
     await run.fire(await run.window("main"), "tray", { item: "exit" });
     const end = await run.stop(true);
     c.check(
-      "SH-TR-12: the tray's menu ends with a line and Exit AutoEQ Studio, which quits the app",
-      menu.at(-1)?.text === "Exit AutoEQ Studio" && menu.at(-2)?.text === "" && end.ended_by_itself && end.exit_code === 0,
+      "SH-TR-12: the tray's menu ends with a line and Exit Timbre, which quits the app",
+      menu.at(-1)?.text === "Exit Timbre" && menu.at(-2)?.text === "" && end.ended_by_itself && end.exit_code === 0,
       { menu, end },
     );
     endChecks(c, end);

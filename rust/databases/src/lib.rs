@@ -1,4 +1,4 @@
-//! AutoEQ Studio's online databases (app\eq\databases.py): AutoEq's repository on GitHub and the squig.link-style
+//! Timbre's online databases (app\eq\databases.py): AutoEq's repository on GitHub and the squig.link-style
 //! graph sites, the lists of their measurements and targets, and the copies of those lists kept on this PC.
 //!
 //! - `Lists`: the lists in use. They load on a thread of their own, from the copy kept on this PC while it is

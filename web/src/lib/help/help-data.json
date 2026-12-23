@@ -547,7 +547,7 @@
    ]
   },
   "#backup": {
-   "line": "Loading a backup restarts AutoEQ Studio",
+   "line": "Loading a backup restarts Timbre",
    "see": []
   },
   "#files-folder": {
@@ -683,13 +683,13 @@
    ]
   }
  },
- "intro": "Every setting and term in AutoEQ Studio, and answers to common problems.",
+ "intro": "Every setting and term in Timbre, and answers to common problems.",
  "steps": [
   "Select a Target: the sound that you want (for example, a Harman or diffuse-field curve).",
   "Select a Measurement: your IEM or headphone, from the app, this PC or the online databases.",
   "Select Your EQ app: the app or device that will play the EQ. The EQ stays in its limits, and the app saves its file.",
   "Click Calculate. The app adjusts the automatic settings for your files. The line Settings to try shows the number of EQs that it tries (its tooltip shows the settings).",
-  "Check the result on the graph. If necessary, edit the filters. Listen to the EQ. For Equalizer APO, click Use on device. The first time, also click Add AutoEQ Studio to APO on the Devices screen. For a different EQ app, click Save filters."
+  "Check the result on the graph. If necessary, edit the filters. Listen to the EQ. For Equalizer APO, click Use on device. The first time, also click Add Timbre to APO on the Devices screen. For a different EQ app, click Save filters."
  ],
  "terms": [
   {
@@ -724,7 +724,7 @@
      "id": "measurement",
      "title": "Measurement",
      "body": [
-      "The online databases have about 54,500 measurements. Most have a file for each channel (L, R), and some one for each seating. AutoEQ Studio uses the average of the selected files."
+      "The online databases have about 54,500 measurements. Most have a file for each channel (L, R), and some one for each seating. Timbre uses the average of the selected files."
      ],
      "see": [
       "seatings",
@@ -795,7 +795,7 @@
      "id": "peaking-filter",
      "title": "Peaking filter (Peak, PK)",
      "body": [
-      "Most filters of AutoEQ Studio are peaking filters. EQ apps also call them “Peak”, “PK”, “Bell” or “Parametric”."
+      "Most filters of Timbre are peaking filters. EQ apps also call them “Peak”, “PK”, “Bell” or “Parametric”."
      ],
      "see": [
       "q",
@@ -1189,7 +1189,7 @@
       "Not in the list: “Other parametric EQ, or not sure” saves an Equalizer APO file. Import it, or enter the filters from Your result. “Other graphic EQ”: set its sliders to the gains in Your result.",
       "Windows:",
       [
-       "Equalizer APO: Click “Use on device” and select the device. The first time, also click “Add AutoEQ Studio to APO” on the Devices screen. Or click “Save filters”. Then add the file in its “Configuration Editor” (or copy the file into its config folder and add it to config.txt with “Include”).",
+       "Equalizer APO: Click “Use on device” and select the device. The first time, also click “Add Timbre to APO” on the Devices screen. Or click “Save filters”. Then add the file in its “Configuration Editor” (or copy the file into its config folder and add it to config.txt with “Include”).",
        "Peace (for Equalizer APO): Click “Save filters”. Then import the file in Peace.",
        "FxSound: Set the number of bands of FxSound to the band count of the EQ, and Filter Q to 1.0. With 5 or 10 bands, set each band to the frequency in Your result. Then set its sliders to the gains in Your result.",
        "SteelSeries Sonar: Manually enter the filters from Your result in its parametric EQ.",
@@ -1514,7 +1514,7 @@
     "Go to Devices › the device. The line below its EQ tells you if APO uses it (Check again checks it now). The usual causes are:",
     [
      "APO is not installed on that device (use APO's Configurator, then restart).",
-     "config.txt has no line for AutoEQ Studio (Add AutoEQ Studio to APO at the top of Devices).",
+     "config.txt has no line for Timbre (Add Timbre to APO at the top of Devices).",
      "In config.txt, the EQ of a different app is also on."
     ]
    ],
@@ -1525,8 +1525,8 @@
    "id": "q-files",
    "q": "Where are your files? Does the app upload data?",
    "body": [
-    "All your data stays on this PC. Your targets, measurements and saved EQs are in Documents\\AutoEQ Studio, or in the folder that you selected. Their folders there are Targets, Measurements and Saved EQs. Settings › Your files shows it and changes it.",
-    "The settings, History and log of the app are in AppData\\Roaming\\AutoEQ Studio if you installed it. If you started it from its folder, they are in its data folder. The downloaded curves are in AppData\\Local\\AutoEQ Studio (its downloads folder). If you uninstall the app, your targets, measurements and saved EQs stay. The uninstaller asks if it also deletes the settings, History and downloaded curves.",
+    "All your data stays on this PC. Your targets, measurements and saved EQs are in Documents\\Timbre, or in the folder that you selected. Their folders there are Targets, Measurements and Saved EQs. Settings › Your files shows it and changes it.",
+    "The settings, History and log of the app are in AppData\\Roaming\\Timbre if you installed it. If you started it from its folder, they are in its data folder. The downloaded curves are in AppData\\Local\\Timbre (its downloads folder). If you uninstall the app, your targets, measurements and saved EQs stay. The uninstaller asks if it also deletes the settings, History and downloaded curves. If you had the app when its name was AutoEQ Studio, its folders keep that name.",
     "The app downloads only two kinds of data. These are the lists of the databases and the curves that you use or show as a preview. When Offline is ticked in Settings, it does not download data."
    ],
    "words": "move my files",
@@ -2269,24 +2269,24 @@
      "key": "#dev-check",
      "title": "Does Equalizer APO use the EQ? (Check again)",
      "body": [
-      "The line below the EQ of a device shows if Equalizer APO uses the EQ. It shows ✓ when it does. When it doesn't, the warning bar shows the cause. AutoEQ Studio gets this information automatically from the Benchmark tool of Equalizer APO. This tool only reads, and it does not change a file. AutoEQ Studio gets the information again each time the EQ, config.txt or the device changes. On a device without Equalizer APO, the warning bar at the top of its card says so. The line shows the other results, with no ✓.",
-      "Check again gets the information and shows all of it in a bubble at the button. A click elsewhere, ✕ or Esc closes it. It shows if APO reads the file of AutoEQ Studio and finds the part for this device. It shows if APO loads the EQ that you selected for this device. It also shows the other lines that config.txt loads for all devices."
+      "The line below the EQ of a device shows if Equalizer APO uses the EQ. It shows ✓ when it does. When it doesn't, the warning bar shows the cause. Timbre gets this information automatically from the Benchmark tool of Equalizer APO. This tool only reads, and it does not change a file. Timbre gets the information again each time the EQ, config.txt or the device changes. On a device without Equalizer APO, the warning bar at the top of its card says so. The line shows the other results, with no ✓.",
+      "Check again gets the information and shows all of it in a bubble at the button. A click elsewhere, ✕ or Esc closes it. It shows if APO reads the file of Timbre and finds the part for this device. It shows if APO loads the EQ that you selected for this device. It also shows the other lines that config.txt loads for all devices."
      ]
     },
     {
      "key": "#files-folder",
      "title": "Your files (Settings)",
      "body": [
-      "Your targets and measurements (Make an EQ uses them) and saved EQs are in one folder. Each type has a folder in it: Targets, Measurements, Saved EQs. The usual folder is Documents\\AutoEQ Studio, where Windows apps keep the files that you make. You can select a different folder. You can put curve files in Targets and Measurements (with Explorer, or with Open the folder). Make an EQ shows them in its lists.",
-      "Change selects a different folder. This folder must not be in the folder of AutoEQ Studio, because an update can delete it. With Move and start again, AutoEQ Studio moves your files into the new folder. If a file with the same name is in it, AutoEQ Studio does not replace that file. It keeps the new file in the same folder, with (2), (3) … after its name. Then AutoEQ Studio starts again and uses the new folder.",
-      "A previous version of AutoEQ Studio kept the files in its folder (inputs, output). When Make an EQ opens for the first time, you can move them (Move them)."
+      "Your targets and measurements (Make an EQ uses them) and saved EQs are in one folder. Each type has a folder in it: Targets, Measurements, Saved EQs. The usual folder is Documents\\Timbre, where Windows apps keep the files that you make. If you had the app when its name was AutoEQ Studio, it is Documents\\AutoEQ Studio. You can select a different folder. You can put curve files in Targets and Measurements (with Explorer, or with Open the folder). Make an EQ shows them in its lists.",
+      "Change selects a different folder. This folder must not be in the folder of Timbre, because an update can delete it. With Move and start again, Timbre moves your files into the new folder. If a file with the same name is in it, Timbre does not replace that file. It keeps the new file in the same folder, with (2), (3) … after its name. Then Timbre starts again and uses the new folder.",
+      "A previous version of Timbre kept the files in its folder (inputs, output). When Make an EQ opens for the first time, you can move them (Move them)."
      ]
     },
     {
      "key": "#backup",
      "title": "Backup (Settings)",
      "body": [
-      "Save a backup writes all your data in one .zip file. It has your devices, profiles, EQ files, settings, History, EQs to compare, targets, measurements and saved EQs. It does not save the curves from the online databases: AutoEQ Studio downloads them again when it uses them. Load a backup loads the data on this PC or on a different PC. First, it saves a backup of the data that you have at this time. The message tells where it is. It replaces the files that have the same names, and it does not delete other files. Then AutoEQ Studio starts again."
+      "Save a backup writes all your data in one .zip file. It has your devices, profiles, EQ files, settings, History, EQs to compare, targets, measurements and saved EQs. It does not save the curves from the online databases: Timbre downloads them again when it uses them. Load a backup loads the data on this PC or on a different PC. First, it saves a backup of the data that you have at this time. The message tells where it is. It replaces the files that have the same names, and it does not delete other files. Then Timbre starts again."
      ]
     },
     {
@@ -2300,7 +2300,7 @@
      "key": "#onoff-hotkey",
      "title": "EQ off and on, to compare (Settings)",
      "body": [
-      "This hotkey operates in all apps (the default hotkey is Ctrl+Alt+Space). It disables the EQ of the active device, to compare the sound with no EQ. Then it enables the EQ again. AutoEQ Studio does not save this condition. If you select an EQ for the device, or start AutoEQ Studio again, the EQ is on again. If the device has no EQ on, the hotkey enables the last EQ of the device.",
+      "This hotkey operates in all apps (the default hotkey is Ctrl+Alt+Space). It disables the EQ of the active device, to compare the sound with no EQ. Then it enables the EQ again. Timbre does not save this condition. If you select an EQ for the device, or start Timbre again, the EQ is on again. If the device has no EQ on, the hotkey enables the last EQ of the device.",
       "The tray icon menu also has this item (EQ off, to compare). When the EQ of a device is off, a bar at the top of the window shows it. The bar has Enable it again."
      ]
     },
@@ -2363,7 +2363,7 @@
      "key": "#dev-rename",
      "title": "Rename (a device)",
      "body": [
-      "Your name for a device (for example, “Dongle – KZ”). AutoEQ Studio shows it in the list, the tray and the notifications. The Windows name stays below it. If the name is empty, the device has the Windows name again."
+      "Your name for a device (for example, “Dongle – KZ”). Timbre shows it in the list, the tray and the notifications. The Windows name stays below it. If the name is empty, the device has the Windows name again."
      ]
     },
     {
@@ -2379,7 +2379,7 @@
      "body": [
       "Remove removes the selected device from Devices. You can remove a device only when it is not connected. This is a device that the Windows list does not have, or shows as not connected.",
       "After an update of Equalizer APO or of Windows, the Windows list can show a device again. It can have a different name. Then Devices shows the device two times, and you can remove the one that is not connected.",
-      "The profiles of the device stay in Profiles and on the other devices. If the device is in the Windows list, AutoEQ Studio does not show it until you connect it again. Then it shows as a new device, with no profiles and with its EQ off.",
+      "The profiles of the device stay in Profiles and on the other devices. If the device is in the Windows list, Timbre does not show it until you connect it again. Then it shows as a new device, with no profiles and with its EQ off.",
       "The message has Undo for 20 seconds. After Undo, the device has its profiles, its EQ and your name for it again."
      ]
     },
@@ -2402,7 +2402,7 @@
       "In the menu of Use on device, Update a profile shows all your profiles. The profiles that a device has on are first. A row puts the EQ of the result into that profile. The row shows the first device that has the profile on, and the number of other devices. Its tooltip shows all of them. The message after the update shows each group of devices with a maximum of 3 names, and the number of other devices.",
       "The profile keeps its name, its file name, and its devices. A device that has the profile only in its list does not change. The conditions that follow tell when a device that has the profile on uses the new EQ:",
       [
-       "If Equalizer APO does not use AutoEQ Studio, no device uses the new EQ immediately. The devices use it after you click Add AutoEQ Studio to APO on the Devices screen.",
+       "If Equalizer APO does not use Timbre, no device uses the new EQ immediately. The devices use it after you click Add Timbre to APO on the Devices screen.",
        "While a device has its EQ off to compare, it does not change. When its EQ is on again, the device uses the new EQ.",
        "A device that is not connected uses the new EQ when you connect it.",
        "A device on which Equalizer APO is not installed does not use the EQ (refer to Devices).",
@@ -2696,7 +2696,7 @@
  "guide": {
   "eq": [
    {
-    "chapter": "The parts of AutoEQ Studio",
+    "chapter": "The parts of Timbre",
     "title": "How to make an EQ",
     "text": "Top to bottom: the target, your IEM or headphone, the graph, the EQ and the result to save. Each step has a short demo that doesn't change your work. The list of steps (top of this box) has Play all steps and the speed of the demos.",
     "says": [

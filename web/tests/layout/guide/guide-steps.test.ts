@@ -21,7 +21,7 @@ import { computed } from "../drawn";
 
 afterEach(putBack);
 
-const CHAPTERS = ["The parts of AutoEQ Studio", "1 · Select", "3 · Calculate and check", "More"];
+const CHAPTERS = ["The parts of Timbre", "1 · Select", "3 · Calculate and check", "More"];
 const step = (title: string, target: string, more: Partial<Step> = {}): Step => ({
   chapter: "1 · Select",
   title,
@@ -440,7 +440,7 @@ test("guide: the step list's button shows Windows 11's chevron after its words, 
     await drawnAgain();
     const button = g.own("steps");
     const [words, chevron, edge] = [button.querySelector("span")!, button.querySelector("svg")!, rect(button)];
-    expect(button.innerText).toBe("The parts of AutoEQ Studio · 1 of 6");
+    expect(button.innerText).toBe("The parts of Timbre · 1 of 6");
     expect(rect(chevron).left - rect(words).right).toBeGreaterThanOrEqual(5);
     expect(edge.right - rect(chevron).right).toBeGreaterThanOrEqual(5);
     expect(getComputedStyle(button).color).toBe(computed("var(--ink2)", "color"));

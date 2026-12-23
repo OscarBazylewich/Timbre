@@ -228,7 +228,7 @@ fn a_copy_onto_a_file_in_use_gives_up_at_once_when_asked() {
     let mut c = checks();
     // (the launcher's copy while the launcher runs: it waited a second of tries, then gave up as before)
     let folder = session().folder("in use");
-    let (src, dst) = (folder.join("new.exe"), folder.join("AutoEQ Studio.exe"));
+    let (src, dst) = (folder.join("new.exe"), folder.join("Timbre.exe"));
     files::write_atomic(&src, b"new").unwrap();
     files::write_atomic(&dst, b"old").unwrap();
     let held = OpenOptions::new().read(true).share_mode(READ_WRITE_SHARING).open(&dst).unwrap();

@@ -40,7 +40,7 @@ async function press(box: HTMLElement, keyCode: number, held: { ctrlKey?: boolea
 }
 const CTRL_ALT = { ctrlKey: true, altKey: true };
 
-describe("AutoEQ Studio", () => {
+describe("Timbre", () => {
   test("settings: each control has its name for the Guide, and its Help entry where Help has one", async () => {
     const w = await settings();
     expect(conventionProblems(w.c, { skip: "[role='tab']" })).toEqual([]);
@@ -129,13 +129,13 @@ describe("AutoEQ Studio", () => {
   });
 });
 
-describe("AutoEQ Studio's version, Your files and Backup", () => {
+describe("Timbre's version, Your files and Backup", () => {
   const card = (c: Element, title: string) => c.querySelector(`[aria-labelledby='${title}']`) as HTMLElement;
   const lines = (c: Element, title: string) => [...card(c, title).querySelectorAll("p")].map((p) => p.textContent);
 
-  test("settings: the version shows at the end of the AutoEQ Studio card, installed or portable with its folder", async () => {
+  test("settings: the version shows at the end of the Timbre card, installed or portable with its folder", async () => {
     const seen: unknown[] = [];
-    for (const version of ["Version 2.0.0 · installed", "Version 2.0.0 · portable (C:\\AutoEQ Studio)"]) {
+    for (const version of ["Version 2.0.0 · installed", "Version 2.0.0 · portable (C:\\Timbre)"]) {
       rust.put({ version });
       const w = await settings();
       seen.push([lines(w.c, "set-app"), card(w.c, "set-app").lastElementChild?.textContent]);
@@ -143,11 +143,11 @@ describe("AutoEQ Studio's version, Your files and Backup", () => {
     }
     expect(seen).toEqual([
       [["Version 2.0.0 · installed"], "Version 2.0.0 · installed"],
-      [["Version 2.0.0 · portable (C:\\AutoEQ Studio)"], "Version 2.0.0 · portable (C:\\AutoEQ Studio)"],
+      [["Version 2.0.0 · portable (C:\\Timbre)"], "Version 2.0.0 · portable (C:\\Timbre)"],
     ]);
   });
 
-  test("settings: Your files says its folder and whether it is the default one or your own; Backup says what it keeps, and both its buttons' tooltip that loading one restarts AutoEQ Studio", async () => {
+  test("settings: Your files says its folder and whether it is the default one or your own; Backup says what it keeps, and both its buttons' tooltip that loading one restarts Timbre", async () => {
     const seen: unknown[] = [];
     for (const files_custom of [false, true]) {
       rust.put({ files_custom });
@@ -168,8 +168,8 @@ describe("AutoEQ Studio's version, Your files and Backup", () => {
     expect(["files-open", "files-change", "backup-save", "backup-load"].map(tip)).toEqual([
       ["Open the folder", null],
       ["Change", null],
-      ["Save a backup", "Loading a backup restarts AutoEQ Studio"],
-      ["Load a backup", "Loading a backup restarts AutoEQ Studio"],
+      ["Save a backup", "Loading a backup restarts Timbre"],
+      ["Load a backup", "Loading a backup restarts Timbre"],
     ]);
   });
 });
@@ -362,8 +362,8 @@ describe("Equalizer APO", () => {
     }
     const [conf, folder] = ["Open APO's Configurator", "Open APO's config folder"];
     expect(seen).toEqual([
-      ["✓ Linked to Equalizer APO", true, 0, [conf, folder, "Remove AutoEQ Studio from APO"]],
-      ["Not linked to Equalizer APO", false, 1, ["Add AutoEQ Studio to APO", conf, folder]],
+      ["✓ Linked to Equalizer APO", true, 0, [conf, folder, "Remove Timbre from APO"]],
+      ["Not linked to Equalizer APO", false, 1, ["Add Timbre to APO", conf, folder]],
       ["Equalizer APO isn't installed, or its config folder couldn't be found", false, 1, []],
     ]);
   });
@@ -399,16 +399,16 @@ describe("Equalizer APO", () => {
     ]);
   });
 
-  test("settings: Remove AutoEQ Studio from APO asks first; after No nothing changes and the button keeps the focus; after Yes Add AutoEQ Studio to APO has it", async () => {
+  test("settings: Remove Timbre from APO asks first; after No nothing changes and the button keeps the focus; after Yes Add Timbre to APO has it", async () => {
     const w = await settings();
     w.ctl("apo-remove").focus();
     await fireEvent.click(w.ctl("apo-remove"));
     await waitFor(() => expect(w.dialog()).toBeDefined());
     const said = (part: string) => [...w.dialog()!.querySelectorAll(part)].map(words);
     expect([said(".win-title"), said(".win-body p"), said(".win-foot button")]).toEqual([
-      ["Remove AutoEQ Studio from APO"],
+      ["Remove Timbre from APO"],
       [
-        "Remove AutoEQ Studio from Equalizer APO?",
+        "Remove Timbre from Equalizer APO?",
         "This removes its line from config.txt and re-enables any lines it disabled. Your profiles are kept.",
       ],
       ["No", "Yes"],
@@ -422,11 +422,11 @@ describe("Equalizer APO", () => {
     expect([no, calls("apo_remove").length, dialogs.asked]).toEqual([
       [0, true],
       1,
-      [["dialog", "Remove AutoEQ Studio from APO"], ["dialog", "Remove AutoEQ Studio from APO"]],
+      [["dialog", "Remove Timbre from APO"], ["dialog", "Remove Timbre from APO"]],
     ]);
   });
 
-  test("settings: a config.txt that couldn't be written is said in the question's own box, and AutoEQ Studio stays in APO", async () => {
+  test("settings: a config.txt that couldn't be written is said in the question's own box, and Timbre stays in APO", async () => {
     also({
       apo_remove: () => {
         throw cmdError("words", "Couldn't update config.txt: access denied");
@@ -441,7 +441,7 @@ describe("Equalizer APO", () => {
     expect(w.ctl("apo-remove")).not.toBeNull();
   });
 
-  test("settings: config.txt changed outside AutoEQ Studio: the button that comes takes the focus of the one that goes, and none comes when the focus is elsewhere", async () => {
+  test("settings: config.txt changed outside Timbre: the button that comes takes the focus of the one that goes, and none comes when the focus is elsewhere", async () => {
     const w = await settings();
     w.ctl("apo-remove").focus();
     rust.put({ apo: apoState("not") });
@@ -454,7 +454,7 @@ describe("Equalizer APO", () => {
     expect(document.activeElement).toBe(w.box("notify"));
   });
 
-  test("settings: no banner on Settings when APO isn't linked to AutoEQ Studio (its card has the same button); the banner stays on Devices and Profiles, and on Settings when APO's config folder cannot be written", async () => {
+  test("settings: no banner on Settings when APO isn't linked to Timbre (its card has the same button); the banner stays on Devices and Profiles, and on Settings when APO's config folder cannot be written", async () => {
     rust.put({ apo: apoState("not"), banner: BANNERS.setup });
     const w = await settings();
     const shown = () => w.c.querySelectorAll(".infobar").length;

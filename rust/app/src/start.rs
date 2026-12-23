@@ -97,7 +97,7 @@ pub fn failed_start_words(error: &str, log: &std::path::Path) -> String {
 /// What the failed-start box says on a PC without WebView2 (Windows 11 has it, and an up-to-date Windows 10: the
 /// installer brings none).
 pub const NO_WEBVIEW: &str = "Microsoft Edge WebView2 Runtime isn't installed. Download it from Microsoft's website, \
-                              then start AutoEQ Studio again.";
+                              then start Timbre again.";
 
 /// Why the main window can't be made here (None: it can): the version of WebView2 that Windows has, or none.
 fn no_webview<E>(version: Result<String, E>) -> Option<&'static str> {
@@ -222,12 +222,12 @@ fn ask(channel: &str, word: Word, wait_gone: Option<Duration>) -> Asked {
     Channel::new(channel).map_or(Asked::NoCopy, |c| ask_running(&c, word, wait_gone))
 }
 
-/// `--uninstall`'s steps, once the running copy was asked to quit: AutoEQ Studio's line out of Equalizer APO's
+/// `--uninstall`'s steps, once the running copy was asked to quit: Timbre's line out of Equalizer APO's
 /// config.txt and this copy's Start with Windows off, each said in the log, a failure too (start.py's uninstall).
 fn uninstall_steps(places: &Places, env: &Env, exe: &std::path::Path) {
     let (registry, system) = Parts::for_uninstall(places, env);
     let (install, config) = places.apo_folders(&*system).map_or((None, None), |(i, c)| (Some(i), Some(c)));
-    match winsys::autostart::uninstall(&Apo::new(config, install), &*registry, exe) {
+    match winsys::autostart::uninstall(&Apo::new(config, install).named(places.old_name), &*registry, exe) {
         Ok(said) => said.iter().for_each(|line| log::say(line)),
         Err(e) => log::say(&format!("Uninstall: {e}")),
     }
@@ -339,9 +339,9 @@ mod tests {
     #[test]
     fn the_start_options_are_read_by_the_app_itself() {
         let mut c = testkit::checks();
-        let shortcut = read(&[r"C:\Programs\AutoEQ Studio\app\start.py"]);
-        let run_value = read(&[r"C:\Programs\AutoEQ Studio\app\start.py", "--tray"]);
-        let installer = read(&[r"C:\Programs\AutoEQ Studio\app\start.py", "--quit"]);
+        let shortcut = read(&[r"C:\Programs\Timbre\app\start.py"]);
+        let run_value = read(&[r"C:\Programs\Timbre\app\start.py", "--tray"]);
+        let installer = read(&[r"C:\Programs\Timbre\app\start.py", "--quit"]);
         let odd = read(&["-stylesheet", "x.qss", "--platform", "--TRAY", "tray"]);
         c.check(
             "start: 1.7.17's shortcut and pin (start.py's path) start the app with its window; the Run value's --tray \
@@ -399,17 +399,16 @@ mod tests {
             "start: the log's start line says the version, installed or from its folder, and APO's config folder",
             installed
                 == format!(
-                    "AutoEQ Studio {} started (installed; APO config folder: C:\\Program Files\\EqualizerAPO\\config)",
+                    "Timbre {} started (installed; APO config folder: C:\\Program Files\\EqualizerAPO\\config)",
                     names::VERSION
                 )
-                && portable
-                    == format!("AutoEQ Studio {} started (from its folder; APO config folder: None)", names::VERSION),
+                && portable == format!("Timbre {} started (from its folder; APO config folder: None)", names::VERSION),
             &(installed, portable),
         );
         let words = failed_start_words("the log: Access is denied.", Path::new(r"C:\x\data\app.log"));
         c.check(
             "start: the failed-start box says the error and where the log is",
-            words == "AutoEQ Studio couldn't start:\n\nthe log: Access is denied.\n\nCheck C:\\x\\data\\app.log for details.",
+            words == "Timbre couldn't start:\n\nthe log: Access is denied.\n\nCheck C:\\x\\data\\app.log for details.",
             &words,
         );
     }

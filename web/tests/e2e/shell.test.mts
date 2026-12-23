@@ -225,9 +225,9 @@ ready, and the window shows there",
     );
     console.log(`start to the main page ready: ${Math.round(run.startMs)} ms (WebView2 ${run.first.webview2})`);
     c.check(
-      "SH-WN-01: the main window is titled AutoEQ Studio, has a taskbar button, no owner and no Windows title bar \
+      "SH-WN-01: the main window is titled Timbre, has a taskbar button, no owner and no Windows title bar \
 buttons of its own (the page draws them), and opens within the screen's free room",
-      m?.title === "AutoEQ Studio" && m.taskbar_button && m.owner === "" && m.frame_inside_area && m.shown_without_ready === false,
+      m?.title === "Timbre" && m.taskbar_button && m.owner === "" && m.frame_inside_area && m.shown_without_ready === false,
       m,
     );
     const fit = m?.fit;
@@ -284,7 +284,7 @@ version 2), so it never stretches a window",
     c.check(
       "SH-ST-11, SH-ST-12: the log is app.log in the data folder, each line stamped with the time; its start line \
 says the version, from its folder, and APO's config folder",
-      log.some((l) => /^AutoEQ Studio \d+\.\d+\.\d+ started \(from its folder; APO config folder: (.+)\)$/.test(l) && l.endsWith(`${apoFolder})`)),
+      log.some((l) => /^Timbre \d+\.\d+\.\d+ started \(from its folder; APO config folder: (.+)\)$/.test(l) && l.endsWith(`${apoFolder})`)),
       log,
     );
     c.done();
@@ -534,7 +534,7 @@ use; it is there again once the app's is",
     const c = new Checks("shell: the run ends cleanly");
     await run.fire(main, "restart");
     const said = await run.logLine((l) => l.startsWith("The app starts again"));
-    await run.logLine((l) => l === "AutoEQ Studio ended");
+    await run.logLine((l) => l === "Timbre ended");
     c.check(
       "SH-ST-20: a restart asked for while the window shows starts a new copy that shows its window, then this one quits",
       said === "The app starts again, with its window",

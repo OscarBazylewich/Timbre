@@ -4,7 +4,7 @@
 //!     e2e_launch --app <autoeq-studio.exe> --session <folder> [--env NAME=value]... [--arg <app option>]... [--test-copy | --installed]
 //!
 //! - The test build is a copy of the exe in <session>\program\ with test-build.txt beside it: its own names (the
-//!   test build's channel, mutex and app id, "AutoEQ Studio (test)"), never the owner's app. With --test-copy there is no
+//!   test build's channel, mutex and app id, "Timbre (test)"), never the owner's app. With --test-copy there is no
 //!   test-build.txt: the app runs as the released one does, its folders in the session all the same (no port then).
 //! - With --installed the exe is one that the test build's installer put inside the session (rust\check's trial of the
 //!   installer): it starts where it is, with its own marks beside it (test-build.txt or no start), and keeps its data
@@ -1427,7 +1427,7 @@ mod tests {
         let text = String::from_utf16(&block[..block.len() - 2]).unwrap_or_default();
         let vars: Vec<&str> = text.split('\0').collect();
         c.check(
-            "e2e launcher: the test build's environment has none of the owner's WebView2, AutoEQ Studio or OneDrive \
+            "e2e launcher: the test build's environment has none of the owner's WebView2, Timbre or OneDrive \
              variables, the session's in their place, sorted as Windows asks",
             block.ends_with(&[0, 0])
                 && vars

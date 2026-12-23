@@ -46,13 +46,13 @@ use zip::ZipArchive;
 use crate::make::make;
 use crate::py::worded;
 use crate::{
-    DATA_FILES, Error, FOLDERS, FORMAT, LONGEST_PATH, MANIFEST, MAX_FILE, MAX_MANIFEST, MAX_TOTAL, PROFILES, SOURCES,
-    Yours,
+    BACKUP_OF, DATA_FILES, Error, FOLDERS, FORMAT, LONGEST_PATH, MANIFEST, MAX_FILE, MAX_MANIFEST, MAX_TOTAL, PROFILES,
+    SOURCES, Yours,
 };
 
 /// Load a backup's refusals, said as they are in the box "Load a backup".
-pub const NOT_A_BACKUP: &str = "This file isn't an AutoEQ Studio backup";
-pub const NEWER: &str = "This backup was created by a newer version of AutoEQ Studio. Update the app first.";
+pub const NOT_A_BACKUP: &str = "This file isn't a Timbre backup";
+pub const NEWER: &str = "This backup was created by a newer version of Timbre. Update the app first.";
 pub const DAMAGED: &str = "This backup is damaged or incomplete, so nothing was restored";
 /// A manifest's date when it has none (a backup made by hand), for the question before a restore.
 pub const UNKNOWN_DATE: &str = "an unknown date";
@@ -143,7 +143,7 @@ fn whole(v: &Value) -> Option<i64> {
 }
 
 /// A backup's manifest, checked (backup.read). Refused with NOT_A_BACKUP (not a .zip, no manifest, a manifest that
-/// isn't AutoEQ Studio's or is past 1 MB) or NEWER; a file that can't be opened gives Python's words.
+/// isn't Timbre's or is past 1 MB) or NEWER; a file that can't be opened gives Python's words.
 pub fn read(src: &Path) -> Result<Manifest, Error> {
     let not_a_backup = || words_of(NOT_A_BACKUP);
     let mut z = archive(src, NOT_A_BACKUP)?;
@@ -153,7 +153,7 @@ pub fn read(src: &Path) -> Result<Manifest, Error> {
     let raw = unpacked(&mut z, at, MAX_MANIFEST).map_err(|_| not_a_backup())?;
     let text = std::str::from_utf8(&raw).map_err(|_| not_a_backup())?;
     let Ok(Value::Dict(info)) = pyjson::loads(text) else { return Err(not_a_backup()) };
-    if info.get("app").and_then(Value::as_str) != Some("AutoEQ Studio") {
+    if info.get("app").and_then(Value::as_str) != Some(BACKUP_OF) {
         return Err(not_a_backup());
     }
     let format = info.get("format").and_then(whole).ok_or_else(not_a_backup)?;

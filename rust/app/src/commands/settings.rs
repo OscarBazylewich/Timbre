@@ -1,4 +1,4 @@
-//! Settings' commands (W3): AutoEQ Studio's own ticks and hotkeys, Features, your files' folder and the restart, each
+//! Settings' commands (W3): Timbre's own ticks and hotkeys, Features, your files' folder and the restart, each
 //! studio's function of the same name.
 //!
 //! studio reads a call whose parts are missing or wrong as its type's default ("" as the hotkey takes it off, false

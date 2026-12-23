@@ -93,7 +93,7 @@ export class MethodStudio extends Studio {
 
   override state(): EqState {
     const { defaults, limits, limit_pairs, auto_paths, layouts, eq_apps } = META;
-    const output_dir = "C:\\Users\\you\\Documents\\AutoEQ Studio\\Saved EQs";
+    const output_dir = "C:\\Users\\you\\Documents\\Timbre\\Saved EQs";
     return { ...super.state(), defaults, limits, limit_pairs, auto_paths, layouts, eq_apps, choices: CHOICES, output_dir };
   }
 

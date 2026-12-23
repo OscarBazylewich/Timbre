@@ -57,12 +57,13 @@ fn equalizer_apo_s_folders_as_1717_read_them() {
         let beside = |_: &str| false;
         let places = Places::work_out(&Facts {
             env: &env,
-            program: r"Q:\Programs\AutoEQ Studio",
+            program: r"Q:\Programs\Timbre",
             installed: true,
             test_build: false,
             chosen: None,
             documents: None,
             beside: &beside,
+            old_name: false,
         });
         let got = places
             .apo_folders(&system)

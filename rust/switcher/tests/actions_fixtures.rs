@@ -31,7 +31,8 @@ fn fx() -> &'static Value {
     READ.get_or_init(|| {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("actions.json");
         let text = files::read(&path).expect("the fixture");
-        pyjson::loads(&text.replace("Studio to APO… at", "Studio to APO at")).expect("the fixture's JSON")
+        pyjson::loads(&testkit::renamed(&text.replace("Studio to APO… at", "Studio to APO at")))
+            .expect("the fixture's JSON")
     })
 }
 
@@ -698,7 +699,7 @@ fn the_apo_check_as_1_7_17_says_it() {
     let top = folder("the check");
     let forms = Top::new(&top);
     let conf = top.join("apo").join("config");
-    put(&conf.join("AutoEQ Studio").join("profiles").join("There.txt"), b"Preamp: -1 dB\r\n");
+    put(&conf.join("Timbre").join("profiles").join("There.txt"), b"Preamp: -1 dB\r\n");
     let apo = Apo::new(Some(conf.clone()), None);
     let mut parsed = Vec::new();
     for p in list(field(ch, "parse")) {
@@ -717,8 +718,7 @@ fn the_apo_check_as_1_7_17_says_it() {
     // (what 2.0 says otherwise, 2026-12-22: "isn't linked", as everywhere for that state; and under a card that says
     // that EQ won't apply, not that APO is using the EQ)
     let said_now = |words: &str, name: Option<&str>, on_card: bool| {
-        let words = words
-            .replace("isn't loading AutoEQ Studio: config.txt doesn't include it.", "isn't linked to AutoEQ Studio.");
+        let words = words.replace("isn't loading Timbre: config.txt doesn't include it.", "isn't linked to Timbre.");
         let name = name.filter(|_| on_card).unwrap_or_default();
         words.replace(
             &format!("APO is using “{name}”: device section found and EQ file loaded"),

@@ -22,7 +22,7 @@ export async function restart(talk: Talk): Promise<void> {
       await call("app_restart");
       return;
     } catch (e) {
-      await talk.say(told("AutoEQ Studio", wordsOf(e)));
+      await talk.say(told("Timbre", wordsOf(e)));
     }
   }
 }

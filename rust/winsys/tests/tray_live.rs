@@ -106,7 +106,7 @@ fn start(tag: &str, state: TrayState, mode: Option<Mode>, answer: bool) -> Resul
     let desk = Desktop::new(tag)?;
     let shell = Shell::start(&desk, answer)?;
     let (tx, rx) = channel();
-    let cfg = Config { app_name: "AutoEQ Studio".into(), mode, assets: assets(), desktop: Some(desk.raw()) };
+    let cfg = Config { app_name: "Timbre".into(), mode, assets: assets(), desktop: Some(desk.raw()) };
     let tray = Tray::start(cfg, state, tx).map_err(|e| format!("the tray didn't start: {e}"))?;
     Ok(Live { tray, events: Events { rx, seen: Vec::new() }, shell, desk })
 }
@@ -215,7 +215,7 @@ fn the_tray_on_a_desktop_of_its_own() {
                     && a.uid == 0
                     && a.guid == [0; 16]
                     && a.callback == WM_TRAY
-                    && a.tip_text() == "AutoEQ Studio\nHeadphones (FiiO KA17)\nEQ: Truthear GATe (Diffuse field)"
+                    && a.tip_text() == "Timbre\nHeadphones (FiiO KA17)\nEQ: Truthear GATe (Diffuse field)"
                     && a.icon.as_ref().map(|i| i.0) == Some(icon_px)
                     && icon_colour(&a.icon) == "blue"
             })
@@ -227,10 +227,10 @@ fn the_tray_on_a_desktop_of_its_own() {
         ),
     );
 
-    // a tooltip too long: "AutoEQ Studio\n" is 14 units, so 110 more put the family emoji at units 125 to 135
+    // a tooltip too long: "Timbre\n" is 7 units, so 117 more put the family emoji at units 125 to 135
     let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
     let long =
-        format!("{}{family} and more words after it", "Headphones with a long name ".repeat(5)[..110].to_owned());
+        format!("{}{family} and more words after it", "Headphones with a long name ".repeat(5)[..117].to_owned());
     let mut state = demo(Some("p1"), None);
     if let Some(p) = state.playing.as_mut() {
         p.name = long.clone();
@@ -239,7 +239,7 @@ fn the_tray_on_a_desktop_of_its_own() {
     l.tray.set_state(state);
     l.shell.wait(limit(5.0), |r| r.len() > n && r[n..].iter().any(|x| x.message == 1));
     let tip = l.shell.records().into_iter().rev().find(|r| r.message == 1).map(|r| r.tip);
-    let asked = words::tooltip("AutoEQ Studio", Some((&long, "EQ: Truthear GATe (Diffuse field)")));
+    let asked = words::tooltip("Timbre", Some((&long, "EQ: Truthear GATe (Diffuse field)")));
     let cut_ok = tip.as_ref().is_some_and(|t| {
         let text = String::from_utf16(t).unwrap_or_default();
         t.len() <= 127 && asked.starts_with(&text) && !text.contains('\u{1F468}') && text.len() > 100
@@ -280,7 +280,7 @@ fn the_tray_on_a_desktop_of_its_own() {
         NAMES[3],
         grey.as_ref().is_some_and(|g| {
             icon_colour(&g.icon) == "grey"
-                && g.tip_text() == "AutoEQ Studio\nHeadphones (FiiO KA17)\nCompare: EQ off (same level)"
+                && g.tip_text() == "Timbre\nHeadphones (FiiO KA17)\nCompare: EQ off (same level)"
         }),
         &grey.map(|g| (icon_colour(&g.icon), g.tip_text())),
     );
@@ -344,7 +344,7 @@ fn the_tray_on_a_desktop_of_its_own() {
         NAMES[5],
         words
             == [
-                "Open AutoEQ Studio",
+                "Open Timbre",
                 "",
                 "Headphones (FiiO KA17)",
                 "Off",
@@ -353,7 +353,7 @@ fn the_tray_on_a_desktop_of_its_own() {
                 "",
                 "EQ off, to compare\tCtrl+Alt+Space",
                 "",
-                "Exit AutoEQ Studio",
+                "Exit Timbre",
             ]
             && owner_drawn
             && separators == [1, 6, 8]
@@ -554,7 +554,7 @@ fn a_tray_started_before_the_taskbar_comes_in_when_the_taskbar_says_so() {
         NAME,
         matches!(first, Some(Event::Added { ok: false, .. }))
             && later == Some(Event::Readded { ok: true })
-            && tip == Some(("AutoEQ Studio\nHeadphones (FiiO KA17)\nEQ off".to_owned(), "grey".to_owned())),
+            && tip == Some(("Timbre\nHeadphones (FiiO KA17)\nEQ off".to_owned(), "grey".to_owned())),
         &(first, later, tip),
     );
 }

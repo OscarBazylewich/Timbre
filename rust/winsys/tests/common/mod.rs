@@ -15,9 +15,11 @@ use base::pyjson::Value;
 /// The variable that tells a helper what to do (a helper started any other way returns at once).
 pub const HELPER: &str = "AEQ_WINSYS_HELPER";
 
-/// The recorded fixture, read once per test program.
+/// The recorded fixture, read once per test program. (Under 1.7.17's name: over it the program keeps that file name.)
 pub fn fixture() -> &'static Value {
-    testkit::fixture(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("winsys.json"))
+    testkit::fixture_as_recorded(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("winsys.json"),
+    )
 }
 
 /// One part of the fixture.

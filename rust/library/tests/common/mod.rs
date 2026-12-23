@@ -19,7 +19,9 @@ use base::words;
 use library::{Folders, Library, Vars};
 
 pub fn fx() -> &'static Value {
-    testkit::fixture(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("library.json"))
+    testkit::fixture_as_recorded(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("library.json"),
+    )
 }
 
 pub fn part(key: &str) -> &'static Value {
@@ -76,6 +78,7 @@ pub fn places_at(root: &Path) -> Places {
         chosen: None,
         documents: None,
         beside: &|_| false,
+        old_name: false,
     })
 }
 

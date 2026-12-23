@@ -154,7 +154,7 @@ test(
         anchor,
         onclose: () => (open = false),
         items: [
-        { text: "Open AutoEQ Studio", strong: true, onclick: () => done.push("open") },
+        { text: "Open Timbre", strong: true, onclick: () => done.push("open") },
         { kind: "separator" },
         { kind: "note", text: "Headphones (FiiO KA17)" },
         { text: "Off", disabled: true },
@@ -185,7 +185,7 @@ test(
     await fireEvent.keyDown(menu, { key: "ArrowDown" });
     await fireEvent.keyDown(menu, { key: "Enter" });
     expect({ steps, sub, back, look, done, open }).toEqual({
-      steps: ["Open AutoEQ Studio", "Truthear GATe (Diffuse field)", "Other devices", "EQ off, to compare", "Other devices"],
+      steps: ["Open Timbre", "Truthear GATe (Diffuse field)", "Other devices", "EQ off, to compare", "Other devices"],
       sub: 2,
       back: [1, true],
       look: { strong: true, note: ["true", true], tick: ["true", true], end: "Ctrl+Alt+Space" },

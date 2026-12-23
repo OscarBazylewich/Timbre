@@ -1,6 +1,6 @@
 //! Does the EQ apply? (app\switcher\check.py, and the words of ui\devices_screen.py's line and Check again.) Equalizer
 //! APO's own Benchmark tool (Benchmark.exe, in APO's install folder) is asked, read only, what the real configuration
-//! does for one device: which sections match it and which files it loads. Its words, said plainly: AutoEQ Studio's
+//! does for one device: which sections match it and which files it loads. Its words, said plainly: Timbre's
 //! file read or not (config.txt's line), this device found in it, the EQ chosen for it loaded or not, and what
 //! config.txt loads for every device on top. winsys runs Benchmark (no window, in a temporary folder, at most
 //! BENCHMARK_SECONDS); what it needs and what its lines mean are here.
@@ -45,14 +45,17 @@ pub const NOT_FOUND: &str = "Device not found in Windows. Connect it first.";
 pub const ID_REFUSED: &str = "This device's id isn't one Windows gives. Remove the device and connect it again.";
 pub const NO_BENCHMARK: &str = "Benchmark tool not found. Install Equalizer APO 1.3 or newer.";
 
-const NOT_LOADING: &str = "Equalizer APO isn't linked to AutoEQ Studio. Click Add AutoEQ Studio to APO at the top of \
+const NOT_LOADING: &str = "Equalizer APO isn't linked to Timbre. Click Add Timbre to APO at the top of \
                            Devices.";
 /// (config.txt has the line: it stands after a "Device:" or "If:" that leaves this device out. At the top nothing does,
-/// and switcher.txt ends with "Device: all", so the lines after it apply as before)
-const SKIPPED: &str =
-    "Equalizer APO skips AutoEQ Studio's line in config.txt for this device. Move it to the top of the file.";
+/// and switcher.txt ends with "Device: all", so the lines after it apply as before. The line is named as it stands there,
+/// under the old name on a PC that had 1.7.17)
+fn skipped(apo: &Apo) -> String {
+    let line = apo.names().folder;
+    format!("Equalizer APO skips {line}'s line in config.txt for this device. Move it to the top of the file.")
+}
 const NO_SECTION: &str =
-    "No APO section for this device: APO reads AutoEQ Studio's config, but doesn't apply EQ to this device";
+    "No APO section for this device: APO reads Timbre's config, but doesn't apply EQ to this device";
 const OFF: &str = "EQ is off for this device (APO sees its section with no active profile)";
 const NOT_ON_DEVICE: &str = "Equalizer APO isn't installed on this device, so EQ won't apply. Enable it in APO \
                              Configurator, then restart Windows.";
@@ -130,7 +133,7 @@ pub fn explain(
     let (mut lines, mut ok) = (Vec::new(), false);
     if !loads(&ours) {
         let linked = apo.includes_studio().unwrap_or(false);
-        lines.push(if linked { SKIPPED } else { NOT_LOADING }.to_owned());
+        lines.push(if linked { skipped(apo) } else { NOT_LOADING.to_owned() });
     } else if found.matched.is_empty() {
         lines.push(NO_SECTION.to_owned());
     } else if let Some(name) = name {

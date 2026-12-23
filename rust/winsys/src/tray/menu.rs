@@ -13,7 +13,7 @@ use super::words::{self, Level};
 /// plugged in), and the click must still set the EQ that was shown (measured, spike S7).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// "Open AutoEQ Studio": the window in front.
+    /// "Open Timbre": the window in front.
     Open,
     /// "Off" (profile None) or a profile, by the device's key and the profile's id: the switcher's set_active for
     /// that device; nothing when that device or profile is gone by then.
@@ -22,7 +22,7 @@ pub enum Action {
     AddProfile { device: String },
     /// "EQ off, to compare": what the on/off hotkey does, on the device playing at the click (1.7.17's).
     Compare,
-    /// "Exit AutoEQ Studio".
+    /// "Exit Timbre".
     Exit,
 }
 
@@ -45,7 +45,7 @@ pub struct Item {
     pub text: String,
     /// The right-hand column: the on/off hotkey of "EQ off, to compare".
     pub end: String,
-    /// The menu's default (semibold): "Open AutoEQ Studio", the icon's own click.
+    /// The menu's default (semibold): "Open Timbre", the icon's own click.
     pub default: bool,
     /// Ticked: the EQ in use, or "EQ off, to compare" while off to compare.
     pub ticked: bool,

@@ -1,4 +1,4 @@
-//! The installer (check\src\installer.rs, installer\AutoEQ Studio.iss): what goes in it, its names, and that Inno Setup
+//! The installer (check\src\installer.rs, installer\Timbre.iss): what goes in it, its names, and that Inno Setup
 //! compiles it. Ported from tests\tools\test_installer.py and test_installer_files.py (names kept). Nothing here
 //! starts an installer: the slow trial of the test build is a command of its own (installer --try).
 
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use base::files;
 use base::places::{Env, Facts, Places};
 use check::cli::{InstallerOptions, parse_installer};
-use check::installer::{self, MOST_BELOW, NEVER, Names, RELEASED, Source, TEST_BUILD, exe};
+use check::installer::{self, MOST_BELOW, NEVER, Names, OLD_EXE, OLD_ICON, RELEASED, Source, TEST_BUILD, exe};
 use testkit::{checks, project, session};
 
 fn read(path: &Path) -> String {
@@ -38,12 +38,12 @@ fn the_staged_files_are_exactly_the_list() {
     let gate = |side: &str, n: usize| format!("Truthear GATe (Wide Bore Tips) (L800 IEM) {side}{n}.txt");
     let target = "Diffuse field 5128 -1dB per octave (AutoEq).csv";
     let mut want: BTreeSet<String> = [
-        "AutoEQ Studio.ico",
+        "Timbre.ico",
         "app/start.py",
         "first-start/cache/databases.json",
         "first-start/cache/squigsites.json",
         "first-start/sources.json",
-        "runtime/AutoEQ Studio.exe",
+        "runtime/Timbre.exe",
         "runtime/installed.txt",
         "samples/README.txt",
         "samples/measurements/Apple EarPods - B&K 5128/Apple EarPods (EA IEM) L.txt",
@@ -197,7 +197,7 @@ fn identity(written: &str) -> Vec<(String, String)> {
                 out.push((kind.to_owned(), value.split(';').next().unwrap_or("").to_owned()));
             }
         }
-        if line.contains("AddBackslash(Result) + ") {
+        if line.contains("Roaming + '") {
             out.push(("settings".to_owned(), line.to_owned()));
         }
     }
@@ -239,11 +239,7 @@ fn the_script_compiles_and_the_test_build_shares_no_name() {
         .collect();
     c.check(
         COMPILES,
-        names
-            == [
-                Some("AutoEQ Studio Setup 2.0.0.exe".to_owned()),
-                Some("AutoEQ Studio (test) Setup 2.0.0.exe".to_owned()),
-            ],
+        names == [Some("Timbre Setup 2.0.0.exe".to_owned()), Some("Timbre (test) Setup 2.0.0.exe".to_owned())],
         &made.iter().map(|m| m.as_ref().map(|(p, _)| p)).collect::<Vec<_>>(),
     );
     let [Ok((_, real)), Ok((_, test))] = &made else { return };
@@ -254,24 +250,25 @@ fn the_script_compiles_and_the_test_build_shares_no_name() {
     let stage = folder.display().to_string();
     let shared: Vec<String> = code(test)
         .into_iter()
-        .map(|l| l.replace(&stage, "").replace(TEST_BUILD.app, ""))
-        .map(|l| l.replace("AutoEQ Studio.exe", "").replace("AutoEQ Studio.ico", ""))
+        .map(|l| l.replace(&stage, "").replace(TEST_BUILD.app, "").replace(TEST_BUILD.old, ""))
+        .map(|l| [RELEASED.exe, RELEASED.icon, OLD_EXE, OLD_ICON].iter().fold(l, |l, name| l.replace(name, "")))
         .filter(|l| {
             l.contains(RELEASED.app)
+                || l.contains(RELEASED.old)
                 || l.contains(RELEASED.guid)
                 || l.contains(&format!("\"{}\"", RELEASED.taskbar_id))
                 || l.contains(&format!("'{}'", RELEASED.mutex))
         })
         .collect();
-    c.check(APART, r.len() == 13 && t.len() == 13 && same.is_empty() && shared.is_empty(), &(&r, &t, &same, &shared));
+    c.check(APART, r.len() == 16 && t.len() == 16 && same.is_empty() && shared.is_empty(), &(&r, &t, &same, &shared));
     let kept = |wanted: &str| code(real).iter().any(|l| l.contains(wanted));
     c.check(
         "installer: 1.7.17's app id, folder, shortcuts and uninstall step are kept, so it installs over 1.7.17 and an \
-         uninstall takes AutoEQ Studio out of Equalizer APO once",
+         uninstall takes Timbre out of Equalizer APO once",
         kept("AppId={{0D3FC27C-1B63-4214-80B6-48E182589F07}")
-            && kept("DefaultDirName={autopf}\\AutoEQ Studio")
+            && kept("DefaultDirName={autopf}\\Timbre")
             && kept("PrivilegesRequired=lowest")
-            && kept("Filename: \"{app}\\runtime\\AutoEQ Studio.exe\"; Parameters: \"\"\"{app}\\app\\start.py\"\"\"")
+            && kept("Filename: \"{app}\\runtime\\{code:ProgramExe}\"; Parameters: \"\"\"{app}\\app\\start.py\"\"\"")
             && kept("Parameters: \"\"\"{app}\\app\\start.py\"\" --uninstall\"")
             && kept("RunOnceId: \"TakeOutOfApo\"")
             && !kept("{param:"),
@@ -291,17 +288,20 @@ fn the_script_compiles_and_the_test_build_shares_no_name() {
 /// isn't needed: the test above holds what its compiler reads to the same names.)
 fn released_script() -> String {
     let start = r#"""{app}\app\start.py"""#;
-    let exe = format!(r"{{app}}\runtime\{}", installer::exe_name());
-    let (exe_name, icon_name) = (installer::exe_name(), installer::icon_name());
+    let (exe, icon) = (r"{app}\runtime\{code:ProgramExe}", r"{app}\{code:ProgramIcon}");
     let names = [
         ("AppName", RELEASED.app),
         ("AppGuid", RELEASED.guid),
         ("TaskbarId", RELEASED.taskbar_id),
         ("Mutex", RELEASED.mutex),
-        ("ExeName", &exe_name),
-        ("IconName", &icon_name),
+        ("ExeName", RELEASED.exe),
+        ("IconName", RELEASED.icon),
+        ("OldName", RELEASED.old),
+        ("OldExeName", OLD_EXE),
+        ("OldIconName", OLD_ICON),
         ("AppVersion", "2.0.0"),
-        ("Exe", &exe),
+        ("Exe", exe),
+        ("Icon", icon),
         ("Start", start),
         ("Programs", "{autoprograms}"),
         ("Desktop", "{autodesktop}"),
@@ -350,9 +350,9 @@ fn the_script_s_shortcuts_entry_in_windows_and_start_after_setup() {
     let shortcuts = section(&script, "Icons");
     let of = |name: &str, more: &str| {
         format!(
-            "Name: \"{name}\\AutoEQ Studio\"; Filename: \"{{app}}\\runtime\\AutoEQ Studio.exe\"; \
+            "Name: \"{name}\\Timbre\"; Filename: \"{{app}}\\runtime\\{{code:ProgramExe}}\"; \
              Parameters: \"\"\"{{app}}\\app\\start.py\"\"\"; WorkingDir: \"{{app}}\"; \
-             IconFilename: \"{{app}}\\AutoEQ Studio.ico\"; AppUserModelID: \"AutoEQStudio.AutoEQStudio\"; {more}"
+             IconFilename: \"{{app}}\\{{code:ProgramIcon}}\"; AppUserModelID: \"AutoEQStudio.AutoEQStudio\"; {more}"
         )
     };
     c.check(
@@ -375,12 +375,12 @@ fn the_script_s_shortcuts_entry_in_windows_and_start_after_setup() {
     );
     let wanted = [
         "AppId={{0D3FC27C-1B63-4214-80B6-48E182589F07}",
-        "AppName=AutoEQ Studio",
+        "AppName=Timbre",
         "AppVersion=2.0.0",
-        "AppPublisher=AutoEQ Studio",
+        "AppPublisher=Timbre",
         "AppComments=Makes EQs for headphones and IEMs, and gives each playback device an EQ with Equalizer APO",
-        "UninstallDisplayName=AutoEQ Studio",
-        "UninstallDisplayIcon={app}\\AutoEQ Studio.ico",
+        "UninstallDisplayName=Timbre",
+        "UninstallDisplayIcon={app}\\{code:ProgramIcon}",
     ];
     let lost: Vec<&str> = wanted.into_iter().filter(|w| !setup.contains(w)).collect();
     c.check(
@@ -393,9 +393,9 @@ fn the_script_s_shortcuts_entry_in_windows_and_start_after_setup() {
     );
     let run = section(&script, "Run");
     c.check(
-        "installer: Setup ends with a ticked box that starts AutoEQ Studio; a silent Setup starts nothing",
-        run == ["Filename: \"{app}\\runtime\\AutoEQ Studio.exe\"; Parameters: \"\"\"{app}\\app\\start.py\"\"\"; \
-                 WorkingDir: \"{app}\"; Description: \"{cm:LaunchProgram,AutoEQ Studio}\"; \
+        "installer: Setup ends with a ticked box that starts Timbre; a silent Setup starts nothing",
+        run == ["Filename: \"{app}\\runtime\\{code:ProgramExe}\"; Parameters: \"\"\"{app}\\app\\start.py\"\"\"; \
+                 WorkingDir: \"{app}\"; Description: \"{cm:LaunchProgram,Timbre}\"; \
                  Flags: nowait postinstall skipifsilent"],
         &run,
     );
@@ -410,18 +410,26 @@ fn the_script_closes_a_running_app_and_asks_before_it_deletes_your_data() {
     let lost = missing(
         &close,
         &[
-            "Result := True; while CheckForMutexes(Mutex) do begin",
-            "if Silent then QuitInstalled(Dir) else if MsgBox('AutoEQ Studio is open. Close it and continue?\\n\\n(If it \
-             does not close, right-click its icon in the tray. Then click \"Exit AutoEQ Studio\".)', mbConfirmation, \
+            "App := RunningName(Dir); Result := True; while CheckForMutexes(Mutex) do begin",
+            "if Silent then QuitInstalled(Dir) else if MsgBox(App + ' is open. Close it and continue?\\n\\n(If it \
+             does not close, right-click its icon in the tray. Then click \"Exit ' + App + '\".)', mbConfirmation, \
              MB_OKCANCEL) = IDOK then QuitInstalled(Dir) else begin Result := False; Exit; end;",
             "if Silent and CheckForMutexes(Mutex) then begin Result := False; Exit; end; end;",
         ],
     );
     c.check(
-        "installer: while AutoEQ Studio runs, Setup asks to close it, and again until it is closed or you cancel; a \
+        "installer: while Timbre runs, Setup asks to close it, and again until it is closed or you cancel; a \
          silent one asks the app to quit once, then stops",
         lost.is_none() && script.contains("\n  Mutex = 'AutoEQStudioRunning';"),
         &(lost, &close),
+    );
+    let name = body(&script, "RunningName");
+    let lost =
+        missing(&name, &["if DirExists(Dir + '\\app\\ui') then Result := 'AutoEQ Studio' else Result := 'Timbre';"]);
+    c.check(
+        "installer: over a 1.7.17 that runs, Setup names it as its tray menu does (its app\\ui folder tells the two apart)",
+        lost.is_none(),
+        &(lost, &name),
     );
     let quit = body(&script, "QuitInstalled");
     let prepare = body(&script, "PrepareToInstall");
@@ -429,15 +437,17 @@ fn the_script_closes_a_running_app_and_asks_before_it_deletes_your_data() {
         missing(
             &quit,
             &[
-                "Exec(Dir + '\\runtime\\AutoEQ Studio.exe', AddQuotes(Dir + '\\app\\start.py') + ' --quit', Dir, SW_HIDE, \
+                "Exe := Dir + '\\runtime\\AutoEQ Studio.exe'; if not FileExists(Exe) then Exe := Dir + \
+               '\\runtime\\Timbre.exe';",
+                "Exec(Exe, AddQuotes(Dir + '\\app\\start.py') + ' --quit', Dir, SW_HIDE, \
                ewWaitUntilTerminated, Code);",
             ],
         ),
         missing(
             &prepare,
             &[
-                "if not CloseRunning(ExpandConstant('{app}'), WizardSilent) then Result := 'AutoEQ Studio is open. Stop \
-               it from its icon in the tray. Then start Setup again.';",
+                "if not CloseRunning(ExpandConstant('{app}'), WizardSilent) then Result := RunningName(ExpandConstant('{app}')) + \
+               ' is open. Stop it from its icon in the tray. Then start Setup again.';",
             ],
         ),
     ];
@@ -450,12 +460,12 @@ fn the_script_closes_a_running_app_and_asks_before_it_deletes_your_data() {
     let uninstall = section(&script, "UninstallRun");
     let removed = section(&script, "UninstallDelete");
     c.check(
-        "installer: Uninstall closes AutoEQ Studio as Setup does, runs its --uninstall and waits for it, then removes \
+        "installer: Uninstall closes Timbre as Setup does, runs its --uninstall and waits for it, then removes \
          app, runtime, and the folder when it is empty",
         body(&script, "InitializeUninstall")
             .ends_with("Result := CloseRunning(ExpandConstant('{app}'), UninstallSilent);")
             && uninstall
-                == ["Filename: \"{app}\\runtime\\AutoEQ Studio.exe\"; \
+                == ["Filename: \"{app}\\runtime\\{code:ProgramExe}\"; \
                      Parameters: \"\"\"{app}\\app\\start.py\"\" --uninstall\"; WorkingDir: \"{app}\"; \
                      Flags: waituntilterminated runhidden; RunOnceId: \"TakeOutOfApo\""]
             && removed
@@ -472,8 +482,9 @@ fn the_script_closes_a_running_app_and_asks_before_it_deletes_your_data() {
         &asks,
         &[
             "if UninstallSilent then begin Result := False;",
-            "end else Result := MsgBox('Also delete your AutoEQ Studio settings, History and downloaded curves?\\n\\nYour \
-             targets, measurements and saved EQs stay in Documents\\AutoEQ Studio.', mbConfirmation, MB_YESNO or \
+            "end else Result := MsgBox('Also delete your Timbre settings, History and downloaded curves?\\n\\nYour \
+             targets, measurements and saved EQs stay in Documents\\' + \
+             OwnName() + '.', mbConfirmation, MB_YESNO or \
              MB_DEFBUTTON2) = IDYES;",
         ],
     );
@@ -487,8 +498,8 @@ fn the_script_closes_a_running_app_and_asks_before_it_deletes_your_data() {
     let lost = missing(
         &step,
         &[
-            "Local := EnvDir('LOCALAPPDATA', '{localappdata}');",
-            "if DeleteData() then begin DelTree(EnvDir('APPDATA', '{userappdata}'), True, True, True); \
+            "Name := OwnName(); Local := EnvTop('LOCALAPPDATA', '{localappdata}') + Name;",
+            "if DeleteData() then begin DelTree(EnvTop('APPDATA', '{userappdata}') + Name, True, True, True); \
              DelTree(Local + '\\cache', True, True, True); DelTree(Local + '\\downloads', True, True, True); end;",
             "RemoveDir(Local);",
         ],
@@ -496,18 +507,78 @@ fn the_script_closes_a_running_app_and_asks_before_it_deletes_your_data() {
     // (the only other folder deleted: the browser part's working files)
     let deletes: Vec<&str> = step.split("DelTree(").skip(1).filter_map(|d| d.split(", True").next()).collect();
     c.check(
-        "installer: Yes deletes AutoEQ Studio's folder in AppData, and of its local one only the cache and the \
+        "installer: Yes deletes Timbre's folder in AppData, and of its local one only the cache and the \
          downloads, then that folder only when it is empty",
         lost.is_none()
             && deletes
                 == [
                     "Local + '\\WebView2'",
-                    "EnvDir('APPDATA', '{userappdata}')",
+                    "EnvTop('APPDATA', '{userappdata}') + Name",
                     "Local + '\\cache'",
                     "Local + '\\downloads'",
-                ]
-            && body(&script, "EnvDir").ends_with("Result := AddBackslash(Result) + 'AutoEQ Studio';"),
+                ],
         &(lost, &step),
+    );
+}
+
+#[test]
+fn over_1_7_17_the_script_keeps_what_finds_the_app_and_its_data() {
+    let mut c = checks();
+    let script = released_script();
+    let (exe, icon) = (body(&script, "ProgramExe"), body(&script, "ProgramIcon"));
+    let (prepare, own) = (body(&script, "PrepareToInstall"), body(&script, "OwnName"));
+    let lost = [
+        missing(
+            &prepare,
+            &[
+                "OldNamed := FileExists(ExpandConstant('{app}\\runtime\\AutoEQ Studio.exe')) or \
+                 FileExists(ExpandConstant('{app}\\AutoEQ Studio.ico'));",
+                "CloseRunning(",
+            ],
+        ),
+        missing(&exe, &["if OldNamed then Result := 'AutoEQ Studio.exe' else Result := 'Timbre.exe';"]),
+        missing(&icon, &["if OldNamed then Result := 'AutoEQ Studio.ico' else Result := 'Timbre.ico';"]),
+    ];
+    let program: Vec<&str> = section(&script, "Files").into_iter().filter(|l| l.contains("DestName")).collect();
+    c.check(
+        "installer: over 1.7.17 the program and its icon keep 1.7.17's file names (looked at before anything is \
+         deleted), after a Setup that was cut off too, so a pin on the taskbar, Start with Windows and 1.7.17's installer still find it; a new \
+         installation has Timbre.exe",
+        lost == [None, None, None]
+            && program.len() == 2
+            && program[0]
+                .contains("\\runtime\\Timbre.exe\"; DestDir: \"{app}\\runtime\"; DestName: \"{code:ProgramExe}\"")
+            && program[1].contains("\\Timbre.ico\"; DestDir: \"{app}\"; DestName: \"{code:ProgramIcon}\""),
+        &(&lost, &program, &prepare),
+    );
+    let lost = missing(
+        &own,
+        &[
+            "Result := 'Timbre'; if FileExists(Roaming + 'Timbre\\settings.json') and FileExists(Roaming + \
+             'Timbre\\app.log') then Exit;",
+            "if DirExists(Roaming + 'AutoEQ Studio') or DirExists(EnvTop('LOCALAPPDATA', '{localappdata}') + \
+             'AutoEQ Studio') or DirExists(ExpandConstant('{userdocs}\\AutoEQ Studio')) then Result := 'AutoEQ Studio';",
+        ],
+    );
+    let deleted = section(&script, "InstallDelete");
+    c.check(
+        "installer: your settings' folders are found under the old name where they are there, as the app finds them, and \
+         1.7.17's shortcuts are replaced (the desktop's only with the box ticked)",
+        lost.is_none()
+            && deleted.contains(&"Type: files; Name: \"{autoprograms}\\AutoEQ Studio.lnk\"")
+            && deleted.contains(&"Type: files; Name: \"{autodesktop}\\AutoEQ Studio.lnk\"; Tasks: desktopicon"),
+        &(lost, &own, &deleted),
+    );
+    c.check(
+        "installer: the program's file names are the app's name and 1.7.17's",
+        [RELEASED.exe, RELEASED.icon, OLD_EXE, OLD_ICON]
+            == [
+                format!("{}.exe", RELEASED.app),
+                format!("{}.ico", RELEASED.app),
+                format!("{}.exe", RELEASED.old),
+                format!("{}.ico", RELEASED.old),
+            ],
+        &(RELEASED.exe, RELEASED.icon, OLD_EXE, OLD_ICON),
     );
 }
 
@@ -538,10 +609,10 @@ fn what_making_the_installer_says() {
             && good.ok() == iscc(),
         &failed,
     );
-    let said = installer::made_words(Path::new(r"C:\x\AutoEQ Studio Setup 2.0.0.exe"), 15_400_000, "2.0.0", 4.2);
+    let said = installer::made_words(Path::new(r"C:\x\Timbre Setup 2.0.0.exe"), 15_400_000, "2.0.0", 4.2);
     c.check(
         "installer: its last words name the file, its size and version, and what to click when Windows warns of it",
-        said.starts_with("Result: C:\\x\\AutoEQ Studio Setup 2.0.0.exe (15 MB, version 2.0.0; Inno Setup took 4 s).\n")
+        said.starts_with("Result: C:\\x\\Timbre Setup 2.0.0.exe (15 MB, version 2.0.0; Inno Setup took 4 s).\n")
             && said.contains("If Windows shows \"Windows protected your PC\"")
             && said.ends_with("click \"More info\". Then click \"Run anyway\"."),
         &said,
@@ -563,6 +634,7 @@ fn the_installer_s_names_are_the_app_s() {
             chosen: None,
             documents: None,
             beside: &|_| false,
+            old_name: false,
         })
     };
     let (real, test) = (of(false), of(true));
@@ -589,7 +661,7 @@ fn the_installer_s_names_are_the_app_s() {
 #[test]
 fn an_exe_that_isn_t_the_app_s_can_t_be_shipped() {
     let mut c = checks();
-    let problems = |bytes: &[u8]| exe::problems(bytes, "AutoEQ Studio", "AutoEQ Studio.exe", "2.0.0");
+    let problems = |bytes: &[u8]| exe::problems(bytes, "Timbre", "Timbre.exe", "2.0.0");
     let runner = std::fs::read(env!("CARGO_BIN_EXE_check")).unwrap_or_default();
     let said = problems(&runner);
     c.check(
@@ -597,7 +669,7 @@ fn an_exe_that_isn_t_the_app_s_can_t_be_shipped() {
          reason in words",
         said.iter().any(|p| p.contains("console window"))
             && said.iter().any(|p| p.contains("no icon"))
-            && said.contains(&"its FileDescription is \"\", not \"AutoEQ Studio\"".to_owned())
+            && said.contains(&"its FileDescription is \"\", not \"Timbre\"".to_owned())
             && said.contains(&"its version number is \"\", not \"2.0.0\"".to_owned()),
         &said,
     );

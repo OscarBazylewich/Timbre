@@ -299,7 +299,7 @@ test("Use on device's menu and Update a profile are in the window at its smalles
 
 test("update a profile: the longest message (a held group) shows fully in its bubble in light and dark: all words, no cut line, in the window, with Undo", async () => {
   const words =
-    "Updated “Daily”. Equalizer APO isn't linked to AutoEQ Studio. Click Add AutoEQ Studio to APO in Devices. After that, Headset (EarPods) uses the new EQ immediately. " +
+    "Updated “Daily”. Equalizer APO isn't linked to Timbre. Click Add Timbre to APO in Devices. After that, Headset (EarPods) uses the new EQ immediately. " +
     `${SPEAKERS} has its EQ bypassed for comparison. ${SPEAKERS} uses the new EQ afterward. TV (NVIDIA) uses the new EQ when you connect it`;
   const w = await at(1077, 529);
   const seen: unknown[] = [];

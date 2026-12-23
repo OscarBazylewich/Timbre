@@ -18,7 +18,9 @@ use eqset::settings::{self, set_path};
 use testkit::{checks, session};
 
 fn fx() -> &'static Value {
-    testkit::fixture(&Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("autoset.json"))
+    testkit::fixture_as_recorded(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("autoset.json"),
+    )
 }
 
 fn get<'a>(v: &'a Value, key: &str) -> &'a Value {

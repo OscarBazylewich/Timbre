@@ -1,7 +1,10 @@
 // What 1.7.17's Help window made of its words (web\tests\help\fixtures\python-help.json, recorded once from
 // python-final by rust\tools\export_help.py on a copy of the app), for the checks that the new Help gives the same.
 
-import text from "./fixtures/python-help.json?raw";
+import recorded from "./fixtures/python-help.json?raw";
+
+/** 1.7.17's words with the app's name as it is now. */
+const text = recorded.replaceAll("an AutoEQ Studio", "a Timbre").replaceAll("AutoEQ Studio", "Timbre");
 
 /** The contents as they showed: the rows in sight in their order, the groups open, the current row. */
 export interface Shown {
@@ -58,7 +61,7 @@ export interface PythonHelp {
 
 /** The controls that 1.7.17 named with "…" after them. This app's words name a control without it. */
 const NAMES = [
-  "Add", "Add a folder", "Add AutoEQ Studio to APO", "Add the target line as target", "Adjust", "Change", "Find", "History",
+  "Add", "Add a folder", "Add Timbre to APO", "Add the target line as target", "Adjust", "Change", "Find", "History",
   "Import an EQ file", "Load a backup", "Open image", "Other measurements of this model", "Rename", "Save .txt",
   "Save a backup", "Save as a target", "Search Help", "Select features", "Show in History", "Sources", "Trace a graph image",
   "Your audio file",

@@ -12,7 +12,7 @@ import { Shell } from "../../src/screens/main/shell.svelte";
 import Window from "../../src/screens/main/Window.svelte";
 import StandIn from "./StandIn.svelte";
 
-export const LOG = "C:\\Users\\you\\AppData\\Local\\AutoEQ Studio\\app.log";
+export const LOG = "C:\\Users\\you\\AppData\\Local\\Timbre\\app.log";
 
 /** Rust's words (rust\studio\src\settings.rs). */
 export const BANNERS: Record<"download" | "folder" | "setup", Banner> = {
@@ -25,14 +25,14 @@ export const BANNERS: Record<"download" | "folder" | "setup", Banner> = {
   },
   folder: {
     words:
-      "Cannot write to Equalizer APO's config folder (C:\\Program Files\\EqualizerAPO\\config). Check your Windows folder permissions, then restart AutoEQ Studio.",
+      "Cannot write to Equalizer APO's config folder (C:\\Program Files\\EqualizerAPO\\config). Check your Windows folder permissions, then restart Timbre.",
     button: "Open APO's config folder",
     action: "folder",
     on_settings: true,
   },
   setup: {
-    words: "Equalizer APO isn't linked to AutoEQ Studio, so EQ won't apply.",
-    button: "Add AutoEQ Studio to APO",
+    words: "Equalizer APO isn't linked to Timbre, so EQ won't apply.",
+    button: "Add Timbre to APO",
     action: "setup",
     on_settings: false,
   },
@@ -65,7 +65,7 @@ export function appState(o: Partial<AppState> = {}): AppState {
     onoff_matched: true,
     profiles_matched: false,
     autostart: false,
-    files_folder: "C:\\Users\\you\\Documents\\AutoEQ Studio",
+    files_folder: "C:\\Users\\you\\Documents\\Timbre",
     files_custom: false,
     features: { mode: "advanced", on: [], defaults: true, shown: [] },
     apo: {

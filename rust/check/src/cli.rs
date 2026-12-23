@@ -5,7 +5,7 @@ use std::time::Duration;
 
 /// What --help prints.
 pub const USAGE: &str = "\
-AutoEQ Studio's checks in one command. From the rust folder:
+Timbre's checks in one command. From the rust folder:
 
     cargo run -p check --release -- [options]
 
@@ -30,7 +30,7 @@ AutoEQ Studio's checks in one command. From the rust folder:
 
     cargo run -p check --release -- installer [options]
 
-makes AutoEQ Studio's installer (installer --help lists its options)
+makes Timbre's installer (installer --help lists its options)
 
 Exit code: 0 when everything that ran passed, 1 when something failed, 2 for a wrong command line.";
 
@@ -39,13 +39,13 @@ pub const INSTALLER: &str = "installer";
 
 /// What installer --help prints.
 pub const INSTALLER_USAGE: &str = "\
-AutoEQ Studio's installer in one command (needs Inno Setup 6). From the rust folder:
+Timbre's installer in one command (needs Inno Setup 6). From the rust folder:
 
     cargo run -p check --release -- installer [options]
 
-It runs the quick checks, builds the app and makes releases\\AutoEQ Studio Setup <version>.exe.
+It runs the quick checks, builds the app and makes releases\\Timbre Setup <version>.exe.
 
---test-build    the same as \"AutoEQ Studio (test)\", with names of its own: installing and uninstalling it never
+--test-build    the same as \"Timbre (test)\", with names of its own: installing and uninstalling it never
                 touches your own installation
 --out DIR       put the installer in DIR (else the project's releases folder)
 --no-test       leave out the quick checks

@@ -1,4 +1,4 @@
-//! AutoEQ Studio's EQ text: what the app reads in EQ files made elsewhere and in its profiles, exactly as the Python
+//! Timbre's EQ text: what the app reads in EQ files made elsewhere and in its profiles, exactly as the Python
 //! app 1.7.17 read it (apoline.py, eq\eqtext.py, switcher\eqfile.py, switcher\level.py):
 //!
 //! - `apoline`: Equalizer APO's "Filter:" lines as APO reads and plays them (its types, defaults and odd spellings,

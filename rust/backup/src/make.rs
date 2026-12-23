@@ -8,7 +8,7 @@
 //!                                Make an EQ's settings, History, EQs to compare
 //! inputs/target/, inputs/measurement/, inputs/sources.json, output/
 //!                                your targets and measurements (and where each came from), saved EQs
-//! apo-profiles/                  the profiles' EQ files (Equalizer APO's "AutoEQ Studio\profiles" folder)
+//! apo-profiles/                  the profiles' EQ files (Equalizer APO's "Timbre\profiles" folder)
 //! backup.json                    what it is: when it was made, how many files
 //! ```
 //!
@@ -32,7 +32,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
 use crate::py::{relative, walk, worded};
-use crate::{DATA_FILES, Error, FORMAT, MANIFEST, PROFILES, SOURCES, Yours};
+use crate::{BACKUP_OF, DATA_FILES, Error, FORMAT, MANIFEST, PROFILES, SOURCES, Yours};
 
 /// What a backup holds, as its manifest says it: when it was made ("YYYY-MM-DD HH:MM", local time), how many files,
 /// how many of them are profiles' EQ files.
@@ -43,9 +43,9 @@ pub struct Made {
     pub profiles: usize,
 }
 
-/// A backup's default file name: "AutoEQ Studio backup YYYY-MM-DD.zip" (today, local time).
+/// A backup's default file name: "Timbre backup YYYY-MM-DD.zip" (today, local time).
 pub fn default_name(clock: &dyn Clock) -> String {
-    format!("AutoEQ Studio backup {}.zip", clock.now().date())
+    format!("Timbre backup {}.zip", clock.now().date())
 }
 
 /// (name in the backup, the file on this PC) for everything of yours that's there now, in the order a backup holds
@@ -86,7 +86,7 @@ pub(crate) fn files_of(yours: &Yours) -> io::Result<Vec<(String, PathBuf)>> {
 /// The manifest's text, as json.dumps(info, indent=1) writes it.
 pub(crate) fn manifest_text(made: &Made) -> String {
     let info: Dict = [
-        ("app", Value::from("AutoEQ Studio")),
+        ("app", Value::from(BACKUP_OF)),
         ("format", Value::Int(FORMAT)),
         ("made", Value::from(made.made.as_str())),
         ("files", Value::Int(made.files as i64)),

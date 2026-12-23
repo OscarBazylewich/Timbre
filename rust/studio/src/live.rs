@@ -81,8 +81,8 @@ pub fn sentences(parts: &[&str]) -> String {
         .join(" ")
 }
 
-/// APO's sentence when config.txt doesn't include AutoEQ Studio.
-pub const NOT_LINKED: &str = "Equalizer APO isn't linked to AutoEQ Studio. Click Add AutoEQ Studio to APO in Devices.";
+/// APO's sentence when config.txt doesn't include Timbre.
+pub const NOT_LINKED: &str = "Equalizer APO isn't linked to Timbre. Click Add Timbre to APO in Devices.";
 
 /// What the devices that have a profile on (`keys`) do after its update, a sentence for each group (_on_sentences):
 /// the ones that use it immediately, the one with its EQ off to compare, the ones not connected, the ones without
@@ -138,7 +138,7 @@ pub fn on_sentences(sw: &Switcher, keys: &[String], unlinked: bool, short: bool)
     sentences(&out.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
-/// Whether Equalizer APO doesn't include AutoEQ Studio (config.txt read once for a menu or a message; one that can't be
+/// Whether Equalizer APO doesn't include Timbre (config.txt read once for a menu or a message; one that can't be
 /// read just now says nothing, as in the device list).
 fn unlinked(sw: &Switcher) -> bool {
     !sw.apo().includes_studio().unwrap_or(true)
@@ -802,7 +802,7 @@ pub fn eq_use_on_device(s: &Studio, a: UseArgs) -> Result<UsedOn, CmdError> {
         let device = switcher::shown(sw.record(&a.device));
         // (an EQ that can't play says why. "Active" is only the device that plays, which this one needn't be)
         Ok::<String, CmdError>(if unlinked(sw) {
-            format!("Added to {device}, but Equalizer APO isn't linked. Click Add AutoEQ Studio to APO in Devices.")
+            format!("Added to {device}, but Equalizer APO isn't linked. Click Add Timbre to APO in Devices.")
         } else if sw.device(&a.device).is_some_and(|d| !d.apo()) {
             format!("Added to {device}, but Equalizer APO isn't installed on it (see Devices).")
         } else {

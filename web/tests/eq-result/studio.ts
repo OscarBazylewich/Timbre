@@ -162,7 +162,7 @@ export class ResultStudio extends MethodStudio {
         const file = `${a.name} - filters.txt`;
         if (this.saved.includes(file) && !a.replace) return { exists: [file] };
         this.saved = [...new Set([...this.saved, file])];
-        const written = { apo: `C:\\Users\\you\\Documents\\AutoEQ Studio\\Saved EQs\\${file}` };
+        const written = { apo: `C:\\Users\\you\\Documents\\Timbre\\Saved EQs\\${file}` };
         return { written, preamp: a.preamp ?? 0, notes: this.notes };
       },
       eq_copy: (a) => ({

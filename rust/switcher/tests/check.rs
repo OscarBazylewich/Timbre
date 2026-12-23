@@ -17,7 +17,7 @@ use switcher::devices::{ACTIVE, NOT_PRESENT};
 use switcher::{Apo, Endpoint, StandIn};
 use testkit::checks;
 
-/// The bench: a stand-in APO config folder (no program folder), the places of AutoEQ Studio's switcher.txt, a profile
+/// The bench: a stand-in APO config folder (no program folder), the places of Timbre's switcher.txt, a profile
 /// "My IEM.txt" (never written: the "missing" case needs it missing) and Loudness.txt, and what parse() read in six
 /// lines as Benchmark -v writes them.
 struct Bench {
@@ -31,10 +31,10 @@ struct Bench {
 fn bench(name: &str) -> Bench {
     let top = folder(name);
     let conf = top.join("bench").join("config");
-    base::files::make_folder(&conf.join("AutoEQ Studio").join("profiles")).unwrap();
+    base::files::make_folder(&conf.join("Timbre").join("profiles")).unwrap();
     let apo = Apo::new(Some(conf.clone()), None);
-    let ours = conf.join("AutoEQ Studio").join("switcher.txt");
-    let eq = conf.join("AutoEQ Studio").join("profiles").join("My IEM.txt");
+    let ours = conf.join("Timbre").join("switcher.txt");
+    let eq = conf.join("Timbre").join("profiles").join("My IEM.txt");
     let other = conf.join("Loudness.txt");
     let out = [
         format!("12:00:00.001 (TRACE) Loading configuration from {}", apo.config_txt().display()),
@@ -90,7 +90,7 @@ fn said_plainly() {
     let missing = b.explain(&b.first_three(), Some("My IEM"), true, false);
     let no_apo = b.explain(&b.found, Some("My IEM"), false, false);
     c.check(
-        "check: said plainly: the EQ applies (and what config.txt adds on top), off, config.txt without AutoEQ Studio's \
+        "check: said plainly: the EQ applies (and what config.txt adds on top), off, config.txt without Timbre's \
          line, no section for the device, the EQ's file missing, APO not on the device",
         applies.0
             && applies.1.contains("APO is using “My IEM”")
@@ -98,7 +98,7 @@ fn said_plainly() {
             && off.0
             && off.1.contains("off for this device")
             && !not_ours.0
-            && not_ours.1.contains("isn't linked to AutoEQ Studio")
+            && not_ours.1.contains("isn't linked to Timbre")
             && !no_section.0
             && no_section.1.contains("No APO section")
             && !missing.0
@@ -116,26 +116,32 @@ fn a_line_that_apo_skips_is_not_called_unlinked() {
     let without = loaded(&[&b.apo.config_txt()], &[]);
     base::files::write_atomic(
         &b.apo.config_txt(),
-        b"Device: Speakers\r\nPreamp: -2 dB\r\nInclude: AutoEQ Studio\\switcher.txt\r\n",
+        b"Device: Speakers\r\nPreamp: -2 dB\r\nInclude: Timbre\\switcher.txt\r\n",
     )
     .unwrap();
     let skipped = b.explain(&without, Some("My IEM"), true, false);
     let line = check_line(Some(skipped.0), &skipped.1);
     base::files::write_atomic(&b.apo.config_txt(), b"Preamp: -2 dB\r\n").unwrap();
     let not_linked = b.explain(&without, Some("My IEM"), true, false);
+    let old = b.apo.clone().named(true);
+    base::files::write_atomic(&old.config_txt(), b"Device: Speakers\r\nInclude: AutoEQ Studio\\switcher.txt\r\n")
+        .unwrap();
+    let old_line = explain(&old, &without, Some("My IEM"), None, true, false).1;
     c.check(
-        "check: config.txt has AutoEQ Studio's line but APO doesn't load it (a Device: line above it): said with what to \
+        "check: config.txt has Timbre's line but APO doesn't load it (a Device: line above it): said with what to \
          do, not that APO isn't linked; without the line, that it isn't",
         skipped
             == (
                 false,
-                "Equalizer APO skips AutoEQ Studio's line in config.txt for this device. Move it to the top of the \
+                "Equalizer APO skips Timbre's line in config.txt for this device. Move it to the top of the \
                  file."
                     .to_owned(),
             )
-            && line == "Equalizer APO skips AutoEQ Studio's line in config.txt for this device"
-            && not_linked.1.starts_with("Equalizer APO isn't linked to AutoEQ Studio."),
-        &(skipped, line, not_linked),
+            && line == "Equalizer APO skips Timbre's line in config.txt for this device"
+            && not_linked.1.starts_with("Equalizer APO isn't linked to Timbre.")
+            // (named as it stands in the file)
+            && old_line.starts_with("Equalizer APO skips AutoEQ Studio's line in config.txt "),
+        &(skipped, line, not_linked, old_line),
     );
 }
 
@@ -151,7 +157,7 @@ fn sentences_without_a_full_stop_joined() {
     c.check(
         "check: sentences without a full stop are joined with one, and the text keeps the owner's end",
         no_section
-            == "No APO section for this device: APO reads AutoEQ Studio's config, but doesn't apply EQ to this device. \
+            == "No APO section for this device: APO reads Timbre's config, but doesn't apply EQ to this device. \
                 config.txt also loads these files for this device: Loudness.txt. Also, Equalizer APO isn't installed \
                 on this device, so EQ won't apply. Enable it in APO Configurator, then restart Windows."
             && off

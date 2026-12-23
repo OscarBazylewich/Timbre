@@ -403,7 +403,7 @@ fn the_offer_and_change_words() {
     let mut c = checks();
     // (today's words of each box about your files' folder and of Backup's boxes, from the inventories: SW-106, SW-108,
     // SW-111, SW-114, SW-116, EW-Y01, EW-Y04, EW-Y06, EW-Y07)
-    let (root, new) = (Path::new("C:\\Users\\me\\Documents\\AutoEQ Studio"), Path::new("D:\\Mine"));
+    let (root, new) = (Path::new("C:\\Users\\me\\Documents\\Timbre"), Path::new("D:\\Mine"));
     let places = ["C:\\old\\inputs".to_owned(), "C:\\old\\output".to_owned()];
     let failed = std::io::Error::other("[WinError 32] The process cannot access the file: 'x'");
     let said = [
@@ -435,17 +435,17 @@ fn the_offer_and_change_words() {
         }),
     ];
     let want = [
-        "Your AutoEQ Studio files",
+        "Your Timbre files",
         "Your targets, measurements, and saved EQs are stored in:",
-        "C:\\Users\\me\\Documents\\AutoEQ Studio\n\nFound 3 files from a previous version in:\nC:\\old\\inputs\nC:\\old\\output\
+        "C:\\Users\\me\\Documents\\Timbre\n\nFound 3 files from a previous version in:\nC:\\old\\inputs\nC:\\old\\output\
          \n\nMove them to the current folder? Existing files won't be overwritten.",
         "Move 2 files to D:\\Mine?",
-        "Existing files won't be overwritten. AutoEQ Studio will restart to apply the change.",
-        "Use D:\\Mine for your files? AutoEQ Studio will restart to apply the change.",
+        "Existing files won't be overwritten. Timbre will restart to apply the change.",
+        "Use D:\\Mine for your files? Timbre will restart to apply the change.",
         "Couldn't move all files ([WinError 32] The process cannot access the file: 'x'). You'll be prompted for the \
-         remaining files next time AutoEQ Studio starts.",
+         remaining files next time Timbre starts.",
         "Couldn't move all files ([WinError 32] The process cannot access the file: 'x'). Still using \
-         C:\\Users\\me\\Documents\\AutoEQ Studio; files already moved are in D:\\Mine.",
+         C:\\Users\\me\\Documents\\Timbre; files already moved are in D:\\Mine.",
         "Couldn't save backup: [WinError 32] The process cannot access the file: 'x'",
         "Couldn't restore backup: [WinError 32] The process cannot access the file: 'x'",
         "Backup",
@@ -455,7 +455,7 @@ fn the_offer_and_change_words() {
          profiles, and matching files (other files are kept). Your current data is backed up first, then the app \
          restarts.",
         "Restored 3 files. Your previous data was backed up to C:\\kept.zip.\n\nProfile EQ files weren't restored \
-         because Equalizer APO isn't installed. Install Equalizer APO, then restore the backup again.\n\nAutoEQ Studio \
+         because Equalizer APO isn't installed. Install Equalizer APO, then restore the backup again.\n\nTimbre \
          will now restart.",
     ];
     let wrong: Vec<(&String, &str)> = said.iter().zip(want).filter(|(s, w)| s.as_str() != *w).collect();
@@ -469,20 +469,20 @@ fn the_offer_and_change_words() {
 #[test]
 fn older_places_only_for_a_copy_of_its_own() {
     let mut c = checks();
-    // (a copy run from its folder: where older copies kept your files, below the program's folder, Documents\AutoEQ
-    // Studio and your files' folder; a test copy, with folders of its own, is never asked)
+    // (a copy run from its folder: where older copies kept your files, below the program's folder, Documents\Timbre
+    // and your files' folder; a test copy, with folders of its own, is never asked)
     let top = session().folder("older places");
     let prog = top.join("prog");
     for rel in [
         "prog/inputs/target/T.txt",
         "prog/inputs/sources.json",
-        "docs/AutoEQ Studio/output/E.txt",
+        "docs/Timbre/output/E.txt",
         "prog/output/sub/F.txt",
-        "docs/AutoEQ Studio/inputs/measurement/empty/.keep",
+        "docs/Timbre/inputs/measurement/empty/.keep",
     ] {
         put(&top, rel, b"1", None);
     }
-    files::remove_file(&top.join("docs/AutoEQ Studio/inputs/measurement/empty/.keep")).unwrap();
+    files::remove_file(&top.join("docs/Timbre/inputs/measurement/empty/.keep")).unwrap();
     let text = |p: PathBuf| p.to_string_lossy().into_owned();
     let env =
         Env::from_pairs([("AUTOEQSTUDIO_DOCUMENTS", text(top.join("docs"))), ("USERPROFILE", text(top.join("home")))]);
@@ -496,15 +496,15 @@ fn older_places_only_for_a_copy_of_its_own() {
     put(&test_copy.places.program, "inputs/target/T.txt", b"1", None);
     let none = userfiles::old_places(&test_copy.places, None);
     c.check(
-        "your files: older places are looked for below the program's folder, Documents\\AutoEQ Studio and your files' \
+        "your files: older places are looked for below the program's folder, Documents\\Timbre and your files' \
          folder of a copy of its own (folders with files only), never for a test copy",
         got == [
-            ("prog\\inputs\\target".to_owned(), "docs\\AutoEQ Studio\\Targets".to_owned()),
-            ("prog\\output".to_owned(), "docs\\AutoEQ Studio\\Saved EQs".to_owned()),
-            ("docs\\AutoEQ Studio\\output".to_owned(), "docs\\AutoEQ Studio\\Saved EQs".to_owned()),
+            ("prog\\inputs\\target".to_owned(), "docs\\Timbre\\Targets".to_owned()),
+            ("prog\\output".to_owned(), "docs\\Timbre\\Saved EQs".to_owned()),
+            ("docs\\Timbre\\output".to_owned(), "docs\\Timbre\\Saved EQs".to_owned()),
         ] && sources.iter().map(|s| rel(s)).collect::<Vec<_>>() == ["prog\\inputs\\sources.json"]
             && userfiles::count_files(&pairs) == 3
-            && offered == ["docs\\AutoEQ Studio\\output", "prog\\inputs", "prog\\output"]
+            && offered == ["docs\\Timbre\\output", "prog\\inputs", "prog\\output"]
             && none == (Vec::new(), Vec::new()),
         &(&got, &sources, &offered, &none),
     );
@@ -513,8 +513,8 @@ fn older_places_only_for_a_copy_of_its_own() {
 #[test]
 fn an_older_place_named_with_a_backslash_at_its_end() {
     let mut c = checks();
-    // (your files' folder setting is kept as written, a "\" at its end too: Documents\AutoEQ Studio\ and Documents\AutoEQ
-    // Studio were two older places, so each file was offered twice and the move failed on the record it had merged)
+    // (your files' folder setting is kept as written, a "\" at its end too: Documents\Timbre\ and Documents\Timbre
+    // were two older places, so each file was offered twice and the move failed on the record it had merged)
     let p = Place::with_data("older place with a backslash", "fdata", "files");
     put(&p.top, "old/inputs/target/T.csv", b"20 0", None);
     put(&p.top, "old/inputs/sources.json", br#"{"T.csv": {"site": "Old"}}"#, None);

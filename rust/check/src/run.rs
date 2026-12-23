@@ -62,6 +62,7 @@ pub fn temp_folder() -> PathBuf {
         chosen: None,
         documents: None,
         beside: &|_| false,
+        old_name: false,
     };
     Places::work_out(&facts).temp
 }

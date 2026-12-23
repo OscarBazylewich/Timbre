@@ -239,9 +239,9 @@ too, and its page beside the contents is still wide enough to read",
       { inner: h?.inner, fit: h?.fit, page },
     );
     c.check(
-      "GH-H02: Help is a window of its own, \"Help - AutoEQ Studio\", with its taskbar button, minimize and maximize, \
+      "GH-H02: Help is a window of its own, \"Help - Timbre\", with its taskbar button, minimize and maximize, \
 blocking nothing; asked for the first time with no entry, it shows How to make an EQ",
-      h?.title === "Help - AutoEQ Studio" && h.taskbar_button && h.minimize_box && h.maximize_box && h.owner === "" && w.stack.length === 0 &&
+      h?.title === "Help - Timbre" && h.taskbar_button && h.minimize_box && h.maximize_box && h.owner === "" && w.stack.length === 0 &&
         (await helpShows(help)).heading === "How to make an EQ",
       { h, shows: await helpShows(help) },
     );

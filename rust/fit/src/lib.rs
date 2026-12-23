@@ -1,4 +1,4 @@
-//! AutoEQ Studio's Best fit (app\eq\engines.py's fitting part): an EQ grown one filter at a time, every filter
+//! Timbre's Best fit (app\eq\engines.py's fitting part): an EQ grown one filter at a time, every filter
 //! count fitted again as a whole. The app's method (`Method::Best`) is the fit-method study's winner (best.rs; its
 //! EQs checked against the study's result files); 1.7.17's method (`Method::Scipy`) is kept to compare with, its EQs
 //! the Python app's (checked against tests\fixtures\fit.json, recorded from python-final).

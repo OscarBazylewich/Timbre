@@ -25,6 +25,12 @@ fn part(name: &str) -> &'static Value {
     fx().get(name).unwrap_or_else(|| panic!("the fixture has no {name}"))
 }
 
+/// The places as 1.7.17 recorded them: its own folders, under its own name.
+fn recorded_places() -> &'static [Value] {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("base.json");
+    list(testkit::fixture_as_recorded(&file).get("places").expect("places"))
+}
+
 fn list(v: &Value) -> &Vec<Value> {
     v.as_list().expect("a list in the fixture")
 }
@@ -124,7 +130,7 @@ fn places_of_each_kind_of_copy() {
     let mut c = checks();
     let folder = session().folder("places");
     let (mut wrong, mut decided) = (Vec::new(), Vec::new());
-    for (n, case) in list(part("places")).iter().enumerate() {
+    for (n, case) in recorded_places().iter().enumerate() {
         let case_dir = format!(r"C:\T\c{n:02}");
         let marks =
             Marks { program: format!(r"{case_dir}\AutoEQ Studio"), nodrive: case_dir[2..].to_owned(), case: case_dir };
@@ -156,8 +162,17 @@ fn places_of_each_kind_of_copy() {
         let documents = (text(case.get("docs").expect("docs")) == "answer").then(|| DOCS.to_owned());
         let beside: Vec<&str> = list(case.get("beside").expect("beside")).iter().map(text).collect();
         let is_beside = |name: &str| beside.contains(&name);
-        let facts =
-            Facts { env: &env, program: &marks.program, installed, test_build, chosen, documents, beside: &is_beside };
+        // (a PC that had 1.7.17: the folders under the app's old name are there, and stay in use)
+        let facts = Facts {
+            env: &env,
+            program: &marks.program,
+            installed,
+            test_build,
+            chosen,
+            documents,
+            beside: &is_beside,
+            old_name: true,
+        };
         let p = Places::work_out(&facts);
         let apo = match text(case.get("apo").expect("apo")) {
             "both" => Some((APO_INSTALL.to_owned(), Some(APO_CONFIG.to_owned()))),
@@ -175,7 +190,7 @@ fn places_of_each_kind_of_copy() {
         };
         let mutex_held = out.get("mutex_held").and_then(Value::as_bool).expect("mutex_held");
         let mut got: Vec<(&str, Value, Value)> = vec![
-            ("NAME", Value::from(p.name), want("NAME")),
+            ("NAME", Value::from(p.name), Value::Str(text(&want("NAME")).replace("AutoEQ Studio", "Timbre"))),
             ("INSTALLED", Value::Bool(p.installed), want("INSTALLED")),
             ("TEST_BUILD", Value::Bool(p.test_build), want("TEST_BUILD")),
             ("PROGRAM", shown(&p.program), want("PROGRAM")),
@@ -237,8 +252,8 @@ fn places_of_each_kind_of_copy() {
     }
     c.check(
         "places: every folder of each recorded copy (run from its folder, installed, the test build) under each stand-in \
-         variable is the Python app's, with its one-copy channel and mutex",
-        wrong.is_empty() && list(part("places")).len() == 88,
+         variable is the Python app's on a PC that had it, with its one-copy channel and mutex",
+        wrong.is_empty() && recorded_places().len() == 88,
         &wrong,
     );
     c.check(

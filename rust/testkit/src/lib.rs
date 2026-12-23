@@ -1,4 +1,4 @@
-//! AutoEQ Studio's test kit (what tests\conftest.py and tests\helpers did for the Python app), for the tests of every
+//! Timbre's test kit (what tests\conftest.py and tests\helpers did for the Python app), for the tests of every
 //! crate (a dev-dependency only):
 //!
 //! - `session()`: one temporary folder per test binary, %TEMP%\aeq-rust-tests-…, with a stand-in home (Documents,
@@ -140,16 +140,43 @@ impl TextReader for TruthReader {
     }
 }
 
-/// A recorded fixture file (JSON as the recorders write it), read once per test binary and kept.
+/// The app's name in what 1.7.17 recorded ("AutoEQ Studio") as the app is called now, in its words and in its folders'
+/// and files' names (in any case). A backup's own id keeps the old name (backup::BACKUP_OF), and so does an EQ
+/// file's text in the recorded backups.
+pub fn renamed(recorded: &str) -> String {
+    const ID: [&str; 3] = ["# made in AutoEQ Studio", r#""app":"AutoEQ Studio""#, r#"\"app\": \"AutoEQ Studio\""#];
+    let kept = |t: String, from: &str, to: &str| {
+        ID.iter().fold(t, |t, id| t.replace(&id.replace("AutoEQ Studio", from), &id.replace("AutoEQ Studio", to)))
+    };
+    let text = kept(recorded.to_owned(), "AutoEQ Studio", "\u{0}")
+        .replace("an AutoEQ Studio", "a Timbre")
+        .replace("AutoEQ Studio", "Timbre")
+        .replace("autoeq studio", "timbre")
+        .replace("AUTOEQ STUDIO", "TIMBRE");
+    kept(text, "\u{0}", "AutoEQ Studio")
+}
+
+/// A recorded fixture file (JSON as the recorders write it) under the app's new name, read once per test binary and
+/// kept.
 pub fn fixture(path: &Path) -> &'static Value {
-    static READ: OnceLock<Mutex<HashMap<PathBuf, &'static Value>>> = OnceLock::new();
+    read_once(path, true)
+}
+
+/// The same under the name that 1.7.17 had, for a recording with the name in a hash or in a file's encoded bytes.
+pub fn fixture_as_recorded(path: &Path) -> &'static Value {
+    read_once(path, false)
+}
+
+fn read_once(path: &Path, rename: bool) -> &'static Value {
+    static READ: OnceLock<Mutex<HashMap<(PathBuf, bool), &'static Value>>> = OnceLock::new();
     let mut read = READ.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
-    if let Some(v) = read.get(path) {
+    if let Some(v) = read.get(&(path.to_path_buf(), rename)) {
         return v;
     }
     let text = base::files::read(path).unwrap_or_else(|e| panic!("the fixture {}: {e}", path.display()));
-    let value = pyjson::loads(&text).unwrap_or_else(|e| panic!("the fixture {}: {e}", path.display()));
+    let value = pyjson::loads(&if rename { renamed(&text) } else { text })
+        .unwrap_or_else(|e| panic!("the fixture {}: {e}", path.display()));
     let kept: &'static Value = Box::leak(Box::new(value));
-    read.insert(path.to_path_buf(), kept);
+    read.insert((path.to_path_buf(), rename), kept);
     kept
 }

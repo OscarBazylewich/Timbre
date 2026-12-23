@@ -9,7 +9,7 @@ use crate::kit::{EQ, KEY, KEY2, Kit, Setup, away, headset, kit, kit_with, peak, 
 use switcher::Endpoint;
 use switcher::devices::ACTIVE;
 
-const NOT_LINKED: &str = "Equalizer APO isn't linked to AutoEQ Studio. Click Add AutoEQ Studio to APO in Devices.";
+const NOT_LINKED: &str = "Equalizer APO isn't linked to Timbre. Click Add Timbre to APO in Devices.";
 
 fn menu(k: &Kit) -> J {
     k.must("eq_use_menu", json!({ "shown": "run 1:1#1" }))
@@ -130,7 +130,7 @@ fn use_on_device_says_when_apo_is_not_linked() {
         "ui: Use on device with Equalizer APO not linked to the app says so, and where to click, and doesn't \
          call the EQ active",
         words_of(&used)
-            == "Added to Headset (EarPods), but Equalizer APO isn't linked. Click Add AutoEQ Studio to APO in Devices.",
+            == "Added to Headset (EarPods), but Equalizer APO isn't linked. Click Add Timbre to APO in Devices.",
         &used,
     );
     c.done();
@@ -884,7 +884,7 @@ fn the_message_gives_three_names_and_the_count() {
         );
         let label = match n {
             1 => Some(
-                "update a profile: when Equalizer APO does not include AutoEQ Studio, no device uses the new EQ \
+                "update a profile: when Equalizer APO does not include Timbre, no device uses the new EQ \
                  immediately: the message says so first, how to add it, then that the device uses the new EQ after \
                  that; the tooltip says the same",
             ),

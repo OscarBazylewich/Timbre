@@ -48,7 +48,7 @@
       {#if shell.loaded}
         {#each shell.made as screen (screen)}<Slot {shell} {screen} {code} />{/each}
       {:else if shell.error !== null}
-        <p class="middle muted" role="alert">{notOpened("AutoEQ Studio", shell.error, shell.log)}</p>
+        <p class="middle muted" role="alert">{notOpened("Timbre", shell.error, shell.log)}</p>
       {/if}
     </main>
   </div>

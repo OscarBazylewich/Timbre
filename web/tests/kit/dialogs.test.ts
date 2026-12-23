@@ -47,7 +47,7 @@ test("dialogs: file dialogs are cancelled at once and recorded with their titles
   const got = [
     await open({ title: "Open one" }),
     await open({ title: "Open some", multiple: true }),
-    await open({ title: "Select a folder for your AutoEQ Studio files", directory: true }),
+    await open({ title: "Select a folder for your Timbre files", directory: true }),
     await save({ title: "Save as" }),
   ];
   expect({ got, asked: dialogs.asked }).toEqual({
@@ -55,7 +55,7 @@ test("dialogs: file dialogs are cancelled at once and recorded with their titles
     asked: [
       ["open", "Open one"],
       ["open many", "Open some"],
-      ["folder", "Select a folder for your AutoEQ Studio files"],
+      ["folder", "Select a folder for your Timbre files"],
       ["save", "Save as"],
     ],
   });

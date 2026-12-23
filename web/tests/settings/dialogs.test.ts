@@ -51,7 +51,7 @@ const click = async (text: string) => {
 const closed = () => waitFor(() => expect(dialog()).toBeUndefined());
 
 describe("Set up", () => {
-  const TITLE = "Add AutoEQ Studio to Equalizer APO";
+  const TITLE = "Add Timbre to Equalizer APO";
   const open = async () => {
     const w = await settings();
     await fireEvent.click(w.ctl("apo-add"));
@@ -77,7 +77,7 @@ describe("Set up", () => {
     expect([heads, new Set(texts), calls("apo_add"), calls("apo_setup_info").length]).toEqual([
       [],
       new Set([
-        "Adds one line to APO's config.txt to load your active EQ for each device. A backup (config.txt.autoeq-studio-backup) is saved first.",
+        "Adds one line to APO's config.txt to load your active EQ for each device. A backup (config.txt.timbre-backup) is saved first.",
       ]),
       [],
       3,
@@ -113,7 +113,7 @@ describe("Set up", () => {
     expect(conventionProblems(dialog()!)).toEqual([]);
   });
 
-  test("set up: each part shows with everything ticked, and what you leave ticked is what it asks for; then Remove AutoEQ Studio from APO has the focus", async () => {
+  test("set up: each part shows with everything ticked, and what you leave ticked is what it asks for; then Remove Timbre from APO has the focus", async () => {
     rust.setup = SETUP_FULL;
     const w = await open();
     const d = dialog()!;
@@ -169,7 +169,7 @@ describe("Set up", () => {
     });
     const w = await open();
     await click("Add to APO");
-    await waitFor(() => expect(boxes.shown).toEqual({ title: "Add AutoEQ Studio to APO", words: "Couldn't update config.txt: access denied" }));
+    await waitFor(() => expect(boxes.shown).toEqual({ title: "Add Timbre to APO", words: "Couldn't update config.txt: access denied" }));
     boxes.closed();
     await tick();
     const still = dialog()?.ariaLabel;
@@ -194,7 +194,7 @@ describe("Set up", () => {
       },
     });
     await fireEvent.click(w.ctl("apo-add"));
-    await waitFor(() => expect(boxes.shown).toEqual({ title: "Add AutoEQ Studio to APO", words: "Couldn't read config.txt" }));
+    await waitFor(() => expect(boxes.shown).toEqual({ title: "Add Timbre to APO", words: "Couldn't read config.txt" }));
     boxes.clear();
     also({ apo_setup_info: SETUP });
     w.ctl("apo-add").click();
@@ -230,8 +230,8 @@ describe("Set up", () => {
 
 describe("your files' folder", () => {
   const NEW = "D:\\Music\\EQs";
-  const TITLE = "Your AutoEQ Studio files";
-  const PICK = "Select a folder for your AutoEQ Studio files";
+  const TITLE = "Your Timbre files";
+  const PICK = "Select a folder for your Timbre files";
   const change = async () => {
     const w = await settings();
     await fireEvent.click(w.ctl("files-change"));
@@ -263,7 +263,7 @@ describe("your files' folder", () => {
   });
 
   test("your files: a folder that can't hold them is said in a box, then the folder dialog comes again", async () => {
-    dialogs.answer("folder", "C:\\Program Files\\AutoEQ Studio");
+    dialogs.answer("folder", "C:\\Program Files\\Timbre");
     also({ files_folder_check: ({ folder }) => (folder === NEW ? null : "That folder is inside your Targets folder.") });
     await change();
     await asks();
@@ -292,7 +292,7 @@ describe("your files' folder", () => {
     await fireEvent(dialog()!, new Event("cancel", { cancelable: true }));
     expect({ asked, moved, change: calls("files_folder_change"), saved, still: [dialog()?.ariaLabel, foot().map((b) => b.disabled)] }).toEqual({
       asked: [
-        [`Move 3 files to ${NEW}?`, "Existing files won't be overwritten. AutoEQ Studio will restart to apply the change."],
+        [`Move 3 files to ${NEW}?`, "Existing files won't be overwritten. Timbre will restart to apply the change."],
         ["Cancel", "Use it and do not move them", "Move and start again"],
         "Move and start again",
       ],
@@ -319,7 +319,7 @@ describe("your files' folder", () => {
     await click("Yes");
     await waitFor(() => expect(calls("app_restart").length).toBe(1));
     expect([none, before, calls("files_folder_change")]).toEqual([
-      [[`Use ${NEW} for your files? AutoEQ Studio will restart to apply the change.`], ["No", "Yes"]],
+      [[`Use ${NEW} for your files? Timbre will restart to apply the change.`], ["No", "Yes"]],
       0,
       [{ folder: NEW, move: false }],
     ]);
@@ -360,7 +360,7 @@ describe("your files' folder", () => {
   });
 
   describe("the move offered at Make an EQ's first opening", () => {
-    const PLACES = ["C:\\AutoEQ Studio\\inputs\\target", "C:\\Users\\you\\Documents\\AutoEQ"];
+    const PLACES = ["C:\\Timbre\\inputs\\target", "C:\\Users\\you\\Documents\\AutoEQ"];
     beforeEach(() =>
       also({
         files_old_places: { offer: true, folder: FILES, places: PLACES, count: 2 },
@@ -463,18 +463,18 @@ describe("your files' folder", () => {
       await click("OK");
       expect([await opened, said]).toEqual([
         true,
-        ["Couldn't move all files (a file is in use). You'll be prompted for the remaining files next time AutoEQ Studio starts."],
+        ["Couldn't move all files (a file is in use). You'll be prompted for the remaining files next time Timbre starts."],
       ]);
     });
   });
 });
 
 describe("backups", () => {
-  const ZIP = `${DOCUMENTS}\\AutoEQ Studio backup 2026-12-21.zip`;
+  const ZIP = `${DOCUMENTS}\\Timbre backup 2026-12-21.zip`;
   const QUESTION =
     "Restore backup from 2026-12-20 (12 files, 1 profile)?\n\nThis replaces your current settings, History, profiles, " +
     "and matching files (other files are kept). Your current data is backed up first, then the app restarts.";
-  const RESTORED = "Restored 12 files. Your previous data was backed up to C:\\kept.zip.\n\nAutoEQ Studio will now restart.";
+  const RESTORED = "Restored 12 files. Your previous data was backed up to C:\\kept.zip.\n\nTimbre will now restart.";
   beforeEach(() =>
     also({
       backup_save: ({ path }) => ({ words: `Saved 12 files (1 profile) to ${path}`, made: "", files: 12, profiles: 1 }),
@@ -504,13 +504,13 @@ describe("backups", () => {
     const no = (words: string) => () => {
       throw cmdError("words", words);
     };
-    also({ backup_save: no("Couldn't save backup: the disk is full"), backup_read: no("Not a backup of AutoEQ Studio") });
+    also({ backup_save: no("Couldn't save backup: the disk is full"), backup_read: no("Not a backup of Timbre") });
     const w = await settings();
     await fireEvent.click(w.ctl("backup-save"));
     await waitFor(() => expect(boxes.shown).toEqual({ title: "Backup", words: "Couldn't save backup: the disk is full" }));
     boxes.clear();
     await fireEvent.click(w.ctl("backup-load"));
-    await waitFor(() => expect(boxes.shown).toEqual({ title: "Load a backup", words: "Not a backup of AutoEQ Studio" }));
+    await waitFor(() => expect(boxes.shown).toEqual({ title: "Load a backup", words: "Not a backup of Timbre" }));
     expect(calls("backup_restore")).toEqual([]);
   });
 

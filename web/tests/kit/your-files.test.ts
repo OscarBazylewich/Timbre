@@ -6,7 +6,7 @@
 import { expect, test } from "vitest";
 import { files, moveWords, movedWords, offerWords, TITLE, useWords } from "../../src/lib/forms/your-files";
 
-const ROOT = "C:\\Users\\Me\\Documents\\AutoEQ Studio";
+const ROOT = "C:\\Users\\Me\\Documents\\Timbre";
 
 /** The texts of the offer to move (Found …), of Change… (Move … to …?) and of the message after the move, for the
  * numbers of files (found, moved, renamed) and the highest copy number given. */
@@ -63,14 +63,14 @@ test("your files: the boxes' title and their other words as 1.7.17 has them, and
     plain: movedWords(5, 0, ROOT),
     none: files(0),
   }).toEqual({
-    title: "Your AutoEQ Studio files",
+    title: "Your Timbre files",
     offer: [
       "Your targets, measurements, and saved EQs are stored in:",
       `${ROOT}\n\nFound 4 files from a previous version in:\nC:\\a\nC:\\b\n\nMove them to the current folder? ` +
         "Existing files won't be overwritten.",
     ],
-    change: ["Move 1 file to D:\\Mine?", "Existing files won't be overwritten. AutoEQ Studio will restart to apply the change."],
-    use: "Use D:\\Mine for your files? AutoEQ Studio will restart to apply the change.",
+    change: ["Move 1 file to D:\\Mine?", "Existing files won't be overwritten. Timbre will restart to apply the change."],
+    use: "Use D:\\Mine for your files? Timbre will restart to apply the change.",
     plain: `Moved 5 files to ${ROOT}.`,
     none: "0 files",
   });

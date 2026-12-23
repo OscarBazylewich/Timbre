@@ -2,7 +2,7 @@
 name = "curves"
 version = "0.1.0"
 edition = "2021"
-description = "AutoEQ Studio's curves: measurement and target files read, levelled, smoothed and averaged"
+description = "Timbre's curves: measurement and target files read, levelled, smoothed and averaged"
 publish = false
 
 [dependencies]

@@ -1,8 +1,8 @@
 //! Start with Windows (ui\winsys.py's start_command, autostart_on, autostart_refresh, set_autostart): the value
-//! "AutoEQ Studio" in your user's Run list (HKCU\Software\Microsoft\Windows\CurrentVersion\Run), which Task Manager's
+//! RUN_NAME in your user's Run list (HKCU\Software\Microsoft\Windows\CurrentVersion\Run), which Task Manager's
 //! Startup apps shows. The Run value is the truth; settings.json's "autostart" only follows it.
 //!
-//! The value keeps 1.7.17's form, `"<program>" "<app>\app\start.py" --tray`: the new exe sits where 1.7.17's
+//! The value keeps 1.7.17's form, `"<program>" "<app>\app\start.py" --tray`: over 1.7.17 the new exe sits where its
 //! launcher was ({app}\runtime\AutoEQ Studio.exe) and ignores the start.py argument, so 1.7.17's value starts the new
 //! app, and the new app's value starts 1.7.17 again if you go back (plan 5.2, 5.6). A value counts as this copy's when
 //! its program is this exe, or (1.7.17's rule) when it ends with this copy's start.py and --tray (an older value that
@@ -21,7 +21,8 @@ use crate::registry::{Hive, Registry};
 
 /// Your user's Run list (HKCU).
 pub const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-/// AutoEQ Studio's value there (1.7.17's name: Task Manager shows the program's own name).
+/// The app's value there, under the app's name up to 1.7.17: so there is one value for both, never two copies started.
+/// Nobody sees it: Task Manager and Windows' Settings show the program's own name, Timbre.
 pub const RUN_NAME: &str = "AutoEQ Studio";
 /// EQ Switcher's value there (EQ Switcher\app\winsys.py's name).
 pub const EQ_SWITCHER_RUN: &str = "EQ Switcher";
@@ -54,7 +55,7 @@ pub fn is_this_copys(value: &str, exe: &Path) -> bool {
         || words::normcase(value).ends_with(&words::normcase(&format!("\"{}\" --tray", start_py(exe))))
 }
 
-/// The Run value "AutoEQ Studio" when it is a text (as 1.7.17 read it: any other kind isn't one).
+/// The Run value RUN_NAME when it is a text (as 1.7.17 read it: any other kind isn't one).
 pub fn value(registry: &dyn Registry) -> Option<String> {
     registry.value(Hive::CurrentUser, RUN_KEY, RUN_NAME).and_then(|v| v.text().map(str::to_owned))
 }
@@ -98,15 +99,15 @@ pub fn eq_switcher_off(registry: &dyn Registry) -> io::Result<()> {
     registry.delete_value(Hive::CurrentUser, RUN_KEY, EQ_SWITCHER_RUN)
 }
 
-/// `--uninstall`'s steps once the running copy has quit (start.py's uninstall): AutoEQ Studio's line out of
+/// `--uninstall`'s steps once the running copy has quit (start.py's uninstall): Timbre's line out of
 /// Equalizer APO's config.txt (the lines it turned off come back on), then this copy's Start with Windows entry
 /// deleted (another copy's is left). Your files and the profiles stay. Gives the lines for the log; an error stops
 /// the steps there, as it did in 1.7.17.
 pub fn uninstall(apo: &Apo, registry: &dyn Registry, exe: &Path) -> io::Result<Vec<String>> {
     let mut said = Vec::new();
-    if apo.found() && apo.includes_studio()? {
+    if apo.found() && apo.any_line_of_ours()? {
         apo.remove_line()?;
-        said.push("Uninstall: AutoEQ Studio taken out of Equalizer APO's config.txt".to_owned());
+        said.push("Uninstall: Timbre taken out of Equalizer APO's config.txt".to_owned());
     }
     if is_on(registry, exe) {
         set(registry, exe, false)?;

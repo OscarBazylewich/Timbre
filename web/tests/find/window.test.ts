@@ -719,7 +719,7 @@ test("find: Delete asks first, with Cancel as its default; Delete takes the file
   await fireEvent.click(guide("find-delete-yes"));
   await settled();
   expect([asked, kept, asks("files_remove"), row("HD 600"), stand.told.map((m) => m.type), line()]).toEqual([
-    ["Delete “HD 600” (2 files) from AutoEQ Studio? Original files in other folders won't be affected.", true],
+    ["Delete “HD 600” (2 files) from Timbre? Original files in other folders won't be affected.", true],
     [0, true],
     [{ kind: "measurement", names: ["HD 600 L.txt", "HD 600 R.txt"] }],
     undefined,

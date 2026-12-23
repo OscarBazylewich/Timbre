@@ -14,9 +14,9 @@ import { DOCUMENTS, FILES, REFUSED, Rust, SETUP, SETUP_FULL, apoState, settings 
 const state = new URLSearchParams(location.search).get("state") ?? "";
 const is = (...names: string[]) => names.includes(state);
 const LONG =
-  "C:\\Users\\you\\OneDrive - A company with a very long name\\Documents\\Music and headphones\\Equalizers\\AutoEQ Studio files, moved 2026-12-21";
-const NEW = "D:\\Music\\AutoEQ Studio";
-const ZIP = `${DOCUMENTS}\\AutoEQ Studio backup 2026-12-21.zip`;
+  "C:\\Users\\you\\OneDrive - A company with a very long name\\Documents\\Music and headphones\\Equalizers\\Timbre files, moved 2026-12-21";
+const NEW = "D:\\Music\\Timbre";
+const ZIP = `${DOCUMENTS}\\Timbre backup 2026-12-21.zip`;
 
 const rust = new Rust();
 if (is("not", "setup", "setup-full", "setup-error")) rust.put({ apo: apoState("not"), banner: BANNERS.setup });
@@ -54,7 +54,7 @@ standIn(
     files_old_places: {
       offer: true,
       folder: FILES,
-      places: ["C:\\AutoEQ Studio\\inputs\\target", "C:\\AutoEQ Studio\\inputs\\measurement", "C:\\AutoEQ Studio\\output"],
+      places: ["C:\\Timbre\\inputs\\target", "C:\\Timbre\\inputs\\measurement", "C:\\Timbre\\output"],
       count: 37,
     },
     backup_read: {
@@ -69,7 +69,7 @@ standIn(
       is("restore-busy")
         ? new Promise(() => {})
         : {
-            words: `Restored 214 files. Your previous data was backed up to ${DOCUMENTS}\\AutoEQ Studio before restore 2026-12-21.zip.\n\nAutoEQ Studio will now restart.`,
+            words: `Restored 214 files. Your previous data was backed up to ${DOCUMENTS}\\Timbre before restore 2026-12-21.zip.\n\nTimbre will now restart.`,
             files: 214,
             profiles: 6,
             kept: "",

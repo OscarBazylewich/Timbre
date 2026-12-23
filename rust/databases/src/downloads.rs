@@ -163,8 +163,8 @@ enum Answer {
 /// (address, path).
 type Try = (Option<&'static str>, Vec<(String, PathBuf)>);
 
-/// The downloads of the online entries' files, into the downloads folder (installed: %LOCALAPPDATA%\AutoEQ
-/// Studio\downloads).
+/// The downloads of the online entries' files, into the downloads folder (installed: %LOCALAPPDATA%\Timbre\
+/// downloads).
 pub struct Downloads {
     lists: Arc<Lists>,
     folder: PathBuf,

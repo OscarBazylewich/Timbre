@@ -1,4 +1,4 @@
-//! AutoEQ Studio's Find… (ui\picker.py's search and drawing, without its widgets): one search over three sources,
+//! Timbre's Find… (ui\picker.py's search and drawing, without its widgets): one search over three sources,
 //! In the app (your targets, or your measurements as devices with their files), This PC (library's rows) and Online
 //! databases (about 55,000 entries, made into rows once per list).
 //!

@@ -660,8 +660,7 @@ fn add_as_measurement_with_the_websites_name() {
     let text = k.text("Measurements", &file);
     c.check(
         "website flow: the file's first line names the website and the link",
-        text.lines().next().unwrap()
-            == format!("* Traced from {NAME} with AutoEQ Studio (an image from {SITE}: {LINK})"),
+        text.lines().next().unwrap() == format!("* Traced from {NAME} with Timbre (an image from {SITE}: {LINK})"),
         &text.lines().next(),
     );
     let sources = k.t.studio.rigs.sources();

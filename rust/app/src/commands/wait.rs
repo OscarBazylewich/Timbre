@@ -288,7 +288,7 @@ mod tests {
         );
         c.check(
             "website flow: the message that the picture is in the tracer comes while another program (or none) is in \
-             use, not while AutoEQ Studio is",
+             use, not while Timbre is",
             got.iter().map(|g| g.1).eq([true, true, false]) && nothing_in_use.1,
             &(got, nothing_in_use),
         );

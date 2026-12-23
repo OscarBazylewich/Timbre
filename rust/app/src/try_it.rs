@@ -16,7 +16,7 @@ use base::places::{Env, TEST_BUILD_MARK};
 /// Whether this build is the try-out.
 pub const ON: bool = cfg!(feature = "try-it");
 /// The name in the tray and the taskbar, where the installed app looks the same.
-pub const NAME: &str = "AutoEQ Studio 2.0 (try-out)";
+pub const NAME: &str = "Timbre 2.0 (try-out)";
 /// The folder beside the exe that holds everything the try-out may write.
 pub const COPIES: &str = "copies";
 

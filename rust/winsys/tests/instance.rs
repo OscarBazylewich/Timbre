@@ -167,12 +167,13 @@ fn each_copys_names_as_start_py_made_them() {
         let beside = |_: &str| false;
         let places = Places::work_out(&Facts {
             env: &env,
-            program: r"Q:\Programs\AutoEQ Studio",
+            program: r"Q:\Programs\Timbre",
             installed: false,
             test_build,
             chosen: None,
             documents: Some(r"Q:\Documents".to_owned()),
             beside: &beside,
+            old_name: false,
         });
         let channel = text(case.get("channel").unwrap());
         let mutex = case.get("mutex").and_then(|m| m.as_str());

@@ -336,10 +336,10 @@ impl Tracer {
         Ok((out, gaps))
     }
 
-    /// A curve file's text: "* Traced from <name> with AutoEQ Studio<note>", then "<Hz>\t<dB>" per point (Hz with 3
+    /// A curve file's text: "* Traced from <name> with Timbre<note>", then "<Hz>\t<dB>" per point (Hz with 3
     /// decimals under 100 Hz, else 2; dB with 3), a line end after each line.
     pub fn file_text(&self, pts: &[(f64, f64)], note: &str) -> String {
-        let mut text = format!("* Traced from {} with AutoEQ Studio{note}\n", self.src_name);
+        let mut text = format!("* Traced from {} with Timbre{note}\n", self.src_name);
         let lines: Vec<String> =
             pts.iter().map(|&(f, v)| format!("{}\t{}", fixed(f, if f < 100.0 { 3 } else { 2 }), fixed(v, 3))).collect();
         text.push_str(&lines.join("\n"));

@@ -2,7 +2,7 @@
 name = "store"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's own files of Make an EQ: your targets and measurements, History, your EQs to compare, the record of where files came from, and AutoEQ Local's bring-over"
+description = "Timbre's own files of Make an EQ: your targets and measurements, History, your EQs to compare, the record of where files came from, and AutoEQ Local's bring-over"
 publish = false
 
 [dependencies]

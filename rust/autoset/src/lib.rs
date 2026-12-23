@@ -1,4 +1,4 @@
-//! AutoEQ Studio's automatic settings (app\eq\autoset.py): Make an EQ's settings fitted to the measurement and the
+//! Timbre's automatic settings (app\eq\autoset.py): Make an EQ's settings fitted to the measurement and the
 //! target, one search (Best fit grows its EQs, so trying every limit takes seconds and found the fewest filters for
 //! every IEM tested), each value with its reason.
 //!

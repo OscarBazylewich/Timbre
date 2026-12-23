@@ -1,6 +1,6 @@
 //! Equalizer APO and Set up (plan 2.7's apo_*; ui\setup_dialog.py, settings_screen.py's APO buttons and
-//! window.py's banner actions): what the dialog "Add AutoEQ Studio to Equalizer APO" offers, its steps, Remove
-//! AutoEQ Studio from APO, and APO's folders, its Configurator and its download page opened. For W3 and W1.
+//! window.py's banner actions): what the dialog "Add Timbre to Equalizer APO" offers, its steps, Remove
+//! Timbre from APO, and APO's folders, its Configurator and its download page opened. For W3 and W1.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -17,10 +17,10 @@ use crate::shell::shell;
 /// Equalizer APO's download page (paths.APO_DOWNLOAD).
 pub const APO_DOWNLOAD: &str = "https://sourceforge.net/projects/equalizerapo/";
 
-/// What the dialog "Add AutoEQ Studio to Equalizer APO" shows (SH-SU-01 to 05), read as it opens.
+/// What the dialog "Add Timbre to Equalizer APO" shows (SH-SU-01 to 05), read as it opens.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
 pub struct SetupInfo {
-    /// config.txt's lines that are on and aren't AutoEQ Studio's (the part "Lines in config.txt", with "Disable
+    /// config.txt's lines that are on and aren't Timbre's (the part "Lines in config.txt", with "Disable
     /// them" ticked).
     pub others: Vec<String>,
     /// The part "EQ Switcher": its note (with its line in config.txt), and its two tick boxes when they apply.
@@ -32,6 +32,8 @@ pub struct SetupInfo {
     /// "The enabled EQ file becomes the active EQ for <device>" (the playing device has no profiles). Also with no
     /// files: the enabled one is a profile already (a try before this one made it).
     pub playing_note: Option<String>,
+    /// The name of the backup of config.txt that Set up makes.
+    pub backup: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -61,7 +63,7 @@ pub struct SetupArgs {
     pub eq_switcher_quit: Option<bool>,
 }
 
-/// What Add to APO left to say: the problems, together in one warning "Add AutoEQ Studio to APO" (a paragraph each),
+/// What Add to APO left to say: the problems, together in one warning "Add Timbre to APO" (a paragraph each),
 /// none when all went well. A step it can't go on without is an error instead ("Couldn't update config.txt: …", or why
 /// the EQ that is on couldn't be kept): the dialog stays open, to try again.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, TS)]
@@ -76,7 +78,7 @@ pub struct SetupDone {
 pub enum ApoPlace {
     /// APO's config folder (Settings, and the banner when it isn't writable).
     Config,
-    /// AutoEQ Studio's profiles folder in it (Profiles' "Open the profiles folder").
+    /// Timbre's profiles folder in it (Profiles' "Open the profiles folder").
     Profiles,
     /// APO's Configurator.
     Configurator,
@@ -104,16 +106,16 @@ pub const COMMANDS: &[Command] = &[
 
 pub const EVENTS: &[Event] = &[];
 
-/// The words of APO's EQ Switcher line, by whether AutoEQ Studio has EQ Switcher's profiles (no period at the end:
+/// The words of APO's EQ Switcher line, by whether Timbre has EQ Switcher's profiles (no period at the end:
 /// the owner's words).
 fn eq_switcher_note(has_its_profiles: bool) -> String {
     let more = if has_its_profiles {
-        " (AutoEQ Studio has your EQ Switcher profiles and selections)"
+        " (Timbre has your EQ Switcher profiles and selections)"
     } else {
-        " (AutoEQ Studio does not have the EQ Switcher profiles. Their EQ files are in the “EQ Switcher\\profiles” \
+        " (Timbre does not have the EQ Switcher profiles. Their EQ files are in the “EQ Switcher\\profiles” \
          folder of Equalizer APO. To add them, use “Import EQ files” in Profiles)"
     };
-    format!("“Include: EQ Switcher\\switcher.txt” belongs to EQ Switcher, which AutoEQ Studio replaces{more}")
+    format!("“Include: EQ Switcher\\switcher.txt” belongs to EQ Switcher, which Timbre replaces{more}")
 }
 
 /// The EQ files Set up offers: config.txt's (on or off, in APO's folder) that aren't a profile already.
@@ -127,7 +129,7 @@ fn offered(sw: &Switcher) -> Vec<PathBuf> {
 struct Offered(Mutex<Option<Vec<String>>>);
 
 /// Whether no EQ is lost when the line of an enabled file that can't be a profile goes off: it has no EQ, or it is EQ
-/// Switcher's own, which AutoEQ Studio replaces (the dialog's note says so).
+/// Switcher's own, which Timbre replaces (the dialog's note says so).
 fn nothing_lost(apo: &Apo, file: &Path, why: &switcher::profiles::Error) -> bool {
     let switchers = || {
         let own = apo.config.clone().unwrap_or_default().join("EQ Switcher").join("switcher.txt");
@@ -194,6 +196,7 @@ pub fn apo_setup_info(s: &Studio) -> Result<SetupInfo, CmdError> {
             eq_switcher_running: running,
             files,
             playing_note,
+            backup: sw.apo().names().backup.to_owned(),
         }
     }))
 }
@@ -280,9 +283,8 @@ fn candidates(sw: &Switcher, ticked: &[String], offered: Option<&[String]>, on: 
 /// Add to APO (SH-SU-07, 08, SW-029): each ticked file made a profile (its refusal kept for the end), or the profile it
 /// already is used (a try before this one stopped after making it); the files that are on in config.txt onto the
 /// playing device when it has no profiles, the first switched on (not with "Disable them" unticked: their lines stay
-/// on, and 1.7.17 then applied them twice); config.txt written (its other lines turned off when ticked, AutoEQ
-/// Studio's line added); EQ Switcher's Start with Windows taken off and EQ Switcher asked to quit, when
-/// ticked.
+/// on, and 1.7.17 then applied them twice); config.txt written (its other lines turned off when ticked, Timbre's
+/// line added); EQ Switcher's Start with Windows taken off and EQ Switcher asked to quit, when ticked.
 ///
 /// An enabled EQ file's line goes off only once what takes its place on the playing device is written (1.7.17 wrote
 /// config.txt first, and a device's EQ that couldn't be saved then went off with no word). An error before that, or
@@ -404,7 +406,7 @@ fn add_to_apo(
     done.map(|_| problems)
 }
 
-/// Remove AutoEQ Studio from APO (after its question): its line out of config.txt, the lines it turned off on again;
+/// Remove Timbre from APO (after its question): its line out of config.txt, the lines it turned off on again;
 /// profiles kept. An error is its box's words.
 pub fn apo_remove(s: &Studio) -> Result<(), CmdError> {
     shell(s)?.with_sw(s, |sw| sw.remove_from_apo()).map_err(|e| words(e.to_string()))
@@ -421,7 +423,7 @@ fn open_folder(s: &Studio, folder: Option<&Path>) -> Result<(), CmdError> {
     }
 }
 
-/// APO's config folder, AutoEQ Studio's profiles folder, APO's Configurator or its download page (SW-008, 009,
+/// APO's config folder, Timbre's profiles folder, APO's Configurator or its download page (SW-008, 009,
 /// SH-PR-12, SH-BN-01 to 03): "Folder not found: …", "Couldn't open APO Configurator: …" (Windows' "allow changes?"
 /// answered No says nothing), offline: "Offline: untick Offline in Settings to open websites".
 pub fn apo_open(s: &Studio, a: ApoOpen) -> Result<(), CmdError> {

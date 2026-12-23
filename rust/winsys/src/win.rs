@@ -1,5 +1,5 @@
 //! Small helpers over the windows crate (an owned handle, UTF-16 text, Windows' error numbers, milliseconds), and the
-//! one rule for what could reach the copy of AutoEQ Studio you run.
+//! one rule for what could reach the copy of Timbre you run.
 
 use std::io;
 use std::time::Duration;
@@ -79,7 +79,7 @@ pub(crate) fn ms(d: Duration) -> u32 {
     d.as_millis().clamp(1, u128::from(u32::MAX - 1)) as u32
 }
 
-/// Whether winsys may reach what the copy of AutoEQ Studio you run holds: the one-copy channel and mutex of 1.7.17,
+/// Whether winsys may reach what the copy of Timbre you run holds: the one-copy channel and mutex of 1.7.17,
 /// the hotkeys of your settings, the registry's Run value. Not while the tests' guard is on (a test binary, or a test
 /// copy of the app), and not in a debug build: until the switch-over a build made while working on the app must never
 /// reach your running 1.7.17 (the main session's rule for debug builds, plan 5.3).

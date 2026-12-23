@@ -19,7 +19,7 @@ const file = (height: number, at: number) =>
 const FILES = {
   "studio\\data\\settings.json": JSON.stringify({ page: "eq", hotkey: "F13", onoff_hotkey: "F14", told_tray: true }),
   "studio\\data\\eq\\settings.json": JSON.stringify({ eq_app: "apo", performance: { cores: 4 } }),
-  "apo\\config\\config.txt": "Include: AutoEQ Studio\\switcher.txt\r\n",
+  "apo\\config\\config.txt": "Include: Timbre\\switcher.txt\r\n",
   // (a target for one rig and a measurement from another, by their names: Rig change changes the target)
   "given\\Harman in-ear 2019 (711).txt": file(9, 2000),
   "given\\Truthear Gate (Hangout 5128).txt": file(4, 3000),

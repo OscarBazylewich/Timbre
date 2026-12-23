@@ -47,6 +47,11 @@ fn gaps_alike(got: &[(f64, f64)], want: &Value) -> bool {
         && want.iter().zip(got).all(|(w, g)| same(number(&list(w)[0]), g.0) && same(number(&list(w)[1]), g.1))
 }
 
+/// The checksum of a curve's file with the app's name in its first line as 1.7.17 wrote it.
+fn old_name_crc(file: &str) -> u32 {
+    crc32fast::hash(file.replacen(" with Timbre", " with AutoEQ Studio", 1).as_bytes())
+}
+
 #[test]
 fn points_and_files_as_in_1_7_17() {
     let mut c = checks();
@@ -63,7 +68,7 @@ fn points_and_files_as_in_1_7_17() {
                 let file = t.file_text(pts, &if with { comp.note() } else { String::new() });
                 field(case, "n").as_i64() == Some(pts.len() as i64)
                     && field(case, "crc").as_i64() == Some(i64::from(crc_of_pairs(pts)))
-                    && field(case, "text_crc").as_i64() == Some(i64::from(crc32fast::hash(file.as_bytes())))
+                    && field(case, "text_crc").as_i64() == Some(i64::from(old_name_crc(&file)))
                     && case.get("text").is_none_or(|w| w.as_str() == Some(file.as_str()))
                     && gaps_alike(gaps, field(case, "gaps"))
             }
@@ -197,7 +202,7 @@ fn outputs_as_in_1_7_17() {
                     && want.iter().zip(outs).all(|(w, o)| {
                         text(field(w, "file")) == o.file
                             && text(field(w, "label")) == o.label
-                            && field(w, "text_crc").as_i64() == Some(i64::from(crc32fast::hash(o.text.as_bytes())))
+                            && field(w, "text_crc").as_i64() == Some(i64::from(old_name_crc(&o.text)))
                             && gaps_alike(&o.gaps, field(w, "gaps"))
                     })
                     && field(case, "gaps_text").as_str() == Some(gaps_text(outs).as_str())
@@ -517,7 +522,7 @@ fn what_an_add_needs_and_saves() {
             && files(&line) == Some(vec!["Line.txt".to_owned()])
             && empty_name.is_none()
             && measurement.as_ref().is_ok_and(|o| {
-                o.len() == 1 && o[0].label == "L" && o[0].text.starts_with("* Traced from Sample IEM with AutoEQ Studio (an image from Site: https://site/x)\n")
+                o.len() == 1 && o[0].label == "L" && o[0].text.starts_with("* Traced from Sample IEM with Timbre (an image from Site: https://site/x)\n")
             })
             && target.as_ref().is_ok_and(|o| o.len() == 1 && o[0].label == "L")
             && edited_before.is_none()
@@ -583,7 +588,7 @@ fn file_numbers_as_python_writes_them() {
     let text = t.file_text(&[(20.0, -0.0004), (99.9995, 1.0005), (100.0, f64::NAN), (20000.0, f64::INFINITY)], "");
     c.check(
         "save: a file's numbers as 1.7.17's \"%.3f\" and \"%.2f\" (an exact half to the even digit, -0.000, nan, inf)",
-        text == "* Traced from N with AutoEQ Studio\n20.000\t-0.000\n99.999\t1.000\n100.00\tnan\n20000.00\tinf\n",
+        text == "* Traced from N with Timbre\n20.000\t-0.000\n99.999\t1.000\n100.00\tnan\n20000.00\tinf\n",
         &text,
     );
 }

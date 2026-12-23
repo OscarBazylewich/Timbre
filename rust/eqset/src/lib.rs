@@ -1,4 +1,4 @@
-//! AutoEQ Studio's Make an EQ settings, the EQ apps and the layouts. It replaces app\eq\settings.py, layouts.py and
+//! Timbre's Make an EQ settings, the EQ apps and the layouts. It replaces app\eq\settings.py, layouts.py and
 //! eq_apps.py, and the rules of the settings boxes in app\ui\forms.py and eq_settings.py:
 //!
 //! - `settings`: the defaults, every setting's limits and choices, the from/to pairs, the automatic and the fixed

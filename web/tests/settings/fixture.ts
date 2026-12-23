@@ -14,7 +14,7 @@ import { RUST, appState, open } from "../main/fixture";
 import StandIn from "../main/StandIn.svelte";
 
 export const CONFIG = "C:\\Program Files\\EqualizerAPO\\config";
-export const FILES = "C:\\Users\\you\\Documents\\AutoEQ Studio";
+export const FILES = "C:\\Users\\you\\Documents\\Timbre";
 export const DOCUMENTS = "C:\\Users\\you\\Documents";
 
 export const apoState = (how: "linked" | "not" | "none"): AppState["apo"] => ({
@@ -43,13 +43,14 @@ export const SETUP: SetupInfo = {
   eq_switcher_running: false,
   files: [],
   playing_note: null,
+  backup: "config.txt.timbre-backup",
 };
 
 /** Each part of Set up, as an owner of EQ Switcher and of EQ files sees it. */
 export const SETUP_FULL: SetupInfo = {
   others: ["Preamp: -6 dB", "Include: my eq.txt", "Include: EQ Switcher\\switcher.txt", "Device: Speakers", "Filter 1: ON PK Fc 100 Hz Gain 3 dB Q 1.41"],
   eq_switcher_note:
-    "“Include: EQ Switcher\\switcher.txt” belongs to EQ Switcher, which AutoEQ Studio replaces (AutoEQ Studio does " +
+    "“Include: EQ Switcher\\switcher.txt” belongs to EQ Switcher, which Timbre replaces (Timbre does " +
     "not have the EQ Switcher profiles. Their EQ files are in the “EQ Switcher\\profiles” folder of Equalizer APO. " +
     "To add them, use “Import EQ files” in Profiles)",
   eq_switcher_autostart: true,
@@ -58,6 +59,7 @@ export const SETUP_FULL: SetupInfo = {
     (name) => ({ name, path: `${CONFIG}\\${name}` }),
   ),
   playing_note: "The enabled EQ file becomes the active EQ for Headphones (FiiO KA17)",
+  backup: "config.txt.timbre-backup",
 };
 
 /** The app as Rust keeps it, in the hands of a test. */
@@ -73,13 +75,13 @@ export class Rust {
   constructor(o: Partial<AppState> = {}) {
     this.state = appState({
       page: "settings",
-      version: "Version 2.0.0 · portable (C:\\AutoEQ Studio)",
+      version: "Version 2.0.0 · portable (C:\\Timbre)",
       hotkey: "Ctrl+Alt+E",
       apo: apoState("linked"),
       features: { mode: "advanced", on: [], defaults: true, shown: [...KEYS] },
       files_folder: FILES,
       documents: DOCUMENTS,
-      backup_name: "AutoEQ Studio backup 2026-12-21.zip",
+      backup_name: "Timbre backup 2026-12-21.zip",
       ...o,
     });
   }

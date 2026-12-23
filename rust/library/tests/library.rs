@@ -91,7 +91,7 @@ fn downloads_folders_not_searched() {
     let mut c = checks();
     let s = Studio::new("downloads");
     let top = &s.root;
-    let other = top.join("mine").join("Another AutoEQ Studio");
+    let other = top.join("mine").join("Another Timbre");
     for (folder, name, text) in [
         (s.places.downloads.join("Some site"), "Downloaded One.txt", curve()),
         (top.join("mine"), "My Own.txt", curve()),
@@ -102,7 +102,7 @@ fn downloads_folders_not_searched() {
     }
     // (the new app run from its folder: its exe beside its downloads)
     let copy = top.join("mine").join("A copy of the new app");
-    write(&copy.join("AutoEQ Studio.exe"), "");
+    write(&copy.join("Timbre.exe"), "");
     write(&copy.join("downloads").join("Site").join("New Copy.txt"), &curve());
     s.lib.scan(&[top.to_string_lossy().into_owned()]);
     let found = s.names();

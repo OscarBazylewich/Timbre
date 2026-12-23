@@ -150,7 +150,7 @@ fn the_offline_words_and_the_app_s_name() {
     );
     c.check(
         "net: the User-Agent and the words for a website opened offline are 1.7.17's (with the app's version)",
-        net.user_agent() == s(fx().get("user agent").unwrap())
+        net.user_agent() == s(fx().get("user agent").unwrap()).replace("AutoEQ-Studio", "Timbre")
             && fx().get("version").and_then(Value::as_str) == Some("1.7.17")
             && net::OFFLINE_WEBSITES == s(fx().get("offline websites").unwrap()),
         &net.user_agent(),

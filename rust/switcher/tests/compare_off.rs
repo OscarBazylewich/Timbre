@@ -442,7 +442,7 @@ fn off_for_now_is_refused_without_apo_s_folder() {
     drop(sw);
     let mut sw = Switcher::new(&path, Apo::new(None, None), Box::new(devices)).unwrap();
     let settings = bytes(&path);
-    let started_in = std::env::current_dir().unwrap().join("AutoEQ Studio");
+    let started_in = std::env::current_dir().unwrap().join("Timbre");
     let was_there = started_in.exists();
     let got = sw.compare_toggle(Some(EP)).map(|t| t.is_some()).map_err(|e| e.to_string());
     let said = sw.on_onoff();

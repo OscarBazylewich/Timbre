@@ -63,8 +63,7 @@ fn launcher_named_and_which_entries_count() {
         })
         .collect();
     c.check(
-        "start with Windows: listed as AutoEQ Studio (\"AutoEQ Studio.exe\", the same file as pythonw.exe); an older \
-         entry (by pythonw.exe) still counts as on, another program's or copy's doesn't",
+        "start with Windows: the program is this one's own exe; an older entry (by pythonw.exe) still counts as on, another program's or copy's doesn't",
         wrong.is_empty()
             && program_of(&command(&exe())) == exe().to_string_lossy()
             && program_of("C:\\x\\a.exe --tray") == "C:\\x\\a.exe"
@@ -88,7 +87,7 @@ fn on_off_and_brought_up_to_date() {
     let old = format!("\"Q:\\Programs\\AutoEQ Studio\\runtime\\pythonw.exe\" \"{start}\" --tray");
     r.put_text(Hive::CurrentUser, RUN_KEY, RUN_NAME, &old);
     let rewritten = (refresh(&r, &exe()).unwrap(), value(&r));
-    let other = "\"Q:\\Other\\runtime\\AutoEQ Studio.exe\" \"Q:\\Other\\app\\start.py\" --tray";
+    let other = "\"Q:\\Other\\runtime\\Timbre.exe\" \"Q:\\Other\\app\\start.py\" --tray";
     r.put_text(Hive::CurrentUser, RUN_KEY, RUN_NAME, other);
     let left = (refresh(&r, &exe()).unwrap(), value(&r), is_on(&r, &exe()));
     // (a value that isn't a text isn't one: 1.7.17 read only a str)
@@ -138,13 +137,13 @@ fn eq_switcher_s_value_taken_off() {
     );
 }
 
-/// A stand-in APO config folder in a test's own folder, with AutoEQ Studio's line in config.txt.
+/// A stand-in APO config folder in a test's own folder, with Timbre's line in config.txt.
 fn apo_with_our_line(name: &str) -> Apo {
     let conf = folder(name).join("config");
     files::make_folder(&conf).unwrap();
     files::write_atomic(
         &conf.join("config.txt"),
-        b"# (AutoEQ Studio) Include: EarPods.txt\r\nInclude: AutoEQ Studio\\switcher.txt\r\n",
+        b"# (Timbre) Include: EarPods.txt\r\nInclude: Timbre\\switcher.txt\r\n",
     )
     .unwrap();
     Apo::new(Some(conf), None)
@@ -163,15 +162,15 @@ fn uninstall_turns_start_with_windows_off() {
         &(said, r.writes()),
     );
     let r = registry();
-    let other = "\"Q:\\Other\\runtime\\AutoEQ Studio.exe\" \"Q:\\Other\\app\\start.py\" --tray";
+    let other = "\"Q:\\Other\\runtime\\Timbre.exe\" \"Q:\\Other\\app\\start.py\" --tray";
     r.put_text(Hive::CurrentUser, RUN_KEY, RUN_NAME, other);
     let apo = apo_with_our_line("uninstall");
     let said = uninstall(&apo, &r, &exe()).unwrap();
     let config = files::read(&apo.config_txt()).unwrap();
     c.check(
-        "installer: --uninstall takes AutoEQ Studio's line out of APO's config.txt (the lines it turned off come back \
+        "installer: --uninstall takes Timbre's line out of APO's config.txt (the lines it turned off come back \
          on) and leaves another copy's Start with Windows; each step is said for the log",
-        said == ["Uninstall: AutoEQ Studio taken out of Equalizer APO's config.txt"]
+        said == ["Uninstall: Timbre taken out of Equalizer APO's config.txt"]
             && config == "Include: EarPods.txt\r\n"
             && value(&r).as_deref() == Some(other),
         &(said, config),
@@ -179,17 +178,48 @@ fn uninstall_turns_start_with_windows_off() {
 }
 
 #[test]
+fn uninstall_leaves_no_line_of_either_name() {
+    // (the version with the other name was used on this PC too: its line would keep an EQ on that no app can turn off)
+    let mut c = checks();
+    let mut wrong = Vec::new();
+    for (n, (old, config, left)) in [
+        (true, "Include: Timbre\\switcher.txt\r\n# (Timbre) Preamp: -3 dB\r\n", "Preamp: -3 dB\r\n"),
+        (false, "Include: AutoEQ Studio\\switcher.txt\r\n# mine\r\n", "# mine\r\n"),
+        (true, "# (AutoEQ Studio) Include: Timbre\\switcher.txt\r\nPreamp: -1 dB\r\n", "Preamp: -1 dB\r\n"),
+        // (no line of the app's: nothing is turned on)
+        (true, "# (AutoEQ Studio) Preamp: -9 dB\r\n", "# (AutoEQ Studio) Preamp: -9 dB\r\n"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let conf = folder(&format!("either name {n}"));
+        files::write_atomic(&conf.join("config.txt"), config.as_bytes()).unwrap();
+        let apo = Apo::new(Some(conf), None).named(old);
+        uninstall(&apo, &registry(), &exe()).unwrap();
+        let now = files::read(&apo.config_txt()).unwrap();
+        if now != left {
+            wrong.push((n, now));
+        }
+    }
+    c.check(
+        "installer: --uninstall takes the app's line out of APO's config.txt under either of its names, turned off or not",
+        wrong.is_empty(),
+        &wrong,
+    );
+}
+
+#[test]
 fn start_py_beside_any_program() {
     let mut c = checks();
     let got = (
-        start_py(Path::new(r"C:\Users\A\AppData\Local\Programs\AutoEQ Studio\runtime\AutoEQ Studio.exe")),
+        start_py(Path::new(r"C:\Users\A\AppData\Local\Programs\Timbre\runtime\Timbre.exe")),
         command(Path::new(r"D:\a b\runtime\x.exe")),
     );
     c.check(
         "start with Windows: 1.7.17's start.py is beside the program's folder, in app\\ (so going back to 1.7.17 keeps \
          the value working)",
         got == (
-            r"C:\Users\A\AppData\Local\Programs\AutoEQ Studio\app\start.py".to_owned(),
+            r"C:\Users\A\AppData\Local\Programs\Timbre\app\start.py".to_owned(),
             r#""D:\a b\runtime\x.exe" "D:\a b\app\start.py" --tray"#.to_owned(),
         ),
         &got,

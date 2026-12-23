@@ -1,4 +1,4 @@
-//! Your AutoEQ Local files brought into AutoEQ Studio, once (app\eq\bring_over.py): its database lists and timing
+//! Your AutoEQ Local files brought into Timbre, once (app\eq\bring_over.py): its database lists and timing
 //! (data\cache\), your targets and measurements (inputs\target and inputs\measurement, into Targets and
 //! Measurements), your saved EQs (output\, into Saved EQs), its downloads, its record of where files came from
 //! (inputs\sources.json, merged into the app's: the app's own records first), and last its History, EQs to compare

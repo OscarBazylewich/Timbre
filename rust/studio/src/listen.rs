@@ -527,7 +527,7 @@ pub struct DeviceEq {
 }
 
 /// render_device_eq: the playing device's EQ, unless it's off for now (the on/off hotkey, or Disable it) or can't play
-/// (APO's config.txt has no AutoEQ Studio line, or APO isn't on the device).
+/// (APO's config.txt has no Timbre line, or APO isn't on the device).
 pub fn device_eq_of(sw: &switcher::Switcher) -> Option<DeviceEq> {
     let (key, rec) = sw.playing();
     let (key, rec) = (key?, rec?);

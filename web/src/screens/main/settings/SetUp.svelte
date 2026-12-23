@@ -1,5 +1,5 @@
-<!-- "Add AutoEQ Studio to Equalizer APO", demo J: config.txt's lines that are on (they can be turned off), the EQ files
-     it uses (they can be added as profiles), and EQ Switcher, which AutoEQ Studio takes over from. A part shows only
+<!-- "Add Timbre to Equalizer APO", demo J: config.txt's lines that are on (they can be turned off), the EQ files
+     it uses (they can be added as profiles), and EQ Switcher, which Timbre takes over from. A part shows only
      when there is something in it. An error is said in a box over it, and it stays open. -->
 <script lang="ts">
   import { call } from "../../../lib/api";
@@ -43,7 +43,7 @@
 </script>
 
 <Frame
-  title="Add AutoEQ Studio to Equalizer APO"
+  title="Add Timbre to Equalizer APO"
   guide="setup"
   width={520}
   {busy}
@@ -51,8 +51,7 @@
   onclose={() => done(false)}
 >
   <p>
-    Adds one line to APO's config.txt to load your active EQ for each device. A backup (config.txt.autoeq-studio-backup)
-    is saved first.
+    Adds one line to APO's config.txt to load your active EQ for each device. A backup ({info.backup}) is saved first.
   </p>
   {#if info.others.length}
     <section>
@@ -64,7 +63,7 @@
       <Check
         bind:checked={turnOff}
         disabled={busy}
-        text="Disable them (they stay in config.txt with # at the start, until you remove AutoEQ Studio from APO)"
+        text="Disable them (they stay in config.txt with # at the start, until you remove Timbre from APO)"
         data-guide="setup-disable"
       />
     </section>
@@ -98,7 +97,7 @@
         <Check
           bind:checked={autostartOff}
           disabled={busy}
-          text="Disable “Start with Windows” in EQ Switcher (AutoEQ Studio does this task)"
+          text="Disable “Start with Windows” in EQ Switcher (Timbre does this task)"
           data-guide="setup-switcher-autostart"
         />
       {/if}

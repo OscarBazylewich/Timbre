@@ -1,9 +1,9 @@
-//! The Switcher (app\switcher\core.py): what AutoEQ Studio knows and does without any window: your profiles, the
+//! The Switcher (app\switcher\core.py): what Timbre knows and does without any window: your profiles, the
 //! devices and the profiles each one has, the one switched on for each, and keeping APO's switcher.txt in step with
 //! them. One Switcher holds settings.json for the whole app (inventory 7 §4: two writers would overwrite each other).
 //!
 //! A device is remembered once seen, so its EQ is in switcher.txt even while it's not plugged in: plugging it in then
-//! switches by itself, with or without AutoEQ Studio running. A device's record is never forgotten by itself; only
+//! switches by itself, with or without Timbre running. A device's record is never forgotten by itself; only
 //! Remove takes it away.
 //!
 //! A start removes OLD_TRIAL_FILE, an EQ tried for a few minutes by a version before 1.7.16, once switcher.txt is
@@ -221,7 +221,7 @@ impl Switcher {
     /// an older version's trial file removed once switcher.txt is written without it. An error: the settings couldn't
     /// be saved after a new device was seen.
     pub fn new(path: &Path, apo: Apo, reader: Box<dyn DeviceReader>) -> io::Result<Switcher> {
-        let loaded = settings::load(path);
+        let loaded = settings::load(path, apo.names().folder);
         let mut sw = Switcher {
             path: path.to_path_buf(),
             apo,
@@ -698,7 +698,7 @@ impl Switcher {
     }
 
     /// Whether a connected device has an EQ on that can't play: Equalizer APO isn't on the device, or config.txt
-    /// doesn't include AutoEQ Studio (one that can't be read just now says nothing).
+    /// doesn't include Timbre (one that can't be read just now says nothing).
     pub fn eq_blocked(&self, key: &str) -> bool {
         self.eq_name(key).is_some_and(|name| !name.is_empty())
             && self
@@ -835,7 +835,7 @@ impl Switcher {
 
     // ---------------------------------------------------------------- config.txt
 
-    /// Set up: config.txt's other lines turned off (`turn_off`) and AutoEQ Studio's line added (apo.rs), then
+    /// Set up: config.txt's other lines turned off (`turn_off`) and Timbre's line added (apo.rs), then
     /// switcher.txt written. Returns the lines turned off. Refused while read-only.
     pub fn add_to_apo(&mut self, turn_off: bool) -> io::Result<Vec<String>> {
         self.require_writable()?;
@@ -845,7 +845,7 @@ impl Switcher {
         Ok(off)
     }
 
-    /// Remove AutoEQ Studio from APO: its line out of config.txt and the lines it turned off on again; switcher.txt
+    /// Remove Timbre from APO: its line out of config.txt and the lines it turned off on again; switcher.txt
     /// and the profiles stay. Refused while read-only.
     pub fn remove_from_apo(&mut self) -> io::Result<()> {
         self.require_writable()?;

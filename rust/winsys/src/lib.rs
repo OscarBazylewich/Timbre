@@ -1,4 +1,4 @@
-//! AutoEQ Studio's calls to Windows (start.py, ui\winsys.py, switcher\devices.py's reads and check.py's run of the
+//! Timbre's calls to Windows (start.py, ui\winsys.py, switcher\devices.py's reads and check.py's run of the
 //! Python app). Part 1 (this unit, R16):
 //!
 //! - `registry`: the registry behind one wrapper, with an in-memory stand-in for tests; values as 1.7.17's winreg gave
@@ -12,7 +12,7 @@
 //! - `proxy`: Windows' proxy setting, read for net.
 //! - `app_id`: the AppUserModelID.
 //!
-//! Nothing here reaches the copy of AutoEQ Studio you run while the tests' guard is on: the registry isn't written, no
+//! Nothing here reaches the copy of Timbre you run while the tests' guard is on: the registry isn't written, no
 //! program or page is opened, the channel and mutex are test ones, and only test hotkeys (F13 to F24) are registered;
 //! each attempt is refused and recorded by base's guard, so its test fails. A build made for working on the app (a
 //! debug build) doesn't reach your running 1.7.17 either: no real channel, mutex, Run value or hotkey of yours.

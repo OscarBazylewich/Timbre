@@ -30,7 +30,7 @@ fn files_folders_and_web_pages_opened_with_windows() {
     let mut c = checks();
     let shell = Recorder::new();
     let done = (
-        open(&shell, &Target::Folder(PathBuf::from(r"C:\Users\A\Documents\AutoEQ Studio\Saved EQs"))).is_ok(),
+        open(&shell, &Target::Folder(PathBuf::from(r"C:\Users\A\Documents\Timbre\Saved EQs"))).is_ok(),
         open(&shell, &Target::File(PathBuf::from(r"C:\x\EQ.txt"))).is_ok(),
         open(&shell, &Target::Web("https://sourceforge.net/projects/equalizerapo/".into())).is_ok(),
         open(&shell, &Target::Web(" HTTP://example.com/x ".into())).is_ok(),
@@ -52,7 +52,7 @@ fn files_folders_and_web_pages_opened_with_windows() {
             && refused.iter().all(|r| *r)
             && shell.asked()
                 == [
-                    Asked::Open { target: r"C:\Users\A\Documents\AutoEQ Studio\Saved EQs".into() },
+                    Asked::Open { target: r"C:\Users\A\Documents\Timbre\Saved EQs".into() },
                     Asked::Open { target: r"C:\x\EQ.txt".into() },
                     Asked::Open { target: "https://sourceforge.net/projects/equalizerapo/".into() },
                     Asked::Open { target: "HTTP://example.com/x".into() },
@@ -79,9 +79,9 @@ fn configurator_starts_without_our_qt() {
     let mut c = checks();
     // (started as from its Start menu shortcut: in its own folder, without this app's folders on PATH; APO's
     // Configurator found 1.7.17's Qt first and stopped with "no Qt platform plugin could be initialized")
-    let ours = Path::new(r"C:\Users\A\AppData\Local\Programs\AutoEQ Studio");
+    let ours = Path::new(r"C:\Users\A\AppData\Local\Programs\Timbre");
     let path = format!(
-        r"{}\runtime;C:\Windows\System32;;{}\runtime\sub\;c:\users\a\appdata\local\programs\autoeq studio;C:\Users\A\AppData\Local\Programs\AutoEQ Studio2",
+        r"{}\runtime;C:\Windows\System32;;{}\runtime\sub\;c:\users\a\appdata\local\programs\timbre;C:\Users\A\AppData\Local\Programs\Timbre2",
         ours.display(),
         ours.display()
     );
@@ -103,7 +103,7 @@ fn configurator_starts_without_our_qt() {
     c.check(
         "APO's Configurator starts in its own folder without this app's Qt on PATH (its own Qt is found); the app's \
          PATH is as before after",
-        kept == r"C:\Windows\System32;C:\Users\A\AppData\Local\Programs\AutoEQ Studio2"
+        kept == r"C:\Windows\System32;C:\Users\A\AppData\Local\Programs\Timbre2"
             && started.as_ref().is_ok_and(|s| *s == Started::Started)
             && after == before
             && passed.as_ref().is_none_or(|p| !p.split(';').any(|x| Some(x) == before.split(';').next())),
@@ -206,7 +206,7 @@ fn benchmark_run_hidden_in_a_folder_of_its_own() {
 fn the_restart_starts_a_new_copy() {
     let mut c = checks();
     let shell = Recorder::new();
-    let exe = PathBuf::from(r"C:\Programs\AutoEQ Studio\runtime\AutoEQ Studio.exe");
+    let exe = PathBuf::from(r"C:\Programs\Timbre\runtime\Timbre.exe");
     restart(&shell, &exe, false).unwrap();
     restart(&shell, &exe, true).unwrap();
     c.check(

@@ -103,14 +103,14 @@ fn the_stand_in_registry() {
     );
     let run = r"Software\Microsoft\Windows\CurrentVersion\Run";
     let wrote = (
-        r.set_text(Hive::CurrentUser, run, "AutoEQ Studio", "x").is_ok(),
+        r.set_text(Hive::CurrentUser, run, "Timbre", "x").is_ok(),
         r.set_text(Hive::CurrentUser, r"Software\Nowhere", "a", "x").map_err(|e| e.raw_os_error()),
         r.delete_value(Hive::CurrentUser, run, "Not there").is_ok(),
-        r.delete_value(Hive::CurrentUser, run, "AutoEQ Studio").is_ok(),
-        r.value(Hive::CurrentUser, run, "AutoEQ Studio"),
+        r.delete_value(Hive::CurrentUser, run, "Timbre").is_ok(),
+        r.value(Hive::CurrentUser, run, "Timbre"),
     );
     r.fail_writes(Some(5));
-    let denied = r.set_text(Hive::CurrentUser, run, "AutoEQ Studio", "x").map_err(|e| words(&e));
+    let denied = r.set_text(Hive::CurrentUser, run, "Timbre", "x").map_err(|e| words(&e));
     c.check(
         "registry: the stand-in reads keys and value names in any case, lists subkeys A to Z, writes only into keys \
          that are there, notes each write, and can refuse them as Windows does",
@@ -119,9 +119,9 @@ fn the_stand_in_registry() {
             && denied == Err("[WinError 5] Access is denied".to_owned())
             && r.writes()
                 == [
-                    format!(r"set HKCU\{run}: AutoEQ Studio = x"),
+                    format!(r"set HKCU\{run}: Timbre = x"),
                     format!(r"delete HKCU\{run}: Not there"),
-                    format!(r"delete HKCU\{run}: AutoEQ Studio"),
+                    format!(r"delete HKCU\{run}: Timbre"),
                 ],
         &(read, wrote, denied, r.writes()),
     );
@@ -132,8 +132,8 @@ fn the_real_registry_is_read_and_never_written_by_a_test() {
     let mut c = checks();
     let run = r"Software\Microsoft\Windows\CurrentVersion\Run";
     // (the writes are refused before Windows is asked: the value named is one no program uses)
-    let set = Windows.set_text(Hive::CurrentUser, run, "AutoEQ Studio winsys test (never written)", "x");
-    let delete = Windows.delete_value(Hive::CurrentUser, run, "AutoEQ Studio winsys test (never written)");
+    let set = Windows.set_text(Hive::CurrentUser, run, "Timbre winsys test (never written)", "x");
+    let delete = Windows.delete_value(Hive::CurrentUser, run, "Timbre winsys test (never written)");
     let blocked = base::guard::take_blocked(std::thread::current().name().unwrap_or_default());
     let reads = (
         Windows.has_key(Hive::LocalMachine, r"SOFTWARE\Microsoft\Windows\CurrentVersion"),

@@ -597,7 +597,7 @@ pub struct AppStateArgs {
 pub struct ApoState {
     pub found: bool,
     pub writable: bool,
-    /// config.txt includes AutoEQ Studio.
+    /// config.txt includes Timbre.
     pub linked: bool,
     pub config: Option<String>,
     pub profiles: Option<String>,
@@ -643,7 +643,7 @@ pub struct AppState {
     pub profiles_matched: bool,
     /// Start with Windows: this copy's Run value is there (the registry is the truth).
     pub autostart: bool,
-    /// Your files' folder, and whether it is the default (Documents\AutoEQ Studio) or one you chose.
+    /// Your files' folder, and whether it is the default (Documents\Timbre) or one you chose.
     pub files_folder: String,
     pub files_custom: bool,
     pub features: Features,
@@ -710,7 +710,7 @@ fn banner_of(apo: &ApoState) -> Option<Banner> {
         (
             format!(
                 "Cannot write to Equalizer APO's config folder ({}). Check your Windows folder permissions, then \
-                 restart AutoEQ Studio.",
+                 restart Timbre.",
                 apo.config.clone().unwrap_or_default()
             ),
             "Open APO's config folder",
@@ -718,12 +718,7 @@ fn banner_of(apo: &ApoState) -> Option<Banner> {
             true,
         )
     } else if !apo.linked {
-        (
-            "Equalizer APO isn't linked to AutoEQ Studio, so EQ won't apply.".to_owned(),
-            "Add AutoEQ Studio to APO",
-            "setup",
-            false,
-        )
+        ("Equalizer APO isn't linked to Timbre, so EQ won't apply.".to_owned(), "Add Timbre to APO", "setup", false)
     } else {
         return None;
     };

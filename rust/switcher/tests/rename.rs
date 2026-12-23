@@ -441,7 +441,7 @@ fn a_rename_and_a_delete_without_apo_s_folder_touch_none_of_apo_s_files() {
         (pid, file)
     };
     let mut sw = Switcher::new(&path, Apo::new(None, None), Box::new(devices)).unwrap();
-    let started_in = std::env::current_dir().unwrap().join("AutoEQ Studio");
+    let started_in = std::env::current_dir().unwrap().join("Timbre");
     let was_there = started_in.exists();
     let renamed = sw.rename_profile(&pid, "Evening").unwrap();
     let after_rename = (sw.profile_name(&pid), file_of(&sw, &pid), names(&mine));
@@ -493,7 +493,7 @@ fn a_rename_without_apo_s_folder_leaves_the_folder_the_app_started_from() {
         sw.import_profile(&put(&top.join("mine").join("Mine.txt"), b"Preamp: -2 dB\r\n"), None).unwrap();
     }
     let started_from = top.join("started from");
-    let theirs = started_from.join("AutoEQ Studio").join("profiles");
+    let theirs = started_from.join("Timbre").join("profiles");
     put(&theirs.join("Mine.txt"), b"Preamp: -1 dB\r\n");
     let tmp = top.join("tmp");
     files::make_folder(&tmp).unwrap();
@@ -513,7 +513,7 @@ fn a_rename_without_apo_s_folder_leaves_the_folder_the_app_started_from() {
         String::from_utf8_lossy(&out.stdout).lines().filter(|l| l.starts_with("renamed ")).map(str::to_owned).collect();
     c.check(
         "rename: without Equalizer APO's config folder (APO not installed), a rename writes and deletes nothing in the \
-         folder the app was started from, though an \"AutoEQ Studio\\profiles\" folder there holds the profile's file \
+         folder the app was started from, though a \"Timbre\\profiles\" folder there holds the profile's file \
          name",
         out.status.success()
             && said == ["renamed Ok(true) Some(\"Evening\") \"Mine.txt\""]

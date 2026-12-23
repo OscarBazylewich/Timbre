@@ -4,7 +4,7 @@
 // themselves are the screens' (W3, W4) and Rust's (R15).
 
 /** Every box of this part has this title. */
-export const TITLE = "Your AutoEQ Studio files";
+export const TITLE = "Your Timbre files";
 
 /** "1 file", "2 files". */
 export function files(n: number): string {
@@ -38,11 +38,11 @@ export function offerWords(folder: string, count: number, where: readonly string
 export function moveWords(count: number, folder: string): [string, string] {
   return [
     `Move ${files(count)} to ${folder}?`,
-    "Existing files won't be overwritten. AutoEQ Studio will restart to apply the change.",
+    "Existing files won't be overwritten. Timbre will restart to apply the change.",
   ];
 }
 
 /** Its question when there is nothing to move. */
 export function useWords(folder: string): string {
-  return `Use ${folder} for your files? AutoEQ Studio will restart to apply the change.`;
+  return `Use ${folder} for your files? Timbre will restart to apply the change.`;
 }

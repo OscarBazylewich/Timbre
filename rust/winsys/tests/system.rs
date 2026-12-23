@@ -116,7 +116,7 @@ fn the_box_of_a_failed_start() {
 fn name_in_code(text: &str) -> Vec<usize> {
     text.lines()
         .enumerate()
-        .filter(|(_, line)| line.split("//").next().unwrap_or_default().contains("AutoEQ Studio"))
+        .filter(|(_, line)| line.split("//").next().unwrap_or_default().contains("Timbre"))
         .map(|(n, _)| n + 1)
         .collect()
 }
@@ -125,9 +125,9 @@ fn name_in_code(text: &str) -> Vec<usize> {
 fn the_app_s_name_comes_from_the_program() {
     let mut c = checks();
     // (a comment, a menu item, a comment after code, a title: the 2nd and the 4th write it)
-    let planted = "/// \"Open AutoEQ Studio\": the window.\nlet a = Item::command(\"Open AutoEQ Studio\", Open);\n\
-                   let b = format!(\"{name} couldn't start\"); // \"AutoEQ Studio couldn't start\"\n\
-                   pub const TITLE: &str = \"AutoEQ Studio\";";
+    let planted = "/// \"Open Timbre\": the window.\nlet a = Item::command(\"Open Timbre\", Open);\n\
+                   let b = format!(\"{name} couldn't start\"); // \"Timbre couldn't start\"\n\
+                   pub const TITLE: &str = \"Timbre\";";
     let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let mut files: Vec<_> = ["clipboard.rs", "ocr.rs", "system.rs"].map(|f| src.join(f)).to_vec();
     files.extend(std::fs::read_dir(src.join("tray")).into_iter().flatten().flatten().map(|e| e.path()));

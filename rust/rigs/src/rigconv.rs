@@ -32,7 +32,7 @@ pub const SHIPPED: &str = include_str!("../data/rigdata.json");
 pub const ALIGN_HZ: (f64, f64) = (300.0, 1000.0);
 
 /// The first line of a converted target's text.
-pub const CONVERTED: &str = "* AutoEQ Studio changed this target for the rig of the measurement";
+pub const CONVERTED: &str = "* Timbre changed this target for the rig of the measurement";
 
 /// A conversion's error figures by band ("1000-3000": [without converting, after converting], dB on models it wasn't
 /// made from).

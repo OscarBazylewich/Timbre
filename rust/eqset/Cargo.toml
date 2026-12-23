@@ -2,7 +2,7 @@
 name = "eqset"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's Make an EQ settings, the EQ apps and the layouts, and the rules of the settings boxes"
+description = "Timbre's Make an EQ settings, the EQ apps and the layouts, and the rules of the settings boxes"
 publish = false
 
 [dependencies]

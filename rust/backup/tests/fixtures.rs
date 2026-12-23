@@ -327,7 +327,7 @@ fn the_rules_one_by_one() {
     );
     let name = backup::default_name(&recorded_clock());
     c.check(
-        "backup: the default name is \"AutoEQ Studio backup YYYY-MM-DD.zip\" of today",
+        "backup: the default name is \"Timbre backup YYYY-MM-DD.zip\" of today",
         name == text(get(fx(), "default_name")),
         &name,
     );
@@ -422,7 +422,7 @@ fn your_files_as_python_final_moved_them() {
         wrong.push(format!("changed {changed:?} {:?}", names(&tree(top, &skip).0)));
     }
     let blocked = top.join("blocked");
-    files::make_folder(&blocked.join(format!(".autoeq-studio-probe-{}", std::process::id()))).unwrap();
+    files::make_folder(&blocked.join(format!(".timbre-probe-{}", std::process::id()))).unwrap();
     let root = places.root.to_string_lossy().into_owned();
     let cases: Vec<(&str, PathBuf)> = vec![
         ("inside the program", places.program.join("mine")),

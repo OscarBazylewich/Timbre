@@ -318,7 +318,7 @@ impl Studio {
         }
     }
 
-    /// The words kept to be said once (notices_take): the main page says them in one box titled "AutoEQ Studio".
+    /// The words kept to be said once (notices_take): the main page says them in one box titled "Timbre".
     pub fn notices_take(&self) -> Vec<String> {
         self.keep_set_aside();
         std::mem::take(&mut *lock(&self.notices))
@@ -491,7 +491,7 @@ pub struct EqState {
 pub struct OpenNotices {
     /// "Imported N files from AutoEQ Local. …" (the status line, 12 s).
     pub imported: Option<String>,
-    /// Files of yours set aside ("Couldn't read history.json. Backed up as …"): one box titled "AutoEQ Studio".
+    /// Files of yours set aside ("Couldn't read history.json. Backed up as …"): one box titled "Timbre".
     pub set_aside: Vec<String>,
 }
 

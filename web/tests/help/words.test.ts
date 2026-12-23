@@ -76,7 +76,7 @@ test("help: a tagged control's tooltip line and its name for a screen reader are
   expect(got).toEqual(PY.tags);
 });
 
-test("help: its words name AutoEQ Studio's controls (an ⓘ only as the ⓘ after a label; no top bar, presets or browser of AutoEQ Local's page)", () => {
+test("help: its words name Timbre's controls (an ⓘ only as the ⓘ after a label; no top bar, presets or browser of AutoEQ Local's page)", () => {
   const words = JSON.stringify(WIKI);
   // ("Match loudness" only as the names of Settings' two tick boxes: AutoEQ Local's Listen called its Same level so)
   const gone = ["(top bar)", "AutoEQ Local", "Settings › Sources", "Settings › App", "Adjust next to", '"id":"presets"'].filter((w) =>
@@ -85,7 +85,7 @@ test("help: its words name AutoEQ Studio's controls (an ⓘ only as the ⓘ afte
   if (count(words, "Match loudness") !== count(words, "Match loudness when EQ is off") + count(words, "Match loudness of a device's profiles")) {
     gone.push("Match loudness");
   }
-  // (an ⓘ is AutoEQ Studio's own control after a label; Help names it only so, never as the ⓘ of AutoEQ Local's page)
+  // (an ⓘ is Timbre's own control after a label; Help names it only so, never as the ⓘ of AutoEQ Local's page)
   if (count(words, "ⓘ") !== (words.match(/[Tt]he ⓘ after the label /g) ?? []).length) gone.push("ⓘ");
   expect(gone).toEqual([]);
 });
@@ -319,7 +319,7 @@ test("help: the long help of Update a profile gives each condition first, and sa
   const late = items.join(" ").split(". ").filter((s) => s.includes("immediately"));
   // (each item by the facts that were corrected, not word for word: the owner did not decide these words)
   const facts = [
-    ["Equalizer APO does not use AutoEQ Studio", "no device uses the new EQ immediately", "Add AutoEQ Studio to APO"],
+    ["Equalizer APO does not use Timbre", "no device uses the new EQ immediately", "Add Timbre to APO"],
     ["EQ off to compare, it does not change", "When its EQ is on again", "the new EQ"],
     ["not connected", "the new EQ when you connect it"],
     ["Equalizer APO is not installed", "does not use the EQ", "Devices"],
@@ -444,7 +444,7 @@ test("readme: README.txt has the facts of the On tick box, the message of Update
   const facts = [
     "the On tick box under a slider disables a filter",
     "(a maximum of 3 names for each group, and the number of other devices)",
-    "If Equalizer APO uses AutoEQ Studio, all other connected devices with Equalizer APO use the change immediately.",
+    "If Equalizer APO uses Timbre, all other connected devices with Equalizer APO use the change immediately.",
     "A device with its EQ off to compare uses the change when its EQ is on again.",
     "For such an entry, Trace opens the website in your browser",
     "1. Maximize your browser for better accuracy, and close any popups over the graph. If this entry isn't shown, " +
@@ -452,7 +452,7 @@ test("readme: README.txt has the facts of the On tick box, the message of Update
       "2. Press Win+Shift+S and drag over the graph. Or click Screenshot on the site to save it to Downloads.",
     "Site target adjustments (like tilt or bass) are captured in the screenshot.",
     "the measurement does not include that part. The text on 3 Save gives the frequencies.",
-    "AutoEQ Studio keeps each device in its list after the first time, until you remove it.",
+    "Timbre keeps each device in its list after the first time, until you remove it.",
     "Remove (after Rename) removes a device that is not connected from Devices.",
     "End test shows the names again.",
   ];

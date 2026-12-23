@@ -276,13 +276,20 @@ fn the_search_of_a_made_folder_tree() {
     let escaped = pyjson::dumps(&Value::from(low.as_str()), &Style::COMPACT);
     let cache = files::read(&studio.places.cache.join("library.json")).unwrap_or_default();
     let cache = cache.replace(&escaped[1..escaped.len() - 1], "{top}");
-    let want_cache = text(tree.get("cache").expect("cache"));
+    let want_cache = recorded_cache(tree);
     c.check(
         "search's cache: written as 1.7.17 writes it, byte for byte (each file's time, size and what it holds)",
         cache == want_cache,
         &(cache.chars().take(400).collect::<String>(), want_cache.chars().take(400).collect::<String>()),
     );
     let _ = fx();
+}
+
+/// 1.7.17's cache of the tree. The samples' README.txt, which has the app's name, has another size now.
+fn recorded_cache(tree: &Value) -> String {
+    let size = std::fs::metadata(testkit::samples().join("README.txt")).expect("the samples' README.txt").len();
+    text(tree.get("cache").expect("cache"))
+        .replace("1797681671.1234639, 1288,", &format!("1797681671.1234639, {size},"))
 }
 
 #[test]
@@ -296,7 +303,7 @@ fn a_cache_written_by_1_7_17_is_read() {
     build_tree(&studio.root, tree);
     let low = words::normcase(&root);
     let escaped = pyjson::dumps(&Value::from(low.as_str()), &Style::COMPACT);
-    let old = text(tree.get("cache").expect("cache")).replace("{top}", &escaped[1..escaped.len() - 1]);
+    let old = recorded_cache(tree).replace("{top}", &escaped[1..escaped.len() - 1]);
     let cache_file = studio.places.cache.join("library.json");
     files::make_folder(&studio.places.cache).expect("the cache's folder");
     files::write_atomic(&cache_file, old.as_bytes()).expect("1.7.17's cache");

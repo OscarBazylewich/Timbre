@@ -1,4 +1,4 @@
-//! AutoEQ Studio's installer (Inno Setup 6, installer\AutoEQ Studio.iss): what goes in it, and how it is made and tried.
+//! Timbre's installer (Inno Setup 6, installer\Timbre.iss): what goes in it, and how it is made and tried.
 //!
 //! ```text
 //! cargo run -p check --release -- installer [--test-build] [--out DIR] [--no-test] [--try] [--try-back]
@@ -6,21 +6,21 @@
 //!
 //! It runs the quick checks (--no-test skips them), builds the page and the app (a release build), reads the built
 //! exe without starting it (exe.rs: its name, version and icon; none of the test build's commands in it), puts the
-//! program's files in a temporary folder and has Inno Setup pack them: releases\AutoEQ Studio Setup <version>.exe.
+//! program's files in a temporary folder and has Inno Setup pack them: releases\Timbre Setup <version>.exe.
 //! What's in it:
-//! - runtime\AutoEQ Studio.exe: the program, where 1.7.17's launcher was, so that shortcuts, a pin on the taskbar and
-//!   Start with Windows keep working; beside it installed.txt (the app then keeps its data in AppData; your files are
-//!   in Documents\AutoEQ Studio for every copy);
+//! - runtime\Timbre.exe: the program (over 1.7.17 it keeps the name of 1.7.17's launcher, AutoEQ Studio.exe, so that
+//!   a pin on the taskbar, Start with Windows and 1.7.17's own installer keep working); beside it installed.txt (the app then keeps its data in AppData; your files are
+//!   in Documents\Timbre for every copy);
 //! - app\start.py: empty. 1.7.17's shortcuts name it and its installer looks for it (going back to 1.7.17);
 //! - samples\: the sample curves;
 //! - first-start\: what the first start puts in place: a sample IEM and a target for its rig in your Measurements and
 //!   Targets folders, where each came from (sources.json), and the lists of the online databases (cache\), so that
 //!   searching works at once;
-//! - AutoEQ Studio.ico: for the shortcuts, Setup and Windows' list of apps.
+//! - Timbre.ico: for the shortcuts, Setup and Windows' list of apps.
 //!
 //! Never in it: your settings, History, EQs to compare, measurements, downloads or logs (NEVER).
 //!
-//! --test-build: the same installer as "AutoEQ Studio (test)", every name its own (Names): installing and
+//! --test-build: the same installer as "Timbre (test)", every name its own (Names): installing and
 //! uninstalling it never touches your own installation. --try makes one, installs, starts, updates and uninstalls it
 //! in a folder of its own (trial.rs). --try-back goes over to it from 1.7.17's own test build, and back
 //! (trial\back.rs).
@@ -46,6 +46,11 @@ mod trial;
 pub struct Names {
     /// The name in the Start menu and Windows' list of apps, and of the program's and the settings' folders.
     pub app: &'static str,
+    /// The app's name up to 1.7.17: its shortcuts are replaced, its folders with your settings and files stay in use.
+    pub old: &'static str,
+    /// The file names of the program (in runtime\) and of the icon, a new installation's.
+    pub exe: &'static str,
+    pub icon: &'static str,
     /// Inno Setup's AppId, 1.7.17's: another one would install a second copy beside it.
     pub guid: &'static str,
     /// The shortcuts' AppUserModelID: the taskbar groups and pins the app by it (rust\app\src\names.rs has the same).
@@ -55,8 +60,17 @@ pub struct Names {
     pub test_build: bool,
 }
 
+/// The program's and the icon's file names, the test build's too; and 1.7.17's, which stay in use over 1.7.17.
+pub const EXE: &str = "Timbre.exe";
+pub const ICON: &str = "Timbre.ico";
+pub const OLD_EXE: &str = "AutoEQ Studio.exe";
+pub const OLD_ICON: &str = "AutoEQ Studio.ico";
+
 pub const RELEASED: Names = Names {
     app: places::NAME,
+    old: places::OLD_NAME,
+    exe: EXE,
+    icon: ICON,
     guid: "0D3FC27C-1B63-4214-80B6-48E182589F07",
     taskbar_id: "AutoEQStudio.AutoEQStudio",
     mutex: "AutoEQStudioRunning",
@@ -65,6 +79,9 @@ pub const RELEASED: Names = Names {
 
 pub const TEST_BUILD: Names = Names {
     app: places::TEST_NAME,
+    old: places::OLD_TEST_NAME,
+    exe: EXE,
+    icon: ICON,
     guid: "7E2B9A41-5C3D-4F80-9B16-2D4E8A6C1F35",
     taskbar_id: "AutoEQStudio.AutoEQStudioTest",
     mutex: "AutoEQStudioRunning-test",
@@ -111,15 +128,6 @@ pub enum Source {
     Bytes(Vec<u8>),
 }
 
-/// The exe's name in the program's runtime folder, the test build's too (as 1.7.17's).
-pub fn exe_name() -> String {
-    format!("{}.exe", places::NAME)
-}
-
-pub fn icon_name() -> String {
-    format!("{}.ico", places::NAME)
-}
-
 /// The app's version: its crate's.
 pub fn version(root: &Path) -> Result<String, String> {
     let manifest = root.join("rust").join("app").join("Cargo.toml");
@@ -156,7 +164,7 @@ pub fn can_make(iscc: Option<PathBuf>, passed: impl FnOnce() -> bool) -> Result<
 pub fn made_words(made: &Path, size: u64, version: &str, seconds: f64) -> String {
     format!(
         "Result: {} ({:.0} MB, version {version}; Inno Setup took {seconds:.0} s).\n\
-         Send the installer to a person, or start it. It installs AutoEQ Studio for the person who starts it. An \
+         Send the installer to a person, or start it. It installs Timbre for the person who starts it. An \
          administrator is not necessary. If Windows shows \"Windows protected your PC\" (the installer has no \
          signature), click \"More info\". Then click \"Run anyway\".",
         made.display(),
@@ -191,14 +199,14 @@ pub fn staged(root: &Path, exe: &Path, lists: &Path, names: &Names) -> Result<Ve
     let file = |to: String, from: PathBuf| Entry { to, from: Source::File(from) };
     let bytes = |to: &str, text: &str| Entry { to: to.to_owned(), from: Source::Bytes(text.into()) };
     let mut out = vec![
-        file(format!("runtime/{}", exe_name()), exe.to_path_buf()),
+        file(format!("runtime/{}", names.exe), exe.to_path_buf()),
         bytes(
             &format!("runtime/{}", places::INSTALLED_MARK),
-            "AutoEQ Studio's installer installed this program. Your files are not in this folder (they are in \
-             Documents\\AutoEQ Studio).\r\n",
+            "Timbre's installer installed this program. Your files are not in this folder (they are in \
+             your Documents folder).\r\n",
         ),
         bytes("app/start.py", ""),
-        file(icon_name(), root.join("rust").join("app").join("icons").join("icon.ico")),
+        file(names.icon.to_owned(), root.join("rust").join("app").join("icons").join("icon.ico")),
         file("first-start/sources.json".to_owned(), root.join("installer").join("sample_sources.json")),
     ];
     if names.test_build {
@@ -284,8 +292,11 @@ pub fn compile(
     define("AppGuid", names.guid);
     define("TaskbarId", names.taskbar_id);
     define("Mutex", names.mutex);
-    define("ExeName", &exe_name());
-    define("IconName", &icon_name());
+    define("ExeName", names.exe);
+    define("IconName", names.icon);
+    define("OldName", names.old);
+    define("OldExeName", OLD_EXE);
+    define("OldIconName", OLD_ICON);
     define("AppVersion", version);
     define("Stage", &stage.display().to_string());
     define("OutDir", &out.display().to_string());
@@ -307,7 +318,7 @@ pub fn compile(
 
 /// The project's own script.
 pub fn script(root: &Path) -> PathBuf {
-    root.join("installer").join("AutoEQ Studio.iss")
+    root.join("installer").join("Timbre.iss")
 }
 
 /// Runs a step of the build, its output on this console; `what` it is, for the words when it fails.
@@ -355,7 +366,7 @@ pub fn built(messages: &str, target: &str) -> Option<PathBuf> {
 /// The built exe read, never started: what keeps it from being shipped, in words.
 fn exe_checked(exe: &Path, version: &str) -> Result<(), String> {
     let bytes = std::fs::read(exe).map_err(|e| format!("{}: {e}", exe.display()))?;
-    let problems = exe::problems(&bytes, places::NAME, &exe_name(), version);
+    let problems = exe::problems(&bytes, places::NAME, EXE, version);
     if problems.is_empty() {
         return Ok(());
     }

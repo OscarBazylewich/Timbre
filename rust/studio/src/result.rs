@@ -151,7 +151,7 @@ pub fn eq_open_folder(s: &Studio, a: OpenFolderArgs) -> Result<(), CmdError> {
     let folder = match a.what.as_ref().and_then(Value::as_str) {
         Some("output") => &s.places.saved_eqs,
         Some("downloads") => &s.places.downloads,
-        _ => return Err(words("Cannot open folder: not an AutoEQ Studio folder")),
+        _ => return Err(words("Cannot open folder: not a Timbre folder")),
     };
     base::files::make_folder(folder)
         .map_err(|e| words(base::words::os_words(&e, base::words::Call::Windows, folder)))?;

@@ -3,7 +3,7 @@
 //! %TEMP%\aeq-rust-tests-<process>-<n> holds owner.lock (held open with no sharing while the binary runs), owner.txt
 //! (the process and its start, and "kept" for a folder kept on purpose), tmp\, home\ (Documents, Downloads,
 //! Desktop, Music, AppData\Roaming, AppData\Local), apo\config\ (the stand-in Equalizer APO folder), old\ (where EQ
-//! Switcher's stand-in settings would be: never there), t\ (each test's own folder) and, on first ask, AutoEQ Studio\
+//! Switcher's stand-in settings would be: never there), t\ (each test's own folder) and, on first ask, Timbre\
 //! (the studio). Every path is spelled the long way.
 //!
 //! A test binary has no end to clean up at: its folder is deleted by the next binary's sweep once its owner.lock is
@@ -48,7 +48,7 @@ pub struct Session {
     pub apo_config: PathBuf,
     /// root\old\settings.json: EQ Switcher's settings, never there.
     pub old_settings: PathBuf,
-    /// root\AutoEQ Studio: the studio (made by `studio()`).
+    /// root\Timbre: the studio (made by `studio()`).
     pub studio: PathBuf,
     /// studio\data.
     pub data: PathBuf,
@@ -227,7 +227,7 @@ impl Session {
             files::write_atomic(&apo_config.join(name), &bytes).map_err(say("the stand-in APO files"))?;
         }
         files::make_folder(&root.join("old")).map_err(say("old"))?;
-        let studio = root.join("AutoEQ Studio");
+        let studio = root.join("Timbre");
         let session = Session {
             tmp,
             documents: home.join("Documents"),

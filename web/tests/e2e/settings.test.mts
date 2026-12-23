@@ -1,6 +1,6 @@
 // Settings on the test build (W3): what its commands change is this run's own (first of all, before anything is
 // changed), a call with nothing in it changes nothing, each switch and hotkey is saved and kept at a new start, Set up
-// adds AutoEQ Studio to a stand-in Equalizer APO that lacks it and Remove takes it out, a backup is saved, read and put
+// adds Timbre to a stand-in Equalizer APO that lacks it and Remove takes it out, a backup is saved, read and put
 // back, and your files move to another folder, each with the restart asked for, also when the main window is closed
 // instead of its last box. Four starts of the test build: the second one opens on the settings that the first one saved.
 // Windows' file dialogs are stood in for in the page before the first click.
@@ -230,11 +230,11 @@ or program changed or opened",
         JSON.stringify(was) === JSON.stringify(now),
       { answers, changed: Object.keys(now[0]).filter((k) => (now[0] as Record<string, string>)[k] !== (was[0] as Record<string, string>)[k]) },
     );
-    // (these take nothing: what they do on a config.txt without AutoEQ Studio, and on a files' folder that is there)
+    // (these take nothing: what they do on a config.txt without Timbre, and on a files' folder that is there)
     const removed = await run.attempt(main, "apo_remove", { args: {} });
     const info = await run.attempt(main, "apo_setup_info", { args: {} });
     c.check(
-      "settings: Remove AutoEQ Studio from APO on a config.txt without it leaves every line as it was, and Set up's \
+      "settings: Remove Timbre from APO on a config.txt without it leaves every line as it was, and Set up's \
 question only reads",
       removed.error === undefined && info.error === undefined && read("apo\\config\\config.txt") === CONFIG,
       { removed, info, config: read("apo\\config\\config.txt") },
@@ -273,8 +273,8 @@ and in settings.json",
     c.done();
   });
 
-  it("Set up adds AutoEQ Studio to an Equalizer APO that lacks it, and Remove takes it out", async () => {
-    const c = new Checks("settings: Set up adds AutoEQ Studio to an Equalizer APO that lacks it, and Remove takes it out");
+  it("Set up adds Timbre to an Equalizer APO that lacks it, and Remove takes it out", async () => {
+    const c = new Checks("settings: Set up adds Timbre to an Equalizer APO that lacks it, and Remove takes it out");
     await ctl("apo-add").click();
     const shown = await words(dialog().locator(".win-body"));
     c.check(
@@ -287,7 +287,7 @@ and in settings.json",
     await ctl("setup-add").click();
     await ctl("apo-remove").waitFor();
     config = read("apo\\config\\config.txt");
-    const backup = existsSync(at("apo\\config\\config.txt.autoeq-studio-backup")) ? read("apo\\config\\config.txt.autoeq-studio-backup") : "";
+    const backup = existsSync(at("apo\\config\\config.txt.timbre-backup")) ? read("apo\\config\\config.txt.timbre-backup") : "";
     const s = settings();
     const device = s.devices[KEY];
     const names = Object.values(s.profiles as Record<string, { name: string }>).map((p) => p.name);
@@ -295,16 +295,16 @@ and in settings.json",
       "SH-SU-06: Add to APO saves config.txt's backup, adds its one line, turns the others off, and makes the ticked \
 file a profile that is the playing device's active EQ",
       backup === CONFIG &&
-        /^Include: AutoEQ Studio\\switcher\.txt\r?$/m.test(config) &&
+        /^Include: Timbre\\switcher\.txt\r?$/m.test(config) &&
         !/^(Preamp|Include: Bass)/m.test(config) &&
         names.join() === "Bass" &&
         device.profiles.length === 1 &&
         device.active === device.profiles[0] &&
-        read("apo\\config\\AutoEQ Studio\\switcher.txt").includes("Bass.txt"),
+        read("apo\\config\\Timbre\\switcher.txt").includes("Bass.txt"),
       { config, backup, names, device },
     );
     c.check(
-      "SH-SE-06, SH-SE-10: the card then says that Equalizer APO loads AutoEQ Studio, and Remove has the focus",
+      "SH-SE-06, SH-SE-10: the card then says that Equalizer APO loads Timbre, and Remove has the focus",
       (await words(main.locator(".state"))).includes("✓ Linked to Equalizer APO") &&
         (await poll(() => main.evaluate(() => (document.activeElement as HTMLElement)?.dataset.guide), (g) => g === "apo-remove")) === "apo-remove",
       await words(main.locator(".state")),
@@ -313,9 +313,9 @@ file a profile that is the playing device's active EQ",
     await ctl("talk-yes").click();
     await ctl("apo-add").waitFor();
     const after = read("apo\\config\\config.txt");
-    const kept = existsSync(at("apo\\config\\AutoEQ Studio\\profiles"));
+    const kept = existsSync(at("apo\\config\\Timbre\\profiles"));
     c.check(
-      "SH-SE-09: Remove AutoEQ Studio from APO, once its question is answered Yes, takes its line out and turns the \
+      "SH-SE-09: Remove Timbre from APO, once its question is answered Yes, takes its line out and turns the \
 others on again; the profiles stay",
       after === CONFIG && kept,
       { after, kept },
@@ -364,7 +364,7 @@ your files' folder is there",
       /^Saved \d+ files \(1 profile\) to /.test(said) &&
         existsSync(zip) &&
         asked.cmd === "save" &&
-        /\\AutoEQ Studio backup \d{4}-\d\d-\d\d\.zip$/.test(asked.options.defaultPath as string) &&
+        /\\Timbre backup \d{4}-\d\d-\d\d\.zip$/.test(asked.options.defaultPath as string) &&
         inside(asked.options.defaultPath as string, run.session),
       { said, asked },
     );
@@ -383,7 +383,7 @@ your files' folder is there",
       "SH-SE-15: Load a backup says what is in it and asks; Yes puts back the settings and your files, with what was \
 there saved first",
       /^Restore backup from .+ \(\d+ files, 1 profile\)\? This replaces your current settings/.test(question) &&
-        /^Restored \d+ files\. Your previous data was backed up to .+\. AutoEQ Studio will now restart\.$/.test(restored) &&
+        /^Restored \d+ files\. Your previous data was backed up to .+\. Timbre will now restart\.$/.test(restored) &&
         now.notify === false &&
         now.hotkey === "F15" &&
         readFileSync(target, "utf8").includes("20,0"),
@@ -397,7 +397,7 @@ there saved first",
     });
     await ctl("talk-ok").click();
     const again = await run.logLine((l) => l.startsWith("The app starts again"));
-    await run.logLine((l) => l === "AutoEQ Studio ended");
+    await run.logLine((l) => l === "Timbre ended");
     const end = settings();
     c.check(
       "SH-ST-20: OK starts the app again, with its window (a new copy asked of Windows, a stand-in here), then this copy \
@@ -457,7 +457,7 @@ moves your files, and one of the same name is kept beside the other",
     );
     await ctl("talk-ok").click();
     const again = await run.logLine((l) => l.startsWith("The app starts again"));
-    await run.logLine((l) => l === "AutoEQ Studio ended");
+    await run.logLine((l) => l === "Timbre ended");
     c.check("EW-Y07: then the app starts again", again === "The app starts again, with its window", again);
     endChecks(c, await run.stop(true));
     c.done();
@@ -466,7 +466,7 @@ moves your files, and one of the same name is kept beside the other",
   /** The app starts again by itself, once, in the tray (its window was closed), and this copy ends. */
   async function againInTheTray(): Promise<{ lines: string[]; ended: boolean }> {
     await run.logLine((l) => l.startsWith("The app starts again"));
-    const ended = (await run.logLine((l) => l === "AutoEQ Studio ended", 5_000 * TIME_FACTOR)) !== undefined;
+    const ended = (await run.logLine((l) => l === "Timbre ended", 5_000 * TIME_FACTOR)) !== undefined;
     return { lines: run.appLog().filter((l) => l.startsWith("The app starts again")), ended };
   }
   const inTheTray = (a: { lines: string[]; ended: boolean }) => a.ended && a.lines.join() === "The app starts again, with no window";
@@ -480,7 +480,7 @@ moves your files, and one of the same name is kept beside the other",
     const at = await main.evaluate(() => document.querySelector<HTMLElement>(".slot:not([hidden])")?.dataset.screen);
     c.check(
       "SH-BN-03, SW-025: with Settings never shown, the banner's button on Devices opens Set up there",
-      title === "Add AutoEQ Studio to Equalizer APO" && at === "devices",
+      title === "Add Timbre to Equalizer APO" && at === "devices",
       { title, at },
     );
     c.done();

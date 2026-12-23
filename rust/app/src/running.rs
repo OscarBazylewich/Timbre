@@ -82,7 +82,7 @@ pub fn make(places: &Places, env: &Env, exe: &Path, events: Sender<Event>) -> Re
     let world = ShellWorld {
         version: names::VERSION.to_owned(),
         exe: exe.to_path_buf(),
-        apo: Apo::new(config, install),
+        apo: Apo::new(config, install).named(places.old_name),
         devices: parts.devices(),
         registry: parts.registry.clone(),
         keys: parts.keys.clone(),

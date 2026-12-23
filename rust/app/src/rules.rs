@@ -368,15 +368,15 @@ mod tests {
             "windows: each window's title is today's words, with no \"…\"",
             titles
                 == [
-                    "AutoEQ Studio",
+                    "Timbre",
                     "Find a measurement",
                     "Sources: where Find looks",
                     "Other measurements of this model",
                     "All 0 results of #0",
                     "History",
                     "Image from the website",
-                    "Help - AutoEQ Studio",
-                    "Trace a graph image - AutoEQ Studio",
+                    "Help - Timbre",
+                    "Trace a graph image - Timbre",
                 ]
                 && titles.iter().all(|t| !t.contains('…')),
             &titles,

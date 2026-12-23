@@ -43,7 +43,7 @@ export const GOOD: CheckLine = {
 export const BAD: CheckLine = {
   words: "“EarPods” is selected, but APO isn't loading it",
   look: "warn",
-  answer: "“EarPods” is selected, but APO isn't loading it (config.txt doesn't include AutoEQ Studio)",
+  answer: "“EarPods” is selected, but APO isn't loading it (config.txt doesn't include Timbre)",
 };
 
 const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name, "en", { numeric: true });
@@ -130,7 +130,7 @@ export class Stand {
   table(): ProfileRow[] {
     return [...this.profiles].sort(byName).map((p) => {
       const used = this.devices.filter((d) => d.profiles.includes(p.id)).map(this.#name);
-      const source = p.source ?? `C:\\Users\\you\\Documents\\AutoEQ Studio\\Saved EQs\\${p.name}.txt`;
+      const source = p.source ?? `C:\\Users\\you\\Documents\\Timbre\\Saved EQs\\${p.name}.txt`;
       return {
         id: p.id,
         name: p.name,

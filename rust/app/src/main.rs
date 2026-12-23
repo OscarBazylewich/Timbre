@@ -1,4 +1,4 @@
-//! AutoEQ Studio, the program (plan 1.4): its start (start.rs), its windows (windows.rs, rules.rs, win.rs, the title
+//! Timbre, the program (plan 1.4): its start (start.rs), its windows (windows.rs, rules.rs, win.rs, the title
 //! bars' parts in titlebar.rs, the main window's life in life.rs), the commands the page calls (commands\), the
 //! app's names (names.rs), the pages' faults in the log (faults.rs), the parts of this PC it joins or their stand-ins
 //! (parts.rs), the app at work: the Studio, the tray, the poll, the quit (running.rs), and what the start sets for its

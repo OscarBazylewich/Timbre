@@ -1,4 +1,4 @@
-//! AutoEQ Studio's Other measurements of this model (app\eq\compare.py, and service.py's compare routes): every
+//! Timbre's Other measurements of this model (app\eq\compare.py, and service.py's compare routes): every
 //! measurement of a model, from the online databases, your folders on this PC and the app, ranked for your target.
 //!
 //! The biggest factor is the measurement rig: a target is made for one kind of ear simulator (B&K 5128, a 711-type

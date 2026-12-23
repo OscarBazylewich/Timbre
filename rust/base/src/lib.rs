@@ -1,4 +1,4 @@
-//! AutoEQ Studio's base, the crate every other part builds on. It replaces app\paths.py, app\eq\paths.py,
+//! Timbre's base, the crate every other part builds on. It replaces app\paths.py, app\eq\paths.py,
 //! app\textfile.py and start.py's log:
 //!
 //! - `places`: where every folder and file is (installed, run from its folder, the test build, the AUTOEQSTUDIO_*

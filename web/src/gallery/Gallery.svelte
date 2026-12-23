@@ -64,7 +64,7 @@
     { text: "Update a profile", items: [{ text: "Truthear GATe (Diffuse field)", onclick: () => {} }] },
   ];
   const TRAY: MenuItem[] = [
-    { text: "Open AutoEQ Studio", strong: true, onclick: () => {} },
+    { text: "Open Timbre", strong: true, onclick: () => {} },
     { kind: "separator" },
     { kind: "note", text: "Headphones (FiiO KA17)" },
     { text: "Off", onclick: () => {} },
@@ -132,7 +132,7 @@
 
 <main class="gallery-page">
   <header class="top">
-    <span class="brand">AutoEQ Studio</span>
+    <span class="brand">Timbre</span>
     <Tabs
       name="Screens"
       bind:value={screen}

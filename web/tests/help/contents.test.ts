@@ -1,7 +1,6 @@
 // Help's contents and pages (src\lib\help\contents.ts, HelpPage.svelte) against 1.7.17's HelpWindow on the same
-// words (fixtures\python-help.json): every page line for line, and the contents and the page after each search and
-// each entry gone to, in the order the recorder made them on one window (the groups' open state carries from one
-// step to the next, as in 1.7.17). Then tests\ui\test_help.py's checks of the search and of going to an entry.
+// words (fixtures\python-help.json): every page line for line, and the contents' keys (each search and each entry gone
+// to: search.test.ts). Then tests\ui\test_help.py's checks of the search and of going to an entry.
 
 import { afterEach, expect, test } from "vitest";
 import { cleanup, render } from "@testing-library/svelte";
@@ -24,8 +23,6 @@ function pageLines(root: ParentNode): string[] {
 function shown(c: Contents): Shown {
   return { rows: c.rows().map((r) => r.id).filter((id) => !OURS.has(id)), open: c.openGroups(), current: c.current, page: c.page };
 }
-/** The entries a search found, without this app's own. */
-const foundOf = (c: Contents) => c.found && c.found - c.rows().filter((r) => OURS.has(r.id)).length;
 
 /** What 2.0 says otherwise (2026-12-22): an EQ's edits stay with it, so nothing waits for them any more; Equalizer APO's
  * way is Use on device; a control that Simple hides says so; what Select features shows on Simple; the blind test's button. */
@@ -33,11 +30,11 @@ const SIMPLE_HIDES = "“Other measurements of this model” below Measurement (
 const REWORDED: [string, string][] = [
   [
     "Listen to the EQ. Click Save filters.",
-    "Listen to the EQ. For Equalizer APO, click Use on device. The first time, also click Add AutoEQ Studio to APO on the Devices screen. For a different EQ app, click Save filters.",
+    "Listen to the EQ. For Equalizer APO, click Use on device. The first time, also click Add Timbre to APO on the Devices screen. For a different EQ app, click Save filters.",
   ],
   [
     "Equalizer APO: Click “Save filters”. Then add",
-    "Equalizer APO: Click “Use on device” and select the device. The first time, also click “Add AutoEQ Studio to APO” on the Devices screen. Or click “Save filters”. Then add",
+    "Equalizer APO: Click “Use on device” and select the device. The first time, also click “Add Timbre to APO” on the Devices screen. Or click “Save filters”. Then add",
   ],
   ["“Other measurements of this model” below Measurement finds", `${SIMPLE_HIDES} finds`],
   ["Use “Other measurements of this model” below Measurement.", `Use ${SIMPLE_HIDES}.`],
@@ -79,7 +76,11 @@ const REWORDED: [string, string][] = [
   ],
   [
     "(its downloads folder).",
-    "(its downloads folder). If you uninstall the app, your targets, measurements and saved EQs stay. The uninstaller asks if it also deletes the settings, History and downloaded curves.",
+    "(its downloads folder). If you uninstall the app, your targets, measurements and saved EQs stay. The uninstaller asks if it also deletes the settings, History and downloaded curves. If you had the app when its name was AutoEQ Studio, its folders keep that name.",
+  ],
+  [
+    "where Windows apps keep the files that you make. You can select",
+    "where Windows apps keep the files that you make. If you had the app when its name was AutoEQ Studio, it is Documents\\AutoEQ Studio. You can select",
   ],
   [
     "Undo, adjacent to the message at the bottom, puts your settings back.",
@@ -136,39 +137,6 @@ test("help: every page of Help says what 1.7.17's said, line for line, but for w
     differ: [],
     none: [PY.ui.no_results],
   });
-});
-
-/** A search that finds one entry more here, first of its group: "How do you put the EQ into your app?" names Equalizer
- * APO now, so that search opens it. */
-function wider(s: (typeof PY.searches)[number]): typeof s {
-  if (s.q !== "Equalizer APO") return s;
-  const rows = s.rows.flatMap((r) => (r === "questions" ? [r, "q-load"] : [r]));
-  return { ...s, rows, current: "q-load", page: "q-load", found: (s.found ?? 0) + 1 };
-}
-
-test("help: the contents and the page follow 1.7.17's for each search and each entry gone to (the rows in sight, the groups open, the current row, the page, the count found)", () => {
-  const c = new Contents();
-  const seen: unknown[] = [shown(c)];
-  const want: unknown[] = [PY.first];
-  for (const s of PY.searches.map(wider)) {
-    c.setSearch("");
-    c.showEntry(s.cleared ? "start" : (s.start ?? ""));
-    c.setSearch(s.q);
-    if (s.cleared) c.setSearch("");
-    seen.push({ ...shown(c), q: s.q, ...(s.cleared ? {} : { found: foundOf(c), noResults: c.noResults }) });
-    want.push({ ...{ rows: s.rows, open: s.open, current: s.current, page: s.page }, q: s.q, ...(s.cleared ? {} : { found: s.found, noResults: s.no_results }) });
-  }
-  c.setSearch("zzzz qqqq");
-  for (const g of PY.goes) {
-    c.setSearch("");
-    c.showEntry("start");
-    c.setSearch(g.q);
-    c.showEntry(g.entry);
-    seen.push({ ...shown(c), search: c.search });
-    want.push({ rows: g.rows, open: g.open, current: g.current, page: g.page, search: g.search });
-  }
-  expect(seen.length).toBe(1 + PY.searches.length + PY.goes.length);
-  expect(seen).toEqual(want);
 });
 
 /** Where a key goes to one of this app's own entries, which come first there: [the steps' name, the step, the entry]. */

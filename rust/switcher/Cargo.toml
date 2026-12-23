@@ -2,7 +2,7 @@
 name = "switcher"
 version = "0.1.0"
 edition = "2024"
-description = "AutoEQ Studio's switcher: settings.json, the profiles, the devices, and Equalizer APO's switcher.txt and config.txt, kept as 1.7.17 keeps them"
+description = "Timbre's switcher: settings.json, the profiles, the devices, and Equalizer APO's switcher.txt and config.txt, kept as 1.7.17 keeps them"
 publish = false
 
 [dependencies]

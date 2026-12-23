@@ -22,7 +22,7 @@ version: string, offline: boolean, notify: boolean, hotkey: string, hotkey_note:
  */
 autostart: boolean, 
 /**
- * Your files' folder, and whether it is the default (Documents\AutoEQ Studio) or one you chose.
+ * Your files' folder, and whether it is the default (Documents\Timbre) or one you chose.
  */
 files_folder: string, files_custom: boolean, features: Features, apo: ApoState, 
 /**

@@ -324,7 +324,7 @@ fn an_update_without_apo_s_folder_is_refused_as_an_import_is() {
     let mut sw = Switcher::new(&path, switcher::Apo::new(None, None), Box::new(devices)).unwrap();
     let record = |sw: &Switcher| sw.profiles().get(&pid).and_then(Value::as_dict).cloned();
     let (settings, before) = (bytes(&path), record(&sw));
-    let started_in = std::env::current_dir().unwrap().join("AutoEQ Studio");
+    let started_in = std::env::current_dir().unwrap().join("Timbre");
     let was_there = started_in.exists();
     let new = up.write("New.txt", NEW);
     let got = match sw.update_profile(&pid, &new, None) {

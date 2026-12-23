@@ -315,7 +315,7 @@ fn alike(got: &Value, want: &Value) -> bool {
     }
 }
 
-/// One config.txt case, set up and taken out, and set up without turning lines off: what went differently.
+/// One config.txt case under 1.7.17's own names (some are recorded as UTF-16 bytes), set up and taken out, and set up without turning lines off: what went differently.
 fn config_case(i: usize, case: &Value) -> Vec<String> {
     let mut wrong = Vec::new();
     let name = text(field(case, "name"));
@@ -333,7 +333,7 @@ fn config_case(i: usize, case: &Value) -> Vec<String> {
         if name == "includes" {
             included(&conf);
         }
-        let a = Apo::new(Some(conf.clone()), None);
+        let a = Apo::new(Some(conf.clone()), None).named(true);
         if let Some(input) = blob(field(case, "input"), &forms) {
             put(&a.config_txt(), &input);
         }
@@ -381,10 +381,13 @@ fn config_case(i: usize, case: &Value) -> Vec<String> {
 
 #[test]
 fn config_txt_as_1_7_17_sets_it_up_and_takes_it_out() {
+    let recorded = testkit::fixture_as_recorded(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures").join("switcher.json"),
+    );
     let mut c = checks();
-    let wrong: Vec<String> = in_parallel(list(part("config")), config_case).concat();
+    let wrong: Vec<String> = in_parallel(list(recorded.get("config").expect("config")), config_case).concat();
     c.check(
-        "config.txt: each config.txt (encodings, line ends, AutoEQ Studio's line in any spelling, lines on and off, \
+        "config.txt: each config.txt (encodings, line ends, Timbre's line in any spelling, lines on and off, \
          includes) is read, set up twice, set up without turning lines off, and taken out as 1.7.17 does it, byte for \
          byte, with the copy kept and the EQ files offered (recorded from 1.7.17)",
         wrong.is_empty(),
@@ -423,7 +426,7 @@ fn texts_as_1_7_17_writes_them() {
                 }
             })
             .collect();
-        let got = switcher_text(&sections);
+        let got = switcher_text(&sections, &switcher::apo::NEW);
         if got != text(&g[1]) {
             note(&mut wrong, "switcher.txt", "text", &got, text(&g[1]));
         }

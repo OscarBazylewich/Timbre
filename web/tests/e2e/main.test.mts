@@ -25,7 +25,7 @@ interface StandIns {
   asked: string[];
 }
 
-const LINKED = "Include: AutoEQ Studio\\switcher.txt\r\n";
+const LINKED = "Include: Timbre\\switcher.txt\r\n";
 const CONFIG = () => join(run.session, "apo", "config", "config.txt");
 
 before(async () => {
@@ -40,7 +40,7 @@ before(async () => {
         devices: { [KEY]: { name: "Headset", conn: "EarPods", profiles: ["p1"], active: "p1" } },
       }),
       "apo\\config\\config.txt": LINKED,
-      "apo\\config\\AutoEQ Studio\\profiles\\Test EQ.txt": "Preamp: -3 dB\r\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\r\n",
+      "apo\\config\\Timbre\\profiles\\Test EQ.txt": "Preamp: -3 dB\r\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\r\n",
     },
   });
   await run.call("stand_in_devices", { devices: [["{5}", "Headset", "EarPods"]], playing: "{5}" });
@@ -81,8 +81,8 @@ registry, sound and web pages are never the real ones",
       s,
     );
     c.check(
-      "tray: the stand-in has what the real icon would show: the device playing and its EQ, and Open AutoEQ Studio first",
-      s.icon_on && s.tooltip.includes("Headset") && s.tooltip.includes("Test EQ") && s.menu[0]?.text === "Open AutoEQ Studio",
+      "tray: the stand-in has what the real icon would show: the device playing and its EQ, and Open Timbre first",
+      s.icon_on && s.tooltip.includes("Headset") && s.tooltip.includes("Test EQ") && s.menu[0]?.text === "Open Timbre",
       s,
     );
     c.check(
@@ -139,28 +139,31 @@ nothing asked for (the app looks at the devices by itself), and the one before o
     c.done();
   });
 
-  it("the banner says that Equalizer APO isn't linked to AutoEQ Studio", async () => {
-    const c = new Checks("main: the banner says that Equalizer APO isn't linked to AutoEQ Studio");
+  it("the banner says that Equalizer APO isn't linked to Timbre", async () => {
+    const c = new Checks("main: the banner says that Equalizer APO isn't linked to Timbre");
     const main = await run.window("main");
     const playing = await standIns();
     writeFileSync(CONFIG(), "Preamp: 0 dB\r\n");
     const blocked = await poll(standIns, (s) => !s.icon_on, 15_000 * TIME_FACTOR);
     const on: string[] = [];
+    // (the page hears of it just after the tray does)
+    await tab(main, "Make an EQ").click();
+    await bar(main, "banner").waitFor().catch(() => undefined);
     for (const name of ["Make an EQ", "Settings", "Profiles", "Devices"]) {
       await tab(main, name).click();
       if (await bar(main, "banner").isVisible()) on.push(name);
     }
     const words = await bar(main, "banner").locator("p").innerText();
     c.check(
-      "SW-005, SH-BN-03: with config.txt not including AutoEQ Studio the banner says so on Devices and Profiles, not \
+      "SW-005, SH-BN-03: with config.txt not including Timbre the banner says so on Devices and Profiles, not \
 on Settings, whose card says it; on Make an EQ too, as the device that plays has an EQ on",
-      on.join() === "Make an EQ,Profiles,Devices" && words === "Equalizer APO isn't linked to AutoEQ Studio, so EQ won't apply.",
+      on.join() === "Make an EQ,Profiles,Devices" && words === "Equalizer APO isn't linked to Timbre, so EQ won't apply.",
       { on, words },
     );
     writeFileSync(CONFIG(), LINKED);
     const again = await poll(standIns, (s) => s.icon_on, 15_000 * TIME_FACTOR);
     c.check(
-      "tray: with config.txt not including AutoEQ Studio its icon and tooltip don't say that the EQ is on, and they do \
+      "tray: with config.txt not including Timbre its icon and tooltip don't say that the EQ is on, and they do \
 again once it does (the app looks at the file by itself)",
       playing.icon_on && !blocked.icon_on && blocked.tooltip.endsWith("EQ not playing. See Devices.") && again.icon_on && again.tooltip === playing.tooltip,
       { playing: playing.tooltip, blocked: blocked.tooltip, again: again.tooltip },
@@ -401,7 +404,7 @@ through its own hide; the notification isn't said again",
     const c = new Checks("main: the run ends cleanly");
     await run.call("restart");
     const said = await run.logLine((l) => l.startsWith("The app starts again"));
-    await run.logLine((l) => l === "AutoEQ Studio ended");
+    await run.logLine((l) => l === "Timbre ended");
     c.check(
       "SH-ST-20: a restart asked for while the window is hidden starts a new copy with no window, then this one quits",
       said === "The app starts again, with no window",

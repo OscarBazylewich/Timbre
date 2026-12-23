@@ -2,11 +2,11 @@
 import type { SetupFile } from "./SetupFile.gen";
 
 /**
- * What the dialog "Add AutoEQ Studio to Equalizer APO" shows (SH-SU-01 to 05), read as it opens.
+ * What the dialog "Add Timbre to Equalizer APO" shows (SH-SU-01 to 05), read as it opens.
  */
 export type SetupInfo = { 
 /**
- * config.txt's lines that are on and aren't AutoEQ Studio's (the part "Lines in config.txt", with "Disable
+ * config.txt's lines that are on and aren't Timbre's (the part "Lines in config.txt", with "Disable
  * them" ticked).
  */
 others: Array<string>, 
@@ -22,4 +22,8 @@ files: Array<SetupFile>,
  * "The enabled EQ file becomes the active EQ for <device>" (the playing device has no profiles). Also with no
  * files: the enabled one is a profile already (a try before this one made it).
  */
-playing_note: string | null, };
+playing_note: string | null, 
+/**
+ * The name of the backup of config.txt that Set up makes.
+ */
+backup: string, };

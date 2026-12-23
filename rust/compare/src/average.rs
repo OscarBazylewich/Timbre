@@ -87,7 +87,7 @@ impl Compare {
         let n = got.len();
         // (Windows-safe as Add files keeps it)
         let file_name = files::safe_name(&format!("{name} (average of {n}, {rig}).txt"), "Average.txt", 150, true);
-        let mut text = format!("* The average of {n} measurements on the {}, made with AutoEQ Studio\n", name_of(&rig));
+        let mut text = format!("* The average of {n} measurements on the {}, made with Timbre\n", name_of(&rig));
         for o in &of {
             text.push_str(&format!("*   {o}\n"));
         }

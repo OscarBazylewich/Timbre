@@ -1,4 +1,4 @@
-//! AutoEQ Studio's service layer, without Tauri (plan 1.2): every command the page calls is a plain function over one
+//! Timbre's service layer, without Tauri (plan 1.2): every command the page calls is a plain function over one
 //! Studio state here, and rust\app's commands are thin wrappers over them, so `cargo test` tests the whole contract.
 //!
 //! - `contract`: what the page and Rust agree on (plan section 2): each command's argument and answer, each event's

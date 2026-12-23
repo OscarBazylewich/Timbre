@@ -1,7 +1,7 @@
-AUTOEQ STUDIO
-=============
+TIMBRE
+======
 
-AutoEQ Studio is AutoEQ Local and EQ Switcher in one program, in its window (not in a browser).
+Timbre is AutoEQ Local and EQ Switcher in one program, in its window (not in a browser).
 
 The parts:
 - Make an EQ (from AutoEQ Local): it makes an EQ that changes your headphones or IEMs to the sound of a target. It
@@ -10,48 +10,49 @@ The parts:
   connect the dongle of your IEMs or your Bluetooth earbuds, their EQ is on. Your speakers can have no EQ. It
   is the same as the EQ for each device in Poweramp, for Windows.
 
-All the functions of AutoEQ Local and EQ Switcher are in AutoEQ Studio.
+All the functions of AutoEQ Local and EQ Switcher are in Timbre.
 
-The first time that you open Make an EQ, AutoEQ Studio copies your AutoEQ Local files. These are the settings, History,
+The first time that you open Make an EQ, Timbre copies your AutoEQ Local files. These are the settings, History,
 EQs to compare, your targets and measurements, saved EQs and downloads. It copies them from an "AutoEQ Local" folder
 next to its folder, or in Downloads. AutoEQ Local keeps its files.
 
-AutoEQ Studio operates through Equalizer APO (https://sourceforge.net/projects/equalizerapo/), which processes the
-sound. AutoEQ Studio tells APO which EQ to use for each device. When the active device changes, APO changes the EQ
-automatically, also when AutoEQ Studio does not operate.
+Timbre operates through Equalizer APO (https://sourceforge.net/projects/equalizerapo/), which processes the
+sound. Timbre tells APO which EQ to use for each device. When the active device changes, APO changes the EQ
+automatically, also when Timbre does not operate.
 
 
 INSTALL IT (the usual procedure)
 --------------------------------
-"AutoEQ Studio Setup <version>.exe" installs AutoEQ Studio, the same as other Windows apps. It installs only for you,
+"Timbre Setup <version>.exe" installs Timbre, the same as other Windows apps. It installs only for you,
 without an administrator password (Equalizer APO lets each person on the PC change its settings). It goes in
-AppData\Local\Programs\AutoEQ Studio. It adds a Start menu shortcut (and a desktop shortcut, if you select it). It also
+AppData\Local\Programs\Timbre. It adds a Start menu shortcut (and a desktop shortcut, if you select it). It also
 adds an item in Settings > Apps > Installed apps, with its version and Uninstall.
 The window uses Microsoft Edge WebView2 Runtime, which Windows 11 has. If it is missing, the app tells you where to
 download it.
 If Windows shows "Windows protected your PC" (the installer has no digital signature), click "More info". Then
 click "Run anyway".
 An installed copy keeps none of your files in the program folder (an update replaces that folder):
-  Documents\AutoEQ Studio            your files (refer to YOUR FILES), the same for all copies
-  AppData\Roaming\AutoEQ Studio      settings, History, EQs to compare, the backups that Load a backup keeps, the log
-  AppData\Local\AutoEQ Studio        downloaded curves and the database lists (the app downloads them again if they
-                                     are missing)
-At the first start, the app puts the sample IEM and target in their folders. If you had version 1.7.17 or older, the
-new version uses the same files and settings.
+  Documents\Timbre          your files (refer to YOUR FILES), the same for all copies
+  AppData\Roaming\Timbre    settings, History, EQs to compare, the backups that Load a backup keeps, the log
+  AppData\Local\Timbre      downloaded curves and the database lists (the app downloads them again if they
+                            are missing)
+At the first start, the app puts the sample IEM and target in their folders. Before version
+2.0, the name of the app was AutoEQ Studio. If you had it then, the new version uses the same files and settings. Its
+folders keep the name AutoEQ Studio (the three above, the program folder, and the folder in the APO config folder).
 To move all your data from a different PC:
   1. On that PC, save a backup (Settings > Your files).
   2. On this PC, load that backup.
-Update: start a newer Setup. It closes AutoEQ Studio first (or tells you to close it), and keeps your files and
+Update: start a newer Setup. It closes Timbre first (or tells you to close it), and keeps your files and
 settings.
-Uninstall (Installed apps > AutoEQ Studio > Uninstall): it removes AutoEQ Studio from Start with Windows. It takes
-AutoEQ Studio's line out of Equalizer APO's config.txt and turns back on the lines that it turned off. Then you select
-if it also deletes your settings, History and downloaded curves. Documents\AutoEQ Studio always stays.
-Only one AutoEQ Studio can operate at a time.
+Uninstall (Installed apps > Timbre > Uninstall): it removes Timbre from Start with Windows. It takes
+Timbre's line out of Equalizer APO's config.txt and turns back on the lines that it turned off. Then you select
+if it also deletes your settings, History and downloaded curves. Documents\Timbre always stays.
+Only one Timbre can operate at a time.
 
 YOUR FILES
 ----------
-Your targets and measurements (the files that Make an EQ uses) and saved EQs are in Documents\AutoEQ
-Studio. Windows apps keep the files that you make in this folder (for example, Room EQ Wizard, Audacity or REAPER).
+Your targets and measurements (the files that Make an EQ uses) and saved EQs are in Documents\Timbre.
+Windows apps keep the files that you make in this folder (for example, Room EQ Wizard, Audacity or REAPER).
 Each type of file has its folder:
   Targets         target curves                  Saved EQs     EQ files (Save filters)
   Measurements    curves of your headphones
@@ -60,23 +61,22 @@ You can put curve files in Targets or Measurements (in Explorer), and Make an EQ
 Use also put files there.
 Settings > Your files shows the folder (Open the folder) and selects a different folder (Change). Change can move
 your files to that folder. It does not replace a file: if a different file has the same name, the moved file gets
-(2) after its name. Then the app starts again. Do not use a folder in the program folder of AutoEQ Studio, because
+(2) after its name. Then the app starts again. Do not use a folder in the program folder of Timbre, because
 an update or a new copy can delete your files.
-An old version of AutoEQ Studio kept them in its folder (inputs\target, inputs\measurement, output\).
+An old version of Timbre kept them in its folder (inputs\target, inputs\measurement, output\).
 The first time that Make an EQ opens, it can move them: Move them, Select a different folder, or Not at this time.
 After Not at this time, the message shows again the next time. Backups from before and after this change use the
 same names. So, each version can load them.
 
 START IT
 --------
-Start AutoEQ Studio from the Start menu. It opens its window and puts an icon near the clock (the tray). If you cannot
+Start Timbre from the Start menu. It opens its window and puts an icon near the clock (the tray). If you cannot
 see the icon, click the ^ arrow near the clock.
-When you close the window, the app continues in the tray. Exit AutoEQ Studio is in the right-click menu of the icon.
+When you close the window, the app continues in the tray. Exit Timbre is in the right-click menu of the icon.
 If you start the app again while it operates, it only shows its window.
 
 The top bar is also the title bar of the window. It has the screens (Make an EQ, Devices, Profiles, Settings). On the
-right side, it has Guide (on Make an EQ), Help, and the buttons Minimize, Maximize and Close. If the window has
-a small width, the screens and Guide show only their symbols (their names are in their tooltips).
+right side, it has Guide (on Make an EQ), Help, and the buttons Minimize, Maximize and Close.
 You can go to each control with Tab (in the top bar, go to the screens with the arrow keys). In the tracer, Tab goes
 only to the text boxes, the lists, the slider, and the buttons Open image, Remove image and Guide. You operate the
 other controls of the tracer with the mouse, and some of its buttons also have keys (refer to TRACE A GRAPH). While you
@@ -104,7 +104,7 @@ Help: every setting and term (Q, shelf, rig, pre-amp…), and answers to common 
 ONLINE AND OFFLINE
 ------------------
 Tick Offline in Settings to go offline, and remove the tick to go online again. When Offline has a tick,
-AutoEQ Studio does not connect to the internet. It uses only the data on this PC: your files, the
+Timbre does not connect to the internet. It uses only the data on this PC: your files, the
 curves that you downloaded and the database lists that it has. The links to websites are disabled. When it is online,
 it can also use the internet (the online databases, the same as AutoEQ Local). The EQs of your devices change without
 the internet, online and offline.
@@ -286,54 +286,54 @@ English with its "optical character recognition").
 
 IF YOU USED EQ SWITCHER
 -----------------------
-At its first start, AutoEQ Studio copies these items from EQ Switcher:
+At its first start, Timbre copies these items from EQ Switcher:
   - The profiles.
   - The profiles of each device, and the profile that is on.
   - The hotkey and the notification setting.
 Then:
-1. Click "Add AutoEQ Studio to APO" (the bar at the top). This disables the EQ Switcher line in APO's config.txt
-   and adds the AutoEQ Studio line. So, only one app changes the EQs. Add to APO can also disable "Start with
+1. Click "Add Timbre to APO" (the bar at the top). This disables the EQ Switcher line in APO's config.txt
+   and adds the Timbre line. So, only one app changes the EQs. Add to APO can also disable "Start with
    Windows" in EQ Switcher, and close EQ Switcher if it is open. The two tick boxes are selected at first.
-2. If you want AutoEQ Studio to start when Windows starts, enable Start with Windows in its Settings.
+2. If you want Timbre to start when Windows starts, enable Start with Windows in its Settings.
 Add to APO cannot close some previous versions of EQ Switcher, and it tells you this. Close EQ Switcher from its tray
-icon ("Quit"). While EQ Switcher operates, it keeps the hotkey. AutoEQ Studio gets the hotkey when EQ Switcher
+icon ("Quit"). While EQ Switcher operates, it keeps the hotkey. Timbre gets the hotkey when EQ Switcher
 closes.
 
 
-ADD AUTOEQ STUDIO TO APO (one time)
------------------------------------
+ADD TIMBRE TO APO (one time)
+----------------------------
 1. Install Equalizer APO on each device that must have an EQ:
    a. In APO's Configurator, select the devices.
    b. Restart Windows.
-   AutoEQ Studio tells you when a device does not have APO (and opens the Configurator). Do this also for a device
+   Timbre tells you when a device does not have APO (and opens the Configurator). Do this also for a device
    that you connect for the first time (for example, a new USB DAC).
-2. Click "Add AutoEQ Studio to APO" (the bar at the top). It makes a copy of config.txt
-   (config.txt.autoeq-studio-backup). Then it adds one line to APO's config.txt, which gives each device the EQ that
-   you selected for it.
+2. Click "Add Timbre to APO" (the bar at the top). It makes a copy of config.txt
+   (config.txt.timbre-backup). Then it adds one line to APO's config.txt, which gives each device the EQ that you
+   selected for it.
    - The enabled lines in config.txt operate for all devices, together with the EQ of each device. An example is an
      "Include:" of an EQ file that you change manually. So, Add to APO can disable them (# at the start: it does
      not delete lines).
    - It can add the EQ files that config.txt uses as profiles (not the files that you have as profiles). The EQ file
      that is on becomes the EQ of the active device.
-   Settings > "Remove AutoEQ Studio from APO" removes its line, and enables the lines that it disabled.
+   Settings > "Remove Timbre from APO" removes its line, and enables the lines that it disabled.
 
 
 PROFILES AND DEVICES
 --------------------
 A profile is a copy of an EQ file in the Equalizer APO format. The EQ file can be:
-  - An "Equalizer APO" file from Make an EQ (Import starts in the Saved EQs folder of AutoEQ Studio, or of AutoEQ
+  - An "Equalizer APO" file from Make an EQ (Import starts in the Saved EQs folder of Timbre, or of AutoEQ
     Local).
   - ParametricEQ.txt from AutoEq.
   - A file exported from squig.link.
   - A file that you saved in the Editor of APO.
-Use on device does this in one step, from the result of Make an EQ. The profiles are in APO's config folder ("AutoEQ
-Studio\profiles"). So, if you change the file that you imported, the profile does not change: import it again.
+Use on device does this in one step, from the result of Make an EQ. The profiles are in APO's config folder
+("Timbre\profiles"). So, if you change the file that you imported, the profile does not change: import it again.
 Import EQ files and Open the profiles folder are above the table of Profiles. The row of each profile has the buttons
 Edit in Make an EQ, Rename and Delete.
 "Edit in Make an EQ" opens the profile there as a manual EQ. If a device has the profile on, each change of
 its filters goes into the profile while you edit, and Undo changes puts back the EQ from before. If not, Use on
 device › Update puts it into the profile again, and its devices keep it. A device with its EQ off to compare uses
-the change when its EQ is on again. If Equalizer APO uses AutoEQ Studio, all other connected devices with Equalizer
+the change when its EQ is on again. If Equalizer APO uses Timbre, all other connected devices with Equalizer
 APO use the change immediately.
 "Update a profile" of Use on device puts the EQ of a result into a profile that you have.
 Rename gives the profile a different name. Its file in the folder of Equalizer APO gets that name too,
@@ -350,22 +350,22 @@ show this name.
 Remove (after Rename) removes a device that is not connected from Devices. Its profiles stay in Profiles, and the
 message has Undo. A device in the Windows list shows again when you connect it, with no profiles and with its EQ off.
 The line below its EQ tells you if Equalizer APO uses the EQ (✓ in green). If APO does not use it, a warning bar
-shows the cause: AutoEQ Studio gets this information from Equalizer APO. Check again shows all that it found.
+shows the cause: Timbre gets this information from Equalizer APO. Check again shows all that it found.
 A device can have more than one profile (for example, a USB-C dongle that you use with different IEMs). Select one
 from the menu of the tray icon or with the hotkey.
 
-AutoEQ Studio keeps each device in its list after the first time, until you remove it. So, a device can have its
+Timbre keeps each device in its list after the first time, until you remove it. So, a device can have its
 EQ before you connect it. Windows shows Bluetooth earbuds as two devices (music, and "Hands-Free" for the
-microphone). AutoEQ Studio uses them as one device, and its EQ is on for the two.
+microphone). Timbre uses them as one device, and its EQ is on for the two.
 
 
 THE TRAY ICON
 -------------
 Blue: an EQ is on for the active device. Gray: no EQ. Put the pointer on the icon to see which EQ. Right-click the
 icon to open its menu:
-  - Open AutoEQ Studio (in bold: a click on the icon does this).
+  - Open Timbre (in bold: a click on the icon does this).
   - The active device, its profiles and Off (click one to change to it).
-  - Exit AutoEQ Studio.
+  - Exit Timbre.
 A notification tells you which EQ is on when a different device becomes active or when you change the EQ. In
 Settings, you can disable the notifications.
 
@@ -380,7 +380,7 @@ app measures the loudness as Listen does: pink noise, as the ear hears it. So, t
 has more loudness. The notification shows the difference in dB. This is for each "off": "Off" in Devices and in
 the tray also has the loudness of the EQ that the device had on last (the line below "Off" shows the pre-amp).
 Without "Match loudness when EQ is off", each "off" is no EQ, with no other change.
-The app does not save this condition: if you select an EQ for the device, or start AutoEQ Studio again, the EQ is
+The app does not save this condition: if you select an EQ for the device, or start Timbre again, the EQ is
 on again. When the EQ is off, a bar at the top of the window shows it, with "Enable it again". If no EQ is on, the
 hotkey enables the last EQ of the device.
 
@@ -397,7 +397,7 @@ the box. Not ticked, a hidden feature keeps its values. A new installation start
 you had before shows all the features.
 
 Start with Windows (Settings): the app starts in the tray when Windows starts. Startup apps in Task Manager shows it
-as "AutoEQ Studio". An item with the name "pythonw" there is from EQ Switcher, and Add to APO can disable it.
+as "Timbre". An item with the name "pythonw" there is from EQ Switcher, and Add to APO can disable it.
 
 In the tray, the app uses a little memory: its window is not loaded. When you close the window to the tray, the app
 releases the memory of the window after 30 s.
@@ -410,13 +410,13 @@ files, the settings of Make an EQ, History and EQs to compare. It also has your 
 saved EQs. It does not keep the curves from the online databases: the app downloads them again when you use them.
 
 "Load a backup" puts the data on this PC or on a new PC. First, it saves the data that is there at that time (in
-AppData\Roaming\AutoEQ Studio\backups). Then it replaces the files that have the same names, it deletes no other
-files, and it starts AutoEQ Studio again.
+AppData\Roaming\Timbre\backups). Then it replaces the files that have the same names, it deletes no other
+files, and it starts Timbre again.
 
 
 LIMITS
 ------
-AutoEQ Studio knows the output device, not the item that is connected to it. For Windows, two IEMs on the same dongle
+Timbre knows the output device, not the item that is connected to it. For Windows, two IEMs on the same dongle
 or headphone jack are one device. Give that device a profile for each IEM. Then change the profile with the tray icon or
 the hotkey.
 
@@ -424,11 +424,11 @@ the hotkey.
 CHECK EQUALIZER APO
 -------------------
 Devices › a device: the line below its EQ shows if APO uses the EQ of that device ("Check again" checks it
-again). It shows if APO reads the AutoEQ Studio file, finds the device and loads its EQ. It also shows the other
+again). It shows if APO reads the Timbre file, finds the device and loads its EQ. It also shows the other
 items that config.txt loads for all devices. It does not change your settings.
 It uses Benchmark.exe of Equalizer APO (in its folder). Benchmark.exe sends a test sound through your APO settings, as
 if a device plays it, and it can show the result. It does not change your settings. The file switcher.txt of
-AutoEQ Studio has the id of each device.
+Timbre has the id of each device.
 To do this manually for a device with the id {d3bfcd09-…}, use this command line:
     "C:\Program Files\EqualizerAPO\Benchmark.exe" -l 2 --guid "{d3bfcd09-…}" -v --nopause
 "Matching pattern" with that id, then the filters of the EQ, shows that the device uses the EQ.
@@ -436,18 +436,18 @@ To do this manually for a device with the id {d3bfcd09-…}, use this command li
 
 FILES
 -----
-AppData\Roaming\AutoEQ Studio   your settings (settings.json) and the log (app.log, each line with its date): the
+AppData\Roaming\Timbre   your settings (settings.json) and the log (app.log, each line with its date): the
                                 errors, if there are errors. Its eq folder has the settings of Make an EQ, History
                                 (history.json) and EQs to compare (listen.json). It also has the source of each file
                                 (sources.json: its rig)
-AppData\Local\AutoEQ Studio     the curves from the online databases and the database lists. Find shows these curves in
+AppData\Local\Timbre     the curves from the online databases and the database lists. Find shows these curves in
                                 Online databases (Use uses the copy here), and not again in This PC
-(Your targets, measurements and saved EQs: Documents\AutoEQ Studio, refer to YOUR FILES.)
+(Your targets, measurements and saved EQs: Documents\Timbre, refer to YOUR FILES.)
 In APO's config folder (usually C:\Program Files\EqualizerAPO\config):
-  AutoEQ Studio\switcher.txt   one "Device:" part for each device, with its EQ (AutoEQ Studio writes it again after each
+  Timbre\switcher.txt   one "Device:" part for each device, with its EQ (Timbre writes it again after each
                                change)
-  AutoEQ Studio\profiles\      your profiles
-  config.txt                   AutoEQ Studio adds one line: Include: AutoEQ Studio\switcher.txt
+  Timbre\profiles\      your profiles
+  config.txt                   Timbre adds one line: Include: Timbre\switcher.txt
 
 
 THE LOOK OF THE WINDOW
