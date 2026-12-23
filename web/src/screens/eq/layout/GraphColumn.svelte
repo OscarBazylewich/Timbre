@@ -100,7 +100,9 @@
       {#if eq.title}<span>{eq.title[0]}</span> <span><span class="arrow">→</span> {eq.title[1]}</span>{/if}
     </h2>
     {#if curves && curves.no_eq_rms !== null}
-      <span class="tag" class:elsewhere={eq.front === "result" && shown} data-guide="error-without-eq">Error without EQ&nbsp; {curves.no_eq_rms.toFixed(2)} dB</span>
+      <span class="tag" class:elsewhere={eq.front === "result" && shown} data-guide="error-without-eq"
+        >Error without EQ&nbsp; {curves.no_eq_rms.toFixed(2)} dB</span
+      >
     {/if}
     {#if eq.shows("history")}
       <Button icon="history" tooltip="History" data-guide="history" onclick={() => void eq.openHistory(false)} />
@@ -199,7 +201,13 @@
 
   {#if shown}
     <div class="filters">
-      <Fold title="Filters" {summary} bind:open={() => filtersOpen, toggled} onpress={(open) => (pressed = open)} data-guide="filters-fold">
+      <Fold
+        title="Filters"
+        {summary}
+        bind:open={() => filtersOpen, toggled}
+        onpress={(open) => (pressed = open)}
+        data-guide="filters-fold"
+      >
         <Slot {eq} part={parts?.filters} title="Filters" />
       </Fold>
     </div>

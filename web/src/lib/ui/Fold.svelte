@@ -12,8 +12,8 @@
     head?: Snippet;
     children?: Snippet;
     ontoggle?: (open: boolean) => void;
-    /** a click on its title, or Enter or Space there: `ontoggle` comes after it, and without it when the app opens or
-     * closes the fold. open: what it does */
+    /** its title is clicked (or Enter or Space on it), before the fold opens or closes: `open` says which. A fold that
+     * the app opens has only the toggle */
     onpress?: (open: boolean) => void;
   }
   let { title, summary = "", open = $bindable(false), head, children, ontoggle, onpress, ...data }: Props = $props();
@@ -21,11 +21,10 @@
   // (a press on the title leaves the focus where it was, as on 1.7.17's fold button, a tool button that a click
   // doesn't focus: Enter after it is still the box's that was being typed in, not the title's. A control in its head,
   // Revert to defaults, takes the focus as any button does)
-  function keepFocus(e: OnTitle) {
+  function keepFocus(e: MouseEvent & { currentTarget: HTMLElement }) {
     if (onTitle(e)) e.preventDefault();
   }
-  type OnTitle = MouseEvent & { currentTarget: HTMLElement };
-  function onTitle(e: OnTitle): boolean {
+  function onTitle(e: MouseEvent & { currentTarget: HTMLElement }): boolean {
     const at = e.target instanceof Element ? e.target.closest("button, a[href], input, select, textarea, [tabindex], summary") : null;
     return at === e.currentTarget;
   }
