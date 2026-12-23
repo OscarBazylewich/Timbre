@@ -276,7 +276,7 @@ test("a change that can't be written is said also when another EQ is shown by th
   await w.pick("Headset");
   const { id } = w.eq.shown!;
   await w.edit(louder);
-  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018");
+  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.24 dB  ·  HD 600 → Harman 2018");
   await fromRust("live-edit", { id, words: "Couldn't update “Daily”: the file is in use", undo: true });
   await settle();
   expect([line(), w.guide("undo-changes")]).toEqual(["Couldn't update “Daily”: the file is in use", null]);
@@ -287,7 +287,7 @@ test("Undo changes shows only for the EQ that has changes in a profile; another 
   await w.pick("Headset");
   await w.edit(louder);
   const mine = w.eq.shown!.filters;
-  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.11 dB  ·  HD 600 → Harman 2018");
+  await w.choose("made-eqs", "#1  ·  Best fit  ·  0.24 dB  ·  HD 600 → Harman 2018");
   expect(w.guide("undo-changes")).toBeNull();
   await choose(w, 2);
   expect(w.guide("undo-changes")).not.toBeNull();

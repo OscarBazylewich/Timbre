@@ -30,11 +30,13 @@
   const running = $derived(methodOf(eq)?.seen.job.running ?? false);
 
   const made = $derived(
-    (example ? [] : [...runs.list]).reverse().map((run) => ({
-      key: run.key,
-      // (the one shown says it in its title, which has no room for it when made for something else)
-      words: w.runRow(run, run.key === runs.run?.key ? !!elsewhere && runs.edited : !!run.edit),
-    })),
+    (example ? [] : [...runs.list]).reverse().map((run) => {
+      const mine = run.key === runs.run?.key;
+      const changed = mine ? runs.edited : !!run.edit;
+      const other = mine && !!elsewhere;
+      // (the one shown says "edited" in its title, which has no room for it when made for something else)
+      return { key: run.key, words: w.runRow(run, changed && (!mine || other), changed || other) };
+    }),
   );
   const counts = $derived(look ? w.counts(look.run, look.result.id, elsewhere) : []);
   const formats = $derived(w.willSave((eq.setting("export") ?? {}) as Record<string, unknown>));

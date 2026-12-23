@@ -43,10 +43,11 @@ export interface Look {
   layouts: readonly LayoutRow[];
 }
 
-/** other: madeForOther's, for a calculated EQ: what it was made for isn't what is in use any more. */
+/** other: madeForOther's, for a calculated EQ: what it was made for isn't what is in use any more. (That an EQ is the
+ * app's pick is in Number of filters below it, not here too.) */
 export function titleOf({ run, result, edited }: Look, other = ""): string {
   if (other && run.mode !== "manual") return `Made for another ${other}. Click Calculate.`;
-  const tag = run.mode === "manual" ? "" : result.id === run.pick ? "recommended" : result.id === run.best ? "lowest error" : "";
+  const tag = run.mode !== "manual" && result.id !== run.pick && result.id === run.best ? "lowest error" : "";
   return [modeName(run.mode), tag, edited ? "edited" : ""].filter(Boolean).join("  ·  ");
 }
 
@@ -134,9 +135,12 @@ export function noteOf(
 
 // ---------------------------------------------------------------- the lists
 
-/** "#3", or "From History (Monday 14:05)", and its way, "edited", lowest error, measurement and target. */
-export function runRow(run: Run, edited = false): string {
-  const errors = run.results.map((r) => r.rms).filter(isNumber);
+/** "#3", or "From History (Monday 14:05)", and its way, "edited", error, measurement and target. The error is of the
+ * result that the run shows (the lowest of its results is of an EQ that you don't have), and it is left out when it is
+ * `old`: of the EQ before its edits, or on another target. */
+export function runRow(run: Run, edited = false, old = edited): string {
+  const its = run.results.find((r) => r.id === (run.selected ?? run.pick));
+  const errors = old ? [] : (its ? [its] : run.results).map((r) => r.rms).filter(isNumber);
   const parts = [run.history ? `From History (${run.when})` : `#${run.n}`, modeName(run.mode)];
   if (edited) parts.push("edited");
   if (errors.length) parts.push(`${fixed(Math.min(...errors), 2)} dB`);
