@@ -340,7 +340,7 @@ pub fn bars(app: &AppHandle, high: f64) {
     let Some(h) = hwnd_of(app, "main") else { return };
     let (area, scale) = area_of(app, "main");
     let more = rules::room_for_bars(high, (area.w as f64 / scale, area.h as f64 / scale));
-    on_main(app, move || titlebar::room_for_bars(hwnd(h), more));
+    on_main(app, move || titlebar::room_for_bars(hwnd(h), high, more));
 }
 
 /// The script every window's page runs first: it says when the page is ready (ready.js).
@@ -416,7 +416,7 @@ fn make(app: &AppHandle, label: &str, owner: Option<&str>, near: &str) -> Result
         }
         let (frame, whole) = (win::frame(hwnd(h)), win::window_rect(hwnd(h)));
         let over = over.map_or(frame, |o| win::frame(hwnd(o)));
-        let (x, y) = rules::opens_at(named, over, (frame.w, frame.h), area);
+        let (x, y) = rules::opens_at(named, over, (frame.w, frame.h), area, titlebar::bars_high(), scale);
         win::move_to(hwnd(h), x - (frame.x - whole.x), y - (frame.y - whole.y));
         sync_owners(&handle);
         apply_inputs(&handle);
