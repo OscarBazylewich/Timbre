@@ -19,7 +19,6 @@ mod rules;
 mod running;
 mod start;
 mod titlebar;
-mod try_it;
 mod win;
 mod windows;
 
@@ -32,12 +31,6 @@ fn main() {
     process::small_memory();
     // (base refuses every write until the program says what it is: off here, on in a test copy)
     base::guard::start();
-    if try_it::ON
-        && let Err(why) = try_it::begin(&std::env::current_exe().unwrap_or_default())
-    {
-        let _ = winsys::system::failed_start_box(names::NAME, why);
-        std::process::exit(1);
-    }
     let _ = win::STARTED.set(std::time::Instant::now());
     std::process::exit(start::run(std::env::args_os().map(|a| a.to_string_lossy().into_owned())));
 }

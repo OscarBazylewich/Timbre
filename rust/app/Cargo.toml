@@ -69,8 +69,6 @@ OriginalFilename = "Timbre.exe"
 # The page built into the exe (web\dist), as every release and the e2e tests' test build have it; without it the
 # windows load Vite's dev server (tauri dev).
 custom-protocol = ["tauri/custom-protocol"]
-# The try-out (src\try_it.rs): the app on the owner's screen beside the running 1.7.17, on copies. Never shipped.
-try-it = []
 
 [lints]
 workspace = true

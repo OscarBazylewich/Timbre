@@ -66,8 +66,6 @@ pub fn spec(label: &str) -> Option<&'static Spec> {
 pub fn title(label: &str, args: &Value) -> String {
     let number = |k: &str| args.get(k).and_then(Value::as_u64).unwrap_or(0);
     match label {
-        // (told apart from the running 1.7.17 in the taskbar)
-        "main" if crate::try_it::ON => crate::try_it::NAME.into(),
         "main" => crate::names::NAME.into(),
         "find" if args.get("kind").and_then(Value::as_str) == Some("target") => "Find a target".into(),
         "find" => "Find a measurement".into(),

@@ -45,10 +45,6 @@ const GUARD_SETUP_ALLOWED: &[(&str, &str)] = &[
 ];
 const GUARD_START_ALLOWED: &[(&str, &str)] =
     &[("rust/testkit/tests/guard.rs", "the guard's own tests of a program's start, each in a process of its own")];
-const GUARD_KEEP_ALLOWED: &[(&str, &str)] = &[
-    ("rust/app/src/try_it.rs", "the try-out's start: it writes in its copies only"),
-    ("rust/testkit/tests/guard.rs", "the guard's test of it, in a process of its own"),
-];
 
 /// Files that may build in files from outside their crate: (file, the folder it takes them from, why). Data only
 /// (include_bytes! and include_str!), never code.
@@ -301,18 +297,15 @@ fn the_write_guard_is_set_up_only_by_the_test_kit() {
         .iter()
         .filter(|f| !allowed(f, GUARD_SETUP_ALLOWED))
         .flat_map(|f| {
-            let keep_allowed = allowed(f, GUARD_KEEP_ALLOWED);
             let starts_allowed = a_program_s_start(f) || allowed(f, GUARD_START_ALLOWED);
             guard_setups(&read(f))
                 .into_iter()
-                .filter(move |(_, call)| {
-                    !(call == "start" && starts_allowed || call == "keep_files_in" && keep_allowed)
-                })
+                .filter(move |(_, call)| !(call == "start" && starts_allowed))
                 .map(move |(n, call)| format!("{}:{n}: guard::{call}", rel(f)))
         })
         .collect();
     c.check(
-        "guard: only the test kit sets the write guard up or widens it, only a program's start turns it off, and only the try-out keeps it for its files alone (a \
+        "guard: only the test kit sets the write guard up or widens it, and only a program's start turns it off (a \
          test that did either could write anywhere)",
         found.is_empty() && files.iter().any(|f| rel(f) == "rust/testkit/tests/guard.rs"),
         &found,
