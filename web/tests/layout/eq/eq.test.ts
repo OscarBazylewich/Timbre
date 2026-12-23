@@ -4,14 +4,16 @@
 // (names kept).
 
 import { cleanup, fireEvent, waitFor } from "@testing-library/svelte";
+import rules from "../../../../rust/app/src/rules.rs?raw";
 import { flushSync } from "svelte";
 import { afterEach, expect, test } from "vitest";
 import { commands, page, userEvent } from "vitest/browser";
 import { standIn, standInOff } from "../../../src/lib/api/mock";
 import type { AppState } from "../../../src/lib/api/types/AppState.gen";
 import type { InputsRigs } from "../../../src/lib/api/types/InputsRigs.gen";
-import { F, FILES, FILTERS, measured, NOTHING_YET, openEq, POINTS, Studio, told } from "../../eq/fixture";
+import { argsOf, F, FEATURES, FILES, FILTERS, measured, NOTHING_YET, openEq, POINTS, Studio, told } from "../../eq/fixture";
 import { giveParts } from "../../eq/parts";
+import { DEVICE_BANNER } from "../../main/fixture";
 import { timeLimit } from "../../kit/time";
 import { contrast } from "../../theme/colour";
 import { apart, computed, drawn, nextFrame, pixelsOf } from "../drawn";
@@ -146,7 +148,7 @@ test("Error without EQ goes from the title while Your result shows an EQ, which 
   expect(seen).toEqual([[true, true], [true, false, true], [true, false, true], [true, false, true]]);
 });
 
-test("window: at each size the panel and the graph's column scroll by themselves, and everything can be reached; at 1200 x 760 the whole graph shows with an EQ, and nothing scrolls", async () => {
+test("window: at each size the panel and the graph's column scroll by themselves, and everything can be reached; at 1200 x 632 and 1200 x 760 the whole graph shows with an EQ, and nothing scrolls", async () => {
   const w = await at(1200, 760);
   w.eq.showEq({ id: "1#1", filters: FILTERS });
   await waitFor(() => expect(w.curves()).toContain("with"));
@@ -168,9 +170,45 @@ test("window: at each size the panel and the graph's column scroll by themselves
   expect(seen).toEqual([
     [680, 420, 0, 0, true],
     [1077, 529, 0, 0, true],
-    [1200, 632, 0, 0, true],
+    [1200, 632, 0, 0, false],
     [1200, 760, 0, 0, false],
   ]);
+});
+
+test("at 1200 x 760 with the warning bar and an EQ, the closed Filters title is whole in sight, also with a title, and names with the views, that take two lines (its lower half was cut); with room for it the graph is as high as before", async () => {
+  const w = await at(1200, 760, { files: LONG_FILES, app: { eq_banner: DEVICE_BANNER } });
+  w.eq.pins = [{ name: "10 filters for the HD 600 with worn pads", gain: F.map(() => 2), colour: "var(--g-c4)", shown: true }];
+  w.eq.showEq({ id: "1#1", filters: FILTERS });
+  await waitFor(() => expect(w.curves()).toContain("with"));
+  const [stage, title] = [w.c.querySelector(".stage")!, w.guide("filters-fold")!.querySelector("summary")!];
+  const seen = () => [rect(title).bottom <= rect(stage).bottom, rect(w.guide("graph")!).height >= 190];
+  expect(rect(w.c.querySelector(".view-line")!).height).toBeGreaterThan(40);
+  expect(seen()).toEqual([true, true]);
+  await size(1200, 900);
+  expect([...seen(), rect(w.guide("graph")!).height > 300]).toEqual([true, true, true]);
+});
+
+test("at 1200 x 632 with the warning bar and an EQ, the words of the closed Filters title are whole in sight", async () => {
+  const w = await at(1200, 632, { app: { eq_banner: DEVICE_BANNER } });
+  w.eq.showEq({ id: "1#1", filters: FILTERS });
+  await waitFor(() => expect(w.curves()).toContain("with"));
+  expect(rect(w.guide("filters-fold")!.querySelector(".strong")!).bottom).toBeLessThanOrEqual(rect(w.c.querySelector(".stage")!).bottom);
+});
+
+test("at each window size, the warning bar over the page or not, the Target row ends over the place where Rust opens Adjust the target (rules.rs), which is lower by the bars' height that the page tells", async () => {
+  const under = Number(/UNDER_TARGET: f64 = ([\d.]+)/.exec(rules)![1]);
+  const seen: unknown[] = [];
+  for (const [width, height] of SIZES) {
+    for (const eq_banner of [null, DEVICE_BANNER]) {
+      const w = await at(width, height, { app: { eq_banner, features: { mode: "advanced", on: FEATURES, defaults: true, shown: FEATURES } } });
+      const bars = (argsOf("win_bars").at(-1)?.h as number | undefined) ?? 0;
+      const room = under + bars - rect(w.guide("target-adjust")!).bottom;
+      seen.push([width, bars > 0, room >= 0 && room < 24]);
+      cleanup();
+      document.body.querySelectorAll(":scope > div").forEach((d) => d.remove());
+    }
+  }
+  expect(seen).toEqual(SIZES.flatMap(([width]) => [[width, false, true], [width, true, true]]));
 });
 
 test("eq page: both graphs' value axes are one width (the graphs' edges line up), made ahead too, and stay so when the curves are drawn again", async () => {

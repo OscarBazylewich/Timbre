@@ -6,7 +6,7 @@ import { waitFor } from "@testing-library/svelte";
 import { afterEach, expect, test } from "vitest";
 import { commands, userEvent } from "vitest/browser";
 import type { AppState } from "../../../src/lib/api/types/AppState.gen";
-import { drawnAgain, dragBy, laidOut, meets, putBack, rect, SIZES, type Laid } from "../../eq-filters/laid";
+import { drawnAgain, dragBy, laidOut, meets, onTop, putBack, rect, WINDOWS, type Laid } from "../../eq-filters/laid";
 import { many } from "../../eq-filters/fixture";
 import { argsOf } from "../../eq/fixture";
 import { computed } from "../drawn";
@@ -29,11 +29,6 @@ async function floated(o: Parameters<typeof laidOut>[2] = {}, width = 1200, heig
 const place = (w: Laid) => {
   const [r, page] = [rect(w.card()!), rect(w.c.querySelector(".make-eq")!)];
   return [r.left - page.left, r.top - page.top, r.width, r.height].map(Math.round);
-};
-/** What a click at an element's middle goes to. */
-const onTop = (el: Element) => {
-  const r = rect(el);
-  return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
 };
 
 test("live graph: scrolled to the filters with the graph out of sight, the graph floats over the page at once, with no edit, and has the page's own curves", async () => {
@@ -252,29 +247,56 @@ test("eq page: the graph that floats over the page while the filters are edited 
   }
 });
 
-test("at each window size it floats whole over the page, clear of the control in use, or doesn't show where it would hide the filters", async () => {
-  const w = await laidOut(1200, 760, { filters: many(20) });
-  const seen = [];
-  for (const [width, height] of SIZES) {
-    await w.size(width, height);
+test("at each window size, the warning bar over the page or not, it floats whole over the page, clear of the control in use, or doesn't show where it would hide the filters", async () => {
+  const shown: boolean[] = [];
+  const over: string[] = [];
+  let small = 0;
+  let w: Laid | undefined;
+  for (const { size, bar } of WINDOWS) {
+    if (!w || bar !== !!w.c.querySelector(".bars")) {
+      await putBack();
+      w = await laidOut(1200, 760, { filters: many(20), bar });
+    }
+    await w.size(size[0], size[1]);
     await w.scrolled(100000);
     w.at("q", 1).focus();
     await drawnAgain();
-    const card = w.card();
-    const [stage, listen] = [w.stage, w.guide("listen")!].map(rect);
-    seen.push([width, height, card !== null]);
-    if (!card) continue;
-    const r = rect(card);
-    expect([r.left >= stage.left, r.right <= stage.right, r.top >= stage.top, r.bottom <= listen.top]).toEqual(Array(4).fill(true));
-    expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
-    expect(meets(r, rect(document.activeElement!))).toBe(false);
+    shown.push(w.card() !== null);
+    if (!w.card()) continue;
+    for (const filters of [null, 30]) {
+      if (filters) await w.scrolled({ filters });
+      const [stage, listen] = [w.stage, w.guide("listen")!].map(rect);
+      const used = ["q:1", "gain:2", "slider:2", "gain:3", "slider:3"].map((name) => w!.guide(`filter-${name}`)!);
+      for (const el of used.filter((el) => rect(el).top >= stage.top && rect(el).bottom <= stage.bottom)) {
+        el.focus({ preventScroll: true });
+        await drawnAgain();
+        const card = w.card()!;
+        const r = rect(card);
+        const here = `${size.join(" x ")}${bar ? " with the bar" : ""}, ${el.dataset.guide}`;
+        expect([r.left >= stage.left, r.right <= stage.right, r.top >= stage.top, r.bottom <= listen.top], here).toEqual(Array(4).fill(true));
+        expect(card.scrollWidth, here).toBeLessThanOrEqual(card.clientWidth);
+        if (meets(r, rect(el))) over.push(here);
+        small += Number(r.width < 560);
+      }
+    }
   }
-  expect(seen).toEqual([
-    [680, 420, false],
-    [1077, 529, true],
-    [1200, 632, true],
-    [1200, 760, true],
-  ]);
+  expect(shown).toEqual([false, ...Array(6).fill(true)]);
+  expect(over).toEqual([]);
+  // (its smallest size, where no corner has room beside the control)
+  expect(small).toBeGreaterThan(0);
+});
+
+test("a box of the filters under the floating graph gets the focus: the graph makes way at once, and is back where it was once the focus is out of the filters", async () => {
+  const w = await floated({}, 1077, 529);
+  const before = place(w);
+  const box = w.at("gain", 3);
+  expect(meets(rect(w.card()!), rect(box))).toBe(true);
+  box.focus({ preventScroll: true });
+  await drawnAgain();
+  expect(meets(rect(w.card()!), rect(box))).toBe(false);
+  w.guide("target-list")!.focus({ preventScroll: true });
+  await drawnAgain();
+  expect(place(w)).toEqual(before);
 });
 
 test("Undo changes, which the message about a device's EQ names, shows clear of the floating graph; the graph makes way for it only once the slider whose drag brought the button is let go", async () => {

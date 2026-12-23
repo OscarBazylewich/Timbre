@@ -764,13 +764,13 @@ export class Guide {
   place(stay = true): void {
     if (!this.open || !this.cardEl || !this.face) return;
     const card = this.cardEl;
-    const [avoid, markers] = [this.#keepOff(), this.#inSight().map((m) => m.at)];
+    const [off, markers] = [this.#keepOff(), this.#inSight().map((m) => m.at)];
     const best = () =>
       placeCard({
         card: { width: card.offsetWidth, height: card.offsetHeight },
         win: windowSize(),
         lit: this.holes,
-        avoid,
+        ...off,
         pointer: this.playing && this.arrived ? this.pointer : null,
         markers,
         now: stay ? this.card : null,
@@ -800,26 +800,30 @@ export class Guide {
     return meets(this.#cardBox(), boxOf(el));
   }
 
-  /** What the card keeps off: what the demo uses, then the step's own; the last of them, and a window, 8 times. */
-  #keepOff(): [Box, number][] {
-    const out: [Box, number][] = [];
+  /** What the card keeps off: what the demo uses (`avoid`), then the step's own; the last of them, and a window, 8
+   * times. */
+  #keepOff(): { avoid: [Box, number][]; own: Box[] } {
+    const avoid: [Box, number][] = [];
+    let own: Box[] = [];
     for (const a of this.#avoid) {
-      if (!(a instanceof HTMLElement)) out.push([a, 1]);
+      if (!(a instanceof HTMLElement)) avoid.push([a, 1]);
       else if (isShown(a)) {
         const shown = this.things.find((t) => t.el === a);
-        out.push([boxOf(a), shown?.what.kind === "window" ? 8 : 1]);
+        avoid.push([boxOf(a), shown?.what.kind === "window" ? 8 : 1]);
       }
     }
     if (this.#own) {
       try {
-        for (const el of shownOf(this.#own())) out.push([boxOf(el), 1]);
+        own = shownOf(this.#own()).map(boxOf);
       } catch (e) {
         this.#own = undefined;
         this.#failed(this.steps[this.i], e);
       }
     }
-    if (out.length) out[out.length - 1][1] = 8;
-    return out;
+    const last = own.pop();
+    if (last) avoid.push([last, 8]);
+    else if (avoid.length) avoid[avoid.length - 1][1] = 8;
+    return { avoid, own };
   }
 
   // ---------------------------------------------------------------- the keys, the wheel, the focus

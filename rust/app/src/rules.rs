@@ -159,13 +159,20 @@ pub fn place(over: Rect, frame: (i32, i32), area: Rect) -> (i32, i32) {
     (x.min(area.x + area.w - frame.0).max(area.x), y.min(area.y + area.h - frame.1).max(area.y))
 }
 
+/// How far under the main window's top the Target row and its Adjust end (logical pixels, with no bar over the screens;
+/// tests\layout\eq\eq.test.ts holds the page to it), and 6 px of room.
+pub const UNDER_TARGET: f64 = 175.0;
+
 /// Where a window opens (its top-left, physical pixels): Adjust the target at the main window's right edge, over the
-/// panel, so the graph that it changes stays in sight; every other window centred (`place`).
-pub fn opens_at(label: &str, over: Rect, frame: (i32, i32), area: Rect) -> (i32, i32) {
+/// panel, so the graph that it changes stays in sight, and no higher than under the Target row, which `bars` (their
+/// height, logical pixels) make lower; every other window centred (`place`).
+pub fn opens_at(label: &str, over: Rect, frame: (i32, i32), area: Rect, bars: f64, scale: f64) -> (i32, i32) {
     if label != "adjust" {
         return place(over, frame, area);
     }
-    place(Rect { x: over.x + over.w - frame.0, w: frame.0, ..over }, frame, area)
+    let under = ((UNDER_TARGET + bars) * scale).round() as i32;
+    let y = over.y + ((over.h - frame.1) / 2).max(under);
+    place(Rect { x: over.x + over.w - frame.0, y, w: frame.0, h: frame.1 }, frame, area)
 }
 
 /// What Help does when it is asked for, or when a window under it closes.
@@ -379,21 +386,37 @@ mod tests {
         let main = Rect { x: 360, y: 190, w: 1200, h: 760 };
         let frame = (410, 396);
         let got = [
-            opens_at("adjust", main, frame, area),
+            opens_at("adjust", main, frame, area, 0.0, 1.0),
             // (the main window half out of the screen, and one narrower than Adjust at the screen's left edge)
-            opens_at("adjust", Rect { x: 1300, ..main }, frame, area),
-            opens_at("adjust", Rect { x: 0, w: 300, ..main }, frame, area),
+            opens_at("adjust", Rect { x: 1300, ..main }, frame, area, 0.0, 1.0),
+            opens_at("adjust", Rect { x: 0, w: 300, ..main }, frame, area, 0.0, 1.0),
         ];
         let others: Vec<&str> = SPECS
             .iter()
             .map(|s| s.label)
-            .filter(|l| *l != "adjust" && opens_at(l, main, frame, area) != place(main, frame, area))
+            .filter(|l| *l != "adjust" && opens_at(l, main, frame, area, 71.0, 1.0) != place(main, frame, area))
             .collect();
         c.check(
             "windows: Adjust the target opens at the main window's right edge, beside the graph, inside the work area; \
              every other window opens centred",
             got == [(1150, 372), (1510, 372), (0, 372)] && others.is_empty(),
             &(got, others),
+        );
+        // (the Target row ends 169 px under the main window's top, and lower by the bars over the screens)
+        let laptop = Rect { x: 0, y: 0, w: 1920, h: 1008 };
+        let low = Rect { x: 60, y: 30, w: 1800, h: 948 };
+        let got = [
+            opens_at("adjust", main, frame, area, 71.0, 1.0),
+            // (a laptop at 150 %, without the bars and with one; and with no room for it lower)
+            opens_at("adjust", low, (615, 594), laptop, 0.0, 1.5),
+            opens_at("adjust", low, (615, 594), laptop, 71.0, 1.5),
+            opens_at("adjust", low, (615, 594), laptop, 400.0, 1.5),
+        ];
+        c.check(
+            "windows: Adjust the target opens under the Target row, also with bars over the page that make the row \
+             lower, as far as the screen has room",
+            got == [(1150, 436), (1245, 293), (1245, 399), (1245, 414)],
+            &got,
         );
     }
 

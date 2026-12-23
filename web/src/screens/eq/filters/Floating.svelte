@@ -103,11 +103,14 @@
     el?.addEventListener("scroll", soon, { passive: true, capture: true });
     // (a slider or a knob let go)
     el?.addEventListener("lostpointercapture", soon);
+    // (another control in use)
+    el?.addEventListener("focusin", soon);
     return () => {
       cancelAnimationFrame(next);
       sizes?.disconnect();
       el?.removeEventListener("scroll", soon, { capture: true });
       el?.removeEventListener("lostpointercapture", soon);
+      el?.removeEventListener("focusin", soon);
     };
   });
   $effect(() => {

@@ -49,6 +49,14 @@ const bad = async (page) => {
   await page.mouse.move(...(await middle(page, "[data-guide='filter-gain:3']")));
   await page.waitForTimeout(700);
 };
+const opened = async (page) => {
+  await page.locator("[data-guide='filters-fold'] summary").click();
+  await page.waitForTimeout(120);
+};
+const used = (part) => async (page) => {
+  await opened(page);
+  await page.locator(`[data-guide='filter-${part}']`).focus();
+};
 const ten = { filters: 10, open: true };
 const SHOTS = [
   ["10", DEMO, ten],
@@ -66,6 +74,13 @@ const SHOTS = [
   ["handles", USUAL, { filters: 20 }],
   ["held", USUAL, { filters: 10 }, held(6)],
   ["menu", USUAL, { filters: 10 }, menu(3)],
+  ["bar-closed", USUAL, { filters: 10, bar: true }],
+  ["bar-closed-long", USUAL, { filters: 10, bar: true, long: true }],
+  ["bar-open", USUAL, { filters: 10, bar: true, undo: true }, opened],
+  ["bar-open-long", USUAL, { filters: 10, bar: true, long: true, undo: true }, opened],
+  ["bar-closed-150", LAPTOP_150, { filters: 10, bar: true }],
+  ["bar-open-150", LAPTOP_150, { filters: 10, bar: true, undo: true }, opened],
+  ["bar-used-175", LAPTOP_175, { filters: 10, bar: true, undo: true }, used("gain:2")],
 ];
 
 try {

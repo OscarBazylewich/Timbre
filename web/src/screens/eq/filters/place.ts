@@ -48,6 +48,17 @@ export interface Around {
   mine: Box | null;
 }
 
+/** The corners of the graph column for a box of that size, the best first: those clear of Adjust's window, else the one
+ * that covers it the least. */
+function corners(stage: Box, { w, h }: { w: number; h: number }, adjust: Box | null): Box[] {
+  const [left, right] = [stage.x + EDGE, stage.x + stage.w - EDGE - w];
+  const [top, bottom] = [stage.y + EDGE, stage.y + stage.h - EDGE - h];
+  const all = [[right, top], [right, bottom], [left, top], [left, bottom]].map(([x, y]): Box => ({ x, y, w, h }));
+  if (!adjust) return all;
+  const clear = all.filter((p) => !meet(p, adjust));
+  return clear.length ? clear : [all.reduce((a, b) => (size(common(b, adjust)) < size(common(a, adjust)) ? b : a))];
+}
+
 /** Its place now, or null where it doesn't show: the graph in sight, neither the filters nor Adjust's window there, no
  * room, or over the Cancel of a job. */
 export function placeOf(at: Around): Box | null {
@@ -66,23 +77,21 @@ export function placeOf(at: Around): Box | null {
     const [w, h] = [Math.min(LIVE.w, stage.w - 2 * EDGE), LIVE.h];
     const roomy = stage.w >= w + 2 * EDGE + BESIDE || stage.h >= h + 2 * EDGE + BESIDE;
     if (w < LEAST.w || stage.h < h + 3 * EDGE || !roomy) return null;
-    const [left, right] = [stage.x + EDGE, stage.x + stage.w - EDGE - w];
-    const [top, bottom] = [stage.y + EDGE, stage.y + stage.h - EDGE - h];
-    let places = [[right, top], [right, bottom], [left, top], [left, bottom]].map(([x, y]): Box => ({ x, y, w, h }));
-    if (adjust) {
-      const clear = places.filter((p) => !meet(p, adjust));
-      const least = places.reduce((a, b) => (size(common(b, adjust)) < size(common(a, adjust)) ? b : a));
-      places = clear.length ? clear : [least];
-    }
+    const places = corners(stage, { w, h }, adjust);
     // (clear of the filters if it can be; else of the control in use and Undo changes; else of the control only; else
-    // where it covers the fewest rows of them)
+    // the same two at its smallest size. Of several, where it covers the fewest rows of the filters)
     const covers = (p: Box) => (filters ? common(p, filters) : { w: 0, h: 0 });
     const rows = (p: Box) => (covers(p).w ? covers(p).h : 0);
+    const fewest = (of: Box[]) => (of.length ? of.reduce((a, b) => (rows(b) < rows(a) ? b : a)) : undefined);
+    const clear = (of: Box[]) => {
+      const free = control ? of.filter((p) => !meet(p, control)) : of;
+      return fewest(undo ? free.filter((p) => !meet(p, undo)) : free) ?? fewest(free);
+    };
     place =
       places.find((p) => !filters || !meet(p, filters)) ??
-      (undo ? places.find((p) => !meet(p, undo) && !(control && meet(p, control))) : undefined) ??
-      (control ? places.find((p) => !meet(p, control)) : undefined) ??
-      places.reduce((a, b) => (rows(b) < rows(a) ? b : a));
+      clear(places) ??
+      clear(corners(stage, LEAST, adjust)) ??
+      fewest(places)!;
   }
   return at.cancel && meet(place, at.cancel) ? null : place;
 }

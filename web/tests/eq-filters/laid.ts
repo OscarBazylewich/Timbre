@@ -5,6 +5,7 @@ import { commands, page, userEvent } from "vitest/browser";
 import { standIn, standInOff } from "../../src/lib/api/mock";
 import { closeBubble } from "../../src/lib/ui/bubbles.svelte";
 import { nextFrame } from "../layout/drawn";
+import { DEVICE_BANNER } from "../main/fixture";
 import { openFilters, type Open } from "./fixture";
 
 /** The window's inner sizes: its smallest, a 1920 x 1200 laptop at 175 % and at 150 %, and how it opens. */
@@ -15,6 +16,12 @@ export const SIZES = [
   [1200, 760],
 ] as const;
 
+/** The same windows, and all but the smallest (which is higher by the bar then) with the warning bar over the page. */
+export const WINDOWS = [
+  ...SIZES.map((size) => ({ size, bar: false })),
+  ...SIZES.slice(1).map((size) => ({ size, bar: true })),
+];
+
 export const rect = (el: Element) => el.getBoundingClientRect();
 export const middle = (el: Element) => {
   const r = rect(el);
@@ -22,17 +29,23 @@ export const middle = (el: Element) => {
 };
 export const meets = (a: DOMRect, b: DOMRect) =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+/** What a click at an element's middle goes to. */
+export const onTop = (el: Element) => {
+  const { x, y } = middle(el);
+  return document.elementFromPoint(x, y);
+};
 /** (what the floating graph and the sizes follow is measured in one frame and drawn in the next) */
 export async function drawnAgain(): Promise<void> {
   for (let i = 0; i < 4; i++) await nextFrame();
 }
 
-export async function laidOut(width: number, height: number, o: Open = {}) {
+/** `bar`: the warning bar over the page (the device that plays has an EQ on that can't play). */
+export async function laidOut(width: number, height: number, { bar = false, ...o }: Open & { bar?: boolean } = {}) {
   await page.viewport(width, height);
   const host = document.createElement("div");
   host.style.cssText = "position: fixed; inset: 0";
   document.body.append(host);
-  const w = await openFilters(standIn, { target: host, ...o });
+  const w = await openFilters(standIn, { target: host, ...o, app: { ...(bar && { eq_banner: DEVICE_BANNER }), ...o.app } });
   await drawnAgain();
   const stage = w.c.querySelector<HTMLElement>(".stage")!;
   return {

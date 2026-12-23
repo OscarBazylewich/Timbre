@@ -56,8 +56,10 @@ async function at(width: number, height: number, studio = new MethodStudio(), ap
   return w;
 }
 const panel = (w: Page) => w.root.closest<HTMLElement>(".panel")!;
+/** Where a fold's title is clicked: at its start, off the controls in its head (Revert to defaults, in its middle). */
+const START = { position: { x: 8, y: 12 } };
 const settings = async (w: Page) => {
-  await userEvent.click(w.guide("eq-settings")!.querySelector("summary")!);
+  await userEvent.click(w.guide("eq-settings")!.querySelector("summary")!, START);
   await frames();
 };
 
@@ -126,8 +128,7 @@ test("Calculate with a wrong text in Settings, closed and out of sight: the pane
     const counts = w.input("best_fit.filter_counts");
     await userEvent.click(counts);
     await userEvent.keyboard("{Control>}a{/Control}abc");
-    // (at its start: Revert to defaults is in its middle)
-    await userEvent.click(w.guide("eq-settings")!.querySelector("summary")!, { position: { x: 8, y: 12 } });
+    await userEvent.click(w.guide("eq-settings")!.querySelector("summary")!, START);
     expect(w.guide<HTMLDetailsElement>("eq-settings")!.open).toBe(false);
     panel(w).scrollTop = 0;
     await userEvent.click(w.guide("calculate")!);
@@ -441,15 +442,16 @@ const after = async (from: HTMLElement, key = "{Tab}") => (await keysFrom(from, 
 
 test("eq page: with no result, the Tab sequence goes down the page (never back up, nor back to the left in a row), stops at every control of the Tab order that shows, and Shift+Tab goes the opposite way: Automatic, Settings open, and Manual with Settings open and closed", async () => {
   const w = await eqWindow("curves");
-  const seen = [await wrong(w)];
-  await userEvent.click(titleOf(w, "eq-settings"));
-  seen.push(await wrong(w));
+  const open = () => w.guide<HTMLDetailsElement>("eq-settings")!.open;
+  const seen: unknown[] = [open(), await wrong(w)];
+  await userEvent.click(titleOf(w, "eq-settings"), START);
+  seen.push(open(), await wrong(w));
   await way("Manual");
-  seen.push(await wrong(w));
-  await userEvent.click(titleOf(w, "eq-settings"));
-  seen.push(await wrong(w));
+  seen.push(open(), await wrong(w));
+  await userEvent.click(titleOf(w, "eq-settings"), START);
+  seen.push(open(), await wrong(w));
   await allBack();
-  expect(seen).toEqual([[], [], [], []]);
+  expect(seen).toEqual([false, [], true, [], true, [], false, []]);
 });
 
 test("eq page: on Manual with Pasted filters and with An empty EQ, the Tab sequence goes down the page, stops at every control of the Tab order that shows, and Shift+Tab goes the opposite way: Start from, Name, then Filters; Add filter right after Start", async () => {

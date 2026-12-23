@@ -60,8 +60,18 @@ export async function eqWindow(kind: Kind, { size = [1200, 760], shown = FEATURE
   await until(() => !w.eq.shown || w.eq.numbers, "the EQ's numbers");
   await drawnAgain();
   const { eq } = w;
-  /** All that the page is: its parts, the values in its boxes, where it is scrolled, its state and the settings. */
-  const now = (without = "") => ({
+  /** All that the page is: its parts, the values in its boxes, where it is scrolled, its state and the settings; once
+   * Choose has measured its buttons' height, which it writes into the page a frame or more after they change. */
+  const now = async (without = "") => {
+    await until(footMeasured, "the height of Calculate's bar, measured");
+    return state(without);
+  };
+  const footMeasured = () => {
+    const foot = host.querySelector<HTMLElement>(".above + .foot");
+    const above = foot?.previousElementSibling as HTMLElement | undefined;
+    return !foot || above!.style.getPropertyValue("--foot") === `${foot.offsetHeight}px`;
+  };
+  const state = (without: string) => ({
     page: drawnAs(host, without),
     boxes: [...host.querySelectorAll<HTMLInputElement>("input, textarea")].map((b) => `${b.value} ${b.checked}`),
     scrolled: [...host.querySelectorAll("*")].map((el) => el.scrollTop).filter(Boolean),

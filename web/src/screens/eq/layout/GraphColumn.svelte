@@ -307,7 +307,7 @@
   }
   .main {
     display: grid;
-    flex: 1 0 260px;
+    flex: 1 0 190px;
     max-height: 680px;
   }
   .main.small {
