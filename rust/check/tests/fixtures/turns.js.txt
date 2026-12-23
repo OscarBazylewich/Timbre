@@ -1,4 +1,5 @@
-// Made-up e2e tests that say what ran beside them (as turns.rs.txt does), and whether their test build was built.
+// Made-up tests of the page that say what ran beside them (as turns.rs.txt does): speed tests, named by an argument, or
+// the e2e tests, which also say whether their test build was built.
 const { appendFileSync, existsSync, readdirSync } = require("node:fs");
 const { join } = require("node:path");
 
@@ -7,6 +8,7 @@ const beside = () => readdirSync(out).filter((n) => n.endsWith(".now"));
 const seen = beside();
 setTimeout(() => {
   seen.push(...beside());
-  const built = existsSync("built.txt") ? "yes" : "no";
-  appendFileSync(join(out, "turns.txt"), `e2e: beside ${seen.join(" ") || "nothing"}, test build ${built}\n`);
+  const name = process.argv[2] ?? "e2e";
+  const built = name === "e2e" ? `, test build ${existsSync("built.txt") ? "yes" : "no"}` : "";
+  appendFileSync(join(out, "turns.txt"), `${name}: beside ${seen.join(" ") || "nothing"}${built}\n`);
 }, 100);

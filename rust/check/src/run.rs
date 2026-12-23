@@ -4,7 +4,7 @@
 //! tests (--bench) lists each test program's tests first, then runs its bench tests alone, by their names.
 //!
 //! What needs the PC to itself runs last, one step after the other with nothing beside it: each crate's test program
-//! named `speed` (it measures how long something takes), and the e2e tests. Beside the tracer's and the fits' tests the
+//! named `speed` (it measures how long something takes), the page's speed tests, and the e2e tests. Beside the tracer's and the fits' tests the
 //! e2e tests' web view was seen to end up to 18 s late: some of its threads have a low priority, and Windows gives them
 //! no time while every processor is busy (measured 2026-12-21). The test build that they start is built before, beside
 //! the other parts.
@@ -18,7 +18,7 @@ use base::files;
 use base::places::{Env, Facts, Places};
 
 use crate::changes;
-use crate::chooser::{self, BUILD, CLIPPY, E2E, FMT, LAYOUT, PAGE_PARTS};
+use crate::chooser::{self, BUILD, CLIPPY, E2E, FMT, LAYOUT, PAGE_PARTS, PAGE_SPEED};
 use crate::cli::{self, Options};
 use crate::installer;
 use crate::page::{self, NotReady};
@@ -626,9 +626,9 @@ pub fn run(o: &Options) -> i32 {
     let mut left_out = LeftOut::default();
     if o.quick {
         let would_run = |part: &str| chosen.iter().any(|p| p == part) && page::not_ready(&page, part).is_none();
-        left_out.layout = would_run(LAYOUT);
+        left_out.layout = would_run(LAYOUT) || would_run(PAGE_SPEED);
         left_out.e2e = would_run(E2E);
-        chosen.retain(|p| p != LAYOUT && p != E2E);
+        chosen.retain(|p| p != LAYOUT && p != PAGE_SPEED && p != E2E);
     }
     // (said once the options have had their say: the parts counted are the ones that run)
     if let Some((choice, reference)) = &described {
@@ -797,7 +797,7 @@ fn execute(o: &Options, root: PathBuf, ws: Workspace, ws_error: Option<String>, 
             None if part == E2E && page::has_e2e_build(&run.page) => {
                 run.push(Step::new(part, "e2e.build", Kind::E2eBuild));
             }
-            None => run.push(Step::new(part, part, Kind::Page).alone(part == E2E)),
+            None => run.push(Step::new(part, part, Kind::Page).alone(part == E2E || part == PAGE_SPEED)),
         }
     }
     if ws_error.is_none() && has(FMT) {

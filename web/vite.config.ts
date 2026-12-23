@@ -1,4 +1,4 @@
-import { defineConfig } from "vitest/config";
+import { defineConfig, type TestProjectInlineConfiguration } from "vitest/config";
 import type { BrowserCommand } from "vitest/node";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { svelteTesting } from "@testing-library/svelte/vite";
@@ -41,8 +41,61 @@ const variable: BrowserCommand<[string]> = async (_ctx, name) => {
   return name.startsWith("AUTOEQSTUDIO_") ? (env[name] ?? null) : null;
 };
 
-/** Vitest's own limit for one test, 5 s, times the runner's factor for a busy PC, as every other limit of the tests. */
-const testTimeout = 5_000 * (Number(env.AUTOEQSTUDIO_TIME_FACTOR) || 1);
+/** Vitest's own limits for one test, 5 s and in a browser 15 s, times the runner's factor for a busy PC, as every other
+ * limit of the tests. */
+const busy = Number(env.AUTOEQSTUDIO_TIME_FACTOR) || 1;
+const [testTimeout, inEdgeTimeout] = [5_000 * busy, 15_000 * busy];
+
+/** The tests in Edge that measure how long something takes. */
+const SPEED = "tests/layout/**/*-speed.test.ts";
+
+/** The tests in Edge: how the page is laid out, and how fast it is. */
+const inEdge = (name: string, include: string[], exclude: string[]): TestProjectInlineConfiguration => ({
+  extends: true,
+  // (Svelte's own build for the page is the engine's: testing-library's plugin would set the resolve
+  // conditions to none here)
+  plugins: [svelteTesting({ resolveBrowser: false })],
+  // (the page in Edge can't read the process's variables: the timed checks get the time factor this way,
+  // tests\kit\time.ts)
+  define: { __AUTOEQSTUDIO_TIME_FACTOR__: JSON.stringify(env.AUTOEQSTUDIO_TIME_FACTOR ?? "") },
+  // (bundled before the first test: found later, Vite reloads the test page and the whole run fails)
+  optimizeDeps: {
+    include: [
+      "@tauri-apps/api/core",
+      "@tauri-apps/api/event",
+      "@tauri-apps/api/mocks",
+      "@tauri-apps/plugin-dialog",
+    ],
+  },
+  test: {
+    name,
+    testTimeout: inEdgeTimeout,
+    // (the next free port when another run of these tests has theirs; server.strictPort above is for Tauri only)
+    api: { strictPort: false },
+    include,
+    exclude,
+    setupFiles: ["tests/layout/setup.ts"],
+    browser: {
+      enabled: true,
+      headless: true,
+      // (Edge, already on every Windows PC: Playwright downloads no browser of its own)
+      provider: playwright({ launchOptions: { channel: "msedge" } }),
+      instances: [{ browser: "chromium" }],
+      viewport: { width: 1040, height: 760 },
+      commands: {
+        colorScheme,
+        forcedColors,
+        reducedMotion,
+        holdPointer,
+        releasePointer,
+        pointerAway,
+        picture,
+        variable,
+      },
+      screenshotFailures: false,
+    },
+  },
+});
 
 export default defineConfig({
   plugins: [svelte()],
@@ -67,50 +120,9 @@ export default defineConfig({
           css: { include: [/src[\\/]theme[\\/].+\.css/] },
         },
       },
-      {
-        extends: true,
-        // (Svelte's own build for the page is the engine's: testing-library's plugin would set the resolve
-        // conditions to none here)
-        plugins: [svelteTesting({ resolveBrowser: false })],
-        // (the page in Edge can't read the process's variables: the timed checks get the time factor this way,
-        // tests\kit\time.ts)
-        define: { __AUTOEQSTUDIO_TIME_FACTOR__: JSON.stringify(env.AUTOEQSTUDIO_TIME_FACTOR ?? "") },
-        // (bundled before the first test: found later, Vite reloads the test page and the whole run fails)
-        optimizeDeps: {
-          include: [
-            "@tauri-apps/api/core",
-            "@tauri-apps/api/event",
-            "@tauri-apps/api/mocks",
-            "@tauri-apps/plugin-dialog",
-          ],
-        },
-        test: {
-          name: "layout",
-          // (the next free port when another run of these tests has theirs; server.strictPort above is for Tauri only)
-          api: { strictPort: false },
-          include: ["tests/layout/**/*.test.ts"],
-          setupFiles: ["tests/layout/setup.ts"],
-          browser: {
-            enabled: true,
-            headless: true,
-            // (Edge, already on every Windows PC: Playwright downloads no browser of its own)
-            provider: playwright({ launchOptions: { channel: "msedge" } }),
-            instances: [{ browser: "chromium" }],
-            viewport: { width: 1040, height: 760 },
-            commands: {
-              colorScheme,
-              forcedColors,
-              reducedMotion,
-              holdPointer,
-              releasePointer,
-              pointerAway,
-              picture,
-              variable,
-            },
-            screenshotFailures: false,
-          },
-        },
-      },
+      inEdge("layout", ["tests/layout/**/*.test.ts"], [SPEED]),
+      // (a part of its own: the runner starts it with nothing beside it)
+      inEdge("speed", [SPEED], []),
     ],
   },
 });

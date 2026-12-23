@@ -8,6 +8,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
     "test": "vitest run --project page",
     "test:layout": "vitest run --project layout",
+    "test:speed": "vitest run --project speed --no-file-parallelism",
     "pictures": "node tests/pictures.mjs",
     "e2e": "node tests/e2e/build.mts && node --test tests/e2e/",
     "tauri": "tauri"

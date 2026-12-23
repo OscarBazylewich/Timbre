@@ -3,6 +3,8 @@
 //! - page ("test"): the page's tests in jsdom (Vitest); the runner adds Vitest's JSON report, and for a --since run
 //!   --changed <ref>, so that Vitest runs only the tests that the changed files touch (it follows the imports);
 //! - layout ("test:layout"): the layout tests in Edge (Vitest's browser group), the same way; slow;
+//! - speed ("test:speed"): the layout tests that measure how long something takes (tests\layout\**\*-speed.test.ts),
+//!   the same way, with nothing beside them; slow;
 //! - e2e ("e2e"): the end-to-end tests of the app (S1's driver, G5's script); slow. The program the e2e tests start
 //!   is the e2e script's to find or build; the runner runs its build first by itself (tests\e2e\build.mts), so that
 //!   the tests then find it built and run with nothing beside them.
@@ -15,7 +17,7 @@ use std::process::Command;
 
 use serde_json::Value;
 
-use crate::chooser::{E2E, LAYOUT, PAGE, SVELTE_CHECK};
+use crate::chooser::{E2E, LAYOUT, PAGE, PAGE_SPEED, SVELTE_CHECK};
 use crate::report::{self, CheckLog, PartResult, exit_code_text, shown};
 use crate::workspace::Page;
 
@@ -25,6 +27,7 @@ pub fn script(part: &str) -> &'static str {
         SVELTE_CHECK => "check",
         PAGE => "test",
         LAYOUT => "test:layout",
+        PAGE_SPEED => "test:speed",
         _ => "e2e",
     }
 }
@@ -88,7 +91,7 @@ pub fn e2e_build_command(page: &Page) -> Command {
 pub fn extra_args(part: &str, report: &Path, since: Option<&str>) -> Vec<String> {
     match part {
         SVELTE_CHECK => vec!["--output".to_owned(), "machine".to_owned()],
-        PAGE | LAYOUT => {
+        PAGE | LAYOUT | PAGE_SPEED => {
             let mut a = vec![
                 "--reporter=default".to_owned(),
                 "--reporter=json".to_owned(),
@@ -168,7 +171,7 @@ pub fn svelte_check_result(code: Option<i32>, stdout: &str, web: &Path, root: &P
 
 // ---------------------------------------------------------------- Vitest
 
-/// The result of the page's tests (or its layout tests) from Vitest's JSON report: a FAIL line for each failed test
+/// The result of the page's tests (or its layout or speed tests) from Vitest's JSON report: a FAIL line for each failed test
 /// and each test file that couldn't run, a skip line for each test marked to skip or as to do; and the plain-words
 /// checks of the check log. `report` is None when Vitest wrote none: with `changed`, no test was touched.
 pub fn vitest_result(

@@ -10,3 +10,7 @@ test("time factor: the layout tests in Edge take the run's AUTOEQSTUDIO_TIME_FAC
   const want = given === null || given === "" ? 1 : Number(given);
   expect({ factor: timeFactor(), oneMs: timeLimit(1) }).toEqual({ factor: want, oneMs: want });
 });
+
+test("a whole test's limit in Edge is Vitest's 15 s for a browser times the time factor, as a timed check's (it stayed 15 s, and a long test failed on a busy PC)", ({ task }) => {
+  expect(task.timeout).toBe(timeLimit(15_000));
+});

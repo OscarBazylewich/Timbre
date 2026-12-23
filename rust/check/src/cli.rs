@@ -16,8 +16,8 @@ AutoEQ Studio's checks in one command. From the rust folder:
                 processor as a worker (RUST_TEST_THREADS and AUTOEQSTUDIO_MAX_WORKERS, unless set), no time limit
                 unless --timeout
 --since REF     only the parts that the changes since this branch left REF need, committed or not (e.g. main)
---only PARTS    only these parts, by name: fmt, build, clippy, a crate's name, svelte-check, page, layout, e2e
-                (several: --only base,rules)
+--only PARTS    only these parts, by name: fmt, build, clippy, a crate's name, svelte-check, page, layout, speed,
+                e2e (several: --only base,rules)
 --out DIR       keep every part's logs in DIR, outside the rust folder (e.g. --out ..\\test-output; else a temporary
                 folder, deleted when everything passed)
 --all           also print every check's own line

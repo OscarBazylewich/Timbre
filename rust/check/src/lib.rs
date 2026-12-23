@@ -14,9 +14,9 @@
 //!   its own main (harness = false in its Cargo.toml) runs as cargo test runs it, with no options, and its exit code
 //!   says whether it passed;
 //! - clippy: no warning in any crate (cargo clippy --all-targets -- -D warnings);
-//! - svelte-check, page, layout, e2e: the page's type checks, its tests in jsdom, its layout tests in Edge and the
-//!   end-to-end tests of the app, each through its script in web\package.json ("check", "test", "test:layout",
-//!   "e2e": page.rs says what the runner adds to each). A part whose page or script isn't made yet is skipped with its
+//! - svelte-check, page, layout, speed, e2e: the page's type checks, its tests in jsdom, its layout tests in Edge, its
+//!   speed tests there and the end-to-end tests of the app, each through its script in web\package.json ("check", "test",
+//!   "test:layout", "test:speed", "e2e": page.rs says what the runner adds to each). A part whose page or script isn't made yet is skipped with its
 //!   reason, never counted as passed. The e2e script finds or builds the test build it starts.
 //!
 //! Then the skipped checks with their reasons, the notes, after a full run the slowest parts and tests, the totals,

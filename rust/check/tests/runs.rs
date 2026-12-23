@@ -543,12 +543,12 @@ fn fmt_and_clippy() {
 #[test]
 fn the_page_s_parts() {
     let mut c = checks();
-    let none = runner(made_up(), &["--only", "svelte-check,page,layout,e2e"], &session().folder("tmp h"), &[]);
+    let none = runner(made_up(), &["--only", "svelte-check,page,layout,speed,e2e"], &session().folder("tmp h"), &[]);
     c.check(
         "runner: a part that isn't made yet (the page, the e2e tests) is a skip line with its reason, never ok, and a \
          run of only such parts says nothing ran",
         none.code == Some(0)
-            && ["svelte-check", "page", "layout", "e2e"]
+            && ["svelte-check", "page", "layout", "speed", "e2e"]
                 .iter()
                 .all(|p| none.has(&format!("skip {p}: the page isn't made yet (no web\\package.json)")))
             && !none.starts("ok   ")
@@ -565,7 +565,7 @@ fn the_page_s_parts() {
     files::make_folder(&top.join("web")).unwrap();
     let scripts = "{\"scripts\": {\"check\": \"svelte-check\", \"test\": \"vitest run\"}}\n";
     files::write_atomic(&top.join("web").join("package.json"), scripts.as_bytes()).unwrap();
-    let said = runner(&top, &["--only", "svelte-check,page,layout,e2e"], &session().folder("tmp i"), &[]);
+    let said = runner(&top, &["--only", "svelte-check,page,layout,speed,e2e"], &session().folder("tmp i"), &[]);
     c.check(
         "runner: a page whose packages aren't installed is one FAIL line saying how to install them, the page's other \
          parts wait for it, and a part whose script isn't there yet is skipped",
@@ -576,6 +576,7 @@ fn the_page_s_parts() {
             )
             && said.has("skip page: needs the page's packages (see the FAIL line above)")
             && said.has("skip layout: web\\package.json has no \"test:layout\" script yet")
+            && said.has("skip speed: web\\package.json has no \"test:speed\" script yet")
             && said.has("skip e2e: the e2e tests aren't made yet (no \"e2e\" script in web\\package.json)")
             && said.last() == "1 check(s) failed.",
         &said.text,
@@ -666,7 +667,7 @@ fn the_page_s_scripts_run_through_npm() {
 
 /// A project of its own whose programs say what ran beside them (tests\fixtures\turns.rs.txt, turns.js.txt): the crates
 /// one and two, each with a test in its library, which waits for the other crate's, and a test program `speed`; and a
-/// page with e2e tests and the script that builds their test build (`build`: whether that works).
+/// page with speed tests, e2e tests and the script that builds their test build (`build`: whether that works).
 fn project_of_turns(top: &Path, build: bool) {
     let (rust, web) = (top.join("rust"), top.join("web"));
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests").join("fixtures");
@@ -692,7 +693,11 @@ fn project_of_turns(top: &Path, build: bool) {
     }
     files::make_folder(&web.join("node_modules")).unwrap();
     files::make_folder(&web.join("tests").join("e2e")).unwrap();
-    files::write_atomic(&web.join("package.json"), b"{\"scripts\": {\"e2e\": \"node turns.js\"}}\n").unwrap();
+    files::write_atomic(
+        &web.join("package.json"),
+        b"{\"scripts\": {\"test:speed\": \"node turns.js speed\", \"e2e\": \"node turns.js\"}}\n",
+    )
+    .unwrap();
     files::copy_atomic(&fixtures.join("turns.js.txt"), &web.join("turns.js"), 0).unwrap();
     let script = format!(
         "import {{ writeFileSync }} from \"node:fs\";\nwriteFileSync(\"built.txt\", \"\");\nprocess.exit({});\n",
@@ -739,6 +744,25 @@ fn speed_tests_run_with_nothing_beside_them() {
             && said.starts("ok   two: 2 tests (")
             && said.starts("0 checks, 4 tests, 3 parts, "),
         &said.text,
+    );
+}
+
+#[test]
+fn the_page_s_speed_tests_run_with_nothing_beside_them() {
+    let mut c = checks();
+    let name = "runner: the page's speed tests run with nothing beside them, after the other parts";
+    if !on_path("npm.cmd") {
+        c.skipped("npm isn't installed here (it comes with Node, from nodejs.org)", &[name]);
+        return;
+    }
+    // (made-up speed tests write no report of Vitest's: the part itself fails)
+    let (said, turns) = run_turns("page speed", true, "one,two,speed");
+    c.check(
+        name,
+        turns.len() == 5
+            && turns.iter().any(|t| t == "speed: beside nothing")
+            && turns[..2].iter().all(|t| t.starts_with("one: ") || t.starts_with("two: ")),
+        &(&turns, &said.text),
     );
 }
 
@@ -806,7 +830,7 @@ fn wrong_command_lines_exit_with_2() {
             && listed.lines
                 == [
                     "Parts to run: fmt, build, bad, bench, docs, good, kit, leaves, lints, mains, messy, slow, waits, \
-                     clippy, svelte-check, page, layout, e2e",
+                     clippy, svelte-check, page, layout, speed, e2e",
                 ],
         &listed.text,
     );

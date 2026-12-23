@@ -108,9 +108,9 @@ fn how_a_change_chooses() {
     );
     let page = chosen(&["web/src/App.svelte"]);
     c.check(
-        "chooser: a page file chooses svelte-check, the page's tests it touches, its layout tests and the e2e tests, \
+        "chooser: a page file chooses svelte-check, the page's tests it touches, its layout, speed and e2e tests, \
          and the rules, which read the page (their build compiles nothing: no Rust changed), but neither fmt nor clippy",
-        parts(&page) == set(&["build", "e2e", "layout", "page", "rules", "svelte-check"]),
+        parts(&page) == set(&["build", "e2e", "layout", "page", "rules", "speed", "svelte-check"]),
         &page.parts,
     );
     // (the program the e2e tests start, and the studio whose commands they call: a made-up workspace with both)
@@ -128,7 +128,7 @@ fn how_a_change_chooses() {
             && studio.parts.get(chooser::E2E).map(String::as_str) == Some("rust/studio/tests/x.rs")
             && !good.parts.contains_key(chooser::E2E)
             && good.parts.contains_key("app")
-            && [chooser::SVELTE_CHECK, chooser::PAGE, chooser::LAYOUT]
+            && [chooser::SVELTE_CHECK, chooser::PAGE, chooser::LAYOUT, chooser::PAGE_SPEED]
                 .iter()
                 .all(|p| !app.parts.contains_key(*p) && !studio.parts.contains_key(*p)),
         &(&app.parts, &studio.parts, &good.parts),
@@ -161,6 +161,7 @@ fn how_a_change_chooses() {
                 "layout",
                 "page",
                 "rules",
+                "speed",
                 "svelte-check",
             ])
             && several.parts["bad"] == "rust/bad/src/lib.rs"
@@ -242,7 +243,7 @@ fn what_the_chooser_says() {
             "Changed since main: 2 files".to_owned(),
             "  rust/bad/src/lib.rs".to_owned(),
             "  docs/x.md".to_owned(),
-            "Parts to run: 5 of 13".to_owned(),
+            "Parts to run: 5 of 14".to_owned(),
             row("fmt", "rust/bad/src/lib.rs: Rust code", w),
             row("build", "the chosen crates' tests", w),
             row("bad", "rust/bad/src/lib.rs", w),
@@ -250,7 +251,7 @@ fn what_the_chooser_says() {
             row("clippy", "rust/bad/src/lib.rs: Rust code", w),
             "Nothing for docs/x.md: the GitHub page's words and pictures".to_owned(),
         ] && every.last().map(String::as_str)
-            == Some("Every part (why: rust/Cargo.lock: the exact versions every crate builds with): 13 parts")
+            == Some("Every part (why: rust/Cargo.lock: the exact versions every crate builds with): 14 parts")
             && none.last().map(String::as_str)
                 == Some("No part for these changes (docs/x.md: the GitHub page's words and pictures)."),
         &(some, every, none),
@@ -259,7 +260,7 @@ fn what_the_chooser_says() {
         "chooser: when the options leave none of the parts chosen, it says \"none\" after their count, never nothing",
         left_none.last().map(String::as_str)
             == Some(
-                "Every part (why: rust/Cargo.lock: the exact versions every crate builds with): 13 parts; with these \
+                "Every part (why: rust/Cargo.lock: the exact versions every crate builds with): 14 parts; with these \
                  options 0: none",
             ),
         &left_none,
@@ -412,7 +413,7 @@ fn changes_from_git() {
         "  rust/kit/src/lib.rs".to_owned(),
         "  web/src/main.ts".to_owned(),
         "  rust/kit/src/new.rs".to_owned(),
-        "Parts to run: 9 of 9".to_owned(),
+        "Parts to run: 10 of 10".to_owned(),
         row("fmt", "rust/good/src/lib.rs: Rust code", w),
         row("build", "the chosen crates' tests", w),
         row("good", "rust/good/src/lib.rs", w),
@@ -421,6 +422,7 @@ fn changes_from_git() {
         row("svelte-check", web, w),
         row("page", web, w),
         row("layout", web, w),
+        row("speed", web, w),
         row("e2e", web, w),
         "Nothing for README.md: no part reads it".to_owned(),
         "Nothing for docs/home.md: the GitHub page's words and pictures".to_owned(),
@@ -436,7 +438,7 @@ fn changes_from_git() {
     let (bench_code, bench) = program(&["--since", "main", "--bench", "--list"]);
     let (only_code, only) = program(&["--since", "main", "--only", "kit,page", "--list"]);
     let bench_want = [
-        vec!["Parts to run: 3 of 9".to_owned()],
+        vec!["Parts to run: 3 of 10".to_owned()],
         rows(&[
             ("build", "the chosen crates' tests"),
             ("good", "rust/good/src/lib.rs"),
@@ -446,7 +448,7 @@ fn changes_from_git() {
     ]
     .concat();
     let only_want = [
-        vec!["Parts to run: 3 of 9".to_owned()],
+        vec!["Parts to run: 3 of 10".to_owned()],
         rows(&[("build", "the chosen crates' tests"), ("kit", "rust/kit/src/lib.rs"), ("page", web)]),
         want[want.len() - 3..].to_vec(),
     ]
