@@ -11,8 +11,8 @@ use common::*;
 use testkit::checks;
 use winsys::hotkey::qt::{self, Combo};
 use winsys::hotkey::{
-    Hotkeys, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, OnThread, Registrar, Which, guard_check,
-    layout_name, refusal, text_of_key, to_windows,
+    Hotkeys, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, MOD_WIN, OnThread, Registrar, Which, blocks_a_shortcut,
+    guard_check, layout_name, refusal, text_of_key, to_windows,
 };
 
 /// Whether this thread's keyboard layout is the one the fixture was recorded on (the punctuation keys depend on it).
@@ -405,6 +405,44 @@ fn a_refused_new_key_keeps_the_saved_one() {
             && !retried
             && left == 0,
         &(kept, note, current, alone, alone_note, new, left),
+    );
+}
+
+#[test]
+fn ctrl_with_only_a_letter_or_a_digit_is_refused_in_settings() {
+    let mut c = checks();
+    let shared = Keys::default();
+    let mut keys = Hotkeys::new(shared.clone());
+    keys.start(Which::Next, "Ctrl+Alt+F23");
+    let mut got = Vec::new();
+    for text in ["Ctrl+C", "Ctrl+1"] {
+        let kept = keys.change(Which::Next, text, "Ctrl+Alt+F23");
+        got.push((kept, keys.problem(Which::Next).to_owned()));
+    }
+    let registered: Vec<u32> = shared.registered.lock().unwrap().iter().map(|r| r.2).collect();
+    let want = |k: &str| {
+        let note = format!("Add Alt, Shift, or Win to {k}. Using {k} alone blocks it in other apps.");
+        ("Ctrl+Alt+F23".to_owned(), note)
+    };
+    c.check(
+        "hotkey: Ctrl with only a letter or a digit isn't taken from Settings (Copy would stop in every program): the \
+         saved key stays registered, and the note says what to add",
+        got == [want("Ctrl+C"), want("Ctrl+1")] && registered == [0x86],
+        &(got, registered),
+    );
+    // (asked of the rule: a test never registers these)
+    let pass = ["Ctrl+Shift+C", "Ctrl+Alt+1", "Meta+Ctrl+C", "Ctrl+F5", "F5", "Ctrl+Space", "C", ""];
+    let refused: Vec<&str> = pass.into_iter().filter(|t| blocks_a_shortcut(t).is_some()).collect();
+    c.check(
+        "hotkey: Ctrl with Alt, Shift or Win too, or with another key, and an F-key alone aren't refused for that",
+        refused.is_empty(),
+        &refused,
+    );
+    let saved = to_windows("Ctrl+C");
+    c.check(
+        "hotkey: a Ctrl+letter hotkey saved before this rule is still one that the app registers at start",
+        saved.is_some(),
+        &saved,
     );
 }
 

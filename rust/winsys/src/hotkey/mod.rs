@@ -102,6 +102,15 @@ pub fn refusal(text: &str) -> String {
     }
 }
 
+/// The note of a new key that is Ctrl with only a letter or a digit (Copy, Paste, a browser's tabs): Windows takes it,
+/// and then no program gets it. `to_windows` lets it pass, so a key saved before this check still works.
+pub fn blocks_a_shortcut(text: &str) -> Option<String> {
+    let Combo { key, mods } = *qt::keys(text).first()?;
+    let plain = (0x41..=0x5A).contains(&key) || (0x30..=0x39).contains(&key);
+    (plain && mods & (CTRL | ALT | SHIFT | META) == CTRL)
+        .then(|| format!("Add Alt, Shift, or Win to {text}. Using {text} alone blocks it in other apps."))
+}
+
 /// Windows' virtual keys that aren't a letter, a digit, an F-key or punctuation, with the Qt key each is (the key box
 /// writes a pressed key as Qt did). Windows' play/pause key is "Media Play", as 1.7.17's table had it.
 const VK_KEYS: &[(u32, u32)] = &[
@@ -334,10 +343,11 @@ impl<R: Registrar> Hotkeys<R> {
     }
 
     /// A new key from Settings (_set_key with save): registered, or noted as refused and the saved key registered
-    /// again. Gives what to save: the new key, or the saved one when Windows refused the new.
+    /// again. Gives what to save: the new key, or the saved one when the new was refused.
     pub fn change(&mut self, which: Which, text: &str, saved: &str) -> String {
-        let ok = self.set(which, text);
-        self.problem[which.slot()] = if ok { String::new() } else { refusal(text) };
+        let blocks = blocks_a_shortcut(text);
+        let ok = blocks.is_none() && self.set(which, text);
+        self.problem[which.slot()] = if ok { String::new() } else { blocks.unwrap_or_else(|| refusal(text)) };
         if ok {
             text.to_owned()
         } else {
