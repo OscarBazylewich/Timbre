@@ -1,6 +1,7 @@
 <!-- The handles on the EQ graph: a numbered dot for each filter of the EQ shown, at its frequency on its own curve (a
      shelf's half way up). Drag: frequency and gain; the mouse wheel: Q; right-click: its type, Remove; a double-click
-     beside them: a new filter. The filters editor's controls do the same with the keyboard. -->
+     beside them: a new filter. A press on one brings its filter's column into sight. The filters editor's controls do
+     the same with the keyboard. -->
 <script lang="ts">
   import { onDestroy, untrack } from "svelte";
   import type { EqFilter } from "../../../lib/api/types/EqFilter.gen";
@@ -78,6 +79,7 @@
     const [dx, dy] = [e.clientX - (box.left + box.width / 2), e.clientY - (box.top + box.height / 2)];
     drag = { i, id: eq.shown.id, made: editing.made, x: e.clientX, y: e.clientY, dx, dy, moved: false };
     e.currentTarget.setPointerCapture?.(e.pointerId);
+    editing.reveal(i);
   }
 
   function move(e: PointerEvent): void {
@@ -177,7 +179,9 @@
       onwheel={(e) => wheel(i, e)}
       oncontextmenu={(e) => {
         e.preventDefault();
-        if (!drag?.moved) menu = { i, made: editing.made, x: e.clientX, y: e.clientY };
+        if (drag?.moved) return;
+        menu = { i, made: editing.made, x: e.clientX, y: e.clientY };
+        editing.reveal(i);
       }}
     >
       <span class="number" style:transform={`translate(-50%, -50%) translate(${numbers[i].x}px, ${numbers[i].y}px)`}>

@@ -90,6 +90,46 @@ test("eq page: with less room than its one line needs, the filters' tools take a
   expect(order).toEqual(TOOLS);
 });
 
+test("a click on Filters brings the sliders whole into sight, with the graph still there (the click showed the tools only, and each time you had to scroll); opened by the app the page stays where it is", async () => {
+  const w = await laidOut(1200, 760, { open: false });
+  const fold = w.guide<HTMLDetailsElement>("filters-fold")!;
+  const seen = () => {
+    const [stage, title, slider] = [w.stage, fold.querySelector("summary")!, w.at("slider", 1)].map(rect);
+    return [slider.top >= stage.top && slider.bottom <= stage.bottom + 0.5, title.top >= stage.top, w.card()];
+  };
+  fold.open = true;
+  await drawnAgain();
+  expect([w.stage.scrollTop, seen()[0]]).toEqual([0, false]);
+  await userEvent.click(fold.querySelector("summary")!);
+  await drawnAgain();
+  expect([fold.open, w.stage.scrollTop]).toEqual([false, 0]);
+  await userEvent.click(fold.querySelector("summary")!);
+  await drawnAgain();
+  expect(seen()).toEqual([true, true, null]);
+});
+
+test("at each window size, Enter on Filters shows the sliders too, or as much of them as there is room for with the title still in sight", async () => {
+  const seen = [];
+  for (const [width, height] of SIZES) {
+    const w = await laidOut(width, height, { open: false });
+    const title = w.guide("filters-fold")!.querySelector("summary")!;
+    title.focus();
+    await userEvent.keyboard("{Enter}");
+    await drawnAgain();
+    const [stage, head, slider, gain] = [w.stage, title, w.at("slider", 1), w.at("gain", 1)].map(rect);
+    const [under, over] = [head.top - stage.top, slider.bottom - stage.bottom];
+    // (the title a line and 6 px under the column's top at the most, where the sliders don't fit)
+    seen.push([width, height, under >= 0 && gain.bottom <= stage.bottom, over <= 0.5 ? "whole" : under <= 8]);
+    await putBack();
+  }
+  expect(seen).toEqual([
+    [680, 420, true, true],
+    [1077, 529, true, "whole"],
+    [1200, 632, true, "whole"],
+    [1200, 760, true, "whole"],
+  ]);
+});
+
 test("filters: the editor is as tall as its sliders, at the top of a taller window (an empty band was under them)", async () => {
   const w = await laidOut(1200, 760);
   const [editor, strip, columns] = [w.guide("filters-editor")!, w.strip!, w.strip!.querySelector(".columns")!].map(rect);

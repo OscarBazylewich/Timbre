@@ -84,6 +84,20 @@ test(
   },
 );
 
+test("bubble: words with line breaks show a line for each, whole in the window (what pasted filters can be was one run-on paragraph)", async () => {
+  const { box } = screen();
+  const height = async (said: string) => {
+    tell(box, said);
+    await settle();
+    const { top, bottom } = bubble("tell")!.getBoundingClientRect();
+    expect([top >= 0, bottom <= innerHeight]).toEqual([true, true]);
+    return bubble("tell")!.querySelector(".words")!.getBoundingClientRect().height;
+  };
+  const one = await height("Supported formats:");
+  const line = parseFloat(getComputedStyle(bubble("tell")!.querySelector(".words")!).lineHeight);
+  expect(await height("Supported formats:\n• Room EQ Wizard filters\n• Peace presets")).toBeCloseTo(one + 2 * line, 0);
+});
+
 test("bubble: its control hidden or deleted: a \"do this first\" bubble closes, a message goes to the window's bottom", async () => {
   const { row, box } = screen();
   const other = document.createElement("button");

@@ -1,7 +1,7 @@
 <!-- A menu in demo J's look: rows with words at their right (a state, a hotkey), a tick for what is on, a dot for the
      chosen one of a group, the default item in semibold, notes that can't be chosen, separators, submenus. ↑ ↓ Home End
-     move, Enter or Space chooses, → opens a submenu and ← closes it, Esc closes (an open menu takes Esc before a
-     bubble does), a click elsewhere closes the whole menu. -->
+     move, Enter or Space chooses (and closes the menu, unless the row `stays`), → opens a submenu and ← closes it, Esc
+     closes (an open menu takes Esc before a bubble does), a click elsewhere closes the whole menu. -->
 <script lang="ts">
   import { onMount } from "svelte";
   import Icon from "./Icon.svelte";
@@ -112,7 +112,7 @@
       openSub(i);
       return;
     }
-    done();
+    if (!item.stays) done();
     item.onclick?.();
   }
 

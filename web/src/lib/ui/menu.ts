@@ -8,6 +8,8 @@ export interface MenuEntry {
   strong?: boolean;
   /** an on/off item that is on: a tick at its right, in the accent's text colour */
   checked?: boolean;
+  /** the menu stays open after it is chosen: one of several ticks that are set together */
+  stays?: boolean;
   /** the chosen one of a group: a dot at its right */
   dot?: boolean;
   /** words at its right: a state ("active"), a hotkey */

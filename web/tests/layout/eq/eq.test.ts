@@ -109,6 +109,43 @@ test("look: Make an EQ is as wide as the window, at its own size and its narrowe
   expect(seen).toEqual(SIZES.map(([width]) => [width, [], width, true]));
 });
 
+test("in the smallest window a long title has the column's whole width, Error without EQ and History a line under it (beside them the title took ten lines, all of the graph's room); nothing is cut, and a wider window keeps them beside it", async () => {
+  const w = await at(680, 420, { files: LONG_FILES });
+  const parts = () => [".title", ".tag", "[data-guide='history']"].map((s) => rect(w.c.querySelector(`.head ${s}`)!));
+  const head = rect(w.c.querySelector(".stage .head")!);
+  const [title, tag, history] = parts();
+  expect([title.width, head.height < 170 || head.height]).toEqual([head.width, true]);
+  expect([tag.top >= title.bottom, history.top >= title.bottom, history.right]).toEqual([true, true, head.right]);
+  expect(w.c.querySelector(".head .title")!.textContent!.replaceAll(/\s+/g, " ").trim()).toBe(`${LONG} → ${LONG} target`);
+  expect(problems(w)).toEqual([]);
+  for (const [width, height] of [[1200, 760], [1536, 864]]) {
+    await size(width, height);
+    const [title, tag, history] = parts();
+    expect([title.right <= tag.left, tag.right <= history.left], `${width}`).toEqual([true, true]);
+  }
+});
+
+test("Error without EQ goes from the title while Your result shows an EQ, which has it there; on Choose, and with no EQ, it shows. The title and the graph stay where they are from tab to tab, at each size", async () => {
+  const w = await at(1200, 760, { files: LONG_FILES });
+  const seen: unknown[] = [];
+  const now = async (pane: "choose" | "result") => {
+    w.eq.pane = pane;
+    await nextFrame();
+    return w.guide("error-without-eq")!.checkVisibility({ visibilityProperty: true });
+  };
+  seen.push([await now("choose"), await now("result")]);
+  w.eq.showEq({ id: "1#1", filters: FILTERS });
+  await waitFor(() => expect(w.curves()).toContain("with"));
+  for (const [width, height] of [[680, 420], [1200, 760], [1536, 864]]) {
+    await size(width, height);
+    const places = () => JSON.stringify([".title", "[data-guide='history']", "[data-guide='graph']"].map((s) => rect(w.c.querySelector(s)!)));
+    const choose = await now("choose");
+    const before = places();
+    seen.push([choose, await now("result"), places() === before]);
+  }
+  expect(seen).toEqual([[true, true], [true, false, true], [true, false, true], [true, false, true]]);
+});
+
 test("window: at each size the panel and the graph's column scroll by themselves, and everything can be reached; at 1200 x 760 the whole graph shows with an EQ, and nothing scrolls", async () => {
   const w = await at(1200, 760);
   w.eq.showEq({ id: "1#1", filters: FILTERS });

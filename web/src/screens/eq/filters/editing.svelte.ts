@@ -13,6 +13,7 @@
 import { untrack } from "svelte";
 import { call } from "../../../lib/api";
 import type { EqFilter } from "../../../lib/api/types/EqFilter.gen";
+import { isShown } from "../../../lib/ui/dom";
 import { newestLast } from "../../main/newest";
 import { words, type MakeEq } from "../layout/eq.svelte";
 import type { Box } from "./place";
@@ -38,8 +39,9 @@ export class Editing {
   /** The dB at the top of the sliders: it stays while a slider or a handle is held. */
   top = $state(12);
 
-  /** The filters editor, and its Add filter and "Show the graph while you edit". */
+  /** The filters editor, what scrolls its columns, and its Add filter and "Show the graph while you edit". */
   editor = $state.raw<HTMLElement | undefined>();
+  strip = $state.raw<HTMLElement | undefined>();
   addButton = $state.raw<HTMLElement | undefined>();
   liveBox = $state.raw<HTMLElement | undefined>();
 
@@ -177,6 +179,18 @@ export class Editing {
       this.#give(this.filters.toSpliced(at, 0, gone), this.#ids.toSpliced(at, 0, id));
     };
     this.eq.say(`Removed filter ${i + 1}`, { undo });
+  }
+
+  /** The whole column of filter `i` in sight beside the dB, while the filters show. Sideways only, so the page stays
+   * where it is; not when it is whole already, or the columns would jump at each press of a handle. To the left end,
+   * which the floating graph covers the least. */
+  reveal(i: number): void {
+    const { strip } = this;
+    const [labels, column] = [strip?.querySelector(".labels"), strip?.querySelectorAll(".column")[i]];
+    if (!strip || !labels || !column || !isShown(strip)) return;
+    const [from, to] = [labels.getBoundingClientRect().right, strip.getBoundingClientRect().right];
+    const { left, right } = column.getBoundingClientRect();
+    if (left < from - 0.5 || right > to + 0.5) strip.scrollLeft += left - from;
   }
 
   sort(): void {

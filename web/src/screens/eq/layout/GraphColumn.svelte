@@ -2,7 +2,7 @@
      range and Channels, the values under the pointer, the graph, the EQ graph, and the Filters fold while an EQ is
      shown. The graph takes the height the window has. -->
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import CurveNames from "../../../lib/graph/CurveNames.svelte";
   import EqGraph from "../../../lib/graph/EqGraph.svelte";
   import Graph from "../../../lib/graph/Graph.svelte";
@@ -31,6 +31,11 @@
   const shown = $derived(eq.onPage.shown);
   const numbers = $derived(shown ? eq.onPage.numbers : null);
   const gain = $derived(numbers?.eq ?? null);
+  /** What a double-click on the EQ graph does, while it has no filter (the same features as Handles.svelte's). */
+  const doubleClick = $derived.by(() => {
+    if (!shown) return eq.shows("manual") ? "Double-click here to add a filter and start a manual EQ" : "";
+    return !shown.filters.length && (eq.shows("manual") || eq.shows("handles")) ? "Double-click here to add a filter" : "";
+  });
 
   // (only the values under the pointer change as it moves: nothing is drawn again)
   let hz = $state<number | null>(null);
@@ -39,10 +44,36 @@
 
   let opened = $state(false);
   const filtersOpen = $derived(eq.guided?.filtersOpen ?? opened);
+  /** The title was pressed to open it: only then does the column scroll. */
+  let pressed = false;
   /** (a fold says so too when it is opened for the Guide) */
   function toggled(open: boolean): void {
-    if (eq.guided?.filtersOpen === undefined) opened = open;
+    const byYou = pressed;
+    pressed = false;
+    if (eq.guided?.filtersOpen !== undefined) return;
+    opened = open;
+    if (open && byYou) void slidersInSight();
   }
+  /** The column scrolled down until the sliders show, never past the Filters title. No further than that: with less
+   * than half of the graph in sight its floating copy comes, over the filters. */
+  async function slidersInSight(): Promise<void> {
+    await tick(); // (the graph gets lower as the fold opens)
+    const fold = stage?.querySelector(".filters");
+    const to = fold?.querySelector("[data-guide^='filter-slider:']") ?? fold?.querySelector("[data-guide='filter-tools']");
+    if (!stage || !fold || !to) return;
+    const seen = stage.getBoundingClientRect();
+    const down = Math.min(to.getBoundingClientRect().bottom - seen.bottom, fold.getBoundingClientRect().top - seen.top);
+    if (down > 0) stage.scrollTop += Math.ceil(down);
+  }
+  // (a new EQ with no filters: its words say to click Add filter, which is in the fold. Only then, not after the last
+  // filter of an EQ is removed)
+  const shownId = $derived(eq.shown?.id);
+  $effect(() => {
+    if (shownId === undefined) return;
+    untrack(() => {
+      if (!eq.shown?.filters.length) opened = true;
+    });
+  });
   const summary = $derived(
     shown ? `${shown.filters.length}${numbers ? ` · Pre-amp ${numbers.preamp.toFixed(1)} dB` : ""}` : "",
   );
@@ -69,7 +100,9 @@
       {#if eq.title}<span>{eq.title[0]}</span> <span><span class="arrow">→</span> {eq.title[1]}</span>{/if}
     </h2>
     {#if curves && curves.no_eq_rms !== null}
-      <span class="tag" data-guide="error-without-eq">Error without EQ&nbsp; {curves.no_eq_rms.toFixed(2)} dB</span>
+      <span class="tag" class:elsewhere={eq.front === "result" && shown} data-guide="error-without-eq"
+        >Error without EQ&nbsp; {curves.no_eq_rms.toFixed(2)} dB</span
+      >
     {/if}
     {#if eq.shows("history")}
       <Button icon="history" tooltip="History" data-guide="history" onclick={() => void eq.openHistory(false)} />
@@ -126,7 +159,7 @@
               tooltip="Select which files Channels shows"
               menu={files.map((name) => {
                 const on = !eq.filesOff.has(name);
-                return { text: name, checked: on, onclick: () => eq.showFile(name, !on) };
+                return { text: name, checked: on, stays: true, onclick: () => eq.showFile(name, !on) };
               })}
               data-guide="graph-files"
               data-help="#opt-files">Files</Button
@@ -155,7 +188,7 @@
       tops={eq.tops}
       held={eq.held?.top ?? null}
       tooltip={eq.shows("handles") ? EQ_TIP : undefined}
-      empty={!shown && eq.shows("manual") ? "Double-click here to add a filter and start a manual EQ" : ""}
+      empty={doubleClick}
       data-guide="eq-graph"
       data-help="#eq-graph"
     >
@@ -168,7 +201,13 @@
 
   {#if shown}
     <div class="filters">
-      <Fold title="Filters" {summary} bind:open={() => filtersOpen, toggled} data-guide="filters-fold">
+      <Fold
+        title="Filters"
+        {summary}
+        bind:open={() => filtersOpen, toggled}
+        onpress={(open) => (pressed = open)}
+        data-guide="filters-fold"
+      >
         <Slot {eq} part={parts?.filters} title="Filters" />
       </Fold>
     </div>
@@ -212,6 +251,10 @@
   }
   .arrow {
     margin-right: 4px;
+  }
+  /* (Your result shows it under the EQ's error. Its room stays: the title and the graph don't move as you change tabs) */
+  .tag.elsewhere {
+    visibility: hidden;
   }
   .view-line {
     display: flex;
@@ -289,6 +332,18 @@
   @media (max-width: 1099px) {
     .stage {
       padding: 16px 16px 12px;
+    }
+  }
+  /* (near the smallest window the title has the whole width, the rest a line under it: beside them a long name took ten
+     lines, all of the graph's room) */
+  @media (max-width: 840px) {
+    .head {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      gap: 4px 12px;
+    }
+    .title {
+      flex-basis: 100%;
     }
   }
 </style>

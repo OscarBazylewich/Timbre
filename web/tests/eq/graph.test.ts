@@ -136,7 +136,7 @@ test("graph: the space of the line that has no name does nothing when clicked", 
   expect([w.curves(), w.names()]).toEqual([["target", "meas"], { Target: true, Measurement: true }]);
 });
 
-test("graph: Files shows only with Channels ticked and more than one file; its menu has a ticked row for each file, and a row with its tick cleared takes that file's curve out of the graph", async () => {
+test("graph: Files shows only with Channels ticked and more than one file; its menu has a ticked row for each file, and a row with its tick cleared takes that file's curve out of the graph; the menu stays open for the next file, until Esc or a click elsewhere", async () => {
   also(new Studio().handlers());
   const w = await openEq();
   const lines = () => w.c.querySelectorAll(".channel").length;
@@ -144,13 +144,33 @@ test("graph: Files shows only with Channels ticked and more than one file; its m
   await fireEvent.click(w.guide("graph-channels")!);
   expect([!!w.guide("graph-files"), lines()]).toEqual([true, 2]);
   await fireEvent.click(w.guide("graph-files")!);
-  const rows = [...document.querySelectorAll<HTMLElement>(".mi")];
-  expect(rows.map((r) => [r.textContent!.trim(), r.ariaChecked])).toEqual([
+  const rows = () => [...document.querySelectorAll<HTMLElement>(".mi")];
+  expect(rows().map((r) => [r.textContent!.trim(), r.ariaChecked])).toEqual([
     ["HD 600 L.txt", "true"],
     ["HD 600 R.txt", "true"],
   ]);
-  await fireEvent.click(rows[1]);
-  expect(lines()).toBe(1);
+  const ticks = () => [rows().map((r) => r.ariaChecked), lines()];
+  await fireEvent.click(rows()[1]);
+  const seen = [ticks()];
+  await fireEvent.click(rows()[1]);
+  seen.push(ticks());
+  await fireEvent.pointerMove(rows()[1]);
+  await fireEvent.keyDown(document.querySelector(".menu")!, { key: " " });
+  seen.push(ticks());
+  await fireEvent.pointerDown(document.body);
+  seen.push(ticks());
+  await fireEvent.click(w.guide("graph-files")!);
+  await fireEvent.click(rows()[1]);
+  await fireEvent.click(rows()[1]);
+  await fireEvent.keyDown(document.querySelector(".menu")!, { key: "Escape" });
+  seen.push(ticks());
+  expect(seen).toEqual([
+    [["true", "false"], 1],
+    [["true", "true"], 2],
+    [["true", "false"], 1],
+    [[], 1],
+    [[], 1],
+  ]);
   w.eq.chooseDevice("IE 900");
   await waitFor(() => expect(w.guide("graph-channels")).toBeNull());
   expect([w.guide("graph-files"), lines()]).toEqual([null, 0]);
@@ -231,15 +251,17 @@ test("graph: four previews at most, the oldest goes; they are worked out again w
   expect(argsOf("eq_preview").map((a) => a.name)).toEqual(["b", "c", "d", "e"]);
 });
 
-test("graph: a manual EQ with no filters changes nothing, so the graph has no \"With the EQ\" curve, name or values (it would be the measurement's own curve); the first filter brings them", async () => {
+test("graph: a manual EQ with no filters changes nothing, so the graph has no \"With the EQ\" curve, name or values (it would be the measurement's own curve); the first filter brings them, and the EQ graph says until then that a double-click adds one", async () => {
   also(new Studio().handlers());
   const w = await openEq();
   w.eq.showEq({ id: "manual#1", filters: [] });
   await waitFor(() => expect(w.eq.numbers).not.toBeNull());
   await tick();
-  expect([w.curves(), w.guide("eq-graph")!.querySelector(".words")]).toEqual([["target", "meas"], null]);
+  const words = () => w.guide("eq-graph")!.querySelector(".words")?.textContent;
+  expect([w.curves(), words()]).toEqual([["target", "meas"], "Double-click here to add a filter"]);
   w.eq.edit(FILTERS.slice(0, 1));
   await waitFor(() => expect(w.curves()).toEqual(["target", "meas", "with"]));
+  expect(words()).toBeUndefined();
   expect([w.names(), w.words("filters-fold")]).toEqual([
     { Target: true, Measurement: true, "With the EQ": true },
     expect.stringMatching(/^Filters\s*1 · Pre-amp -?\d+\.\d dB/),
@@ -247,6 +269,49 @@ test("graph: a manual EQ with no filters changes nothing, so the graph has no \"
   w.eq.showEq(null);
   await tick();
   expect([w.curves(), w.guide("filters-fold")]).toEqual([["target", "meas"], null]);
+});
+
+test("the EQ graph's words name a double-click only where it does something: with an empty EQ also while only the handles are in sight, never in Simple", async () => {
+  const seen = [];
+  for (const shown of [["handles"], ["manual"], []]) {
+    also(new Studio().handlers({ features: { mode: "custom", on: shown, defaults: true, shown } }));
+    const w = await openEq();
+    const words = () => w.guide("eq-graph")!.querySelector(".words")?.textContent ?? "";
+    const before = words();
+    w.eq.showEq({ id: "manual#1", filters: [] });
+    await tick();
+    seen.push([before, words()]);
+    w.unmount();
+  }
+  const add = "Double-click here to add a filter";
+  expect(seen).toEqual([["", add], [`${add} and start a manual EQ`, add], ["", ""]]);
+});
+
+test("the Filters fold opens by itself for a new EQ with no filters, whose words say to click Add filter; not for one with filters, nor as the last filter of an EQ is removed; closed by you it stays closed", async () => {
+  also(new Studio().handlers());
+  const w = await openEq();
+  const open = () => w.guide<HTMLDetailsElement>("filters-fold")!.open;
+  w.eq.showEq({ id: "1#1", filters: FILTERS });
+  await tick();
+  const seen = [open()];
+  w.eq.edit([]);
+  await tick();
+  seen.push(open());
+  // (Manual's Add filter, and a double-click on the EQ graph: begun with its filter in one step)
+  w.eq.showEq({ id: "manual#1", filters: [] });
+  w.eq.edit(FILTERS.slice(0, 1));
+  await tick();
+  seen.push(open());
+  w.eq.showEq({ id: "manual#2", filters: [] });
+  await tick();
+  seen.push(open());
+  await fireEvent.click(w.guide("filters-fold")!.querySelector("summary")!);
+  w.eq.edit(FILTERS.slice(0, 1));
+  await waitFor(() => expect(open()).toBe(false));
+  w.eq.edit([]);
+  await tick();
+  seen.push(open());
+  expect(seen).toEqual([false, false, false, true, false]);
 });
 
 test("an EQ to compare is a dashed curve with its own ✕, which its owner hears of; Listen's marker stands at the frequency playing", async () => {

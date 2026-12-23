@@ -277,6 +277,32 @@ test("at each window size it floats whole over the page, clear of the control in
   ]);
 });
 
+test("Undo changes, which the message about a device's EQ names, shows clear of the floating graph; the graph makes way for it only once the slider whose drag brought the button is let go", async () => {
+  const w = await floated();
+  const before = place(w);
+  const button = () => w.guide("undo-changes");
+  /** Where the graph is at each step of the drag that has the button. */
+  const during: number[][] = [];
+  const step = (e: PointerEvent) => {
+    if (!e.buttons) return;
+    w.editing.undoChanges ??= () => {};
+    void drawnAgain().then(() => w.c.querySelector(".slider.held") && button() && during.push(place(w)));
+  };
+  document.addEventListener("pointermove", step);
+  await dragBy(w.at("slider", 1), 0, -30);
+  document.removeEventListener("pointermove", step);
+  await drawnAgain();
+  expect(during.length).toBeGreaterThan(0);
+  expect(during.every((at) => `${at}` === `${before}`)).toBe(true);
+  expect(place(w)).not.toEqual(before);
+  expect([onTop(button()!) === button(), meets(rect(w.card()!), rect(w.at("slider", 1)))]).toEqual([true, false]);
+  // (the button gone, back where it was)
+  (document.activeElement as HTMLElement).blur();
+  w.editing.undoChanges = null;
+  await drawnAgain();
+  expect(place(w)).toEqual(before);
+});
+
 test("a click or a drag on the floating graph leaves the focus on the control in use, and its colours are the theme's", async () => {
   const w = await floated();
   w.at("q", 1).focus({ preventScroll: true });

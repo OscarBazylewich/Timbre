@@ -25,6 +25,7 @@ const around = (o: Partial<Around> = {}): Around => ({
   filters: box(24, 150, 824, 500),
   control: null,
   cancel: null,
+  undo: null,
   adjust: null,
   mine: null,
   ...o,
@@ -47,6 +48,21 @@ test("it goes at the top right, clear of the filters if it can be, else of the c
   // (the control in use under the first place; under both at the right)
   expect(placeOf(around({ filters: box(24, 0, 824, 650), control: box(400, 100, 32, 194) }))).toEqual(bottom);
   expect(placeOf(around({ filters: box(24, 0, 824, 650), control: box(700, 100, 32, 400) }))!.x).toBe(12);
+});
+
+test("it makes way for Undo changes, which a message names: clear of it and of the control in use where it can be, else of the control; a place you gave it stays", () => {
+  const undo = box(729, 102, 119, 32);
+  const filters = box(24, 94, 824, 503);
+  expect(placeOf(around({ filters }))).toEqual(box(300, 12, 560, 250));
+  expect(placeOf(around({ filters, undo }))).toEqual(box(300, 388, 560, 250));
+  // (the slider of the first filter in use; one at the bottom right; one that each place clear of the button covers)
+  expect(placeOf(around({ filters, undo, control: box(236, 190, 32, 194) }))).toEqual(box(300, 388, 560, 250));
+  expect(placeOf(around({ filters, undo, control: box(600, 400, 32, 194) }))).toEqual(box(12, 12, 560, 250));
+  expect(placeOf(around({ filters, undo: box(400, 102, 119, 32), control: box(400, 400, 32, 194) }))).toEqual(box(300, 12, 560, 250));
+  // (clear of the filters is best, wherever the button is; the button scrolled away is in nobody's way)
+  expect(placeOf(around({ filters: box(24, -200, 824, 560), undo }))).toEqual(box(300, 388, 560, 250));
+  expect(placeOf(around({ filters: box(24, -60, 824, 503), undo: box(729, -52, 119, 32) }))).toEqual(box(300, 12, 560, 250));
+  expect(placeOf(around({ filters, undo, mine: box(500, 20, 560, 250) }))).toEqual(box(500, 20, 560, 250));
 });
 
 test("too little room: it doesn't show, rather than hide the filters", () => {

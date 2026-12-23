@@ -15,7 +15,7 @@
     /** half the scale while a handle is held (it stays, or the handle would jump); null: from the curve */
     held?: number | null;
     tooltip?: string;
-    /** the gray words in its middle with no EQ */
+    /** the gray words in its middle with no EQ, or one with no filters */
     empty?: string;
     handles?: Snippet<[{ range: Range; plot: HTMLDivElement | undefined }]>;
   }
