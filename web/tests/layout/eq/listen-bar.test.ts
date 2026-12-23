@@ -113,12 +113,15 @@ test("listen: drawing the versions again keeps one button group (one more was le
 
 test("listen: each version is marked in its curve's colour on the graph (EQ off the measurement's, the selected EQ the blue of “with the EQ”, not Windows' accent; each EQ to compare its own, as beside it in the list), drawn by the theme in light and dark", async () => {
   const w = await laidOut(1200, 760, { list: pins(4), result: true });
-  const curves = ["--g-meas", "--g-with", "--g-c3", "--g-c5", "--g-c6", "--g-eq"];
+  const curves = {
+    light: ["--g-meas", "--g-with", "--g-c3", "--g-c5", "--g-c6", "--g-eq"],
+    dark: ["--g-meas", "--g-with", "--g-c4", "--g-c6", "--g-eq", "--g-c5"],
+  };
   const seen = new Set<string>();
   for (const scheme of ["light", "dark"] as const) {
     await commands.colorScheme(scheme);
     await drawnAgain();
-    curves.forEach((token, i) => {
+    curves[scheme].forEach((token, i) => {
       const want = drawn(computed(`var(${token})`));
       const mark = getComputedStyle(w.version(i + 1)).borderLeftColor;
       expect(apart(drawn(mark), want), `${scheme} ${token}`).toBeLessThanOrEqual(1);
@@ -128,7 +131,7 @@ test("listen: each version is marked in its curve's colour on the graph (EQ off 
       expect(apart(drawn(beside), want)).toBeLessThanOrEqual(1);
     });
   }
-  expect(seen.size).toBeGreaterThan(curves.length);
+  expect(seen.size).toBeGreaterThan(curves.light.length);
 });
 
 test("Play keeps its width as it says In progress… and Stop", async () => {

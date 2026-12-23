@@ -15,7 +15,7 @@ import baseCss from "../../src/theme/base.css?raw";
 import controlsCss from "../../src/theme/controls.css?raw";
 import { COLOURS } from "../../src/screens/eq/listen/pins";
 import ofl from "../../src/theme/fonts/OFL.txt?raw";
-import { checkPalette, contrast, hex, looks, over, parse, type Rgba, type Tokens } from "./colour";
+import { checkPalette, contrast, deltaE, hex, looks, over, parse, type Rgba, type Tokens } from "./colour";
 
 const sheet = looks(tokensCss);
 const LOOKS = { light: sheet.light, dark: sheet.dark } as const;
@@ -124,10 +124,34 @@ test(
     },
 );
 
+test("graph: the first three EQs to compare told apart from the measurement and from “With the EQ” in dark, for colour-blind eyes too but for the green one beside the measurement; no pair nearer than listed here", () => {
+    // (the limits of the dataviz checks above. No order of the graph's colours passes them all: each green is near the
+    // measurement for colour-blind eyes. In dark the second EQ to compare was 4.5 from “With the EQ”)
+    const [NORMAL, COLOUR_BLIND] = [15, 8];
+    const near = (look: "light" | "dark") => {
+      const c = (value: string) => parse(value, LOOKS[look]);
+      return COLOURS.slice(0, 3).flatMap((colour, i) =>
+        ["meas", "with"].flatMap((name) => {
+          const [a, b] = [c(colour), c(`var(--g-${name})`)];
+          const [normal, blind] = [deltaE(a, b), Math.min(deltaE(a, b, "protan"), deltaE(a, b, "deutan"))];
+          const pair = `${i + 1} and ${name}`;
+          return [
+            ...(normal < NORMAL ? [`${pair}: ${normal.toFixed(1)}`] : []),
+            ...(blind < COLOUR_BLIND ? [`${pair}, colour-blind: ${blind.toFixed(1)}`] : []),
+          ];
+        }),
+      );
+    };
+    expect({ light: near("light"), dark: near("dark") }).toEqual({
+      light: ["1 and meas: 15.0", "1 and meas, colour-blind: 1.8", "2 and with: 13.0", "3 and with: 13.1"],
+      dark: ["1 and meas, colour-blind: 3.1"],
+    });
+});
+
 test("graph: its colours are its own (Lavender's graph set and the app's extra curves), never the accent's; light and dark", () => {
     for (const t of Object.values(LOOKS)) {
       const graph = Object.keys(t).filter((k) => k.startsWith("--g-"));
-      expect(graph).toEqual(expect.arrayContaining(["--g-meas", "--g-tgt", "--g-with", "--g-eq", "--g-c3", "--g-c5", "--g-c4", "--g-c6"]));
+      expect(graph).toEqual(expect.arrayContaining(["--g-meas", "--g-tgt", "--g-with", "--g-eq", "--g-c3", "--g-c5", "--g-c4", "--g-c6", "--g-pin1", "--g-pin4"]));
       const accent = hex(parse("var(--accent)", t));
       for (const k of graph) {
         expect(t[k]).not.toMatch(/--accent|--tint/);

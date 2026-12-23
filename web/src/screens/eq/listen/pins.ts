@@ -16,9 +16,8 @@ export interface Kept {
   engine?: string;
 }
 
-/** Their colours on the graph and beside their names, in turn. (the previews' c4 is a second green: the third EQ has a
- * colour of its own) */
-export const COLOURS = ["var(--g-c3)", "var(--g-c5)", "var(--g-c6)", "var(--g-eq)"] as const;
+/** Their colours on the graph and beside their names, in turn (theme\tokens.css has them for light and for dark). */
+export const COLOURS = ["var(--g-pin1)", "var(--g-pin2)", "var(--g-pin3)", "var(--g-pin4)"] as const;
 export const colourOf = ({ color }: Kept): string => COLOURS[color % COLOURS.length];
 
 export const PASTE_HINT = "Paste Equalizer APO lines, REW filters, or “frequency gain Q” (one per line)";

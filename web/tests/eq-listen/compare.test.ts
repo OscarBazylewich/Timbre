@@ -300,8 +300,8 @@ describe("the rows", () => {
     const drawn = () => w.eq.pins.filter((p) => p.shown).map((p) => [p.name, p.colour, p.gain.length]);
     await waitFor(() =>
       expect(drawn()).toEqual([
-        ["Crinacle's EQ", "var(--g-c3)", 480],
-        ["oratory1990", "var(--g-c5)", 480],
+        ["Crinacle's EQ", "var(--g-pin1)", 480],
+        ["oratory1990", "var(--g-pin2)", 480],
       ]),
     );
     const asked = count("eq_numbers");
