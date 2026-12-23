@@ -38,13 +38,15 @@
 //! still running after --timeout minutes (30; none for the bench tests unless given) is ended with everything it
 //! started.
 //!
-//! `cargo run -p check --release -- installer` makes Timbre's installer and its test build (installer.rs).
+//! `cargo run -p check --release -- installer` makes Timbre's installer and its test build (installer.rs), and
+//! `… -- licenses` the file of the licenses of the outside software in it (licenses.rs).
 
 pub mod changes;
 pub mod chooser;
 pub mod cli;
 pub mod download_all;
 pub mod installer;
+pub mod licenses;
 pub mod page;
 pub mod procs;
 pub mod report;

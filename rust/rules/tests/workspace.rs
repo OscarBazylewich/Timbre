@@ -468,6 +468,110 @@ fn of_the_python_app(files: &[String]) -> Vec<&String> {
     files.iter().filter(|f| left(f)).collect()
 }
 
+/// The names of users' folders in the tests and the comments, all made up ("straßer" and "É" are tests of capitals).
+const MADE_UP_USERS: &[&str] = &[
+    "someone",
+    "you",
+    "me",
+    "a",
+    "x",
+    "other",
+    "owner",
+    "tester",
+    "ann",
+    "ann b",
+    "long",
+    "long name",
+    "longna~1",
+    "straße",
+    "é",
+    "<name>",
+];
+/// The measurer's own folder, in the EarPods samples as their site has them (its files stay as they are).
+const IN_A_SAMPLE: (&str, &str) = ("gre_n", "Apple EarPods");
+
+/// A file's words in small letters, however it writes them: UTF-16, JSON's \u00df, an address's %5C.
+fn plain_words(raw: &[u8]) -> String {
+    let bytes: Vec<u8> = if raw.starts_with(&[0xff, 0xfe]) || raw.starts_with(&[0xfe, 0xff]) {
+        let two = |p: &[u8; 2]| if raw[0] == 0xff { u16::from_le_bytes(*p) } else { u16::from_be_bytes(*p) };
+        String::from_utf16_lossy(&raw.as_chunks::<2>().0.iter().map(two).collect::<Vec<_>>()).into_bytes()
+    } else {
+        raw.to_vec()
+    };
+    let text =
+        String::from_utf8_lossy(&bytes).to_lowercase().replace("%5c", "\\").replace("%2f", "/").replace("%20", " ");
+    let mut parts = text.split("\\u");
+    let mut out = parts.next().unwrap_or("").to_owned();
+    for part in parts {
+        let code = part.get(..4).and_then(|h| u32::from_str_radix(h, 16).ok()).and_then(char::from_u32);
+        match code {
+            Some(c) => out.extend([&c.to_lowercase().to_string(), &part[4..]]),
+            None => out.extend(["\\u", part]),
+        }
+    }
+    out
+}
+
+/// The names of users' folders ("Users\NAME", the slashes as a file escapes them) in a text that aren't made up.
+fn users_named(raw: &[u8]) -> Vec<String> {
+    let text = plain_words(raw);
+    let slash = ['\\', '/'];
+    let mut found = Vec::new();
+    for part in text.split("users").skip(1).filter(|p| p.starts_with(slash)) {
+        let rest = part.trim_start_matches(slash);
+        let ends = ['\\', '/', '"', '\'', '`', ')', '\n', '\r', '\t', ',', ';', ':'];
+        let end = rest.find(ends).unwrap_or(rest.len());
+        // (a name may have spaces: then a slash follows it, where a sentence goes on)
+        let whole = rest[end..].starts_with(slash);
+        let name = if whole { &rest[..end] } else { rest[..end].split(' ').next().unwrap_or("") };
+        if !name.is_empty() && !name.starts_with(['$', '{']) && !MADE_UP_USERS.contains(&name) {
+            found.push(name.to_owned());
+        }
+    }
+    found
+}
+
+#[test]
+fn no_file_names_a_real_user_s_folder() {
+    let mut c = checks();
+    let mut bad = Vec::new();
+    let mut read = 0;
+    // (this file has the check's own examples)
+    for f in files_of_git().into_iter().filter(|f| f != "rust/rules/tests/workspace.rs") {
+        let raw = std::fs::read(project().join(&f)).unwrap_or_default();
+        let in_a_sample = plain_words(&raw).contains(&IN_A_SAMPLE.1.to_lowercase());
+        read += 1;
+        let named = users_named(&raw).into_iter().filter(|name| !(in_a_sample && name == IN_A_SAMPLE.0));
+        bad.extend(named.map(|name| format!("{f}: Users\\{name}")));
+    }
+    bad.sort();
+    bad.dedup();
+    c.check(
+        "privacy: no file of the project, its recorded test data too, names the Windows folder of a real user (only the \
+         made-up names in MADE_UP_USERS, and a sample's own)",
+        read > 1500 && bad.is_empty(),
+        &(read, &bad),
+    );
+    let utf16: Vec<u8> = "\u{feff}C:\\Users\\Real\\x".encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let planted = [
+        users_named(br#"{"at": "C:\\Users\\Real\\AppData"}"#),
+        users_named(br"C:\Users\REALPC~1\x C:/Users/Someone/y"),
+        users_named(br"C:\Users\Ann Real\x and C:\Users\Long John\x"),
+        users_named(br"C:\Users\\Stra\u00dfer\x"),
+        users_named(b"file:///C%3A%5CUsers%5CReal%5Cx"),
+        users_named(&utf16),
+        users_named(b"the users of C:\\Users, C:\\Users\\someone and others"),
+    ];
+    let want: [&[&str]; 7] =
+        [&["real"], &["realpc~1"], &["ann real", "long john"], &["straßer"], &["real"], &["real"], &[]];
+    c.check(
+        "privacy: a real user's folder is found however it is written: escaped, short, with a space, in an address, in \
+         UTF-16",
+        planted.iter().zip(want).all(|(p, w)| p == w),
+        &planted,
+    );
+}
+
 #[test]
 fn the_project_s_files_hold_no_control_characters() {
     let mut c = checks();

@@ -111,6 +111,9 @@ export default defineConfig({
       {
         extends: true,
         plugins: [svelteTesting()],
+        // (these tests read the Rust tests' recorded data as text, outside web\: when such a file changes and Vitest's
+        // cache still has the test that reads it, Vite refuses the file unless its folder is allowed here)
+        server: { fs: { allow: [".."] } },
         test: {
           name: "page",
           testTimeout,

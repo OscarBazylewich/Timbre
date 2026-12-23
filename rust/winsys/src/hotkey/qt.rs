@@ -11,6 +11,8 @@
 //!   only is Space). A
 //!   "+" is a key only as the last thing. Anything else is no key Qt knows, which it writes as "".
 //! - Written back: "Meta+", "Ctrl+", "Alt+", "Shift+", "Num+" in that order, then the key; keys joined with ", ".
+//!
+//! What follows Qt's own code here is under Qt's license, the LGPL 3 (THIRD-PARTY-LICENSES.txt), not under Timbre's.
 
 use super::names::{ALIASES, NAMES};
 

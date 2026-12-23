@@ -27,6 +27,8 @@ covers = [
     "Make installer.bat",
     "installer/**",
     "samples/**",
+    "THIRD-PARTY-LICENSES.txt",
+    "web/src/theme/fonts/OFL.txt",
     "rust/app/src/names.rs",
     "rust/app/icons/icon.ico",
 ]

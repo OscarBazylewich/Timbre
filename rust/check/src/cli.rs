@@ -36,6 +36,10 @@ makes Timbre's installer (installer --help lists its options)
 
 downloads every curve of the online databases for the installed Timbre (download-all --help lists its options)
 
+    cargo run -p check --release -- licenses
+
+makes THIRD-PARTY-LICENSES.txt again (after a library is added, updated or removed)
+
 Exit code: 0 when everything that ran passed, 1 when something failed, 2 for a wrong command line.";
 
 /// The first word of the command that makes the installer.
@@ -79,6 +83,20 @@ it, and the next run gets only what is missing.
 --dry-run       say how many entries it would get, and from where; download nothing
 
 Exit code: 0 when it went through (what failed is listed), 1 when it couldn't start, 2 for a wrong command line.";
+
+/// The first word of the command that makes the licenses' file.
+pub const LICENSES: &str = "licenses";
+
+/// What licenses --help prints.
+pub const LICENSES_USAGE: &str = "\
+The licenses of the software from other people that is in Timbre, collected into THIRD-PARTY-LICENSES.txt. From the
+rust folder:
+
+    cargo run -p check --release -- licenses
+
+Do it after a library is added, updated or removed (a test says when). It needs the page's packages (npm ci in web\\).
+
+Exit code: 0 when the file was made, 1 when not, 2 for a wrong command line.";
 
 /// Minutes a test program or a page script may run before it is ended (--timeout), but in a run of the bench tests.
 pub const DEFAULT_TIMEOUT: f64 = 30.0;

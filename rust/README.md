@@ -25,7 +25,8 @@ decided). The Rust version is pinned in `rust-toolchain.toml`.
   both git tags, Inno Setup 6, and a .venv with the packages of `git show python-final:app/requirements.txt`).
   `--lists` first downloads new lists of the online databases, for a first start without internet.
   `cargo run -p check --release -- download-all` downloads every curve of the online databases that are on in the
-  installed Timbre.
+  installed Timbre. `cargo run -p check --release -- licenses` makes THIRD-PARTY-LICENSES.txt again: do it after a
+  library is added, updated or removed (a test says when).
 - `eqset\`: Make an EQ's settings (defaults, limits, choices, loading and saving as 1.7.17 does), the EQ apps
   (`eqset\data\eq_apps.json`, the table from now on) and the layouts, and the rules of the settings boxes.
 - `eqtext\`: Equalizer APO's filter lines, EQ text from APO, REW and Peace, a profile file's summary, and the

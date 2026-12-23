@@ -8,6 +8,7 @@
 //! Qt's pixel maths are qdrawhelper's and qrgba64's, as 1.7.17's `rgb_of` runs them: QPainter, with
 //! SmoothPixmapTransform, draws the picture (in the format Qt's reader chose) onto a white Format_RGB888 picture,
 //! scaled when it has more than MAX_PIXELS pixels. Pixels are ARGB in a u32 here, alpha in the top byte.
+//! What follows Qt's own code here is under Qt's license, the LGPL 3 (THIRD-PARTY-LICENSES.txt), not under Timbre's.
 
 use std::borrow::Cow;
 use std::collections::HashMap;

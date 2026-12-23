@@ -46,6 +46,7 @@ fn the_staged_files_are_exactly_the_list() {
         "first-start/cache/squigsites.json",
         "first-start/sources.json",
         "runtime/Timbre.exe",
+        "runtime/THIRD-PARTY-LICENSES.txt",
         "runtime/installed.txt",
         "samples/AutoEq LICENSE.txt",
         "samples/README.txt",
@@ -67,8 +68,8 @@ fn the_staged_files_are_exactly_the_list() {
     let real = paths(&RELEASED, &exe, &lists);
     let test = paths(&TEST_BUILD, &exe, &lists);
     c.check(
-        "installer's program files: the program, its marks, the icon, first-start and samples only, exactly the list, \
-         none of the user's files",
+        "installer's program files: the program, its marks, the icon, the licenses, first-start and samples only, exactly \
+         the list, none of the user's files",
         real == want,
         &real.symmetric_difference(&want).collect::<Vec<_>>(),
     );
@@ -128,6 +129,7 @@ fn a_file_of_yours_stops_the_build() {
     };
     let (exe, lists) = made_up("a file of yours");
     for file in [
+        "THIRD-PARTY-LICENSES.txt",
         "rust/app/icons/icon.ico",
         "installer/sample_sources.json",
         "samples/targets/Diffuse field 5128 -1dB per octave (AutoEq).csv",

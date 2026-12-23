@@ -22,6 +22,7 @@ use crate::chooser::{self, BUILD, CLIPPY, E2E, FMT, LAYOUT, PAGE_PARTS, PAGE_SPE
 use crate::cli::{self, Options};
 use crate::download_all;
 use crate::installer;
+use crate::licenses;
 use crate::page::{self, NotReady};
 use crate::procs;
 use crate::report::{self, CheckLog, End, LeftOut, PartResult, shown};
@@ -35,6 +36,9 @@ pub fn main_with(args: &[String]) -> i32 {
     }
     if args.first().is_some_and(|a| a == cli::DOWNLOAD_ALL) {
         return download_all::main_with(&args[1..]);
+    }
+    if args.first().is_some_and(|a| a == cli::LICENSES) {
+        return licenses::main_with(&args[1..]);
     }
     let options = match cli::parse(args) {
         Ok(o) => o,

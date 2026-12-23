@@ -122,4 +122,5 @@ AppData if you installed the app. This repository does not contain your data.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The software and the data from other people in the app have their own licenses:
+[THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).

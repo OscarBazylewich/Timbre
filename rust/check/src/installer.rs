@@ -12,6 +12,8 @@
 //!   a pin on the taskbar, Start with Windows and 1.7.17's own installer keep working); beside it installed.txt (the app then keeps its data in AppData; your files are
 //!   in Documents\Timbre for every copy);
 //! - app\start.py: empty. 1.7.17's shortcuts name it and its installer looks for it (going back to 1.7.17);
+//! - runtime\THIRD-PARTY-LICENSES.txt: the licenses of the outside software in it (licenses.rs), in a folder that
+//!   1.7.17's installer empties (going back to 1.7.17);
 //! - samples\: the sample curves;
 //! - first-start\: what the first start puts in place: a sample IEM and a target for its rig in your Measurements and
 //!   Targets folders, where each came from (sources.json), and the lists of the online databases (cache\), so that
@@ -38,6 +40,7 @@ use databases::{ListFiles, Lists};
 use net::Net;
 
 use crate::cli::{self, InstallerOptions};
+use crate::licenses;
 use crate::procs;
 use crate::run;
 use crate::rust;
@@ -212,6 +215,7 @@ pub fn staged(root: &Path, exe: &Path, lists: &Path, names: &Names) -> Result<Ve
         ),
         bytes("app/start.py", ""),
         file(names.icon.to_owned(), root.join("rust").join("app").join("icons").join("icon.ico")),
+        file(format!("runtime/{}", licenses::FILE), root.join(licenses::FILE)),
         file("first-start/sources.json".to_owned(), root.join("installer").join("sample_sources.json")),
     ];
     if names.test_build {
@@ -473,6 +477,7 @@ fn make(o: &InstallerOptions) -> Result<i32, String> {
     if !tried && !o.test_build {
         println!("{}", lists_words(&lists)?);
     }
+    licenses::up_to_date(&root).map_err(|e| format!("{e}\nThe tool made no installer."))?;
     let (exe, launcher) = build(&root, tried)?;
     exe_checked(&exe, &version)?;
     let names = if o.test_build || tried { TEST_BUILD } else { RELEASED };
