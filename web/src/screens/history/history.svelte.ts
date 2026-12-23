@@ -73,14 +73,14 @@ export class History {
       return [{ id: `day:${id}`, heading }, { id, entry }];
     });
   });
-  readonly empty = $derived(
-    this.failed ||
-      (!this.ready
-        ? ""
-        : this.entries.length
-          ? "No matching EQs. Try a different search or clear filters."
-          : "No EQs yet. Saved or copied EQs appear here."),
-  );
+  readonly empty = $derived.by((): string => {
+    if (this.failed || !this.ready) return this.failed;
+    if (!this.entries.length) return "No EQs yet. Saved or copied EQs appear here.";
+    if (!this.only || this.device === null) return "No matching EQs. Try a different search.";
+    return this.typed.trim()
+      ? "No matching EQs. Try a different search or untick This measurement only."
+      : "No EQs for this measurement. Untick This measurement only to see the others.";
+  });
 
   readonly #say: Say;
   #last: Promise<unknown> = Promise.resolve();
@@ -223,7 +223,7 @@ export class History {
       await this.#tellMain({
         type: "KeepToCompare",
         device,
-        name: rows.keptName(entry),
+        name: rows.keptName(entry, device),
         note: rows.keptNote(entry, device),
         filters: filters as unknown as JsonValue,
         engine: rows.engineOf(entry),
