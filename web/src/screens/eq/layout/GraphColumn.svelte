@@ -31,6 +31,11 @@
   const shown = $derived(eq.onPage.shown);
   const numbers = $derived(shown ? eq.onPage.numbers : null);
   const gain = $derived(numbers?.eq ?? null);
+  /** What a double-click on the EQ graph does, while it has no filter (the same features as Handles.svelte's). */
+  const doubleClick = $derived.by(() => {
+    if (!shown) return eq.shows("manual") ? "Double-click here to add a filter and start a manual EQ" : "";
+    return !shown.filters.length && (eq.shows("manual") || eq.shows("handles")) ? "Double-click here to add a filter" : "";
+  });
 
   // (only the values under the pointer change as it moves: nothing is drawn again)
   let hz = $state<number | null>(null);
@@ -43,6 +48,15 @@
   function toggled(open: boolean): void {
     if (eq.guided?.filtersOpen === undefined) opened = open;
   }
+  // (a new EQ with no filters: its words say to click Add filter, which is in the fold. Only then, not after the last
+  // filter of an EQ is removed)
+  const shownId = $derived(eq.shown?.id);
+  $effect(() => {
+    if (shownId === undefined) return;
+    untrack(() => {
+      if (!eq.shown?.filters.length) opened = true;
+    });
+  });
   const summary = $derived(
     shown ? `${shown.filters.length}${numbers ? ` · Pre-amp ${numbers.preamp.toFixed(1)} dB` : ""}` : "",
   );
@@ -155,7 +169,7 @@
       tops={eq.tops}
       held={eq.held?.top ?? null}
       tooltip={eq.shows("handles") ? EQ_TIP : undefined}
-      empty={!shown && eq.shows("manual") ? "Double-click here to add a filter and start a manual EQ" : ""}
+      empty={doubleClick}
       data-guide="eq-graph"
       data-help="#eq-graph"
     >

@@ -483,6 +483,21 @@ test("eq page: with a result, the Tab sequence goes down the page, stops at ever
   expect(seen).toEqual([[], [], []]);
 });
 
+test("Manual, Start with An empty EQ: Add filter, which the result's words name, is in sight under the graphs at the window's usual size, and the EQ graph says that a double-click adds a filter", async () => {
+  const w = await eqWindow("curves");
+  await way("Manual");
+  await userEvent.click(w.guide("hand-start")!);
+  await frames();
+  const add = w.guide("filter-add")!;
+  expect(w.words("result-note")).toContain("click Add filter");
+  expect([inView(add), rect(add).bottom <= rect(w.host.querySelector(".stage")!).bottom]).toEqual([true, true]);
+  expect(w.guide("eq-graph")!.querySelector(".words")!.textContent).toBe("Double-click here to add a filter");
+  await userEvent.click(add);
+  await frames();
+  expect([w.eq.shown!.filters.length, w.guide("eq-graph")!.querySelector(".words")]).toEqual([1, null]);
+  await allBack();
+});
+
 test("eq page: with an EQ by hand, the Tab sequence goes down the page, stops at every control of the Tab order that shows, and Shift+Tab goes the opposite way: its filters, a filter added, and a filter removed", async () => {
   const w = await eqWindow("manual", { size: [1200, 900] });
   await userEvent.click(titleOf(w, "filters-fold"));

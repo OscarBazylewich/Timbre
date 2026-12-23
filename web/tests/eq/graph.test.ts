@@ -241,15 +241,17 @@ test("graph: four previews at most, the oldest goes; they are worked out again w
   expect(argsOf("eq_preview").map((a) => a.name)).toEqual(["b", "c", "d", "e"]);
 });
 
-test("graph: a manual EQ with no filters changes nothing, so the graph has no \"With the EQ\" curve, name or values (it would be the measurement's own curve); the first filter brings them", async () => {
+test("graph: a manual EQ with no filters changes nothing, so the graph has no \"With the EQ\" curve, name or values (it would be the measurement's own curve); the first filter brings them, and the EQ graph says until then that a double-click adds one", async () => {
   also(new Studio().handlers());
   const w = await openEq();
   w.eq.showEq({ id: "manual#1", filters: [] });
   await waitFor(() => expect(w.eq.numbers).not.toBeNull());
   await tick();
-  expect([w.curves(), w.guide("eq-graph")!.querySelector(".words")]).toEqual([["target", "meas"], null]);
+  const words = () => w.guide("eq-graph")!.querySelector(".words")?.textContent;
+  expect([w.curves(), words()]).toEqual([["target", "meas"], "Double-click here to add a filter"]);
   w.eq.edit(FILTERS.slice(0, 1));
   await waitFor(() => expect(w.curves()).toEqual(["target", "meas", "with"]));
+  expect(words()).toBeUndefined();
   expect([w.names(), w.words("filters-fold")]).toEqual([
     { Target: true, Measurement: true, "With the EQ": true },
     expect.stringMatching(/^Filters\s*1 · Pre-amp -?\d+\.\d dB/),
@@ -257,6 +259,49 @@ test("graph: a manual EQ with no filters changes nothing, so the graph has no \"
   w.eq.showEq(null);
   await tick();
   expect([w.curves(), w.guide("filters-fold")]).toEqual([["target", "meas"], null]);
+});
+
+test("the EQ graph's words name a double-click only where it does something: with an empty EQ also while only the handles are in sight, never in Simple", async () => {
+  const seen = [];
+  for (const shown of [["handles"], ["manual"], []]) {
+    also(new Studio().handlers({ features: { mode: "custom", on: shown, defaults: true, shown } }));
+    const w = await openEq();
+    const words = () => w.guide("eq-graph")!.querySelector(".words")?.textContent ?? "";
+    const before = words();
+    w.eq.showEq({ id: "manual#1", filters: [] });
+    await tick();
+    seen.push([before, words()]);
+    w.unmount();
+  }
+  const add = "Double-click here to add a filter";
+  expect(seen).toEqual([["", add], [`${add} and start a manual EQ`, add], ["", ""]]);
+});
+
+test("the Filters fold opens by itself for a new EQ with no filters, whose words say to click Add filter; not for one with filters, nor as the last filter of an EQ is removed; closed by you it stays closed", async () => {
+  also(new Studio().handlers());
+  const w = await openEq();
+  const open = () => w.guide<HTMLDetailsElement>("filters-fold")!.open;
+  w.eq.showEq({ id: "1#1", filters: FILTERS });
+  await tick();
+  const seen = [open()];
+  w.eq.edit([]);
+  await tick();
+  seen.push(open());
+  // (Manual's Add filter, and a double-click on the EQ graph: begun with its filter in one step)
+  w.eq.showEq({ id: "manual#1", filters: [] });
+  w.eq.edit(FILTERS.slice(0, 1));
+  await tick();
+  seen.push(open());
+  w.eq.showEq({ id: "manual#2", filters: [] });
+  await tick();
+  seen.push(open());
+  await fireEvent.click(w.guide("filters-fold")!.querySelector("summary")!);
+  w.eq.edit(FILTERS.slice(0, 1));
+  await waitFor(() => expect(open()).toBe(false));
+  w.eq.edit([]);
+  await tick();
+  seen.push(open());
+  expect(seen).toEqual([false, false, false, true, false]);
 });
 
 test("an EQ to compare is a dashed curve with its own ✕, which its owner hears of; Listen's marker stands at the frequency playing", async () => {
