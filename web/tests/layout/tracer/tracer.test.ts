@@ -13,7 +13,7 @@ import { focusRing } from "../../../src/lib/api/focus-ring";
 import { standInOff } from "../../../src/lib/api/mock";
 import { bubbleWords, closeBubble } from "../../../src/lib/ui/bubbles.svelte";
 import { STATES, sent } from "../../tracer/stand";
-import { computed, framesUntil, nextFrame } from "../drawn";
+import { computed, farthest, framesUntil, nextFrame } from "../drawn";
 import { SMALL, USUAL, open, rect, tenth } from "./open";
 
 afterEach(async () => {
@@ -207,9 +207,10 @@ test("tracer: with the keys in use, no focus ring shows on the picture, after a 
     return out;
   };
   const [mouse, keys] = await pictures(stage);
-  expect([document.activeElement === stage, mouse === keys, ringed()]).toEqual([true, true, []]);
+  expect([document.activeElement === stage, (await farthest(mouse, keys)) <= 2, ringed()]).toEqual([true, true, []]);
   const [plain, framed] = await pictures(image);
-  expect([plain === framed, ringed()]).toEqual([false, ["trace-open"]]);
+  // (the ring's lines and the window's colour are far apart)
+  expect([(await farthest(plain, framed)) > 100, ringed()]).toEqual([true, ["trace-open"]]);
   await userEvent.click(stage, { position: { x: 300, y: 300 } });
   const seen: unknown[] = [];
   for (const name of ["trace-zoom-in", "trace-show-all", "trace-tab-trace", "trace-tab-save"]) {

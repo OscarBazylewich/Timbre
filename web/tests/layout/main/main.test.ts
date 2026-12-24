@@ -222,8 +222,9 @@ test("SH-WN-01: a bar that is there as the page starts is measured again once th
   const ready = new Promise<void>((r) => (loaded = r));
   Object.defineProperty(document, "fonts", { configurable: true, value: { ready } });
   try {
-    root.setProperty("--font", '"Arial Narrow", Arial');
-    root.setProperty("letter-spacing", "-0.5px");
+    // (a font that every Windows has, set close: "Arial Narrow" comes with Office, and GitHub's machine lacks it)
+    root.setProperty("--font", "Arial");
+    root.setProperty("letter-spacing", "-2px");
     const w = await at(SMALLEST_WIDTH, 600, { banner: BANNERS.folder, compare: COMPARE });
     const told = () => called().filter((c) => c.name === "win_bars").map((c) => (c.args as { h: number }).h);
     const before = told();

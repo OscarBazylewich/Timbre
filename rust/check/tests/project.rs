@@ -1,7 +1,8 @@
 //! The project's own files that the runner stands behind: GitHub's workflow (the same one command as on the PC, on
 //! GitHub's Windows machine), "Make installer.bat", and the AI notes' length.
 
-use check::chooser::READ_BY_THE_PAGE;
+use check::chooser::{READ_BY_THE_PAGE, all_parts};
+use check::workspace::Workspace;
 use testkit::checks;
 
 fn read(path: &[&str]) -> String {
@@ -10,6 +11,14 @@ fn read(path: &[&str]) -> String {
         p.push(part);
     }
     String::from_utf8_lossy(&std::fs::read(p).unwrap_or_default()).into_owned()
+}
+
+/// The parts that each of the workflow's machines runs: its `parts: "..."`, which a \ at a line's end carries on.
+fn parts_of_each_machine(workflow: &str) -> Vec<Vec<&str>> {
+    let lists = workflow.split("parts: \"").skip(1).filter_map(|rest| rest.split('"').next());
+    lists
+        .map(|l| l.split(',').map(|part| part.trim_matches(|c: char| c == '\\' || c.is_whitespace())).collect())
+        .collect()
 }
 
 #[test]
@@ -23,17 +32,17 @@ fn github_runs_the_same_one_command() {
     let missing: Vec<&str> = [
         "runs-on: windows-latest",
         "working-directory: rust",
-        "run: cargo run -p check --release -- --ci --out ../test-output",
+        r#"run: cargo run -p check --release -- --ci --only "${{ matrix.parts }}" --out ../test-output"#,
         "AUTOEQSTUDIO_TIME_FACTOR: \"4\"",
         "AUTOEQSTUDIO_MAX_WORKERS: \"2\"",
         "rustup toolchain install $channel --profile minimal --component rustfmt,clippy",
         "rust/target",
         "~/.cargo/registry/cache",
-        "key: rust-${{ runner.os }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}",
+        "key: rust-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}",
         "node-version: \"26\"",
         "cache: npm",
         "run: npm ci --no-audit --no-fund",
-        "if: failure()",
+        "if: failure() || cancelled()",
         "path: test-output",
         "retention-days: 7",
     ]
@@ -46,6 +55,16 @@ fn github_runs_the_same_one_command() {
          keeps the logs 7 days when something failed",
         missing.is_empty() && pinned && workflow.contains("Select-String -Path rust-toolchain.toml"),
         &missing,
+    );
+    let mut shared: Vec<&str> = parts_of_each_machine(&workflow).into_iter().flatten().collect();
+    let mut every = all_parts(&Workspace::read(&testkit::project()).expect("the workspace"));
+    shared.sort_unstable();
+    every.sort_unstable();
+    c.check(
+        "github: the workflow's machines together run every part, each part on exactly one of them (a new crate goes \
+         into one's list)",
+        shared == every,
+        &(&shared, &every),
     );
     let bat = read(&["Make installer.bat"]);
     c.check(

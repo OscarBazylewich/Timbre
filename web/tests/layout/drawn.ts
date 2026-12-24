@@ -60,6 +60,26 @@ export async function pixelsOf(png: string): Promise<(x: number, y: number) => R
   };
 }
 
+/** The largest difference of two pictures (PNGs in base64) in one pixel's red, green or blue (0 to 255; 255 for pictures
+ * of different sizes). Not whether their bytes are the same: without a graphics card Edge draws one and the same page
+ * with a few pixels up to 2 apart. */
+export async function farthest(a: string, b: string): Promise<number> {
+  const [p, q] = await Promise.all([a, b].map(async (png) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${png}`;
+    await img.decode();
+    const c = document.createElement("canvas");
+    [c.width, c.height] = [img.naturalWidth, img.naturalHeight];
+    const g = c.getContext("2d", { willReadFrequently: true })!;
+    g.drawImage(img, 0, 0);
+    return g.getImageData(0, 0, c.width, c.height);
+  }));
+  if (p.width !== q.width || p.height !== q.height) return 255;
+  let most = 0;
+  for (let i = 0; i < p.data.length; i++) most = Math.max(most, Math.abs(p.data[i] - q.data[i]));
+  return most;
+}
+
 /** Wait until the page has drawn again (a change of look reaches the styles by then). */
 export function nextFrame(): Promise<void> {
   return new Promise((r) => requestAnimationFrame(() => r()));

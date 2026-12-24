@@ -1,6 +1,7 @@
-# Timbre checked on GitHub's Windows machine, for every push to main and every pull request, by the same one command as
+# Timbre checked on GitHub's Windows machines, for every push to main and every pull request, by the same one command as
 # on the PC: rust\check runs rustfmt, clippy, every crate's tests and the page's checks and tests, and prints the
-# summary.
+# summary. The parts are shared out over four machines that run at the same time, because one alone needs over 45
+# minutes. A test (rust\check\tests\project.rs) checks that each part is in exactly one of them.
 name: Tests
 on:
   push:
@@ -17,8 +18,23 @@ concurrency:
 
 jobs:
   checks:
+    name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 45
+    strategy:
+      # (a failure on one machine leaves the others running: one run tells everything that is wrong)
+      fail-fast: false
+      matrix:
+        include:
+          - name: crates
+            parts: "fmt,build,audio,autoeq-studio,autoset,backup,base,check,compare,curves,databases,eqset,eqtext,exports,\
+              find,fit,library,net,rigs,rules,store,studio,switcher,testkit,tracer,winsys"
+          - name: clippy
+            parts: "clippy"
+          - name: page
+            parts: "svelte-check,page,layout,speed"
+          - name: app
+            parts: "e2e"
     env:
       AUTOEQSTUDIO_MAX_WORKERS: "2"
       AUTOEQSTUDIO_TIME_FACTOR: "4"
@@ -34,15 +50,16 @@ jobs:
           $channel = (Select-String -Path rust-toolchain.toml -Pattern '^channel = "(.+)"').Matches[0].Groups[1].Value
           rustup toolchain install $channel --profile minimal --component rustfmt,clippy
       - name: Rust's cache (the crates downloaded and the build)
-        uses: actions/cache@v6
+        id: cache
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             rust/target
-          key: rust-${{ runner.os }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
-          restore-keys: rust-${{ runner.os }}-
+          key: rust-${{ runner.os }}-${{ matrix.name }}-${{ hashFiles('rust/rust-toolchain.toml', 'rust/Cargo.lock') }}
+          restore-keys: rust-${{ runner.os }}-${{ matrix.name }}-
       - name: Node 26, with npm's cache (once the page is made)
         if: hashFiles('web/package-lock.json') != ''
         uses: actions/setup-node@v7
@@ -58,11 +75,21 @@ jobs:
       - name: Checks
         shell: pwsh
         working-directory: rust
-        run: cargo run -p check --release -- --ci --out ../test-output
-      - name: Test logs, when something failed
-        if: failure()
+        run: cargo run -p check --release -- --ci --only "${{ matrix.parts }}" --out ../test-output
+      - name: Test logs, when something failed or took too long
+        if: failure() || cancelled()
         uses: actions/upload-artifact@v7
         with:
-          name: test-output
+          name: test-output-${{ matrix.name }}
           path: test-output
           retention-days: 7
+      - name: Rust's cache saved, also after a failed test (the next run then builds only what changed)
+        if: ${{ !cancelled() && steps.cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            rust/target
+          key: ${{ steps.cache.outputs.cache-primary-key }}

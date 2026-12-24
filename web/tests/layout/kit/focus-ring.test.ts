@@ -231,10 +231,17 @@ function sides(el: Element, p: Picture): Rgba[][] {
   ];
 }
 
-const like = (a: Rgba, b: Rgba) => apart(a, b) <= 2;
-const ringLines = (side: Rgba[]) => {
+const like = (a: Rgba, b: Rgba, most = 2) => apart(a, b) <= most;
+const ringLines = (side: Rgba[], most = 2) => {
   const c = colours();
-  return like(side[0], c.outer) && like(side[1], c.outer) && like(side[2], c.inner);
+  return like(side[0], c.outer, most) && like(side[1], c.outer, most) && like(side[2], c.inner, most);
+};
+/** The ring's lines on each side of `el`. At the tip of a round end (a pill's left and right) a line's colour may be 12
+ * off: without a graphics card Edge smooths the curve there by 10. The ring's two colours are over 200 apart, so a line
+ * in the wrong place or colour is still seen; the straight sides keep 2. */
+const ringOn = (el: Element, p: Picture): boolean[] => {
+  const pill = parseFloat(getComputedStyle(el).borderTopLeftRadius) * 2 >= el.getBoundingClientRect().height;
+  return sides(el, p).map((side, i) => ringLines(side, pill && i % 2 === 0 ? 12 : 2));
 };
 
 /** The elements of the window that show a ring now. */
@@ -257,13 +264,13 @@ async function framed(el: Element): Promise<boolean> {
 /** The ring on `el` as drawn: its two lines on its four sides in the window's picture, and on nothing else. */
 async function drawn2(el: Element): Promise<boolean> {
   const p = await picture();
-  return sides(el, p).every(ringLines) && rings().length === 1 && rings()[0] === el;
+  return ringOn(el, p).every(Boolean) && rings().length === 1 && rings()[0] === el;
 }
 
 /** No ring anywhere, and none drawn round `el`. */
 async function none(el: Element): Promise<boolean> {
   await nextFrame();
-  return rings().length === 0 && !sides(el, await picture()).some(ringLines);
+  return rings().length === 0 && !ringOn(el, await picture()).some(Boolean);
 }
 
 function nameOf(w: Win, el: Element | null): string | null {
@@ -313,7 +320,7 @@ async function run(look: Look): Promise<Seen> {
     for (const want of ["accent", "push", "x"]) {
       await key("{Tab}");
       const p = await picture();
-      tabbed[want] = { focus: nameOf(w, document.activeElement), frame: await drawn2(w[want]), left: sides(w[want], p)[0].every((c, i) => like(c, i < 2 ? colours().outer : colours().inner)) };
+      tabbed[want] = { focus: nameOf(w, document.activeElement), frame: await drawn2(w[want]), left: ringOn(w[want], p)[0] };
     }
     d.tab = tabbed;
     d.placesKept = JSON.stringify(places()) === JSON.stringify(before);
@@ -438,7 +445,7 @@ async function run(look: Look): Promise<Seen> {
     d.edge = {
       room: viewRight - eb.right,
       lineAtTheViewsEdge: [0, 1].every((k) => like(edgeP.at(viewRight - k, eb.cy), c.outer)),
-      otherSides: [all[0], all[1], all[3]].every(ringLines),
+      otherSides: [all[0], all[1], all[3]].every((side) => ringLines(side)),
     };
     area.scrollTop = 0;
     if (full) {

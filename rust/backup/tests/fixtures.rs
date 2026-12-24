@@ -17,6 +17,7 @@ use backup::first_start::{Seed, first_start_from};
 use backup::restore::{DAMAGED, NOT_A_BACKUP, restorable, runs_other_files, settings_here};
 use backup::userfiles::{self, Moved};
 use backup::{Error, Manifest, Restored, words};
+use base::clock::Moment;
 use base::files;
 use base::pyjson::Value;
 use common::*;
@@ -104,12 +105,24 @@ fn zip_entries(path: &Path) -> Vec<(String, Vec<u8>, [u32; 6], u16)> {
         .collect()
 }
 
+/// The moment that this PC's clock shows as the recorder's PC showed `mtime` (a .zip holds local times, so the recorded
+/// dates hold in every time zone): the zones are whole quarters of an hour apart, at most 26 hours.
+fn same_on_the_clock(mtime: f64, shown: [u32; 6]) -> f64 {
+    (-104..=104)
+        .map(|quarters| mtime + f64::from(quarters) * 900.0)
+        .find(|unix| {
+            let m = Moment::local(*unix);
+            [m.year as u32, m.month, m.day, m.hour, m.minute, m.second] == shown
+        })
+        .expect("a moment with the recorded local time")
+}
+
 #[test]
 fn a_backup_made_as_python_final_made_it() {
     let mut c = checks();
     let m = get(fx(), "make");
     let p = Place::new("made as python-final");
-    let mtime = get(fx(), "mtime").as_f64().expect("mtime");
+    let mtime = same_on_the_clock(get(fx(), "mtime").as_f64().expect("mtime"), local(get(fx(), "mtime_local")));
     for (rel, raw) in files_of(get(m, "inputs")) {
         put(&p.top, &rel, &raw, Some(mtime));
     }

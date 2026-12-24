@@ -16,16 +16,21 @@ use common::*;
 use testkit::checks;
 use windows::Win32::Foundation::{
     CloseHandle, ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_PIPE_BUSY, ERROR_PIPE_NOT_CONNECTED, GENERIC_READ,
-    GENERIC_WRITE, HANDLE, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT, WIN32_ERROR,
+    GENERIC_WRITE, HANDLE, HLOCAL, LocalFree, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT, WIN32_ERROR,
+};
+use windows::Win32::Security::Authorization::{
+    ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
+    SDDL_REVISION_1,
 };
 use windows::Win32::Security::{
-    CREATE_RESTRICTED_TOKEN_FLAGS, CreateRestrictedToken, GetTokenInformation, ImpersonateLoggedOnUser, RevertToSelf,
+    CREATE_RESTRICTED_TOKEN_FLAGS, CreateRestrictedToken, DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION,
+    GetTokenInformation, ImpersonateLoggedOnUser, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, RevertToSelf,
     SID_AND_ATTRIBUTES, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_IMPERSONATE, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAG_OVERLAPPED, FILE_SHARE_NONE, OPEN_EXISTING};
 use windows::Win32::System::Pipes::{PeekNamedPipe, WaitNamedPipeW};
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
-use windows::core::PCWSTR;
+use windows::core::{PCWSTR, PWSTR};
 use winsys::instance::client::{QUIT_WAIT, RESTART_WAIT, process_gone};
 use winsys::instance::names::{self, test_channel, test_mutex, user};
 use winsys::instance::user::{same_user_pid, user_and_group};
@@ -249,6 +254,26 @@ fn a_channel_of_another_windows_user_is_not_this_app() {
     );
 }
 
+/// This SDDL text as Windows writes it back: some accounts get a short name there (this user's SID becomes "LA" for the
+/// PC's built-in administrator, as on GitHub's machine).
+fn as_windows_writes(sddl: &str) -> String {
+    let given: Vec<u16> = sddl.encode_utf16().chain([0]).collect();
+    let what = OWNER_SECURITY_INFORMATION | GROUP_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    // SAFETY: plain calls; both of Windows' allocations are freed here, the text after it is copied.
+    unsafe {
+        let mut sd = PSECURITY_DESCRIPTOR::default();
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(PCWSTR(given.as_ptr()), SDDL_REVISION_1, &mut sd, None)
+            .expect("a security descriptor");
+        let mut text = PWSTR::null();
+        ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, what, &mut text, None)
+            .expect("its text");
+        let written = text.to_string().expect("plain letters");
+        LocalFree(Some(HLOCAL(text.0.cast())));
+        LocalFree(Some(HLOCAL(sd.0)));
+        written
+    }
+}
+
 #[test]
 fn the_pipe_is_qts() {
     let mut c = checks();
@@ -264,7 +289,7 @@ fn the_pipe_is_qts() {
             && facts.out_buffer == 0
             && facts.in_buffer == 0
             && facts.max_instances == 255
-            && facts.security == format!("O:{user}G:{group}D:(A;;FA;;;{user})"),
+            && facts.security == as_windows_writes(&format!("O:{user}G:{group}D:(A;;FA;;;{user})")),
         &facts,
     );
 }
